@@ -3,6 +3,7 @@
 #if __has_include("ProfilePage.g.cpp")
 #include "ProfilePage.g.cpp"
 #endif
+#include "App.h"
 #include "ControlHelper.h"
 #include "Profile.h"
 
@@ -100,16 +101,25 @@ void ProfilePage::LaunchParametersTextBox_KeyDown(IInspectable const&, Input::Ke
 	}
 }
 
-void ProfilePage::ProfileRenameMenuItem_Click(IInspectable const&, RoutedEventArgs const&) {
-	if (auto flyout = ProfileMoreButton().Resources().TryLookup(box_value(L"ProfileRenameFlyout")).try_as<Flyout>()) {
-		flyout.ShowAt(ProfileMoreButton());
+static void ShowMoreFlyoutDeferred(const com_ptr<ProfilePage>& page, const wchar_t* key) {
+	if (!page) return;
+	auto moreButton = page->ProfileMoreButton();
+	if (!moreButton || !moreButton.IsLoaded()) return;
+	if (auto flyout = moreButton.Resources().TryLookup(box_value(key)).try_as<Flyout>()) {
+		flyout.ShowAt(moreButton);
 	}
 }
 
+void ProfilePage::ProfileRenameMenuItem_Click(IInspectable const&, RoutedEventArgs const&) {
+	App::Get().Dispatcher().TryEnqueue([weak = get_weak()] {
+		ShowMoreFlyoutDeferred(weak.get(), L"ProfileRenameFlyout");
+	});
+}
+
 void ProfilePage::ProfileDeleteMenuItem_Click(IInspectable const&, RoutedEventArgs const&) {
-	if (auto flyout = ProfileMoreButton().Resources().TryLookup(box_value(L"ProfileDeleteFlyout")).try_as<Flyout>()) {
-		flyout.ShowAt(ProfileMoreButton());
-	}
+	App::Get().Dispatcher().TryEnqueue([weak = get_weak()] {
+		ShowMoreFlyoutDeferred(weak.get(), L"ProfileDeleteFlyout");
+	});
 }
 
 void ProfilePage::ProfileRenameTextBox_Loaded(IInspectable const& sender, RoutedEventArgs const&) {

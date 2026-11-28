@@ -504,54 +504,64 @@ void ScalingModesPage::ParameterAnchor_Unloaded(IInspectable const& sender, Rout
 }
 
 fire_and_forget _ShowComplexParametersDialog(
-	ScalingModesPage& page,
+	com_ptr<ScalingModesPage> page,
 	winrt::Magpie::ScalingModeEffectItem const& effectItem,
 	winrt::Magpie::EffectParametersViewModel const& parameters
 ) {
-	if (ContentDialogHelper::IsAnyDialogOpen() || !page.XamlRoot()) {
-		co_return;
+	try {
+		if (!page || ContentDialogHelper::IsAnyDialogOpen() || !page->XamlRoot()) {
+			co_return;
+		}
+		const auto xamlRoot = page->XamlRoot();
+		const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+		const auto& window = App::Get().MainWindow();
+		const auto monitor = MonitorFromPoint(window.XamlRootPointToScreen({ 0, 0 }), MONITOR_DEFAULTTONEAREST);
+		MONITORINFO info{ sizeof(info) };
+		double availW = 900.0;
+		double availH = 620.0;
+		if (GetMonitorInfo(monitor, &info)) {
+			UINT dpiX = window.CurrentDpi(), dpiY = dpiX;
+			GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
+			const double scale = std::max(dpiX / 96.0, xamlRoot.RasterizationScale());
+			availW = std::clamp((info.rcWork.right - info.rcWork.left) / scale - 120.0, 560.0, 960.0);
+			availH = std::clamp((info.rcWork.bottom - info.rcWork.top) / scale - 180.0, 420.0, 720.0);
+		}
+		get_self<EffectParametersViewModel>(parameters)->UpdateLayoutSize(availW, availH);
+
+		const auto flyoutTemplate = page->Resources().TryLookup(box_value(L"EffectParametersFlyout")).try_as<DataTemplate>();
+		if (!flyoutTemplate) {
+			co_return;
+		}
+
+		ContentControl host;
+		host.Content(parameters);
+		host.ContentTemplate(flyoutTemplate);
+		host.IsTabStop(false);
+
+		ScrollViewer scroll;
+		scroll.Content(host);
+		scroll.HorizontalScrollMode(ScrollMode::Auto);
+		scroll.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
+		scroll.VerticalScrollMode(ScrollMode::Auto);
+		scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+		scroll.ZoomMode(ZoomMode::Disabled);
+		scroll.MaxHeight(availH);
+		scroll.IsTabStop(false);
+
+		ContentDialog dialog;
+		dialog.XamlRoot(xamlRoot);
+		dialog.RequestedTheme(page->ActualTheme());
+		dialog.Title(box_value(effectItem.Name()));
+		dialog.Content(scroll);
+		dialog.CloseButtonText(loader.GetString(L"ScalingModes_Parameters_Close"));
+		dialog.DefaultButton(ContentDialogButton::Close);
+		dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(std::max(720.0, availW + 64.0)));
+
+		co_await ContentDialogHelper::ShowAsync(dialog);
+		host.ContentTemplate(nullptr);
+	} catch (...) {
+		Logger::Get().Error("Failed to open complex effect parameters dialog");
 	}
-	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-	const auto& window = App::Get().MainWindow();
-	const auto monitor = MonitorFromPoint(window.XamlRootPointToScreen({ 0, 0 }), MONITOR_DEFAULTTONEAREST);
-	MONITORINFO info{ sizeof(info) };
-	double availW = 900.0;
-	double availH = 620.0;
-	if (GetMonitorInfo(monitor, &info)) {
-		UINT dpiX = window.CurrentDpi(), dpiY = dpiX;
-		GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
-		const double scale = std::max(dpiX / 96.0, page.XamlRoot().RasterizationScale());
-		availW = std::clamp((info.rcWork.right - info.rcWork.left) / scale - 120.0, 560.0, 960.0);
-		availH = std::clamp((info.rcWork.bottom - info.rcWork.top) / scale - 180.0, 420.0, 720.0);
-	}
-	get_self<EffectParametersViewModel>(parameters)->UpdateLayoutSize(availW, availH);
-
-	ContentControl host;
-	host.Content(parameters);
-	host.ContentTemplate(page.Resources().Lookup(box_value(L"EffectParametersFlyout")).as<DataTemplate>());
-	host.IsTabStop(false);
-
-	ScrollViewer scroll;
-	scroll.Content(host);
-	scroll.HorizontalScrollMode(ScrollMode::Auto);
-	scroll.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
-	scroll.VerticalScrollMode(ScrollMode::Auto);
-	scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
-	scroll.ZoomMode(ZoomMode::Disabled);
-	scroll.MaxHeight(availH);
-	scroll.IsTabStop(false);
-
-	ContentDialog dialog;
-	dialog.XamlRoot(page.XamlRoot());
-	dialog.RequestedTheme(page.ActualTheme());
-	dialog.Title(box_value(effectItem.Name()));
-	dialog.Content(scroll);
-	dialog.CloseButtonText(loader.GetString(L"ScalingModes_Parameters_Close"));
-	dialog.DefaultButton(ContentDialogButton::Close);
-	dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(std::max(720.0, availW + 64.0)));
-
-	co_await ContentDialogHelper::ShowAsync(dialog);
-	host.ContentTemplate(nullptr);
 }
 
 void ScalingModesPage::ParameterAnchor_Click(IInspectable const& sender, RoutedEventArgs const&) {
@@ -562,7 +572,7 @@ void ScalingModesPage::ParameterAnchor_Click(IInspectable const& sender, RoutedE
 	if (!parameters) return;
 
 	if (parameters.IsComplexEffect()) {
-		_ShowComplexParametersDialog(*this, effectItem, parameters);
+		_ShowComplexParametersDialog(get_strong(), effectItem, parameters);
 	} else {
 		FlyoutBase::ShowAttachedFlyout(button);
 	}

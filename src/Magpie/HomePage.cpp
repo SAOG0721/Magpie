@@ -296,7 +296,9 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		ListView listView;
 		listView.SelectionMode(ListViewSelectionMode::Single);
 		listView.BorderThickness(Thickness{ 1 });
-		listView.BorderBrush(Application::Current().Resources().Lookup(box_value(L"CardStrokeColorDefaultBrush")).try_as<Media::Brush>());
+		if (auto borderBrush = Application::Current().Resources().TryLookup(box_value(L"CardStrokeColorDefaultBrush")).try_as<Media::Brush>()) {
+			listView.BorderBrush(borderBrush);
+		}
 		listView.CornerRadius(CornerRadiusHelper::FromUniformRadius(4));
 
 		TextBlock emptyText;

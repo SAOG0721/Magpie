@@ -1139,6 +1139,18 @@
   <data name="Home_Activation_Timer_Start" xml:space="preserve">
     <value>开始</value>
   </data>
+  <data name="Home_Activation_Timer_StartFullscreen" xml:space="preserve">
+    <value>全屏</value>
+  </data>
+  <data name="Home_Activation_Timer_StartWindowed" xml:space="preserve">
+    <value>窗口化</value>
+  </data>
+  <data name="Home_Activation_Timer_FullscreenTooltip" xml:space="preserve">
+    <value>倒计时结束后以全屏模式启用效果组</value>
+  </data>
+  <data name="Home_Activation_Timer_WindowedTooltip" xml:space="preserve">
+    <value>倒计时结束后以窗口化模式启用效果组</value>
+  </data>
   <data name="NotifyIcon_Timer_Fullscreen" xml:space="preserve">
     <value>{} 秒后启用效果组（全屏模式）</value>
   </data>

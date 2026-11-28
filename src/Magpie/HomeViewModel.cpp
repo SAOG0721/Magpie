@@ -199,9 +199,10 @@ fire_and_forget HomeViewModel::ShowRecentIssueDetails() noexcept {
 		if (const wchar_t* actionKey = ActionLabelKey(action)) {
 			Button remedy;
 			remedy.Content(box_value(loader.GetString(actionKey)));
-			if (const auto resources = Application::Current().Resources();
-				resources.HasKey(box_value(L"AccentButtonStyle"))) {
-				remedy.Style(resources.Lookup(box_value(L"AccentButtonStyle")).as<Style>());
+			if (const auto resources = Application::Current().Resources()) {
+				if (auto accentStyle = resources.TryLookup(box_value(L"AccentButtonStyle")).try_as<Style>()) {
+					remedy.Style(accentStyle);
+				}
 			}
 			remedy.Click([action, issueContext, weakDialog = make_weak(dialog), weakRoot = root->get_weak(), loader,
 				setActionStatus](const IInspectable& sender, const RoutedEventArgs&) {

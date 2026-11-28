@@ -20,6 +20,25 @@ using namespace Windows::UI::Xaml::Input;
 using Windows::UI::Xaml::Automation::AutomationProperties;
 namespace winrt::Magpie::implementation {
 namespace {
+template <typename T>
+T TryLookupAppResource(const FrameworkElement& element, std::wstring_view key) {
+	const auto boxed = box_value(hstring(key));
+	if (const auto local = element.Resources().TryLookup(boxed)) {
+		if (auto typed = local.try_as<T>()) return typed;
+	}
+	if (const auto app = Application::Current()) {
+		if (const auto global = app.Resources().TryLookup(boxed)) {
+			if (auto typed = global.try_as<T>()) return typed;
+		}
+	}
+	return nullptr;
+}
+Brush GetPickerSelectedBrush(const FrameworkElement& element) {
+	if (auto brush = TryLookupAppResource<Brush>(element, L"SubtleFillColorSecondaryBrush")) {
+		return brush;
+	}
+	return Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{ 24, 128, 128, 128 });
+}
 std::wstring PickerString(std::wstring_view key) {
 	try {
 		return std::wstring(ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID)
@@ -182,7 +201,9 @@ void ScalingModesPage::_BuildEffectPicker() {
 	detailFooter.Children().Append(_pickerAddStatus);
 
 	_pickerAddButton = Button();
-	_pickerAddButton.Style(Resources().Lookup(box_value(L"AccentButtonStyle")).as<Windows::UI::Xaml::Style>());
+	if (auto accentStyle = TryLookupAppResource<Windows::UI::Xaml::Style>(*this, L"AccentButtonStyle")) {
+		_pickerAddButton.Style(accentStyle);
+	}
 	_pickerAddButton.Content(box_value(PickerString(L"EffectPicker_AddButton")));
 	_pickerAddButton.MinWidth(84);
 	_pickerAddButton.IsEnabled(false);
@@ -568,7 +589,7 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 		return total;
 	};
 
-	const auto selectedBrush = Resources().Lookup(box_value(L"SubtleFillColorSecondaryBrush")).as<Brush>();
+	const Brush selectedBrush = GetPickerSelectedBrush(*this);
 	const auto transparentBrush = Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Colors::Transparent());
 
 	for (const auto& entry : tree.rows) {
@@ -748,7 +769,7 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 void ScalingModesPage::_SelectEffectPickerRow(std::wstring_view key) {
 	_pickerSelectedKey = key;
 	_pickerSelectedEffectId.clear();
-	const auto selectedBrush = Resources().Lookup(box_value(L"SubtleFillColorSecondaryBrush")).as<Brush>();
+	const Brush selectedBrush = GetPickerSelectedBrush(*this);
 	const auto transparentBrush = Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Colors::Transparent());
 	for (const auto& row : _pickerRows) {
 		const bool match = row.entry.key == key;

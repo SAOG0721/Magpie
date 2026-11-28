@@ -11,12 +11,12 @@
 		<local:PageFrame.HeaderAction>
 			<Button x:Name="RecentIssueHistoryButton"
 			        x:Uid="Home_RecentIssue_Reopen"
-			        x:Load="{x:Bind ViewModel.ShowIssueHistory, Mode=OneWay}"
 			        Width="Auto"
 			        MinWidth="0"
 			        Padding="10,0"
 			        BorderThickness="1"
-			        Click="{x:Bind ViewModel.ShowRecentIssueDetails}" />
+			        Click="{x:Bind ViewModel.ShowRecentIssueDetails}"
+			        Visibility="{x:Bind ViewModel.ShowIssueHistory, Mode=OneWay}" />
 		</local:PageFrame.HeaderAction>
 		<local:SimpleStackPanel Padding="0,4,0,0"
 		                        HorizontalAlignment="Stretch"

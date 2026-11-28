@@ -1139,6 +1139,18 @@ Saved to: {}</value>
   <data name="Home_Activation_Timer_Start" xml:space="preserve">
     <value>Start</value>
   </data>
+  <data name="Home_Activation_Timer_StartFullscreen" xml:space="preserve">
+    <value>Fullscreen</value>
+  </data>
+  <data name="Home_Activation_Timer_StartWindowed" xml:space="preserve">
+    <value>Windowed</value>
+  </data>
+  <data name="Home_Activation_Timer_FullscreenTooltip" xml:space="preserve">
+    <value>Start fullscreen scaling when the countdown finishes</value>
+  </data>
+  <data name="Home_Activation_Timer_WindowedTooltip" xml:space="preserve">
+    <value>Start windowed scaling when the countdown finishes</value>
+  </data>
   <data name="NotifyIcon_Timer_Fullscreen" xml:space="preserve">
     <value>Enable effect group after {}s (Fullscreen)</value>
   </data>

@@ -63,7 +63,7 @@ void PageFrame::MainContent(IInspectable value) {
 	}
 
 	_mainContent = std::move(value);
-	RaisePropertyChanged(L"HeaderAction");
+	RaisePropertyChanged(L"MainContent");
 }
 
 void PageFrame::Loaded(IInspectable const&, RoutedEventArgs const&) {
