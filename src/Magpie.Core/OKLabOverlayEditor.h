@@ -19,7 +19,7 @@ struct OKLabEditorState {
 // and pointer/keyboard numeric controls share the same hue/chroma values.
 inline bool DrawOKLabWheel(float& hue,float& chroma,bool& activated) {
     const auto origin=ImGui::GetCursorScreenPos();
-    const float diameter=std::min(180.f*ImGui::GetFontSize()/13.f,ImGui::GetContentRegionAvail().x),radius=diameter*.5f;
+    const float diameter=std::min(180.f*ImGui::GetFontSize()/18.f,ImGui::GetContentRegionAvail().x),radius=diameter*.5f;
     ImGui::InvisibleButton("##oklabWheel",{diameter,diameter});
     auto* draw=ImGui::GetWindowDrawList();
     struct Vertex {ImVec2 pos;ImU32 color;};
@@ -98,6 +98,7 @@ bool DrawOKLabEditor(OKLabEditorState& state,Get&& get,Set&& set,Label&& label,B
         const auto origin=ImGui::GetCursorScreenPos();const ImVec2 size(std::min(300.f*ImGui::GetFontSize()/18.f,ImGui::GetContentRegionAvail().x),160.f*ImGui::GetFontSize()/18.f);
         ImGui::InvisibleButton("##oklabCurve",size);
         auto* draw=ImGui::GetWindowDrawList();draw->AddRectFilled(origin,{origin.x+size.x,origin.y+size.y},IM_COL32(35,38,44,255),4);
+        for(int g=1;g<4;++g){const float t=g*.25f;draw->AddLine({origin.x+size.x*t,origin.y},{origin.x+size.x*t,origin.y+size.y},IM_COL32(255,255,255,g==2?34:20));draw->AddLine({origin.x,origin.y+size.y*t},{origin.x+size.x,origin.y+size.y*t},IM_COL32(255,255,255,g==2?34:20));}
         const std::string prefix="curve"+std::to_string(state.curve);
         std::array<float,8> xs{},ys{};std::array<ImVec2,8> points{};
         for(int k=0;k<8;++k){

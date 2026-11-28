@@ -108,7 +108,7 @@ public:
 		if (_target) {
 			if (*_target != Dock(_windowed)) changed = _target;
 			state.docks.ForMode(_windowed) = *_target;
-			state.horizontal[_windowed ? 1 : 0] = _dragX / geometry.dpiScale;
+			state.horizontal[_windowed ? 1 : 0] = _centerSnapped ? -1.0f : (_dragX / geometry.dpiScale);
 		}
 		Cancel();
 		return changed;

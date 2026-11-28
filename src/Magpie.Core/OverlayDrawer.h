@@ -223,6 +223,10 @@ private:
 	uint32_t _lastFPS = std::numeric_limits<uint32_t>::max();
 	std::string _lastFrameRateText;
 	float _lastToolbarAlpha = -1.0f;
+	float _parameterPanelOpacity = 0.92f;
+	std::string _activeParameterTabId;
+	bool _restoreParameterTab = false;
+	int _profilerSelectedIdx = -1;
 	std::chrono::steady_clock::time_point _comparisonStatusStarted{};
 	float _lastComparisonStatusAlpha = 0.0f;
 	bool _comparisonStatusOriginal = false;

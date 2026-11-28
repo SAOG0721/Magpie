@@ -11,9 +11,9 @@ public:
 	static constexpr uint64_t THRESHOLD_US = 170000;
 
 	bool Press(uint64_t control, uint64_t timeUs,
-		float x, float y, float tolerance) noexcept {
+		float x, float y, float tolerance, uint64_t thresholdUs = THRESHOLD_US) noexcept {
 		const bool reset = control != 0 && control == _control && _released &&
-			timeUs > _timeUs && timeUs - _timeUs <= THRESHOLD_US &&
+			timeUs > _timeUs && timeUs - _timeUs <= thresholdUs &&
 			std::abs(x - _x) <= tolerance && std::abs(y - _y) <= tolerance;
 		Clear();
 		if (!reset) {

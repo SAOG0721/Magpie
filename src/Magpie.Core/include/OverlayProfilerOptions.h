@@ -9,6 +9,9 @@ struct OverlayProfilerOptions {
 	bool developerExpanded = true;
 	bool debugExpanded = true;
 	bool showPasses = false;
+	bool compactHud = false;
+	bool clickThrough = false;
+	float opacity = 0.90f;
 };
 
 template<class Writer>
@@ -20,6 +23,8 @@ void WriteOverlayProfilerOptions(Writer& writer, const OverlayProfilerOptions& o
 	writer.Key("developerExpanded"); writer.Bool(options.developerExpanded);
 	writer.Key("debugExpanded"); writer.Bool(options.debugExpanded);
 	writer.Key("showPasses"); writer.Bool(options.showPasses);
+	writer.Key("compactHud"); writer.Bool(options.compactHud);
+	writer.Key("opacity"); writer.Double(std::clamp(double(options.opacity), 0.35, 1.0));
 	writer.EndObject();
 }
 
@@ -35,6 +40,12 @@ void ReadOverlayProfilerOptions(const Object& object, OverlayProfilerOptions& op
 	read("developerExpanded", options.developerExpanded);
 	read("debugExpanded", options.debugExpanded);
 	read("showPasses", options.showPasses);
+	read("compactHud", options.compactHud);
+	const auto op = object.FindMember("opacity");
+	if (op != object.MemberEnd() && op->value.IsNumber()) {
+		const float val = float(op->value.GetDouble());
+		if (std::isfinite(val)) options.opacity = std::clamp(val, 0.35f, 1.0f);
+	}
 }
 
 }

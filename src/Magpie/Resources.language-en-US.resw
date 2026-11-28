@@ -2998,4 +2998,19 @@
   <data name="OKLab_ActiveSlot_None" xml:space="preserve"><value>Compare slot: A not stored</value></data>
   <data name="OKLab_ActiveSlot_A" xml:space="preserve"><value>Compare slot: A stored (swap A / B ready)</value></data>
   <data name="OKLabUI_CurveRawCoords/Content" xml:space="preserve"><value>Show exact node coordinates</value></data>
+
+  <data name="Overlay_Toolbar_Pin_Desc" xml:space="preserve"><value>Keep the toolbar pinned instead of auto-hiding.</value></data>
+  <data name="Overlay_Toolbar_Profiler_Desc" xml:space="preserve"><value>Inspect real-time FPS, frame generation metrics, and per-effect GPU timings.</value></data>
+  <data name="Overlay_Toolbar_Parameters_Desc" xml:space="preserve"><value>Open the overlay parameter panel to fine-tune active effects.</value></data>
+  <data name="Overlay_Toolbar_PassThrough_Desc" xml:space="preserve"><value>Temporarily switch to the unscaled original image for visual comparison.</value></data>
+  <data name="Overlay_Toolbar_Screenshot_Desc" xml:space="preserve"><value>Left-click to capture the current view; right-click for per-effect outputs.</value></data>
+  <data name="Overlay_Parameters_EditBanner" xml:space="preserve"><value>Edit mode · Press Esc or click outside to return</value></data>
+  <data name="Overlay_Parameters_PreviewBanner" xml:space="preserve"><value>Preview mode · Click anywhere in panel to edit (Esc passes to game)</value></data>
+  <data name="Overlay_Panel_Opacity" xml:space="preserve"><value>Opacity</value></data>
+  <data name="Overlay_DLSSNR_PendingPerfBanner" xml:space="preserve"><value>Performance or optical flow parameters changed. Click Apply &amp; Restart below.</value></data>
+  <data name="Overlay_EffectParameters_ResetItem" xml:space="preserve"><value>Reset</value></data>
+  <data name="Overlay_Profiler_CompactHud" xml:space="preserve"><value>Compact HUD</value></data>
+  <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>Click-through</value></data>
+  <data name="Overlay_Profiler_LockHelp" xml:space="preserve"><value>Lets mouse clicks pass through to the game. Toggle Profiler on the toolbar to unlock.</value></data>
+  <data name="Overlay_Profiler_FGCaveatSummary" xml:space="preserve"><value>Some GPU timings or frame-gen stages are unmeasured (hover for details)</value></data>
 </root>

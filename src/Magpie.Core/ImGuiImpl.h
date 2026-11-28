@@ -143,6 +143,7 @@ private:
 	float _fittsLawAdjustment = 0.0f;
 	ImVec2 _lastQueuedMousePos{ -FLT_MAX, -FLT_MAX };
 	ImVec2 _frameMousePosition{ -FLT_MAX, -FLT_MAX };
+	std::chrono::steady_clock::time_point _lastFrameTime{};
 	uint64_t _frameConsumedSerial = 0;
 	bool _frameContainsCancel = false;
 	std::chrono::steady_clock::time_point _lastSlowInputLog{};

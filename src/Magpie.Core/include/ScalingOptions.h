@@ -326,6 +326,12 @@ struct OverlaySessionState {
 	bool effectParametersVisible = false;
 	ParameterPanelState parameterPanelState = ParameterPanelState::Closed;
 	ToolbarPositionState toolbarPosition;
+	std::string activeParameterTab;
+	int oklabSection = 0;
+	int oklabColor = 0;
+	int oklabSlot = 0;
+	int oklabCurve = 0;
+	int oklabWheel = 0;
 };
 
 struct OverlayOptions {

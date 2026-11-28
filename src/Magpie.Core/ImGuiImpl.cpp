@@ -173,6 +173,14 @@ void ImGuiImpl::NewFrame(
 	float dpiScale
 ) noexcept {
 	ImGuiIO& io = ImGui::GetIO();
+	const auto now = std::chrono::steady_clock::now();
+	if (_lastFrameTime != std::chrono::steady_clock::time_point{}) {
+		const float elapsed = std::chrono::duration<float>(now - _lastFrameTime).count();
+		io.DeltaTime = std::clamp(elapsed, 1.0f / 1000.0f, 0.25f);
+	} else {
+		io.DeltaTime = 1.0f / 60.0f;
+	}
+	_lastFrameTime = now;
 	_fittsLawAdjustment = fittsLawAdjustment;
 	_resetDragTolerance = 4.0f * dpiScale;
 	if (_parameterFocusSwitchingEnabled && !_parameterEditing) {
@@ -620,6 +628,7 @@ void ImGuiImpl::ClearStates() noexcept {
 	_pendingInput.Reset();
 	_lastQueuedMousePos = ImVec2(-FLT_MAX, -FLT_MAX);
 	_frameMousePosition = _lastQueuedMousePos;
+	_lastFrameTime = {};
 	_frameConsumedSerial = 0;
 	_frameContainsCancel = false;
 	_stagedPresentedWindowRects.clear();

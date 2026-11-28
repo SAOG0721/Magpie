@@ -2937,4 +2937,19 @@
   <data name="OKLab_ActiveSlot_None" xml:space="preserve"><value>對比基準：尚未儲存 A</value></data>
   <data name="OKLab_ActiveSlot_A" xml:space="preserve"><value>對比基準：已儲存 A（可隨時交換 A / B）</value></data>
   <data name="OKLabUI_CurveRawCoords/Content" xml:space="preserve"><value>顯示精確節點座標</value></data>
+
+  <data name="Overlay_Toolbar_Pin_Desc" xml:space="preserve"><value>開啟後工具列將始終停駐顯示，不會自動隱藏。</value></data>
+  <data name="Overlay_Toolbar_Profiler_Desc" xml:space="preserve"><value>即時檢視幀率、補幀資訊與各效果器 GPU 耗時。</value></data>
+  <data name="Overlay_Toolbar_Parameters_Desc" xml:space="preserve"><value>在縮放畫面中開啟參數面板以即時微調效果。</value></data>
+  <data name="Overlay_Toolbar_PassThrough_Desc" xml:space="preserve"><value>暫時切回未縮放的原始畫面，便於對比畫質與色彩變化。</value></data>
+  <data name="Overlay_Toolbar_Screenshot_Desc" xml:space="preserve"><value>左鍵擷取目前畫面，右鍵可選擇特定效果或通道輸出。</value></data>
+  <data name="Overlay_Parameters_EditBanner" xml:space="preserve"><value>編輯模式 · 按 Esc 或點擊外部返回遊戲</value></data>
+  <data name="Overlay_Parameters_PreviewBanner" xml:space="preserve"><value>預覽模式 · 點擊面板任意處開始調整（Esc 透傳給遊戲）</value></data>
+  <data name="Overlay_Panel_Opacity" xml:space="preserve"><value>不透明度</value></data>
+  <data name="Overlay_DLSSNR_PendingPerfBanner" xml:space="preserve"><value>已修改效能或光流參數，點擊底部「套用並重啟縮放」後生效。</value></data>
+  <data name="Overlay_EffectParameters_ResetItem" xml:space="preserve"><value>重設</value></data>
+  <data name="Overlay_Profiler_CompactHud" xml:space="preserve"><value>精簡 HUD</value></data>
+  <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>鎖定穿透</value></data>
+  <data name="Overlay_Profiler_LockHelp" xml:space="preserve"><value>開啟後滑鼠可直接穿透浮窗操作遊戲；再次點擊工具列的效能監控圖示即可解鎖。</value></data>
+  <data name="Overlay_Profiler_FGCaveatSummary" xml:space="preserve"><value>部分耗時或補幀階段無法直接量測（懸停檢視詳情）</value></data>
 </root>

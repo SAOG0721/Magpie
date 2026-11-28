@@ -199,31 +199,10 @@ void OverlayDrawer::_UpdateParameterPreviewHost() noexcept {
 	_PositionParameterInputHost(target);
 }
 
-bool OverlayDrawer::HandleParameterPreviewEscape(WPARAM message, const KBDLLHOOKSTRUCT& key) noexcept {
-	if (!_parameterFocusSwitchingEnabled) return false;
-	if (key.vkCode != VK_ESCAPE) return false;
-	const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-	const bool up = message == WM_KEYUP || message == WM_SYSKEYUP;
-	if (!down && !up) return false;
-	if (_previewEscapeOwned) {
-		if (up) {
-			_previewEscapeOwned = false;
-			_previewClosePending = std::exchange(_previewEscapeCanClose, false) &&
-				_parameterPanelState == ParameterPanelState::Preview && _HasParameterForeground();
-			if (_previewClosePending) {
-				_overlayDirty = true;
-				PostMessage(ScalingWindow::Get().Handle(), WM_NULL, 0, 0);
-			}
-		}
-		return true; // Own repeats and release only after owning the initial press.
-	}
-	if (!down || _parameterPanelState != ParameterPanelState::Preview ||
-		!_isEffectParametersVisible || !_HasParameterForeground() || (key.flags & LLKHF_ALTDOWN)) return false;
-	for (int vk : { VK_ESCAPE, VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN }) {
-		if (GetAsyncKeyState(vk) & 0x8000) return false;
-	}
-	_previewEscapeOwned = _previewEscapeCanClose = true;
-	return true;
+bool OverlayDrawer::HandleParameterPreviewEscape(WPARAM, const KBDLLHOOKSTRUCT&) noexcept {
+	// In Preview mode Esc must pass through cleanly to the underlying game;
+	// Esc exits Edit -> Preview inside _HandleParameterInputMessage when focused.
+	return false;
 }
 
 void OverlayDrawer::_ToggleParameterPanel() noexcept {

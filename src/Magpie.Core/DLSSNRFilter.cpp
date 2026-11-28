@@ -2570,6 +2570,7 @@ EffectParameterApplyMode DLSSNRFilter::GetParameterApplyMode(
 	std::string_view parameterName
 ) const noexcept {
 	if (!_impl || _impl->disabled) return EffectParameterApplyMode::Unavailable;
+	parameterName = DLSSNRBaseParameter(parameterName);
 	if (IsDLSSNRDisplayParameter(parameterName))
 		return EffectParameterApplyMode::Live;
 	if (_settings.experimentalHdr.enabled &&
