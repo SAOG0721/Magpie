@@ -62,6 +62,8 @@ static void SetDefaultWindowOptions(
 
 bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions& overlayOptions) noexcept {
 	_overlayOptions = &overlayOptions;
+	_parameterPanelOpacity = std::clamp(overlayOptions.parameterPanelOpacity, 0.40f, 1.0f);
+	_lastProfilerCompactHud = overlayOptions.profiler.compactHud;
 	_parameterFocusSwitchingEnabled = ScalingWindow::Get().Options().isParameterFocusSwitchingEnabled;
 	_toolbarPlacement.state.docks = ScalingWindow::Get().Options().toolbarDocks;
 	_imguiImpl.ParameterFocusSwitchingEnabled(_parameterFocusSwitchingEnabled);
@@ -115,6 +117,10 @@ bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions&
 	colors[ImGuiCol_Tab] = ImVec4(0.153f, 0.161f, 0.180f, 0.90f);
 	colors[ImGuiCol_TabHovered] = ImVec4(0.000f, 0.471f, 0.831f, 0.70f);
 	colors[ImGuiCol_TabSelected] = ImVec4(0.000f, 0.471f, 0.831f, 0.92f);
+	colors[ImGuiCol_PlotLines] = ImVec4(0.298f, 0.761f, 1.000f, 1.00f);
+	colors[ImGuiCol_PlotLinesHovered] = ImVec4(0.450f, 0.840f, 1.000f, 1.00f);
+	colors[ImGuiCol_PlotHistogram] = ImVec4(0.960f, 0.700f, 0.220f, 1.00f);
+	colors[ImGuiCol_PlotHistogramHovered] = ImVec4(1.000f, 0.800f, 0.360f, 1.00f);
 	colors[ImGuiCol_Separator] = ImVec4(1.0f, 1.0f, 1.0f, 0.10f);
 	colors[ImGuiCol_TextDisabled] = ImVec4(0.65f, 0.67f, 0.71f, 1.00f);
 
@@ -197,6 +203,14 @@ void OverlayDrawer::Draw(
 	// 防止 ID 冲突
 	int itemId = 0;
 
+	if (_isHdrOverlay) {
+		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, 0.04f));
+		ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(1.0f, 1.0f, 1.0f, 0.04f));
+	}
+	auto popHdrBorders = wil::scope_exit([this] {
+		if (_isHdrOverlay) ImGui::PopStyleColor(2);
+	});
+
 	if (_isToolbarVisible && _DrawToolbar(fps, itemId)) {
 		needRedraw = true;
 	}
@@ -262,6 +276,7 @@ void OverlayDrawer::Draw(
 #endif
 
 	// ImGui validates the style stack at EndFrame (inside Draw/Render).
+	popHdrBorders.reset();
 	if (_isHdrOverlay) ImGui::PopStyleColor(2);
 	_imguiImpl.Draw(drawOffset, hdrWhiteScale);
 	_overlayDirty = needRedraw || needsLayoutFollowUp ||
@@ -354,11 +369,19 @@ OverlaySessionState OverlayDrawer::CaptureSessionState() const noexcept {
 		result.oklabSlot = ok.slot;
 		result.oklabCurve = ok.curve;
 		result.oklabWheel = ok.wheel;
+		result.hasOklabState = true;
+	}
+	if (!_dlssnrTabs.empty()) {
+		const auto& [tab, pass] = _dlssnrTabs.begin()->second;
+		result.dlssnrTab = tab;
+		result.dlssnrPass = pass;
+		result.hasDlssnrState = true;
 	}
 	return result;
 }
 
 void OverlayDrawer::RestoreSessionState(const OverlaySessionState& state) noexcept {
+	_pendingRestoredSession = state;
 	_toolbarPlacement.Cancel();
 	_toolbarPlacement.state = state.toolbarPosition;
 	_activeParameterTabId = state.activeParameterTab;
@@ -369,6 +392,12 @@ void OverlayDrawer::RestoreSessionState(const OverlaySessionState& state) noexce
 		ok.slot = state.oklabSlot;
 		ok.curve = state.oklabCurve;
 		ok.wheel = state.oklabWheel;
+	}
+	if (state.hasDlssnrState) {
+		for (auto& [idx, dlss] : _dlssnrTabs) {
+			dlss.first = state.dlssnrTab;
+			dlss.second = state.dlssnrPass;
+		}
 	}
 	_isToolbarVisible = state.toolbarVisible;
 	_isToolbarPinned = state.toolbarPinned;
@@ -389,6 +418,11 @@ void OverlayDrawer::RestoreSessionState(const OverlaySessionState& state) noexce
 void OverlayDrawer::InvokeAction(OverlayAction action) noexcept {
     switch (action) {
     case OverlayAction::Profiler:
+        if (_isProfilerVisible && _overlayOptions && _overlayOptions->profiler.clickThrough) {
+            _overlayOptions->profiler.clickThrough = false;
+            _profilerSettingsDirty = true;
+            break;
+        }
         _isProfilerVisible = !_isProfilerVisible;
         if (!_isProfilerVisible && _overlayOptions) _overlayOptions->profiler.clickThrough = false;
         if (_isProfilerVisible) ScalingWindow::Get().Renderer().StartProfile();
@@ -462,15 +496,36 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 	// Independent overlays also need timing refreshes when the FPS text is
 	// unchanged. Bound them to 2 Hz, including when no new sample is available.
 	if (_isProfilerVisible && steady_clock::now() - _lastProfilerDrawTime >= 500ms) return true;
-	if (_isEffectParametersVisible && (!_effectParametersInitialized ||
-		_lastEffectParametersSaveResult != _effectParametersSaveState->result.load(std::memory_order_acquire) ||
-		ScalingWindow::Get().Options().parameterSession->HasChanges(_parameterSessionSnapshot.revision))) return true;
+	if (_isEffectParametersVisible) {
+		const auto& opts = ScalingWindow::Get().Options();
+		if (!_effectParametersInitialized ||
+			_lastEffectParametersSaveResult != _effectParametersSaveState->result.load(std::memory_order_acquire) ||
+			opts.parameterSession->HasChanges(_parameterSessionSnapshot.revision) ||
+			(opts.dlssNrSession && opts.dlssNrSession->Read().revision != _lastDlssNrRevision)) {
+			return true;
+		}
+		for (const auto& [idx, ok] : _oklabEditors) {
+			if (ok.pickResult && ok.pickResult->completion.load(std::memory_order_acquire) != 0) {
+				return true;
+			}
+		}
+	}
 	if (_CalcToolbarAlpha() != _lastToolbarAlpha) {
 		return true;
 	}
 	return _lastFrameRateText != _FormatFrameRate(fps) &&
 		(_lastToolbarAlpha > FLOAT_EPSILON<float> ||
 			_isProfilerVisible || _isEffectParametersVisible);
+}
+
+bool OverlayDrawer::IsOKLabColorPicking() const noexcept {
+	if (!_isEffectParametersVisible || (_parameterFocusSwitchingEnabled && !IsEditingParameters())) {
+		return false;
+	}
+	for (const auto& [idx, ok] : _oklabEditors) {
+		if (ok.picking) return true;
+	}
+	return false;
 }
 
 std::string OverlayDrawer::_FormatFrameRate(uint32_t fps) const noexcept {
@@ -677,9 +732,23 @@ SmallVector<ImWchar> OverlayDrawer::_BuildFontUI(
 		}
 	}
 
-	// OKLab white-point offsets use a Greek delta in every locale.
-	ranges.push_back(0x0394);
-	ranges.push_back(0x0394);
+	// OKLab white-point offsets, typography punctuation, status badges, and wheel readouts.
+	static constexpr ImWchar extraGlyphs[] = {
+		0x00B0, // °
+		0x00B7, // ·
+		0x0394, // Δ
+		0x2013, // –
+		0x2019, // ’
+		0x201C, // “
+		0x201D, // ”
+		0x2026, // …
+		0x2192, // →
+		0x25CF, // ●
+	};
+	for (ImWchar cp : extraGlyphs) {
+		ranges.push_back(cp);
+		ranges.push_back(cp);
+	}
 	ranges.push_back(COLOR_INDICATOR_W);
 	ranges.push_back(COLOR_INDICATOR_W);
 	ranges.push_back(0);
@@ -774,23 +843,28 @@ bool OverlayDrawer::_DrawTimingItem(
 	const char* text,
 	const ImColor* color,
 	float time,
-	bool isExpanded
+	bool isExpanded,
+	float scale
 ) const noexcept {
 	ImGui::TableNextRow();
 	ImGui::TableNextColumn();
 
 	const std::string timeStr = _profilerTimingKnown ? fmt::format("{:.3f} ms", time) : "-- ms";
+	ImGui::PushFont(_fontMonoNumbers);
 	const float timeWidth = _fontMonoNumbers->CalcTextSizeA(
 		ImGui::GetFontSize(), FLT_MAX, 0.0f, timeStr.c_str()).x;
+	ImGui::PopFont();
 
 	// 计算布局
-	static constexpr float spacingBeforeText = 3;
-	static constexpr float spacingAfterText = 8;
-	const float descWrapPos = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - timeWidth - spacingAfterText;
-	const float descHeight = ImGui::CalcTextSize(
-		text, nullptr, false, descWrapPos - ImGui::GetCursorPosX() - (color ? ImGui::CalcTextSize(COLOR_INDICATOR).x + spacingBeforeText : 0)).y;
+	const float spacingBeforeText = 4.0f * scale;
+	const float spacingAfterText = 8.0f * scale;
+	const float availX = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+	const float descWrapPos = ImGui::GetCursorPosX() + std::max(1.0f, availX - timeWidth - spacingAfterText);
+	const float colorWidth = color ? ImGui::CalcTextSize(COLOR_INDICATOR).x + spacingBeforeText : 0.0f;
+	const float wrapWidth = std::max(1.0f, availX - timeWidth - spacingAfterText - colorWidth);
+	const float descHeight = ImGui::CalcTextSize(text, nullptr, false, wrapWidth).y;
 
-	const float fontHeight = ImGui::GetFont()->FontSize;
+	const float fontHeight = ImGui::GetFontSize();
 
 	ImGui::PushID(itemId++);
 
@@ -804,12 +878,10 @@ bool OverlayDrawer::_DrawTimingItem(
 
 		ImGui::PushStyleColor(ImGuiCol_Text, (ImU32)*color);
 
-		if (descHeight >= fontHeight * 2) {
-			// 不知为何 SetCursorPos 不起作用
-			// 所以这里使用占位竖直居中颜色框
+		if (descHeight >= fontHeight * 1.5f) {
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2());
 			ImGui::BeginGroup();
-			ImGui::Dummy(ImVec2(0, (descHeight - fontHeight) / 2));
+			ImGui::Dummy(ImVec2(0, (descHeight - fontHeight) / 2.0f));
 			ImGui::TextUnformatted(COLOR_INDICATOR);
 			ImGui::EndGroup();
 			ImGui::PopStyleVar();
@@ -827,12 +899,12 @@ bool OverlayDrawer::_DrawTimingItem(
 	ImGui::SameLine(0, 0);
 
 	// 描述过长导致换行时竖直居中时间
-	if (color && descHeight >= fontHeight * 2) {
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (descHeight - fontHeight) / 2);
+	if (descHeight >= fontHeight * 1.5f) {
+		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (descHeight - fontHeight) / 2.0f);
 	}
 
 	if (isExpanded) {
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 0.5f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 	}
 
 	ImGui::PushFont(_fontMonoNumbers);
@@ -855,7 +927,8 @@ int OverlayDrawer::_DrawEffectTimings(
 	const _EffectDrawInfo& drawInfo,
 	bool showPasses,
 	std::span<const ImColor> colors,
-	bool singleEffect
+	bool singleEffect,
+	float scale
 ) const noexcept {
 	int result = -1;
 
@@ -874,35 +947,39 @@ int OverlayDrawer::_DrawEffectTimings(
 		effectName.c_str(),
 		(!singleEffect && !showPasses) ? &colors[0] : nullptr,
 		drawInfo.totalTime,
-		showPasses
+		showPasses,
+		scale
 	)) {
 		result = 0;
 	}
 
 	if (showPasses) {
+		const float indentW = 16.0f * scale;
 		for (size_t j = 0; j < drawInfo.passTimings.size(); ++j) {
-			ImGui::Indent(16);
+			ImGui::Indent(indentW);
 
 			if (_DrawTimingItem(
 				itemId,
 				drawInfo.desc->passes[j].desc.c_str(),
 				&colors[j],
-				drawInfo.passTimings[j]
+				drawInfo.passTimings[j],
+				false,
+				scale
 			)) {
 				result = (int)j;
 			}
 
-			ImGui::Unindent(16);
+			ImGui::Unindent(indentW);
 		}
 	}
 
 	return result;
 }
 
-void OverlayDrawer::_DrawTimelineItem(
+bool OverlayDrawer::_DrawTimelineItem(
 	int& itemId,
 	ImU32 color,
-	float dpiScale,
+	float scale,
 	std::string_view name,
 	float time,
 	float effectsTotalTime,
@@ -917,31 +994,38 @@ void OverlayDrawer::_DrawTimelineItem(
 	ImGui::Selectable("", selected);
 	ImGui::PopStyleColor(3);
 
-	if (ImGui::IsItemHovered() || ImGui::IsItemClicked()) {
+	const bool hovered = ImGui::IsItemHovered();
+	const bool clicked = ImGui::IsItemClicked();
+	if (hovered || selected) {
+		ImGui::GetWindowDrawList()->AddRect(
+			ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+			IM_COL32(255, 255, 255, selected ? 235 : 175), 0.0f, 0, std::max(1.0f, 1.5f * scale));
+	}
+	if (hovered || clicked) {
 		std::string content = fmt::format("{}\n{:.3f} ms\n{}%", name, time, std::lroundf(time / effectsTotalTime * 100));
-		_imguiImpl.Tooltip(content.c_str(), _dpiScale, nullptr, 500 * dpiScale);
+		_imguiImpl.Tooltip(content.c_str(), scale, nullptr, 500 * scale);
 	}
 
 	// 空间足够时显示文字
 	std::string text;
-	if (selected) {
+	if (selected || hovered) {
 		text = fmt::format("{}%", std::lroundf(time / effectsTotalTime * 100));
 	} else {
 		text.assign(name);
 	}
 
-	float textWidth = ImGui::CalcTextSize(text.c_str()).x;
-	float itemWidth = ImGui::GetItemRectSize().x;
-	float itemSpacing = ImGui::GetStyle().ItemSpacing.x;
-	if (itemWidth - (selected ? 0 : itemSpacing) > textWidth + 4 * _dpiScale) {
+	const float textWidth = ImGui::CalcTextSize(text.c_str()).x;
+	const float itemWidth = ImGui::GetItemRectSize().x;
+	if (itemWidth > textWidth + 6.0f * scale) {
 		ImGui::SameLine(0, 0);
-		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (itemWidth - textWidth - itemSpacing) / 2);
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (itemWidth - textWidth) / 2.0f);
 		// 竖直方向居中
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 0.5f * _dpiScale);
+		ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 0.5f * scale);
 		ImGui::TextUnformatted(text.c_str());
 	}
 
 	ImGui::PopID();
+	return hovered;
 }
 
 static std::string IconLabel(ImWchar iconChar) noexcept {
@@ -1105,8 +1189,44 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		drawDividerAfterLastItem();
 		ImGui::SameLine();
 		const std::string profilerStr = tooltip(L"Overlay_Toolbar_Profiler", shortcuts.profiler);
-		const std::string profilerDesc = _GetResourceString(L"Overlay_Toolbar_Profiler_Desc");
-		drawToggleButton(_isProfilerVisible, OverlayHelper::SegoeIcons::Diagnostic, profilerStr.c_str(), profilerDesc.empty() ? nullptr : profilerDesc.c_str());
+		std::string profilerDesc = _GetResourceString(L"Overlay_Toolbar_Profiler_Desc");
+		const bool profLocked = _isProfilerVisible && _overlayOptions && _overlayOptions->profiler.clickThrough;
+		if (profLocked) {
+			if (!profilerDesc.empty()) profilerDesc += "\n";
+			profilerDesc += _GetResourceString(L"Overlay_Profiler_LockedHint");
+		}
+		bool profilerActive = _isProfilerVisible;
+		drawToggleButton(profilerActive,
+			profLocked ? OverlayHelper::SegoeIcons::Lock : OverlayHelper::SegoeIcons::Diagnostic,
+			profilerStr.c_str(), profilerDesc.empty() ? nullptr : profilerDesc.c_str(), profLocked);
+		if (profilerActive != _isProfilerVisible) {
+			InvokeAction(OverlayAction::Profiler);
+			needRedraw = true;
+		}
+		if (bottom) {
+			ImGui::SetNextWindowPos({ ImGui::GetItemRectMin().x, rect.y }, ImGuiCond_Appearing, { 0.0f, 1.0f });
+		}
+		if (_overlayOptions && ImGui::BeginPopupContextItem("##profilerQuickMenu")) {
+			_isCursorOnCaptionArea = false;
+			_isToolbarItemActive = true;
+			ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 6.0f * toolbarScale);
+			bool compactHud = _overlayOptions->profiler.compactHud;
+			if (ImGui::Checkbox(_GetResourceString(L"Overlay_Profiler_CompactHud").c_str(), &compactHud)) {
+				_overlayOptions->profiler.compactHud = compactHud;
+				_profilerSettingsDirty = true;
+				if (!_isProfilerVisible && compactHud) InvokeAction(OverlayAction::Profiler);
+				needRedraw = true;
+			}
+			bool clickThrough = _overlayOptions->profiler.clickThrough;
+			if (ImGui::Checkbox(_GetResourceString(L"Overlay_Profiler_Lock").c_str(), &clickThrough)) {
+				_overlayOptions->profiler.clickThrough = clickThrough;
+				_profilerSettingsDirty = true;
+				if (!_isProfilerVisible && clickThrough) InvokeAction(OverlayAction::Profiler);
+				needRedraw = true;
+			}
+			ImGui::PopStyleVar();
+			ImGui::EndPopup();
+		}
 		ImGui::SameLine();
 		const std::string parametersStr = tooltip(L"Overlay_Toolbar_EffectParameters", shortcuts.parameters);
 		const std::string paramsDesc = _GetResourceString(L"Overlay_Toolbar_Parameters_Desc");
@@ -1501,6 +1621,7 @@ void OverlayDrawer::_SyncEffectParameterValues() noexcept {
 	sync(_draftFrameRefresh.cursorRate, _submittedFrameRefresh.cursorRate, refresh.cursorRate);
 	sync(_draftFrameRefresh.idleEnabled, _submittedFrameRefresh.idleEnabled, refresh.idleEnabled);
 	sync(_draftFrameRefresh.idleRate, _submittedFrameRefresh.idleRate, refresh.idleRate);
+	sync(_draftFrameRefresh.vrrEnabled, _submittedFrameRefresh.vrrEnabled, refresh.vrrEnabled);
 	sync(_draftFrameRefresh.legacyContentLimit, _submittedFrameRefresh.legacyContentLimit, refresh.legacyContentLimit);
 	sync(_draftFrameRefresh.legacySourceTarget, _submittedFrameRefresh.legacySourceTarget, refresh.legacySourceTarget);
 	sync(_draftFrameRefresh.legacyLimiterOnly, _submittedFrameRefresh.legacyLimiterOnly, refresh.legacyLimiterOnly);
@@ -1641,9 +1762,19 @@ static bool UpdateEffectParameterZoom(float& zoom, bool hovered) noexcept {
 	auto& io = ImGui::GetIO();
 	if (!hovered || !io.KeyCtrl || io.MouseWheel == 0 || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) return false;
 	const float previous = zoom;
-	zoom = std::clamp(std::round((zoom + io.MouseWheel * .1f) * 10.f) / 10.f, .5f, 2.f);
+	zoom = std::clamp(std::round((zoom + io.MouseWheel * .1f) * 20.f) / 20.f, .75f, 1.6f);
 	io.MouseWheel = io.MouseWheelH = 0;
 	return zoom != previous;
+}
+
+static float StepOverlayZoom(float zoom, float delta) noexcept {
+	return std::clamp(std::round((zoom + delta) * 20.0f) / 20.0f, 0.75f, 1.60f);
+}
+
+static std::string ConciseEffectTabName(std::string_view effectName, std::string_view displayName) {
+	if (effectName == OKLab::EffectId) return "OKLab";
+	if (effectName == "DLSSNR\\DLSSNR_AI_Filter") return "DLSS NR";
+	return std::string(displayName);
 }
 
 bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept {
@@ -1657,6 +1788,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	const std::vector<const EffectDesc*>& descriptions = renderer.ActiveEffectDescs();
 	const auto& runtimeInfos = renderer.EffectParameterRuntimeInfos();
 	const auto nrSnapshot = ScalingWindow::Get().Options().dlssNrSession->Read();
+	_lastDlssNrRevision = nrSnapshot.revision;
 	if (!_effectParametersInitialized) {
 		_InitEffectParameterValues();
 	}
@@ -1669,22 +1801,37 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		return uint32_t(_draftFrameRefresh != options.frameRefresh ||
 			_parameterSessionSnapshot.refreshPolicyChanged);
 	};
-	uint32_t restartChangeCount = frameSyncChangeCount();
-	for (size_t effectIdx = 0; effectIdx < configuredEffectCount; ++effectIdx) {
-		for (size_t parameterIdx = 0;
-			parameterIdx < _draftEffectParameterValues[effectIdx].size();
-			++parameterIdx) {
-			const bool changed = !ParameterValuesEqual(
-				_draftEffectParameterValues[effectIdx][parameterIdx],
-				_appliedEffectParameterValues[effectIdx][parameterIdx]);
-			if (changed && effectIdx < runtimeInfos.size() &&
-				parameterIdx < runtimeInfos[effectIdx].size() &&
-				runtimeInfos[effectIdx][parameterIdx].applyMode ==
-					EffectParameterApplyMode::RestartRequired) {
-				++restartChangeCount;
+	auto countRestartChanges = [&]() noexcept -> uint32_t {
+		uint32_t count = frameSyncChangeCount();
+		for (size_t effectIdx = 0; effectIdx < configuredEffectCount; ++effectIdx) {
+			for (size_t parameterIdx = 0;
+				parameterIdx < _draftEffectParameterValues[effectIdx].size();
+				++parameterIdx) {
+				const bool changed = !ParameterValuesEqual(
+					_draftEffectParameterValues[effectIdx][parameterIdx],
+					_appliedEffectParameterValues[effectIdx][parameterIdx]);
+				if (changed && effectIdx < runtimeInfos.size() &&
+					parameterIdx < runtimeInfos[effectIdx].size() &&
+					runtimeInfos[effectIdx][parameterIdx].applyMode ==
+						EffectParameterApplyMode::RestartRequired) {
+					++count;
+				}
 			}
 		}
-	}
+		return count;
+	};
+	auto effectHasPendingRestart = [&](size_t effectIdx) noexcept -> bool {
+		if (effectIdx >= configuredEffectCount) return false;
+		for (size_t p = 0; p < _draftEffectParameterValues[effectIdx].size(); ++p) {
+			if (effectIdx < runtimeInfos.size() && p < runtimeInfos[effectIdx].size() &&
+				runtimeInfos[effectIdx][p].applyMode == EffectParameterApplyMode::RestartRequired &&
+				!ParameterValuesEqual(_draftEffectParameterValues[effectIdx][p], _appliedEffectParameterValues[effectIdx][p])) {
+				return true;
+			}
+		}
+		return false;
+	};
+	uint32_t restartChangeCount = countRestartChanges();
 
 	const ImGuiViewport* parameterViewport = ImGui::GetMainViewport();
 	const ImVec2 displaySize = parameterViewport->WorkSize;
@@ -1700,6 +1847,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	};
 	ImGui::SetNextWindowSizeConstraints(minWindowSize, maxWindowSize);
 	OverlayWindowOption& windowOption = _overlayOptions->windows.at(EFFECT_PARAMETERS_WINDOW_ID);
+	windowOption.zoom = std::clamp(windowOption.zoom, 0.75f, 1.60f);
 	const bool restoreLayout = !_effectParametersWindowLayoutInitialized ||
 		_effectParametersViewport.x != displaySize.x || _effectParametersViewport.y != displaySize.y ||
 		_effectParametersViewportOrigin.x != viewportOrigin.x || _effectParametersViewportOrigin.y != viewportOrigin.y;
@@ -1793,42 +1941,82 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		return false;
 	}
 
-	// Mode banner + quick Opacity & Zoom controls
+	bool needRedraw = zoomChanged;
+	const ImGuiStyle& style = ImGui::GetStyle();
+
+	// Mode banner (auto-height wrapping + optional [Preview] switch)
 	if (_parameterFocusSwitchingEnabled) {
 		const ImVec4 bannerBg = editingActive
 			? ImVec4(0.00f, 0.47f, 0.83f, 0.28f)
 			: ImVec4(0.20f, 0.21f, 0.24f, 0.55f);
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, bannerBg);
-		ImGui::BeginChild("##modeBanner", ImVec2(0.0f, ImGui::GetFrameHeightWithSpacing()),
-			ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-		ImGui::AlignTextToFramePadding();
+		ImGui::BeginChild("##modeBanner", ImVec2(0.0f, 0.0f),
+			ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders,
+			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+			(editingActive ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs));
+		const std::string& previewBtnText = _GetResourceString(L"Overlay_Parameters_PreviewButton");
+		const float previewBtnW = editingActive
+			? (ImGui::CalcTextSize(previewBtnText.c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x)
+			: 0.0f;
+		const float textWrapW = std::max(40.0f * parameterScale, ImGui::GetContentRegionAvail().x - previewBtnW);
+		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + textWrapW);
 		ImGui::TextColored(editingActive ? ImVec4(0.30f, 0.76f, 1.0f, 1.0f) : ImVec4(0.76f, 0.78f, 0.82f, 1.0f),
 			"%s", _GetResourceString(editingActive ? L"Overlay_Parameters_EditBanner" : L"Overlay_Parameters_PreviewBanner").c_str());
+		ImGui::PopTextWrapPos();
+		if (editingActive) {
+			ImGui::SameLine(std::max(ImGui::GetCursorPosX(),
+				ImGui::GetWindowContentRegionMin().x + ImGui::GetContentRegionAvail().x - previewBtnW + style.ItemSpacing.x));
+			if (ImGui::SmallButton((previewBtnText + "##switchPreview").c_str())) {
+				_SetParameterPanelState(ParameterPanelState::Preview, true, "banner button");
+				needRedraw = true;
+			}
+		}
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
 	}
 
+	// Quick Opacity + Zoom bar
 	{
 		const std::string zoomText = fmt::format("{}%", int(std::lround(windowOption.zoom * 100.0f)));
-		const float controlsW = 155.0f * parameterScale;
+		const float pmBtnW = 24.0f * parameterScale;
+		ImGui::PushFont(_fontMonoNumbers);
+		const float zoomBtnW = ImGui::CalcTextSize(zoomText.c_str()).x + style.FramePadding.x * 2.0f;
+		ImGui::PopFont();
+		const float controlsW = pmBtnW * 2.0f + zoomBtnW + style.ItemSpacing.x * 3.0f;
+		ImGui::BeginDisabled(_isHdrOverlay);
 		ImGui::SetNextItemWidth(std::max(60.0f * parameterScale, ImGui::GetContentRegionAvail().x - controlsW));
 		int opPct = int(std::lround(_parameterPanelOpacity * 100.0f));
 		if (ImGui::SliderInt("##paramOpacity", &opPct, 40, 100,
 			(_GetResourceString(L"Overlay_Panel_Opacity") + ": %d%%").c_str(),
 			ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) {
 			_parameterPanelOpacity = opPct / 100.0f;
+			_overlayOptions->parameterPanelOpacity = _parameterPanelOpacity;
+			_effectParametersWindowLayoutDirty = true;
+			needRedraw = true;
+		}
+		ImGui::EndDisabled();
+		if (_isHdrOverlay && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Panel_OpacityHdrHint").c_str(), parameterScale);
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("-##zoomOut", ImVec2(24.0f * parameterScale, 0.0f))) {
-			windowOption.zoom = std::clamp(windowOption.zoom - 0.1f, 0.75f, 1.6f);
+		if (ImGui::Button("-##zoomOut", ImVec2(pmBtnW, 0.0f))) {
+			windowOption.zoom = StepOverlayZoom(windowOption.zoom, -0.1f);
 			_effectParametersWindowLayoutDirty = true;
+			needRedraw = true;
 		}
 		ImGui::SameLine();
-		ImGui::TextDisabled("%s", zoomText.c_str());
-		ImGui::SameLine();
-		if (ImGui::Button("+##zoomIn", ImVec2(24.0f * parameterScale, 0.0f))) {
-			windowOption.zoom = std::clamp(windowOption.zoom + 0.1f, 0.75f, 1.6f);
+		ImGui::PushFont(_fontMonoNumbers);
+		if (ImGui::Button((zoomText + "##zoomReset").c_str(), ImVec2(zoomBtnW, 0.0f))) {
+			windowOption.zoom = 1.0f;
 			_effectParametersWindowLayoutDirty = true;
+			needRedraw = true;
+		}
+		ImGui::PopFont();
+		ImGui::SameLine();
+		if (ImGui::Button("+##zoomIn", ImVec2(pmBtnW, 0.0f))) {
+			windowOption.zoom = StepOverlayZoom(windowOption.zoom, 0.1f);
+			_effectParametersWindowLayoutDirty = true;
+			needRedraw = true;
 		}
 	}
 
@@ -1839,19 +2027,126 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		ImGui::Separator();
 	}
 
-	const ImGuiStyle& style = ImGui::GetStyle();
+	// Preserve pipeline order for effect tabs, disambiguate duplicate names.
+	std::vector<size_t> orderedEffects;
+	orderedEffects.reserve(configuredEffectCount);
+	std::map<std::string, int> displayNameCounts;
+	for (size_t i = 0; i < configuredEffectCount; ++i) {
+		if (!descriptions[i]->params.empty()) {
+			orderedEffects.push_back(i);
+			++displayNameCounts[std::string(GetEffectDisplayName(*descriptions[i]))];
+		}
+	}
+	std::map<std::string, int> displayNameSeen;
+
+	// Fixed Tab Bar ABOVE scrolling content region so tabs never collide with headers or scroll away
+	std::optional<size_t> selectedEffectIdx;
+	bool selectedFrameRefresh = false;
+	if (ImGui::BeginTabBar("##effectParamTabs", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_TabListPopupButton)) {
+		for (const size_t effectIdx : orderedEffects) {
+			const EffectDesc& description = *descriptions[effectIdx];
+			const std::string fullName(GetEffectDisplayName(description));
+			const int totalOfKind = displayNameCounts[fullName];
+			const int ordinal = ++displayNameSeen[fullName];
+			std::string tabText = ConciseEffectTabName(description.name, fullName);
+			if (totalOfKind > 1) tabText += " #" + std::to_string(ordinal);
+			if (effectHasPendingRestart(effectIdx)) tabText += " \xE2\x97\x8F";
+			const std::string tabId = "fx_" + std::to_string(effectIdx) + "_" + description.name;
+			const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
+			ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
+				? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			const bool active = ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags);
+			if (ImGui::IsItemHovered() && tabText != fullName) {
+				_imguiImpl.Tooltip(fullName.c_str(), parameterScale);
+			}
+			if (active) {
+				_activeParameterTabId = tabId;
+				if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
+				selectedEffectIdx = effectIdx;
+				ImGui::EndTabItem();
+			}
+		}
+		{
+			std::string tabText = _GetResourceString(L"FrameRefresh/Header");
+			if (frameSyncChangeCount() > 0) tabText += " \xE2\x97\x8F";
+			const std::string tabId = "frame_refresh";
+			const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
+			ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
+				? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			if (ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags)) {
+				_activeParameterTabId = tabId;
+				if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
+				selectedFrameRefresh = true;
+				ImGui::EndTabItem();
+			}
+		}
+		_restoreParameterTab = false;
+		ImGui::EndTabBar();
+	}
+
+	auto buildFooterStatus = [&](uint32_t pendingRestartCount, bool& pendingAmber) {
+		pendingAmber = false;
+		_lastEffectParametersSaveResult = _effectParametersSaveState->result.load(std::memory_order_acquire);
+		const uint64_t completedRevision = _lastEffectParametersSaveResult >> 3;
+		const auto error = static_cast<EffectParametersSaveError>(_lastEffectParametersSaveResult & 7);
+		std::string s;
+		if (completedRevision < _effectParametersRevision) {
+			s = _GetResourceString(L"Overlay_EffectParameters_RequestPending");
+		} else if (error != EffectParametersSaveError::None) {
+			std::wstring_view key = L"Overlay_EffectParameters_SaveFailed";
+			if (error == EffectParametersSaveError::Conflict) key = L"Overlay_EffectParameters_ScalingModeConflict";
+			else if (error == EffectParametersSaveError::SessionExpired) key = L"Overlay_EffectParameters_SessionExpired";
+			else if (error == EffectParametersSaveError::SourceUnavailable) key = L"Overlay_EffectParameters_SourceUnavailable";
+			s = _GetResourceString(key);
+		} else if (_effectParametersRevision) {
+			s = _GetResourceString(L"Overlay_EffectParameters_AutoSaved");
+		}
+		uint32_t livePending = 0;
+		for (size_t i = 0; i < _draftEffectParameterValues.size(); ++i) {
+			for (size_t j = 0; j < _draftEffectParameterValues[i].size(); ++j) {
+				if (i < runtimeInfos.size() && j < runtimeInfos[i].size() &&
+					runtimeInfos[i][j].applyMode == EffectParameterApplyMode::Live &&
+					!ParameterValuesEqual(_draftEffectParameterValues[i][j], _appliedEffectParameterValues[i][j])) {
+					++livePending;
+				}
+			}
+		}
+		if (_parameterSessionSnapshot.applying || livePending || _parameterSessionSnapshot.applyFailed) {
+			if (!s.empty()) s += "  ";
+			s += _GetResourceString(_parameterSessionSnapshot.applyFailed && !livePending
+				? L"Overlay_EffectParameters_ApplyRolledBack" : L"Overlay_EffectParameters_Applying");
+		}
+		if (pendingRestartCount > 0) {
+			pendingAmber = true;
+			if (!s.empty()) s += "  ";
+			s += fmt::format(fmt::runtime(_GetResourceString(
+				L"Overlay_EffectParameters_ApplyPending")), pendingRestartCount);
+		}
+		return s;
+	};
+
 	const std::string revertLabel = _GetResourceString(L"Overlay_EffectParameters_Revert");
 	const std::string applyLabel = _GetResourceString(L"Overlay_EffectParameters_ApplyAndRestart");
-	const bool hasSaveError = (_effectParametersSaveState->result.load(std::memory_order_acquire) & 7) != 0;
-	const float statusHeight = ImGui::GetTextLineHeight() * (hasSaveError ? 3.0f : 1.0f) + style.ItemSpacing.y;
+	bool preAmber = false;
+	const std::string preStatus = buildFooterStatus(restartChangeCount, preAmber);
+	const float preStatusW = std::max(60.0f * parameterScale, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight());
+	const float preStatusTextH = preStatus.empty()
+		? ImGui::GetTextLineHeight()
+		: ImGui::CalcTextSize(preStatus.c_str(), nullptr, false, preStatusW).y;
+	const float statusHeight = std::clamp(
+		preStatusTextH + style.ItemSpacing.y * 1.25f,
+		ImGui::GetTextLineHeight() + style.ItemSpacing.y,
+		ImGui::GetTextLineHeight() * 3.5f + style.ItemSpacing.y);
 	const ParameterPanelFooterLayout footer(revertLabel.c_str(), applyLabel.c_str(), parameterScale, statusHeight);
+
 	ImGui::BeginChild("##effectParametersContent", ImVec2(0.0f, footer.contentHeight),
 		ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar |
 		(!_parameterFocusSwitchingEnabled || editingActive ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs));
 	ImGui::SetScrollX(0);
-	const float contentWidth = ImGui::GetContentRegionAvail().x;
+	const float leftBarInset = 6.0f * parameterScale;
+	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + leftBarInset);
+	const float contentWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
 	ParameterPanelLayout layout(contentWidth, parameterScale, zoomChanged ? _parameterHoverAnchor : ParameterPanelAnchor{});
-	bool needRedraw = zoomChanged;
 	bool queueFailure = false;
 	std::vector<std::tuple<uint32_t, uint32_t, float>> liveUpdates;
 	bool parameterEdited = false;
@@ -1859,84 +2154,85 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	bool restoreStartupSizing = false;
 
 	auto drawFrameRefreshTab = [&]() {
-	ImGui::PushID("frameRefresh");
-	layout.Section("header");
-	ParameterHeading(_GetResourceString(L"FrameRefresh/Header").c_str());
-	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-	ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_RestartNotice").c_str());
-	ImGui::PopStyleColor();
-	auto refreshChoice = [&](const char* id, const wchar_t* label, auto& value, const auto& keys) {
-		layout.Item(id);
-		ImGui::TextWrapped("%s", _GetResourceString(label).c_str());
-		ImGui::SetNextItemWidth(-1.0f);
-		bool changed = false;
-		if (ImGui::BeginCombo(id, _GetResourceString(keys[uint32_t(value)]).c_str())) {
-			for (uint32_t i = 0; i < std::size(keys); ++i) {
-				if (ImGui::Selectable(_GetResourceString(keys[i]).c_str(), i == uint32_t(value))) {
-					value = static_cast<std::remove_reference_t<decltype(value)>>(i);
-					changed = parameterEdited = needRedraw = true;
+		ImGui::PushID("frameRefresh");
+		layout.Section("header");
+		ParameterHeading(_GetResourceString(L"FrameRefresh/Header").c_str());
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_RestartNotice").c_str());
+		ImGui::PopStyleColor();
+		auto refreshChoice = [&](const char* id, const wchar_t* label, auto& value, const auto& keys) {
+			layout.Item(id);
+			ImGui::TextWrapped("%s", _GetResourceString(label).c_str());
+			ImGui::SetNextItemWidth(-1.0f);
+			bool changed = false;
+			if (ImGui::BeginCombo(id, _GetResourceString(keys[uint32_t(value)]).c_str())) {
+				for (uint32_t i = 0; i < std::size(keys); ++i) {
+					if (ImGui::Selectable(_GetResourceString(keys[i]).c_str(), i == uint32_t(value))) {
+						value = static_cast<std::remove_reference_t<decltype(value)>>(i);
+						changed = parameterEdited = needRedraw = true;
+					}
 				}
+				ImGui::EndCombo();
 			}
-			ImGui::EndCombo();
+			return changed;
+		};
+		auto rate = [&](const char* id, const wchar_t* label, float& value) {
+			layout.Item(id);
+			ImGui::TextWrapped("%s", _GetResourceString(label).c_str());
+			ImGui::SetNextItemWidth(-1.0f);
+			constexpr int minimum = FrameRefreshSettings::MinimumEditedRate;
+			constexpr int maximum = FrameRefreshSettings::MaximumEditedRate;
+			int integerValue = static_cast<int>(std::round(std::clamp(value, float(minimum), float(maximum))));
+			const bool changed = ImGui::SliderInt(id, &integerValue, minimum, maximum, "%d FPS",
+				ImGuiSliderFlags_AlwaysClamp | (_parameterFocusSwitchingEnabled ? ImGuiSliderFlags_None : ImGuiSliderFlags_NoInput));
+			if (changed) {
+				value = static_cast<float>(integerValue);
+				parameterEdited = needRedraw = true;
+			}
+			return changed;
+		};
+		static constexpr const wchar_t* contentKeys[]{ L"FrameRefresh_Source/Content", L"FrameRefresh_Custom/Content" };
+		static constexpr const wchar_t* pacingKeys[]{ L"FrameSync_Mode_FrontEdge/Content", L"FrameSync_Mode_Async/Content", L"FrameSync_Mode_Reflex/Content" };
+		static constexpr const wchar_t* cursorKeys[]{ L"FrameRefresh_Responsive/Content", L"FrameRefresh_OriginalOnly/Content", L"FrameRefresh_Supplement/Content" };
+		static constexpr const wchar_t* supplementKeys[]{ L"FrameRefresh_Auto/Content", L"FrameRefresh_Custom/Content" };
+		static constexpr const wchar_t* idleKeys[]{ L"FrameRefresh_Off/Content", L"FrameRefresh_Custom/Content" };
+		int contentMode = _draftFrameRefresh.contentMode == ContentFrameRateMode::Custom ? 1 : 0;
+		if (refreshChoice("##contentMode", L"FrameRefresh_Content/Header", contentMode, contentKeys)) {
+			_draftFrameRefresh.contentMode = contentMode == 1 ? ContentFrameRateMode::Custom : ContentFrameRateMode::Source;
+			_draftFrameRefresh.ContentEdited();
 		}
-		return changed;
-	};
-	auto rate = [&](const char* id, const wchar_t* label, float& value) {
-		layout.Item(id);
-		ImGui::TextWrapped("%s", _GetResourceString(label).c_str());
-		ImGui::SetNextItemWidth(-1.0f);
-		constexpr int minimum = FrameRefreshSettings::MinimumEditedRate;
-		constexpr int maximum = FrameRefreshSettings::MaximumEditedRate;
-		int integerValue = static_cast<int>(std::round(std::clamp(value, float(minimum), float(maximum))));
-		const bool changed = ImGui::SliderInt(id, &integerValue, minimum, maximum, "%d FPS",
-			ImGuiSliderFlags_AlwaysClamp | (_parameterFocusSwitchingEnabled ? ImGuiSliderFlags_None : ImGuiSliderFlags_NoInput));
-		if (changed) {
-			value = static_cast<float>(integerValue);
+		ImGui::BeginDisabled(_draftFrameRefresh.contentMode == ContentFrameRateMode::Source);
+		if (refreshChoice("##pacing", L"FrameRefresh_Pacing/Header", _draftFrameRefresh.pacing, pacingKeys))
+			_draftFrameRefresh.ContentEdited();
+		ImGui::EndDisabled();
+		if (_draftFrameRefresh.contentMode == ContentFrameRateMode::Custom &&
+			rate("##contentRate", L"FrameRefresh_ContentRate/Header", _draftFrameRefresh.contentRate))
+			_draftFrameRefresh.ContentEdited();
+		if (refreshChoice("##cursorMode", L"FrameRefresh_Cursor/Header", _draftFrameRefresh.cursorMode, cursorKeys))
+			_draftFrameRefresh.CursorEdited();
+		if (_draftFrameRefresh.cursorMode == CursorRefreshMode::Supplement) {
+			refreshChoice("##supplementMode", L"FrameRefresh_CursorSupplement/Header", _draftFrameRefresh.cursorSupplement, supplementKeys);
+			if (_draftFrameRefresh.cursorSupplement == CursorSupplementMode::Custom)
+				rate("##cursorRate", L"FrameRefresh_CursorRate/Header", _draftFrameRefresh.cursorRate);
+		}
+		refreshChoice("##idleMode", L"FrameRefresh_Idle/Header", _draftFrameRefresh.idleEnabled, idleKeys);
+		if (_draftFrameRefresh.idleEnabled) rate("##idleRate", L"FrameRefresh_IdleRate/Header", _draftFrameRefresh.idleRate);
+		layout.Item("vrr");
+		if (ParameterCheckbox(_GetResourceString(L"FrameRefresh_VRR/Header").c_str(), &_draftFrameRefresh.vrrEnabled))
+			parameterEdited = needRedraw = true;
+		layout.Group("legacy");
+		if (_draftFrameRefresh.legacyContentLimit > 0 || _draftFrameRefresh.legacySourceTarget >= 0 || _draftFrameRefresh.legacyLimiterOnly || _draftFrameRefresh.legacyResponsiveMinimum)
+			ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_LegacyNotice").c_str());
+		if (_draftFrameRefresh.legacyContentLimit > 0) ImGui::TextWrapped("%s", fmt::format(
+			fmt::runtime(_GetResourceString(L"FrameRefresh_LegacyCapNotice")), _draftFrameRefresh.legacyContentLimit).c_str());
+		if (ParameterButton(_GetResourceString(L"FrameRefresh_ResetButton/Content").c_str(), ImGui::GetContentRegionAvail().x)) {
+			_draftFrameRefresh = {};
 			parameterEdited = needRedraw = true;
 		}
-		return changed;
+		layout.End();
+		ImGui::PopID();
 	};
-	static constexpr const wchar_t* contentKeys[]{ L"FrameRefresh_Source/Content", L"FrameRefresh_Custom/Content" };
-	static constexpr const wchar_t* pacingKeys[]{ L"FrameSync_Mode_FrontEdge/Content", L"FrameSync_Mode_Async/Content", L"FrameSync_Mode_Reflex/Content" };
-	static constexpr const wchar_t* cursorKeys[]{ L"FrameRefresh_Responsive/Content", L"FrameRefresh_OriginalOnly/Content", L"FrameRefresh_Supplement/Content" };
-	static constexpr const wchar_t* supplementKeys[]{ L"FrameRefresh_Auto/Content", L"FrameRefresh_Custom/Content" };
-	static constexpr const wchar_t* idleKeys[]{ L"FrameRefresh_Off/Content", L"FrameRefresh_Custom/Content" };
-	int contentMode = _draftFrameRefresh.contentMode == ContentFrameRateMode::Custom ? 1 : 0;
-	if (refreshChoice("##contentMode", L"FrameRefresh_Content/Header", contentMode, contentKeys)) {
-		_draftFrameRefresh.contentMode = contentMode == 1 ? ContentFrameRateMode::Custom : ContentFrameRateMode::Source;
-		_draftFrameRefresh.ContentEdited();
-	}
-	ImGui::BeginDisabled(_draftFrameRefresh.contentMode == ContentFrameRateMode::Source);
-	if (refreshChoice("##pacing", L"FrameRefresh_Pacing/Header", _draftFrameRefresh.pacing, pacingKeys))
-		_draftFrameRefresh.ContentEdited();
-	ImGui::EndDisabled();
-	if (_draftFrameRefresh.contentMode == ContentFrameRateMode::Custom &&
-		rate("##contentRate", L"FrameRefresh_ContentRate/Header", _draftFrameRefresh.contentRate))
-		_draftFrameRefresh.ContentEdited();
-	if (refreshChoice("##cursorMode", L"FrameRefresh_Cursor/Header", _draftFrameRefresh.cursorMode, cursorKeys))
-		_draftFrameRefresh.CursorEdited();
-	if (_draftFrameRefresh.cursorMode == CursorRefreshMode::Supplement) {
-		refreshChoice("##supplementMode", L"FrameRefresh_CursorSupplement/Header", _draftFrameRefresh.cursorSupplement, supplementKeys);
-		if (_draftFrameRefresh.cursorSupplement == CursorSupplementMode::Custom)
-			rate("##cursorRate", L"FrameRefresh_CursorRate/Header", _draftFrameRefresh.cursorRate);
-	}
-	refreshChoice("##idleMode", L"FrameRefresh_Idle/Header", _draftFrameRefresh.idleEnabled, idleKeys);
-	if (_draftFrameRefresh.idleEnabled) rate("##idleRate", L"FrameRefresh_IdleRate/Header", _draftFrameRefresh.idleRate);
-	layout.Item("vrr");
-	if (ParameterCheckbox(_GetResourceString(L"FrameRefresh_VRR/Header").c_str(), &_draftFrameRefresh.vrrEnabled))
-		parameterEdited = needRedraw = true;
-	layout.Group("legacy");
-	if (_draftFrameRefresh.legacyContentLimit > 0 || _draftFrameRefresh.legacySourceTarget >= 0 || _draftFrameRefresh.legacyLimiterOnly || _draftFrameRefresh.legacyResponsiveMinimum)
-		ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_LegacyNotice").c_str());
-	if (_draftFrameRefresh.legacyContentLimit > 0) ImGui::TextWrapped("%s", fmt::format(
-		fmt::runtime(_GetResourceString(L"FrameRefresh_LegacyCapNotice")), _draftFrameRefresh.legacyContentLimit).c_str());
-	if (ImGui::Button(_GetResourceString(L"FrameRefresh_ResetButton/Content").c_str())) {
-		_draftFrameRefresh = {};
-		parameterEdited = needRedraw = true;
-	}
-	layout.End();
-	ImGui::PopID();
-	};
+
 	auto getDraftValue = [&](size_t effectIdx, const EffectDesc& description,
 		std::string_view name, float fallback) noexcept {
 		if (name == "__hdrHasPair") {
@@ -1969,36 +2265,33 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		return true;
 	};
 
-	auto hasLiveParam = [&](size_t effectIdx) noexcept {
-		if (effectIdx >= descriptions.size()) return false;
-		for (size_t p = 0; p < descriptions[effectIdx]->params.size(); ++p) {
-			if (isSessionLive(effectIdx, p)) return true;
-		}
-		return false;
-	};
-	std::vector<size_t> orderedEffects;
-	orderedEffects.reserve(configuredEffectCount);
-	for (size_t i = 0; i < configuredEffectCount; ++i) {
-		if (!descriptions[i]->params.empty() && hasLiveParam(i)) orderedEffects.push_back(i);
-	}
-	for (size_t i = 0; i < configuredEffectCount; ++i) {
-		if (!descriptions[i]->params.empty() && !hasLiveParam(i)) orderedEffects.push_back(i);
-	}
-
 	auto drawEffectTab = [&](size_t effectIdx) {
 		const EffectDesc& description = *descriptions[effectIdx];
 		ImGui::PushID(int(effectIdx));
 		layout.Section("header");
-		ParameterHeading(
-			std::string(GetEffectDisplayName(description)).c_str());
+		ParameterHeading(std::string(GetEffectDisplayName(description)).c_str());
 		const auto hdrPlan = BuildHdrComponentPlan(_BuildDraftEffectOptions(),
 			ScalingWindow::Get().Options().legacyHdrCaptureIntent);
 		if (hdrPlan.error == HdrComponentError::None && effectIdx < hdrPlan.stages.size() &&
 			hdrPlan.stages[effectIdx].pairIndex != size_t(-1))
 			ImGui::TextWrapped("%s", EffectParameterLocalization::HdrPairSource(hdrPlan.stages[effectIdx].pairIndex).c_str());
 
-		const DlssNrStatus* nrStatus = description.name == "DLSSNR\\DLSSNR_AI_Filter" && effectIdx < nrSnapshot.effects.size()
+		const bool isDlssNr = description.name == "DLSSNR\\DLSSNR_AI_Filter";
+		const DlssNrStatus* nrStatus = isDlssNr && effectIdx < nrSnapshot.effects.size()
 			? &nrSnapshot.effects[effectIdx] : nullptr;
+		int* dlssNrTabPtr = nullptr;
+		int* dlssNrPassPtr = nullptr;
+		if (isDlssNr) {
+			auto [it, inserted] = _dlssnrTabs.try_emplace(effectIdx, 0, 0);
+			if (inserted && _pendingRestoredSession && _pendingRestoredSession->hasDlssnrState) {
+				it->second.first = std::clamp(_pendingRestoredSession->dlssnrTab, 0, 2);
+				it->second.second = std::clamp(_pendingRestoredSession->dlssnrPass, 0, 2);
+				_pendingRestoredSession->hasDlssnrState = false;
+			}
+			dlssNrTabPtr = &it->second.first;
+			dlssNrPassPtr = &it->second.second;
+		}
+
 		if (nrStatus) {
 			ImGui::TextWrapped("%s", _GetResourceString(DlssNrStateKey(nrStatus->state)).c_str());
 			if (nrStatus->Failed()) {
@@ -2008,27 +2301,72 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					if (const auto& open = ScalingWindow::Get().Options().openDlssNrHelp) open(static_cast<uint32_t>(effectIdx));
 				}
 			}
-			bool pendingPerf = false;
+			bool pendingRestartPerf = false;
 			for (size_t p = 0; p < description.params.size(); ++p) {
-				if (IsDLSSNRPerformanceParameter(description.params[p].name) &&
+				const std::string& pName = description.params[p].name;
+				if ((IsDLSSNRPerformanceParameter(pName) || pName == "modelPreset" || pName == "multiPass" ||
+					pName == "antiFlicker" || pName == "antiFlickerTimeMs") &&
 					!ParameterValuesEqual(_draftEffectParameterValues[effectIdx][p], _appliedEffectParameterValues[effectIdx][p])) {
-					pendingPerf = true;
+					pendingRestartPerf = true;
 					break;
 				}
 			}
-			if (pendingPerf) {
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.72f, 0.22f, 1.0f));
-				ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_DLSSNR_PendingPerfBanner").c_str());
+			if (!pendingRestartPerf) {
+				const auto draftEffects = _BuildDraftEffectOptions();
+				const auto appliedEffects = ScalingWindow::Get().Options().parameterSession->Applied();
+				if (effectIdx < draftEffects.size() && effectIdx < appliedEffects.size() &&
+					!SameDLSSNRPerformanceControls(appliedEffects[effectIdx], draftEffects[effectIdx])) {
+					pendingRestartPerf = true;
+				}
+			}
+			if (pendingRestartPerf) {
+				ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.32f, 0.21f, 0.04f, 0.45f));
+				ImGui::BeginChild("##dlssPendingBanner", ImVec2(0.0f, 0.0f),
+					ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+				const std::string& applyNowText = _GetResourceString(L"Overlay_DLSSNR_ApplyNow");
+				const auto drafts = _BuildDraftEffectOptions();
+				const bool canApplyNow = effectIdx < drafts.size() && IsDLSSNRPerformanceOptionValid(drafts[effectIdx]);
+				const float btnW = canApplyNow ? (ImGui::CalcTextSize(applyNowText.c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x) : 0.0f;
+				ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(40.0f * parameterScale, ImGui::GetContentRegionAvail().x - btnW));
+				ImGui::TextColored(ImVec4(0.98f, 0.78f, 0.28f, 1.0f), "%s", _GetResourceString(L"Overlay_DLSSNR_PendingPerfBanner").c_str());
+				ImGui::PopTextWrapPos();
+				if (canApplyNow) {
+					ImGui::SameLine();
+					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.47f, 0.83f, 0.92f));
+					if (ImGui::SmallButton((applyNowText + "##nrApplyNow").c_str())) {
+						requestRestart = needRedraw = true;
+					}
+					ImGui::PopStyleColor();
+				}
+				ImGui::EndChild();
 				ImGui::PopStyleColor();
 			}
 		}
-		std::string currentGroup;
-		if (description.name == "DLSSNR\\DLSSNR_AI_Filter" &&
+
+		if (isDlssNr &&
 			!IsDLSSNRPerformanceConfigurationValid([&](std::string_view name, float fallback) {
 				return getDraftValue(effectIdx, description, name, fallback);
-			})) ImGui::TextWrapped("%s", EffectParameterLocalization::Resource(
+			})) {
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.98f, 0.42f, 0.42f, 1.0f));
+			ImGui::TextWrapped("%s", EffectParameterLocalization::Resource(
 				L"EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration").c_str());
-		OKLabEditorState* okEditor = description.name == OKLab::EffectId ? &_oklabEditors[effectIdx] : nullptr;
+			ImGui::PopStyleColor();
+		}
+
+		auto [okIt, okInserted] = description.name == OKLab::EffectId
+			? _oklabEditors.try_emplace(effectIdx)
+			: std::pair{ _oklabEditors.end(), false };
+		OKLabEditorState* okEditor = description.name == OKLab::EffectId ? &okIt->second : nullptr;
+		if (okEditor && okInserted && _pendingRestoredSession && _pendingRestoredSession->hasOklabState) {
+			okEditor->section = _pendingRestoredSession->oklabSection;
+			okEditor->color = _pendingRestoredSession->oklabColor;
+			okEditor->slot = _pendingRestoredSession->oklabSlot;
+			okEditor->curve = _pendingRestoredSession->oklabCurve;
+			okEditor->wheel = _pendingRestoredSession->oklabWheel;
+			_pendingRestoredSession->hasOklabState = false;
+		}
+
+		bool oklabPickButtonActivated = false;
 		if (okEditor) {
 			auto set = [&](std::string_view name, float raw) {
 				for (size_t index = 0; index < description.params.size(); ++index) {
@@ -2044,41 +2382,81 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			const bool compactCommon = layout.Common("oklabCommon");
 			if (DrawOKLabEditor(*okEditor,
 				[&](std::string_view name, float fallback) { return getDraftValue(effectIdx, description, name, fallback); },
-				set, [&](std::wstring_view key) { return _GetResourceString(key); }, [&] {
+				set, [&](std::wstring_view key) -> const std::string& { return _GetResourceString(key); }, [&] {
 					layout.EndCommon();
 					if (okEditor->HasSectionTools()) layout.Group("oklabSection");
 				}, compactCommon)) needRedraw = true;
 			if (okEditor->section == 5) {
-				ImGui::Button(_GetResourceString(L"OKLab_PickColor").c_str());
-				if (ImGui::IsItemActivated()) {
+				if (okEditor->lastPickedRgb) {
+					const auto& rgb = *okEditor->lastPickedRgb;
+					ImGui::ColorButton("##okLastSample", { rgb[0], rgb[1], rgb[2], 1.0f },
+						ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoBorder);
+					ImGui::SameLine();
+				}
+				if (ParameterButton(_GetResourceString(L"OKLab_PickColor").c_str(),
+					okEditor->lastPickedRgb ? std::max(1.0f, ImGui::GetContentRegionAvail().x) : ImGui::GetContentRegionAvail().x)) {
 					okEditor->picking = true;
+					okEditor->pickArmed = true;
 					okEditor->pickSlot = okEditor->slot;
-					okEditor->undo = _draftEffectParameterValues[effectIdx];
+					oklabPickButtonActivated = true;
+					needRedraw = true;
+				}
+				if (ImGui::IsItemActivated() && !okEditor->picking) {
+					okEditor->picking = true;
+					okEditor->pickArmed = true;
+					okEditor->pickSlot = okEditor->slot;
+					oklabPickButtonActivated = true;
+					needRedraw = true;
 				}
 			}
 			if (okEditor->picking) {
 				if (_imguiImpl.FrameInputCanceled() || (_parameterFocusSwitchingEnabled && !IsEditingParameters()) ||
-					ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+					ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
 					okEditor->picking = false;
+					okEditor->pickArmed = false;
 					needRedraw = true;
 				} else {
-					ImGui::TextWrapped("%s", _GetResourceString(L"OKLab_PickHelp").c_str());
+					ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.00f, 0.47f, 0.83f, 0.25f));
+					ImGui::BeginChild("##okPickBanner", ImVec2(0.0f, 0.0f),
+						ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+					const std::string& cancelText = _GetResourceString(L"Overlay_OKLab_CancelPick");
+					const float cancelW = ImGui::CalcTextSize(cancelText.c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
+					ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(40.0f * parameterScale, ImGui::GetContentRegionAvail().x - cancelW));
+					ImGui::TextColored(ImVec4(0.30f, 0.76f, 1.0f, 1.0f), "%s", _GetResourceString(L"Overlay_OKLab_PickArmedBanner").c_str());
+					ImGui::PopTextWrapPos();
+					ImGui::SameLine();
+					if (ImGui::SmallButton((cancelText + "##cancelPick").c_str())) {
+						okEditor->picking = false;
+						okEditor->pickArmed = false;
+						needRedraw = true;
+					}
+					ImGui::EndChild();
+					ImGui::PopStyleColor();
+
 					ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-					if (ImGui::IsMouseReleased(0)) {
+					const bool firePick = !oklabPickButtonActivated && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) &&
+						(ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseReleased(ImGuiMouseButton_Left));
+					if (firePick) {
 						const auto mouse = ImGui::GetIO().MousePos;
 						const auto size = Win32Helper::GetSizeOfRect(renderer.DestRect());
-						if (!ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && mouse.x >= 0 && mouse.y >= 0 && mouse.x < size.cx && mouse.y < size.cy) {
+						if (mouse.x >= 0 && mouse.y >= 0 && mouse.x < size.cx && mouse.y < size.cy) {
 							okEditor->pickResult = std::make_shared<OKLab::PickResult>();
 							if (!renderer.RequestOKLabSample(uint32_t(effectIdx), mouse.x / std::max(1L, size.cx),
 								mouse.y / std::max(1L, size.cy), okEditor->pickResult)) okEditor->pickResult.reset();
 						}
 						okEditor->picking = false;
+						okEditor->pickArmed = false;
+						needRedraw = true;
 					}
 				}
 			}
 			if (okEditor->pickResult && okEditor->pickResult->completion.load(std::memory_order_acquire) != 0) {
 				if (okEditor->pickResult->completion.load(std::memory_order_relaxed) == 1) {
+					okEditor->PushUndo(OKLabSnapshot([&](std::string_view n, float fb) {
+						return getDraftValue(effectIdx, description, n, fb);
+					}));
 					const auto lab = okEditor->pickResult->lab;
+					okEditor->lastPickedRgb = OKLab::PreviewColor(lab[1], lab[2]);
 					const float chroma = std::hypot(lab[1], lab[2]);
 					const float hue = std::fmod(std::atan2(lab[2], lab[1]) * 57.2957795f + 360.f, 360.f);
 					const auto prefix = "sel" + std::to_string(okEditor->pickSlot);
@@ -2087,31 +2465,27 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					set(prefix + "LLow", std::max(0.f, lab[0] - .1f)); set(prefix + "LHigh", lab[0] + .1f);
 				}
 				okEditor->pickResult.reset();
+				needRedraw = true;
 			}
 		}
+
+		// Find parameter index by name
+		auto findParamIdx = [&](std::string_view name) -> std::optional<size_t> {
+			for (size_t i = 0; i < description.params.size(); ++i) {
+				if (description.params[i].name == name) return i;
+			}
+			return std::nullopt;
+		};
+
 		// 仅在 _DEBUG 下读取（参数元数据一致性告警），release 下以 maybe_unused 抑制 ClangCL -Werror
 		[[maybe_unused]] uint32_t validCount = 0;
 		[[maybe_unused]] uint32_t invalidCount = 0;
-		for (size_t parameterIdx = 0;
-			parameterIdx < description.params.size(); ++parameterIdx) {
-			if (okEditor && !OKLab::Visible(description.params[parameterIdx].name,
-				okEditor->section, okEditor->color, okEditor->slot, okEditor->curve, okEditor->wheel)) continue;
-			auto parameter = _localizedEffectParameters[effectIdx][parameterIdx];
-			const std::string& effectName =
-				ScalingWindow::Get().Options().effects[effectIdx].name;
-			FilterNvidiaVfxVsrChoices(effectName, parameter, NvidiaVfxCategory(getDraftValue(effectIdx, description, "category", 0.f)));
-			if (!IsEffectParameterVisible(effectName, parameter.name,
-				[&](std::string_view name, float fallback) { return getDraftValue(effectIdx, description, name, fallback); })) continue;
-			const bool pairedCheckbox = effectName == "DLSSNR\\DLSSNR_AI_Filter" &&
-				(parameter.name == "performanceShowAdvanced" || DLSSNRBaseParameter(parameter.name) == "uiCorrection");
-			if (parameter.group != currentGroup) {
-				currentGroup = parameter.group;
-				layout.Group(("##group_" + currentGroup).c_str());
-				if (!currentGroup.empty()) ParameterHeading(currentGroup.c_str());
-				layout.End();
-			}
-			if (!pairedCheckbox) layout.Item(parameter.name.c_str());
 
+		auto renderParameter = [&](size_t parameterIdx, bool useLayoutItem, bool forcePairedCheckbox) {
+			auto parameter = _localizedEffectParameters[effectIdx][parameterIdx];
+			const std::string& effectName = ScalingWindow::Get().Options().effects[effectIdx].name;
+			FilterNvidiaVfxVsrChoices(effectName, parameter, NvidiaVfxCategory(getDraftValue(effectIdx, description, "category", 0.f)));
+			if (useLayoutItem && !forcePairedCheckbox) layout.Item(parameter.name.c_str());
 
 			const EffectParameterRuntimeInfo* info =
 				effectIdx < runtimeInfos.size() &&
@@ -2137,11 +2511,28 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				placeholderValue = 0.0f;
 			}
 			const bool frontEdgeSyncEnabled = ScalingWindow::Get().Options().isFrontEdgeSyncEnabled;
-			const bool parameterEnabled = IsEffectParameterEnabled(effectName, parameter.name,
+			bool okEnabledOverride = true;
+			if (okEditor) {
+				const std::string_view sv = parameter.name;
+				if (okEditor->section == 5) {
+					const std::string prefix = "sel" + std::to_string(okEditor->slot);
+					if (sv.starts_with(prefix) && sv != prefix + "Enabled") {
+						okEnabledOverride = getDraftValue(effectIdx, description, prefix + "Enabled", 0.f) != 0.f;
+					}
+				} else if (okEditor->section == 9 && sv != "maskMode") {
+					okEnabledOverride = getDraftValue(effectIdx, description, "maskMode", 0.f) != 0.f;
+				} else if (okEditor->section == 11 &&
+					(sv == "sourceKelvin" || sv == "targetKelvin" || sv == "whiteTint")) {
+					okEnabledOverride = getDraftValue(effectIdx, description, "temperatureEnabled", 0.f) != 0.f;
+				} else if (okEditor->section == 12) {
+					if (sv == "ditherBits") okEnabledOverride = getDraftValue(effectIdx, description, "dither", 0.f) > 0.f;
+					else if (sv == "splitPosition") okEnabledOverride = getDraftValue(effectIdx, description, "split", 0.f) != 0.f;
+				}
+			}
+			const bool parameterEnabled = okEnabledOverride && IsEffectParameterEnabled(effectName, parameter.name,
 				frontEdgeSyncEnabled, [&](std::string_view name, float fallback) {
 					return getDraftValue(effectIdx, description, name, fallback);
 				});
-			// Show the effective mode without overwriting the saved custom preference.
 			const bool forcedFollowMode = IsFrameRateFilterEffect(effectName) &&
 				frontEdgeSyncEnabled && parameter.name == "frameRateMode";
 			const bool automaticResolution = effectName == "DLSSNR\\DLSSNR_AI_Filter" &&
@@ -2153,7 +2544,6 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			float& value = forcedFollowMode || automaticResolution ? forcedValue : hasValueStorage
 				? _draftEffectParameterValues[effectIdx][parameterIdx]
 				: placeholderValue;
-			const float beforeEditValue = value;
 			const bool isBoolean = IsBooleanEffectParameter(parameter);
 			const bool isChoice = IsChoiceEffectParameter(parameter);
 			int currentTick = 0;
@@ -2162,8 +2552,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				parameter, value, currentTick, maximumTick)) {
 				parameterValid = false;
 			}
-			const bool isLive = parameterValid &&
-				isSessionLive(effectIdx, parameterIdx);
+			const bool isLive = parameterValid && isSessionLive(effectIdx, parameterIdx);
 			std::string badge = restricted ? _GetResourceString(L"Overlay_EffectParameters_RestrictedBadge") : backendUnavailable ?
 				_GetResourceString(L"Overlay_EffectParameters_Unavailable") : parameterValid
 				? _GetResourceString(info->automaticRestart ? L"Overlay_EffectParameters_AutoRestart" : isLive
@@ -2171,12 +2560,13 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					: L"Overlay_EffectParameters_RestartRequired")
 				: "[!]";
 			if (automaticResolution) badge = _GetResourceString(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_ResolutionAutomatic");
-			const std::string visibleBadge = (isLive && !automaticResolution && !restricted && !backendUnavailable && parameterValid)
-				? std::string{} : badge;
+
 			const bool isModifiedFromApplied = parameterValid && !displayOnly && !forcedFollowMode && !automaticResolution &&
 				!ParameterValuesEqual(value, _appliedEffectParameterValues[effectIdx][parameterIdx]);
 			const bool isModifiedFromDefault = parameterValid && parameterEnabled && !displayOnly && !forcedFollowMode && !automaticResolution &&
 				!ParameterValuesEqual(value, NormalizeEffectParameterValue(parameter, placeholderValue));
+
+			std::string appliedBadgeSuffix;
 			if (isModifiedFromApplied) {
 				const float applied = _appliedEffectParameterValues[effectIdx][parameterIdx];
 				std::string actual = fmt::format("{:.7g}", applied);
@@ -2184,8 +2574,16 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					const auto choice = std::ranges::find(parameter.choices, int(std::lround(applied)), &EffectParameterChoice::value);
 					if (choice != parameter.choices.end()) actual = choice->label;
 				}
-				badge += " · " + fmt::format(fmt::runtime(_GetResourceString(
+				appliedBadgeSuffix = " \xC2\xB7 " + fmt::format(fmt::runtime(_GetResourceString(
 					L"Overlay_EffectParameters_NotApplied")), actual);
+				badge += appliedBadgeSuffix;
+			}
+			const bool pendingRestart = isModifiedFromApplied && !isLive;
+			std::string visibleBadge;
+			if (automaticResolution || restricted || backendUnavailable || !parameterValid) {
+				visibleBadge = badge;
+			} else if (!isLive) {
+				visibleBadge = badge;
 			}
 
 			const std::string& label =
@@ -2194,18 +2592,45 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			else if (!backendUnavailable && !restricted) ++invalidCount;
 
 			ImGui::PushID(int(parameterIdx));
-			if (isModifiedFromApplied) {
+			if (isModifiedFromApplied || isModifiedFromDefault) {
 				const ImVec2 pMin = ImGui::GetCursorScreenPos();
 				ImGui::GetWindowDrawList()->AddRectFilled(
-					{ pMin.x - 6.0f * parameterScale, pMin.y + 2.0f * parameterScale },
-					{ pMin.x - 3.5f * parameterScale, pMin.y + ImGui::GetFrameHeight() - 2.0f * parameterScale },
-					IM_COL32(76, 194, 255, 220), 1.5f * parameterScale);
+					{ pMin.x - 5.5f * parameterScale, pMin.y + 2.0f * parameterScale },
+					{ pMin.x - 3.0f * parameterScale, pMin.y + ImGui::GetFrameHeight() - 2.0f * parameterScale },
+					pendingRestart ? IM_COL32(242, 180, 56, 235) : IM_COL32(76, 194, 255, 220),
+					1.5f * parameterScale);
 			}
 			ImGui::BeginDisabled(!parameterValid || !parameterEnabled);
 			bool changed = false;
 			bool parameterHovered = false;
 			bool parameterNameHovered = false;
-			auto drawParameterName = [&]() {
+			const std::vector<float> preOkSnap = okEditor
+				? OKLabSnapshot([&](std::string_view n, float fb) { return getDraftValue(effectIdx, description, n, fb); })
+				: std::vector<float>{};
+
+			auto drawResetButton = [&]() -> bool {
+				if (!isModifiedFromDefault) return false;
+				ImGui::PushFont(_fontIcons);
+				const std::string resetIcon = IconLabel(OverlayHelper::SegoeIcons::Reset);
+				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 3.0f * parameterScale, 1.0f * parameterScale });
+				const float resetBtnW = ImGui::CalcTextSize(resetIcon.c_str()).x + 6.0f * parameterScale;
+				const float availRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+				const float remaining = availRight - ImGui::GetItemRectMax().x - style.ItemSpacing.x;
+				if (remaining >= resetBtnW) {
+					ImGui::SameLine();
+				}
+				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+				const bool clicked = ImGui::SmallButton((resetIcon + "##reset").c_str());
+				ImGui::PopStyleColor();
+				ImGui::PopStyleVar();
+				ImGui::PopFont();
+				if (ImGui::IsItemHovered()) {
+					_imguiImpl.Tooltip(_GetResourceString(L"Overlay_EffectParameters_ResetItem").c_str(), parameterScale);
+				}
+				return clicked;
+			};
+
+			auto drawParameterName = [&]() -> bool {
 				ImGui::TextWrapped("%s", label.c_str());
 				parameterNameHovered = ImGui::IsItemHovered(
 					ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNone);
@@ -2216,17 +2641,13 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					if (ImGui::CalcTextSize(visibleBadge.c_str()).x <= remaining) {
 						ImGui::SameLine();
 					}
-					ImGui::TextDisabled("%s", visibleBadge.c_str());
-				}
-				if (isModifiedFromDefault) {
-					ImGui::SameLine();
-					ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 4.0f * parameterScale, 1.0f * parameterScale });
-					if (ImGui::SmallButton(_GetResourceString(L"Overlay_EffectParameters_ResetItem").c_str())) {
-						value = NormalizeEffectParameterValue(parameter, placeholderValue);
-						changed = true;
+					if (pendingRestart) {
+						ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.22f, 1.0f), "%s", visibleBadge.c_str());
+					} else {
+						ImGui::TextDisabled("%s", visibleBadge.c_str());
 					}
-					ImGui::PopStyleVar();
 				}
+				return drawResetButton();
 			};
 
 			if (isBoolean) {
@@ -2234,28 +2655,40 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				const auto baseName = DLSSNRBaseParameter(parameter.name);
 				const bool passToggle = effectName == "DLSSNR\\DLSSNR_AI_Filter" &&
 					(baseName == "useAutoMask" || baseName == "uiCorrection");
-				if ((displayOnly && parameter.name == "performanceShowAdvanced") ||
-					(passToggle && baseName == "uiCorrection")) {
+				if (forcePairedCheckbox) {
 					const float leftWidth = ImGui::GetItemRectMax().x - ImGui::GetCursorScreenPos().x;
 					const float width = ImGui::GetContentRegionAvail().x;
 					const float offset = float(GetPairedCheckboxOffset(width, leftWidth, 8.f * parameterScale));
 					const float rightWidth = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(label.c_str()).x;
 					if (offset + rightWidth <= width) ImGui::SameLine(0, offset - leftWidth);
 				}
-				changed = displayOnly || passToggle ? ParameterCheckbox(label.c_str(), &boolValue) : ImGui::Checkbox("##value", &boolValue);
+				const bool checkboxChanged = displayOnly || passToggle
+					? ParameterCheckbox(label.c_str(), &boolValue)
+					: ImGui::Checkbox("##value", &boolValue);
 				if (displayOnly || passToggle) parameterNameHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
-				parameterHovered |= ImGui::IsItemHovered(
-					ImGuiHoveredFlags_AllowWhenDisabled);
-				if (!displayOnly && !passToggle) { ImGui::SameLine(); drawParameterName(); }
-				parameterHovered |= ImGui::IsItemHovered(
-					ImGuiHoveredFlags_AllowWhenDisabled);
-				if (changed) {
+				parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+				if (checkboxChanged) {
 					value = boolValue ? 1.0f : 0.0f;
 				}
+				bool resetClicked = false;
+				if (!displayOnly && !passToggle) {
+					ImGui::SameLine();
+					resetClicked = drawParameterName();
+				} else if (!displayOnly) {
+					resetClicked = drawResetButton();
+				}
+				parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+				if (resetClicked) {
+					value = NormalizeEffectParameterValue(parameter, placeholderValue);
+					boolValue = std::lround(value) != 0;
+				}
+				changed = checkboxChanged || resetClicked;
 			} else if (isChoice) {
-				drawParameterName();
-				parameterHovered |= ImGui::IsItemHovered(
-					ImGuiHoveredFlags_AllowWhenDisabled);
+				const bool resetClicked = drawParameterName();
+				if (resetClicked) {
+					value = NormalizeEffectParameterValue(parameter, placeholderValue);
+				}
+				parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 				ImGui::SetNextItemWidth(-FLT_MIN);
 				const bool preserveDraft = effectName == "DLSSNR\\DLSSNR_AI_Filter" &&
 					(IsDLSSNRPerformanceParameter(parameter.name) || parameter.name == "antiFlicker" || parameter.name == "modelPreset");
@@ -2268,6 +2701,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					&EffectParameterChoice::value);
 				const char* preview = selected == parameter.choices.end()
 					? "--" : selected->label.c_str();
+				bool comboChanged = false;
 				if (ImGui::BeginCombo("##value", preview)) {
 					for (const EffectParameterChoice& choice : parameter.choices) {
 						const bool isSelected = choice.value == selectedValue;
@@ -2279,26 +2713,30 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 						ImGui::BeginDisabled(!choiceEnabled);
 						if (ImGui::Selectable(choice.label.c_str(), isSelected) && choiceEnabled) {
 							value = static_cast<float>(choice.value);
-							changed = true;
+							comboChanged = true;
 						}
 						if (isSelected) ImGui::SetItemDefaultFocus();
 						ImGui::EndDisabled();
 						if (!choiceEnabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-							ImGui::SetTooltip("%s", EffectParameterLocalization::DLSSNRChoiceReason(
+							_imguiImpl.Tooltip(EffectParameterLocalization::DLSSNRChoiceReason(
 								parameter.name, [&](std::string_view name, float fallback) {
 									return getDraftValue(effectIdx, description, name, fallback);
-								}).c_str());
+								}).c_str(), parameterScale);
 						}
 					}
 					ImGui::EndCombo();
 				}
-				parameterHovered |= ImGui::IsItemHovered(
-					ImGuiHoveredFlags_AllowWhenDisabled);
+				changed = resetClicked || comboChanged;
+				parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 			} else {
-				drawParameterName();
-				parameterHovered |= ImGui::IsItemHovered(
-					ImGuiHoveredFlags_AllowWhenDisabled);
+				const bool resetClicked = drawParameterName();
+				if (resetClicked) {
+					value = NormalizeEffectParameterValue(parameter, placeholderValue);
+					if (parameterValid) GetEffectParameterTicks(parameter, value, currentTick, maximumTick);
+				}
+				parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 				ImGui::SetNextItemWidth(-FLT_MIN);
+				bool sliderChanged = false;
 				if (parameterValid) {
 					const std::string displayValue =
 						parameter.constant.index() == 0
@@ -2308,12 +2746,12 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 								static_cast<int>(std::lround(value)));
 					const float previousValue = value;
 					if (_parameterFocusSwitchingEnabled) {
-						changed = DrawEffectParameterSlider("##value", parameter, value,
+						sliderChanged = DrawEffectParameterSlider("##value", parameter, value,
 							currentTick, maximumTick, displayValue.c_str());
 					} else {
-						changed = ImGui::SliderInt("##value", &currentTick, 0, maximumTick,
+						sliderChanged = ImGui::SliderInt("##value", &currentTick, 0, maximumTick,
 							displayValue.c_str(), ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
-						if (changed) value = GetEffectParameterValueFromTick(parameter, currentTick, maximumTick);
+						if (sliderChanged) value = GetEffectParameterValueFromTick(parameter, currentTick, maximumTick);
 					}
 					if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
 						!_imguiImpl.LeftPressHasControl() && !resetInput.KeyCtrl &&
@@ -2324,24 +2762,23 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 							resetInput.MousePos.x, resetInput.MousePos.y, 4.0f * parameterScale,
 							uint64_t(GetDoubleClickTime()) * 1000ULL)) {
 							value = NormalizeEffectParameterValue(parameter, placeholderValue);
-							changed = !ParameterValuesEqual(previousValue, value);
+							sliderChanged = !ParameterValuesEqual(previousValue, value);
 							ImGui::ClearActiveID();
 						}
 					}
 				} else {
 					float unavailableValue = 0.0f;
-					ImGui::SliderFloat(
-						"##value", &unavailableValue, 0.0f, 1.0f, "--");
+					ImGui::SliderFloat("##value", &unavailableValue, 0.0f, 1.0f, "--");
 				}
-				parameterHovered |= ImGui::IsItemHovered(
-					ImGuiHoveredFlags_AllowWhenDisabled);
+				changed = resetClicked || sliderChanged;
+				parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 			}
 			ImGui::EndDisabled();
 
 			if (changed && parameterValid && parameterEnabled) {
 				if (okEditor) {
-					okEditor->undo = _draftEffectParameterValues[effectIdx];
-					okEditor->undo[parameterIdx] = beforeEditValue;
+					okEditor->PushUndo(preOkSnap, parameter.name);
+					okEditor->resetAllConfirmPending = false;
 				}
 				if (effectName == NVIDIA_VFX_VSR_ID && parameter.name == "category") {
 					const auto switched = _BuildDraftEffectOptions();
@@ -2365,18 +2802,16 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 
 			if (parameterNameHovered) {
 				std::string help = badge + "\n" + EffectParameterLocalization::Tooltip(effectName, parameter, parameterEnabled);
-				if (effectName != "DLSSNR\\DLSSNR_AI_Filter") {
-					if (!parameterValid) {
-						help += "\n" + _GetResourceString(unavailableKey);
-					} else if (info->automaticRestart) {
-						help += "\n" + _GetResourceString(L"Overlay_EffectParameters_Reason_AutoRestart");
-					} else if (!isLive) {
-						help += "\n" + _GetResourceString(L"Overlay_EffectParameters_RestartRequired");
-					}
-					if (parameterValid && parameterEnabled && !isBoolean && !isChoice) {
-						help += "\n" + fmt::format(fmt::runtime(_GetResourceString(
-							L"Overlay_EffectParameters_ResetDefault")), fmt::format("{:.7g}", placeholderValue));
-					}
+				if (!parameterValid) {
+					help += "\n" + _GetResourceString(unavailableKey);
+				} else if (info->automaticRestart) {
+					help += "\n" + _GetResourceString(L"Overlay_EffectParameters_Reason_AutoRestart");
+				} else if (!isLive) {
+					help += "\n" + _GetResourceString(L"Overlay_EffectParameters_RestartRequired");
+				}
+				if (parameterValid && parameterEnabled && !isBoolean && !isChoice) {
+					help += "\n" + fmt::format(fmt::runtime(_GetResourceString(
+						L"Overlay_EffectParameters_ResetDefault")), fmt::format("{:.7g}", placeholderValue));
 				}
 				_imguiImpl.Tooltip(help.c_str(), parameterScale);
 			} else if (parameterHovered) {
@@ -2401,20 +2836,16 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					} else {
 						switch (info->restartReason) {
 						case EffectParameterRestartReason::InlineParameters:
-							reasonKey =
-								L"Overlay_EffectParameters_Reason_Inline";
+							reasonKey = L"Overlay_EffectParameters_Reason_Inline";
 							break;
 						case EffectParameterRestartReason::ResourceRecreation:
-							reasonKey =
-								L"Overlay_EffectParameters_Reason_Resources";
+							reasonKey = L"Overlay_EffectParameters_Reason_Resources";
 							break;
 						case EffectParameterRestartReason::FrameGuidance:
-							reasonKey =
-								L"Overlay_EffectParameters_Reason_Guidance";
+							reasonKey = L"Overlay_EffectParameters_Reason_Guidance";
 							break;
 						case EffectParameterRestartReason::FrameGeneration:
-							reasonKey =
-								L"Overlay_EffectParameters_Reason_FrameGeneration";
+							reasonKey = L"Overlay_EffectParameters_Reason_FrameGeneration";
 							break;
 						default:
 							break;
@@ -2428,7 +2859,250 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				}
 			}
 			ImGui::PopID();
+		};
 
+		if (isDlssNr) {
+			int& nrTab = *dlssNrTabPtr;
+			int& nrPass = *dlssNrPassPtr;
+			auto getNr = [&](std::string_view name, float fallback) {
+				return getDraftValue(effectIdx, description, name, fallback);
+			};
+
+			// Check pending restart changes per sub-tab
+			auto tabHasPendingRestart = [&](int tabIdx) noexcept {
+				for (size_t p = 0; p < description.params.size(); ++p) {
+					const std::string_view pName = description.params[p].name;
+					const bool belongs = tabIdx == 0
+						? (pName == "modelPreset" || pName == "multiPass")
+						: tabIdx == 2 && (IsDLSSNRPerformanceParameter(pName) || pName == "antiFlicker" || pName == "antiFlickerTimeMs");
+					if (belongs && !ParameterValuesEqual(_draftEffectParameterValues[effectIdx][p], _appliedEffectParameterValues[effectIdx][p])) {
+						return true;
+					}
+				}
+				return false;
+			};
+
+			layout.Group("dlssnrTabs");
+			static constexpr std::array<const wchar_t*, 3> kNrTabKeys{
+				L"EffectParam_DLSSNR_Tab_ModelPasses",
+				L"EffectParam_DLSSNR_Tab_Detail",
+				L"EffectParam_DLSSNR_Tab_Performance"
+			};
+			float tabBarX = 0.0f;
+			for (int t = 0; t < 3; ++t) {
+				std::string label = _GetResourceString(kNrTabKeys[t]);
+				if (tabHasPendingRestart(t)) label += " \xE2\x97\x8F";
+				const float btnW = ImGui::CalcTextSize(label.c_str()).x + style.FramePadding.x * 2.0f;
+				if (t > 0 && tabBarX + style.ItemSpacing.x + btnW <= ImGui::GetContentRegionAvail().x) {
+					ImGui::SameLine();
+					tabBarX += style.ItemSpacing.x + btnW;
+				} else {
+					tabBarX = btnW;
+				}
+				const bool active = nrTab == t;
+				if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.47f, 0.83f, 0.90f));
+				if (ImGui::Button((label + "##nrTab_" + std::to_string(t)).c_str())) {
+					nrTab = t;
+					needRedraw = true;
+				}
+				if (active) ImGui::PopStyleColor();
+			}
+			layout.End();
+
+			auto renderNrList = [&](std::initializer_list<std::string_view> names) {
+				for (const auto name : names) {
+					if (auto idx = findParamIdx(name)) {
+						if (IsEffectParameterVisible(description.name, description.params[*idx].name, getNr)) {
+							renderParameter(*idx, true, false);
+						}
+					}
+				}
+			};
+			auto renderNrSection = [&](const char* groupId, std::wstring_view headingKey, std::initializer_list<std::string_view> names) {
+				bool anyVisible = false;
+				for (const auto name : names) {
+					if (auto idx = findParamIdx(name)) {
+						if (IsEffectParameterVisible(description.name, description.params[*idx].name, getNr)) {
+							anyVisible = true;
+							break;
+						}
+					}
+				}
+				if (!anyVisible) return;
+				layout.Group(groupId);
+				ParameterHeading(_GetResourceString(headingKey).c_str());
+				layout.End();
+				renderNrList(names);
+			};
+
+			if (nrTab == 0) {
+				renderNrSection("nrPipeline", L"Overlay_DLSSNR_PipelineSetup", { "modelPreset", "multiPass" });
+				const int passCount = DLSSNRPassCount(getNr);
+				nrPass = std::clamp(nrPass, 0, passCount - 1);
+				static constexpr std::array<const wchar_t*, 3> kPassHeadingKeys{
+					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_1",
+					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_2",
+					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_3"
+				};
+				auto passParamNames = [](int pIdx) -> std::array<std::string, 7> {
+					const std::string pfx = pIdx == 0 ? "" : ("pass" + std::to_string(pIdx + 1) + "_");
+					std::array<std::string, 7> out{};
+					for (size_t k = 0; k < DLSSNR_PASS_PARAMETERS.size(); ++k) {
+						out[k] = pfx + std::string(DLSSNR_PASS_PARAMETERS[k]);
+					}
+					return out;
+				};
+				auto passModified = [&](int pIdx) {
+					for (const auto& nm : passParamNames(pIdx)) {
+						if (auto idx = findParamIdx(nm)) {
+							const auto& desc = description.params[*idx];
+							const float defVal = desc.constant.index() == 0
+								? std::get<0>(desc.constant).defaultValue : float(std::get<1>(desc.constant).defaultValue);
+							if (!ParameterValuesEqual(_draftEffectParameterValues[effectIdx][*idx], NormalizeEffectParameterValue(desc, defVal))) {
+								return true;
+							}
+						}
+					}
+					return false;
+				};
+
+				const bool widePassCols = passCount >= 2 && contentWidth >= (passCount == 2 ? 600.0f : 840.0f) * parameterScale;
+				if (passCount == 1) {
+					renderNrSection("nrPass0", kPassHeadingKeys[0], {
+						"style", "intensity", "localToneStrength", "localStructureStrength",
+						"skinStructureStrength", "useAutoMask", "uiCorrection"
+					});
+				} else if (widePassCols) {
+					layout.Group("nrPassTable");
+					if (ImGui::BeginTable("##dlssnrPasses", passCount, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchSame)) {
+						ImGui::TableNextRow();
+						for (int p = 0; p < passCount; ++p) {
+							ImGui::TableSetColumnIndex(p);
+							ImGui::PushID(p);
+							ParameterHeading(_GetResourceString(kPassHeadingKeys[p]).c_str());
+							for (const auto& nm : passParamNames(p)) {
+								if (auto idx = findParamIdx(nm)) {
+									renderParameter(*idx, false, false);
+								}
+							}
+							ImGui::PopID();
+						}
+						ImGui::EndTable();
+					}
+					layout.End();
+				} else {
+					layout.Group("nrPassPills");
+					for (int p = 0; p < passCount; ++p) {
+						if (p > 0) ImGui::SameLine();
+						std::string pLabel = _GetResourceString(kPassHeadingKeys[p]);
+						if (passModified(p)) pLabel += " \xE2\x97\x8F";
+						const bool sel = nrPass == p;
+						if (sel) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.47f, 0.83f, 0.86f));
+						if (ImGui::Button((pLabel + "##nrPass_" + std::to_string(p)).c_str())) {
+							nrPass = p;
+							needRedraw = true;
+						}
+						if (sel) ImGui::PopStyleColor();
+					}
+					layout.End();
+					for (const auto& nm : passParamNames(nrPass)) {
+						if (auto idx = findParamIdx(nm)) {
+							renderParameter(*idx, true, false);
+						}
+					}
+				}
+			} else if (nrTab == 1) {
+				bool anyHdrRestricted = false;
+				for (size_t p = 0; p < description.params.size(); ++p) {
+					if (p < runtimeInfos[effectIdx].size() && runtimeInfos[effectIdx][p].applyMode == EffectParameterApplyMode::Restricted) {
+						anyHdrRestricted = true;
+						break;
+					}
+				}
+				if (anyHdrRestricted) {
+					layout.Group("nrHdrBanner");
+					ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+					ImGui::TextWrapped("%s", _GetResourceString(L"DlssNr_Parameter_HdrRestricted").c_str());
+					ImGui::PopStyleColor();
+					layout.End();
+				}
+				if (getNr("residualDebugView", 0.f) != 0.f) {
+					layout.Group("nrDebugActive");
+					ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.32f, 0.21f, 0.04f, 0.48f));
+					ImGui::BeginChild("##nrDebugBanner", ImVec2(0.0f, 0.0f),
+						ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+					const std::string& exitText = _GetResourceString(L"Overlay_DLSSNR_ExitDebugView");
+					const float exitW = ImGui::CalcTextSize(exitText.c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
+					ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(40.0f * parameterScale, ImGui::GetContentRegionAvail().x - exitW));
+					ImGui::TextColored(ImVec4(0.98f, 0.78f, 0.28f, 1.0f), "%s", _GetResourceString(L"Overlay_DLSSNR_DebugViewActive").c_str());
+					ImGui::PopTextWrapPos();
+					ImGui::SameLine();
+					if (ImGui::SmallButton((exitText + "##exitDebug").c_str())) {
+						if (auto idx = findParamIdx("residualDebugView")) {
+							_draftEffectParameterValues[effectIdx][*idx] = 0.0f;
+							parameterEdited = needRedraw = true;
+							if (isSessionLive(effectIdx, *idx)) liveUpdates.emplace_back(uint32_t(effectIdx), uint32_t(*idx), 0.0f);
+						}
+					}
+					ImGui::EndChild();
+					ImGui::PopStyleColor();
+					layout.End();
+				}
+				renderNrSection("nrDetailStr", L"EffectParam_DLSSNR_Section_DetailStrength", {
+					"residualMultiplier", "residualSaturation", "residualLightness",
+					"shadowStructureMultiplier", "residualMidtoneStrength", "reflectionGlowMultiplier"
+				});
+				renderNrSection("nrProtection", L"EffectParam_DLSSNR_Section_Protection", {
+					"residualHueProtection", "residualChromaProtection", "residualDarkProtection",
+					"residualHighlightProtection", "residualLocalCompression"
+				});
+				renderNrSection("nrFreq", L"EffectParam_DLSSNR_Section_FreqBands", {
+					"residualLowFrequencyGain", "residualDetailGain"
+				});
+				renderNrSection("nrDiag", L"EffectParam_DLSSNR_Section_Diagnostics", {
+					"residualDebugView"
+				});
+			} else {
+				layout.Group("nrPerfNotice");
+				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+				ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_DLSSNR_PerfTabNotice").c_str());
+				ImGui::PopStyleColor();
+				layout.End();
+				renderNrSection("nrResCadence", L"EffectParam_DLSSNR_Section_ResolutionCadence", {
+					"resolutionControl", "inputResolutionPercent", "processingMode", "sparseUpdateInterval", "residualTransfer"
+				});
+				renderNrSection("nrFlowStab", L"EffectParam_DLSSNR_Section_FlowStability", {
+					"opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality", "antiFlicker", "antiFlickerTimeMs"
+				});
+			}
+		} else {
+			std::string currentGroup;
+			for (size_t parameterIdx = 0; parameterIdx < description.params.size(); ++parameterIdx) {
+				const auto& rawParam = _localizedEffectParameters[effectIdx][parameterIdx];
+				if (okEditor && !OKLab::Visible(rawParam.name,
+					okEditor->section, okEditor->color, okEditor->slot, okEditor->curve, okEditor->wheel)) continue;
+				if (okEditor && okEditor->section == 8 && !okEditor->showRawCurveCoords &&
+					std::string_view(rawParam.name).starts_with("curve") &&
+					!std::string_view(rawParam.name).ends_with("Enabled")) continue;
+				if (okEditor && okEditor->section == 6) {
+					const int sMode = int(std::lround(getDraftValue(effectIdx, description, "styleMode", 0.f)));
+					const std::string_view sv(rawParam.name);
+					if (sMode == 0 && sv != "styleMode") continue;
+					if (sMode == 1 && (sv.starts_with("style0") || sv.starts_with("style1") || sv.starts_with("style2") || sv == "styleBalance")) continue;
+					if (sMode == 2 && (sv.starts_with("bw") || sv.starts_with("style1"))) continue;
+					if (sMode == 3 && sv.starts_with("bw")) continue;
+				}
+				if (!IsEffectParameterVisible(ScalingWindow::Get().Options().effects[effectIdx].name, rawParam.name,
+					[&](std::string_view name, float fallback) { return getDraftValue(effectIdx, description, name, fallback); })) continue;
+
+				if (!okEditor && rawParam.group != currentGroup) {
+					currentGroup = rawParam.group;
+					layout.Group(("##group_" + currentGroup).c_str());
+					if (!currentGroup.empty()) ParameterHeading(currentGroup.c_str());
+					layout.End();
+				}
+				renderParameter(parameterIdx, true, false);
+			}
 		}
 
 #ifdef _DEBUG
@@ -2444,34 +3118,10 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		ImGui::PopID();
 	};
 
-	if (ImGui::BeginTabBar("##effectParamTabs", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_TabListPopupButton)) {
-		for (const size_t effectIdx : orderedEffects) {
-			const EffectDesc& description = *descriptions[effectIdx];
-			const std::string tabId = "fx_" + std::to_string(effectIdx) + "_" + description.name;
-			const std::string tabLabel = StrHelper::Concat(GetEffectDisplayName(description), "###", tabId);
-			ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
-				? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-			if (ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags)) {
-				_activeParameterTabId = tabId;
-				if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
-				drawEffectTab(effectIdx);
-				ImGui::EndTabItem();
-			}
-		}
-		{
-			const std::string tabId = "frame_refresh";
-			const std::string tabLabel = StrHelper::Concat(_GetResourceString(L"FrameRefresh/Header"), "###", tabId);
-			ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
-				? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-			if (ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags)) {
-				_activeParameterTabId = tabId;
-				if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
-				drawFrameRefreshTab();
-				ImGui::EndTabItem();
-			}
-		}
-		_restoreParameterTab = false;
-		ImGui::EndTabBar();
+	if (selectedEffectIdx) {
+		drawEffectTab(*selectedEffectIdx);
+	} else if (selectedFrameRefresh) {
+		drawFrameRefreshTab();
 	}
 
 	layout.Finish();
@@ -2542,46 +3192,9 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	if (queueFailure) ScalingWindow::Get().ShowError(ScalingError::EffectParameterLiveFailed);
 	// Recount after this frame's edits (including Revert), keeping persistence
 	// separate from the values that have actually reached the backend.
-	restartChangeCount = frameSyncChangeCount();
-	for (size_t i = 0; i < _draftEffectParameterValues.size(); ++i) {
-		for (size_t j = 0; j < _draftEffectParameterValues[i].size(); ++j) {
-			if (i < runtimeInfos.size() && j < runtimeInfos[i].size() &&
-				runtimeInfos[i][j].applyMode == EffectParameterApplyMode::RestartRequired && !ParameterValuesEqual(
-				_draftEffectParameterValues[i][j], _appliedEffectParameterValues[i][j])) {
-				++restartChangeCount;
-			}
-		}
-	}
-	_lastEffectParametersSaveResult =
-		_effectParametersSaveState->result.load(std::memory_order_acquire);
-	const uint64_t completedRevision = _lastEffectParametersSaveResult >> 3;
-	const auto error = static_cast<EffectParametersSaveError>(_lastEffectParametersSaveResult & 7);
-	std::string status;
-	if (completedRevision < _effectParametersRevision) {
-		status = _GetResourceString(L"Overlay_EffectParameters_RequestPending");
-	} else if (error != EffectParametersSaveError::None) {
-		std::wstring_view key = L"Overlay_EffectParameters_SaveFailed";
-		if (error == EffectParametersSaveError::Conflict) key = L"Overlay_EffectParameters_ScalingModeConflict";
-		else if (error == EffectParametersSaveError::SessionExpired) key = L"Overlay_EffectParameters_SessionExpired";
-		else if (error == EffectParametersSaveError::SourceUnavailable) key = L"Overlay_EffectParameters_SourceUnavailable";
-		status = _GetResourceString(key);
-	} else if (_effectParametersRevision) {
-		status = _GetResourceString(L"Overlay_EffectParameters_AutoSaved");
-	}
-	uint32_t livePending = 0;
-	for (size_t i = 0; i < _draftEffectParameterValues.size(); ++i)
-		for (size_t j = 0; j < _draftEffectParameterValues[i].size(); ++j)
-			if (isSessionLive(i, j) && !ParameterValuesEqual(_draftEffectParameterValues[i][j], _appliedEffectParameterValues[i][j])) ++livePending;
-	if (_parameterSessionSnapshot.applying || livePending || _parameterSessionSnapshot.applyFailed) {
-		if (!status.empty()) status += "  ";
-		status += _GetResourceString(_parameterSessionSnapshot.applyFailed && !livePending
-			? L"Overlay_EffectParameters_ApplyRolledBack" : L"Overlay_EffectParameters_Applying");
-	}
-	if (restartChangeCount > 0) {
-		if (!status.empty()) status += "  ";
-		status += fmt::format(fmt::runtime(_GetResourceString(
-			L"Overlay_EffectParameters_ApplyPending")), restartChangeCount);
-	}
+	restartChangeCount = countRestartChanges();
+	bool statusAmber = false;
+	const std::string status = buildFooterStatus(restartChangeCount, statusAmber);
 
 	ImGui::Separator();
 	ImGui::BeginChild(
@@ -2590,7 +3203,9 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		ImGuiChildFlags_None,
 		ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
 		(_parameterFocusSwitchingEnabled && !IsEditingParameters() ? ImGuiWindowFlags_NoInputs : ImGuiWindowFlags_None));
-	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	ImGui::PushStyleColor(ImGuiCol_Text, statusAmber
+		? ImVec4(0.95f, 0.72f, 0.22f, 1.0f)
+		: ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 	ImGui::TextWrapped("%s", status.c_str());
 	ImGui::PopStyleColor();
 	if (ImGui::IsItemHovered() &&
@@ -2611,6 +3226,9 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 void OverlayDrawer::_DrawProfilerGraph(const ProfilerHistory::Plot& plot, int metric, bool available) noexcept {
 	static constexpr const wchar_t* LABELS[]{ L"Overlay_Profiler_GraphFPS", L"Overlay_Profiler_GraphInterval", L"Overlay_Profiler_GraphEffects" };
 	static constexpr const wchar_t* HELP[]{ L"Overlay_Profiler_GraphFPSHelp", L"Overlay_Profiler_GraphIntervalHelp", L"Overlay_Profiler_GraphEffectsHelp" };
+	const float profZoom = _overlayOptions && _overlayOptions->windows.contains(PROFILER_WINDOW_ID)
+		? std::clamp(_overlayOptions->windows.at(PROFILER_WINDOW_ID).zoom, 0.75f, 1.60f) : 1.0f;
+	const float profilerScale = _dpiScale * profZoom;
 	const char* unit = metric == 0 ? "FPS" : "ms";
 	auto values = [metric](const ProfilerHistory::Point& point) {
 		if (metric == 0) return ProfilerHistory::Values{ point.fps, point.fps, point.fpsValid ? 1u : 0u };
@@ -2624,7 +3242,8 @@ void OverlayDrawer::_DrawProfilerGraph(const ProfilerHistory::Plot& plot, int me
 		ProfilerHistory::Values summary{};
 		std::optional<float> current{};
 	};
-	const int seriesCount = metric == 2 ? 1 : 2;
+	const bool hasFg = ScalingWindow::Get().Renderer().HasFrameGeneration();
+	const int seriesCount = (metric == 2 || !hasFg) ? 1 : 2;
 	Series series[]{
 		{ &plot, _GetResourceString(L"Overlay_Profiler_CaptureSeries"), ImGuiCol_PlotLines, available },
 		{ &_profilerOutputProfile.plot, _GetResourceString(_profilerOutputProfile.source == ContentFrameCountSource::Submitted
@@ -2649,17 +3268,22 @@ void OverlayDrawer::_DrawProfilerGraph(const ProfilerHistory::Plot& plot, int me
 	ImGui::PushID(metric);
 	ImGui::PushTextWrapPos();
 	ImGui::TextUnformatted(_GetResourceString(LABELS[metric]).c_str());
-	if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", _GetResourceString(HELP[metric]).c_str());
+	if (ImGui::IsItemHovered()) _imguiImpl.Tooltip(_GetResourceString(HELP[metric]).c_str(), profilerScale);
 	for (int i = 0; i < seriesCount; ++i) {
 		const auto& s = series[i];
 		if (seriesCount > 1) ImGui::TextColored(ImGui::GetStyleColorVec4(s.color), "%s", s.label.c_str());
 		const auto value = s.current ? fmt::format("{:.2f} {}", *s.current, unit) : fmt::format("-- {}", unit);
-		const float right = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(value.c_str()).x;
-		// A narrow viewport may constrain the normal minimum width. Wrap the
-		// value to its own line instead of overlapping the source label.
-		if (right >= ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x)
-			ImGui::SameLine(right);
 		ImGui::PushFont(_fontMonoNumbers);
+		const float valueW = ImGui::CalcTextSize(value.c_str()).x;
+		const float lineEndX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+		const float right = lineEndX - valueW;
+		if (seriesCount > 1) {
+			if (right >= ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x)
+				ImGui::SameLine(right);
+		} else {
+			if (right >= ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x)
+				ImGui::SameLine(right);
+		}
 		ImGui::TextUnformatted(value.c_str());
 		ImGui::PopFont();
 	}
@@ -2667,50 +3291,78 @@ void OverlayDrawer::_DrawProfilerGraph(const ProfilerHistory::Plot& plot, int me
 	float& scale = _profilerGraphMax[metric];
 	scale = target >= scale ? target : std::max(target, scale * std::exp(-ImGui::GetIO().DeltaTime * 0.65f));
 	const ImVec2 origin = ImGui::GetCursorScreenPos();
-	const ImVec2 size(std::max(1.0f, ImGui::GetContentRegionAvail().x), 54.0f * _dpiScale);
+	const ImVec2 size(std::max(1.0f, ImGui::GetContentRegionAvail().x), 68.0f * profilerScale);
 	ImGui::InvisibleButton("history", size);
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const ImVec2 end(origin.x + size.x, origin.y + size.y);
-	draw->AddRectFilled(origin, end, ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f * _dpiScale);
+	draw->AddRectFilled(origin, end, ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f * profilerScale);
 	draw->PushClipRect(origin, end, true);
 	// Horizontal 25%, 50%, 75% reference gridlines
 	for (int g = 1; g <= 3; ++g) {
-		const float gy = origin.y + 2.0f * _dpiScale + (size.y - 4.0f * _dpiScale) * (float(g) / 4.0f);
-		draw->AddLine({ origin.x, gy }, { end.x, gy }, IM_COL32(255, 255, 255, g == 2 ? 32 : 18));
+		const float gy = origin.y + 2.0f * profilerScale + (size.y - 4.0f * profilerScale) * (float(g) / 4.0f);
+		const int gridAlpha = g == 2 ? (_isHdrOverlay ? 22 : 36) : (_isHdrOverlay ? 12 : 20);
+		draw->AddLine({ origin.x, gy }, { end.x, gy }, IM_COL32(255, 255, 255, gridAlpha));
 	}
 	auto position = [&](const auto& point, double value) {
 		const float age = float(duration<double>(now - point.time).count());
 		return ImVec2(end.x - std::clamp(age / 10.0f, 0.0f, 1.0f) * size.x,
-			end.y - 2.0f * _dpiScale - float(value / scale) * (size.y - 4.0f * _dpiScale));
+			end.y - 2.0f * profilerScale - float(value / scale) * (size.y - 4.0f * profilerScale));
 	};
+	if (metric == 1 && scale > 18.0f) {
+		const float y60 = end.y - 2.0f * profilerScale - (16.6667f / scale) * (size.y - 4.0f * profilerScale);
+		if (y60 > origin.y + 4.0f * profilerScale && y60 < end.y - 4.0f * profilerScale) {
+			draw->AddLine({ origin.x, y60 }, { end.x, y60 }, IM_COL32(140, 210, 255, _isHdrOverlay ? 24 : 42));
+		}
+	}
 	bool hasSamples = false;
+	const float baselineY = end.y - 2.0f * profilerScale;
 	for (int i = 0; i < seriesCount; ++i) {
 		const auto& s = series[i];
 		hasSamples = hasSamples || s.summary.count != 0;
 		const ImU32 line = ImGui::GetColorU32(s.color);
-		const ImU32 peak = ImGui::GetColorU32(metric == 2 ? ImGuiCol_PlotLinesHovered : s.color, 0.55f);
+		const ImVec4 lineColor = ImGui::GetStyleColorVec4(s.color);
+		const ImU32 fill = ImGui::ColorConvertFloat4ToU32({ lineColor.x, lineColor.y, lineColor.z, 0.14f });
+		const ImU32 peak = ImGui::GetColorU32(metric == 2 ? ImGuiCol_PlotLinesHovered : s.color, 0.50f);
 		std::optional<ImVec2> previous;
 		for (const auto& point : s.plot->points) {
 			const auto value = values(point);
 			if (!value.count) { previous.reset(); continue; }
 			const auto mean = position(point, value.Mean());
-			if (previous) draw->AddLine(*previous, mean, line, _dpiScale);
-			else draw->AddCircleFilled(mean, _dpiScale, line);
-			if (metric != 0) draw->AddLine(mean, position(point, value.maximum), peak, _dpiScale);
+			if (previous) {
+				draw->AddQuadFilled({ previous->x, baselineY }, *previous, mean, { mean.x, baselineY }, fill);
+				draw->AddLine(*previous, mean, line, std::max(1.0f, 1.5f * profilerScale));
+			} else {
+				draw->AddCircleFilled(mean, std::max(1.0f, 1.5f * profilerScale), line);
+			}
+			if (metric != 0) draw->AddLine(mean, position(point, value.maximum), peak, profilerScale);
 			previous = mean;
 		}
 	}
+	const bool hovered = ImGui::IsItemHovered();
+	if (hovered && hasSamples) {
+		const float scrubX = std::clamp(ImGui::GetIO().MousePos.x, origin.x, end.x);
+		draw->AddLine({ scrubX, origin.y }, { scrubX, end.y }, IM_COL32(255, 255, 255, 110), std::max(1.0f, profilerScale));
+	}
+	const float axisFontSize = ImGui::GetFontSize() * 0.85f;
+	auto drawAxisPill = [&](ImVec2 pos, const std::string& label, ImU32 col) {
+		const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(axisFontSize, FLT_MAX, 0.0f, label.c_str());
+		draw->AddRectFilled({ pos.x - 2.0f * profilerScale, pos.y },
+			{ pos.x + ts.x + 3.0f * profilerScale, pos.y + ts.y + 1.0f * profilerScale },
+			IM_COL32(16, 18, 22, 175), 2.0f * profilerScale);
+		draw->AddText(ImGui::GetFont(), axisFontSize, pos, col, label.c_str());
+	};
 	const auto limit = fmt::format("{:.1f} {}", scale, unit);
 	const auto halfLimit = fmt::format("{:.1f}", scale * 0.5f);
-	draw->AddText(ImVec2(origin.x + 4 * _dpiScale, origin.y + 2 * _dpiScale), ImGui::GetColorU32(ImGuiCol_TextDisabled), limit.c_str());
-	draw->AddText(ImVec2(origin.x + 4 * _dpiScale, origin.y + size.y * 0.5f - ImGui::GetFontSize() * 0.5f),
-		ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.65f), halfLimit.c_str());
-	if (!hasSamples) draw->AddText(ImVec2(origin.x + 4 * _dpiScale, origin.y + 22 * _dpiScale),
+	drawAxisPill({ origin.x + 4.0f * profilerScale, origin.y + 2.0f * profilerScale }, limit, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+	drawAxisPill({ origin.x + 4.0f * profilerScale, origin.y + size.y * 0.5f - axisFontSize * 0.5f }, halfLimit, ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.72f));
+	if (!hasSamples) draw->AddText(ImVec2(origin.x + 4.0f * profilerScale, origin.y + size.y * 0.5f + axisFontSize * 0.7f),
 		ImGui::GetColorU32(ImGuiCol_TextDisabled), _GetResourceString(available ? L"Overlay_Profiler_WaitingSamples" : L"Overlay_Profiler_TimingUnavailable").c_str());
 	draw->PopClipRect();
-	if (ImGui::IsItemHovered()) {
+	if (hovered) {
 		const float age = std::clamp((end.x - ImGui::GetIO().MousePos.x) / size.x, 0.0f, 1.0f) * 10.0f;
-		std::string tooltip = fmt::format("-{:.1f} s\n{}", age, _GetResourceString(L"Overlay_Profiler_MeanPeak"));
+		std::string tooltip = metric == 0
+			? fmt::format("-{:.1f} s", age)
+			: fmt::format("-{:.1f} s\n{}", age, _GetResourceString(L"Overlay_Profiler_MeanPeak"));
 		for (int i = 0; i < seriesCount; ++i) {
 			const auto& s = series[i];
 			const ProfilerHistory::Point* nearest = &s.plot->points.front();
@@ -2720,10 +3372,15 @@ void OverlayDrawer::_DrawProfilerGraph(const ProfilerHistory::Plot& plot, int me
 				if (delta < distance) { distance = delta; nearest = &point; }
 			}
 			const auto value = values(*nearest);
-			const auto sample = value.count ? fmt::format("{:.2f} / {:.2f} {}", value.Mean(), value.maximum, unit) : "--";
+			std::string sample = "--";
+			if (value.count) {
+				sample = metric == 0
+					? fmt::format("{:.2f} {}", value.Mean(), unit)
+					: fmt::format("{:.2f} / {:.2f} {}", value.Mean(), value.maximum, unit);
+			}
 			tooltip += seriesCount > 1 ? fmt::format("\n{}: {}", s.label, sample) : "\n" + sample;
 		}
-		ImGui::SetTooltip("%s", tooltip.c_str());
+		_imguiImpl.Tooltip(tooltip.c_str(), profilerScale);
 	}
 	for (int i = 0; i < seriesCount; ++i) {
 		const auto& s = series[i];
@@ -2762,29 +3419,35 @@ bool OverlayDrawer::_BeginProfilerWindow() noexcept {
 		std::max(1.0f, displaySize.y - viewportMargin)
 	};
 	OverlayWindowOption& windowOption = _overlayOptions->windows.at(PROFILER_WINDOW_ID);
+	windowOption.zoom = std::clamp(windowOption.zoom, 0.75f, 1.60f);
 	const bool compact = _overlayOptions->profiler.compactHud;
 	const float minW = (compact ? 220.0f : PROFILER_MIN_WIDTH) * _dpiScale * windowOption.zoom;
-	const float minH = (compact ? 70.0f : PROFILER_MIN_HEIGHT) * _dpiScale * windowOption.zoom;
+	const float minH = (compact ? 54.0f : PROFILER_MIN_HEIGHT) * _dpiScale * windowOption.zoom;
 	ImGui::SetNextWindowSizeConstraints(
 		{ std::min(minW, maxWindowSize.x), std::min(minH, maxWindowSize.y) }, maxWindowSize);
 
-	const bool restoreLayout = !_profilerWindowLayoutInitialized ||
-		_profilerViewport.x != displaySize.x || _profilerViewport.y != displaySize.y;
+	const bool exitingCompact = _lastProfilerCompactHud && !compact;
+	const bool restoreLayout = !_profilerWindowLayoutInitialized || exitingCompact ||
+		_profilerViewport.x != displaySize.x || _profilerViewport.y != displaySize.y ||
+		_profilerViewportOrigin.x != viewportOrigin.x || _profilerViewportOrigin.y != viewportOrigin.y;
 	if (restoreLayout) {
 		const auto rect = RestoreProfilerWindow(windowOption, displaySize.x, displaySize.y, _dpiScale);
-		ImGui::SetNextWindowSize({ rect.width, rect.height });
+		if (!compact) {
+			ImGui::SetNextWindowSize({ rect.width, rect.height });
+		}
 		ImGui::SetNextWindowPos({ rect.x + viewportOrigin.x, rect.y + viewportOrigin.y });
 		ImGui::SetNextWindowCollapsed(_overlayOptions->profiler.windowCollapsed);
 		_profilerWindowLayoutInitialized = true;
 		_profilerViewport = displaySize;
+		_profilerViewportOrigin = viewportOrigin;
 	}
+	_lastProfilerCompactHud = compact;
 
 	const std::string title = StrHelper::Concat(_GetResourceString(L"Overlay_Profiler"), "##", PROFILER_WINDOW_ID);
 	ImGuiWindow* previousWindow = ImGui::FindWindowByName(title.c_str());
 	ImGuiWindow* hoveredWindow = ImGui::GetCurrentContext()->HoveredWindow;
 	if (!_overlayOptions->profiler.clickThrough &&
 		UpdateEffectParameterZoom(windowOption.zoom, previousWindow && hoveredWindow && hoveredWindow->RootWindow == previousWindow)) {
-		windowOption.zoom = std::clamp(windowOption.zoom, 0.8f, 1.6f);
 		_profilerWindowLayoutDirty = true;
 	}
 
@@ -2794,7 +3457,7 @@ bool OverlayDrawer::_BeginProfilerWindow() noexcept {
 	ImGui::SetNextWindowBgAlpha(_isHdrOverlay ? 1.0f : _overlayOptions->profiler.opacity);
 	const ImGuiWindowFlags flags =
 		(_overlayOptions->profiler.clickThrough ? ImGuiWindowFlags_NoInputs : ImGuiWindowFlags_None) |
-		(compact ? ImGuiWindowFlags_AlwaysAutoResize : ImGuiWindowFlags_None);
+		(compact ? (ImGuiWindowFlags_AlwaysAutoResize | (_overlayOptions->profiler.clickThrough ? ImGuiWindowFlags_NoTitleBar : ImGuiWindowFlags_None)) : ImGuiWindowFlags_None);
 	const bool expanded = ImGui::Begin(title.c_str(), &_isProfilerVisible, flags);
 	ImGui::SetWindowFontScale(windowOption.zoom);
 	ImGui::PopStyleColor(3);
@@ -2841,7 +3504,8 @@ bool OverlayDrawer::_DrawProfilerGraphs(const EffectsProfilerSnapshot& profile) 
 	}
 	if (expanded) {
 		ImGui::TextDisabled("-10 s");
-		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize("0 s").x);
+		const float endX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+		ImGui::SameLine(std::max(ImGui::GetCursorPosX(), endX - ImGui::CalcTextSize("0 s").x));
 		ImGui::TextDisabled("0 s");
 		const auto now = steady_clock::now();
 		const auto plot = profile.history.Read(now);
@@ -2913,11 +3577,20 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		}
 	}
 
+	OverlayWindowOption& windowOption = _overlayOptions->windows.at(PROFILER_WINDOW_ID);
+	windowOption.zoom = std::clamp(windowOption.zoom, 0.75f, 1.60f);
+	const ImGuiStyle previousStyle = ImGui::GetStyle();
+	ImGui::GetStyle().ScaleAllSizes(windowOption.zoom);
+	ImGui::GetStyle().MouseCursorScale = previousStyle.MouseCursorScale;
+	auto restoreStyle = wil::scope_exit([&] { ImGui::GetStyle() = previousStyle; });
+	const float profilerScale = _dpiScale * windowOption.zoom;
+
 	if (!_BeginProfilerWindow()) {
 		ImGui::End();
 		return needRedraw;
 	}
 
+	const ImGuiStyle& style = ImGui::GetStyle();
 	if (!_overlayOptions->profiler.clickThrough) {
 		bool compact = _overlayOptions->profiler.compactHud;
 		if (ImGui::Checkbox(_GetResourceString(L"Overlay_Profiler_CompactHud").c_str(), &compact)) {
@@ -2931,9 +3604,40 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			needRedraw = true;
 		}
 		if (ImGui::IsItemHovered()) {
-			_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Profiler_LockHelp").c_str(), _dpiScale);
+			_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Profiler_LockHelp").c_str(), profilerScale);
 		}
 		if (!compact) {
+			const std::string zoomText = fmt::format("{}%", int(std::lround(windowOption.zoom * 100.0f)));
+			const float pmBtnW = 22.0f * profilerScale;
+			ImGui::PushFont(_fontMonoNumbers);
+			const float zoomBtnW = ImGui::CalcTextSize(zoomText.c_str()).x + style.FramePadding.x * 2.0f;
+			ImGui::PopFont();
+			const float zoomStripW = pmBtnW * 2.0f + zoomBtnW + style.ItemSpacing.x * 2.0f;
+			const float rightEdge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+			if (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + style.ItemSpacing.x + zoomStripW <= rightEdge) {
+				ImGui::SameLine(rightEdge - zoomStripW);
+			}
+			if (ImGui::Button("-##profZoomOut", ImVec2(pmBtnW, 0.0f))) {
+				windowOption.zoom = StepOverlayZoom(windowOption.zoom, -0.1f);
+				_profilerWindowLayoutDirty = true;
+				needRedraw = true;
+			}
+			ImGui::SameLine();
+			ImGui::PushFont(_fontMonoNumbers);
+			if (ImGui::Button((zoomText + "##profZoomReset").c_str(), ImVec2(zoomBtnW, 0.0f))) {
+				windowOption.zoom = 1.0f;
+				_profilerWindowLayoutDirty = true;
+				needRedraw = true;
+			}
+			ImGui::PopFont();
+			ImGui::SameLine();
+			if (ImGui::Button("+##profZoomIn", ImVec2(pmBtnW, 0.0f))) {
+				windowOption.zoom = StepOverlayZoom(windowOption.zoom, 0.1f);
+				_profilerWindowLayoutDirty = true;
+				needRedraw = true;
+			}
+
+			ImGui::BeginDisabled(_isHdrOverlay);
 			ImGui::SetNextItemWidth(-1.0f);
 			int opPct = int(std::lround(_overlayOptions->profiler.opacity * 100.0f));
 			if (ImGui::SliderInt("##profOpacity", &opPct, 35, 100,
@@ -2941,6 +3645,10 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 				ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) {
 				_overlayOptions->profiler.opacity = opPct / 100.0f;
 				_profilerSettingsDirty = true;
+			}
+			ImGui::EndDisabled();
+			if (_isHdrOverlay && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+				_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Panel_OpacityHdrHint").c_str(), profilerScale);
 			}
 		}
 		ImGui::Separator();
@@ -2955,53 +3663,58 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		for (float t : _lastestAvgEffectTimings) totalGpuMs += t;
 		ImGui::PushFont(_fontMonoNumbers);
 		ImGui::TextUnformatted(fmt::format("{}  |  {}", _FormatFrameRate(fps),
-			(_profilerTimingKnown && totalGpuMs > FLOAT_EPSILON<float>) ? fmt::format("{:.2f} ms", totalGpuMs) : "-- ms").c_str());
+			_profilerTimingKnown ? fmt::format("{:.2f} ms", totalGpuMs) : "-- ms").c_str());
 		ImGui::PopFont();
 		ImGui::TextDisabled("%s", renderer.FrameSource().Name());
 		ImGui::End();
 		return needRedraw;
 	}
 
-	ImGui::PushTextWrapPos();
-	ImGui::TextUnformatted(StrHelper::Concat("GPU: ", _hardwareInfo.gpuName).c_str());
-	const std::string& captureMethodStr = _GetResourceString(L"Overlay_Profiler_CaptureMethod");
-	ImGui::TextUnformatted(StrHelper::Concat(captureMethodStr.c_str(), ": ", renderer.FrameSource().Name()).c_str());
-	if (options.IsStatisticsForDynamicDetectionEnabled() &&
-		options.duplicateFrameDetectionMode == DuplicateFrameDetectionMode::Dynamic) {
-		const std::pair<uint32_t, uint32_t> statistics =
-			renderer.FrameSource().GetStatisticsForDynamicDetection();
-		ImGui::TextUnformatted(StrHelper::Concat(_GetResourceString(L"Overlay_Profiler_DynamicDetection"), ": ").c_str());
-		ImGui::SameLine(0, 0);
-		ImGui::PushFont(_fontMonoNumbers);
-		ImGui::TextUnformatted(fmt::format("{}/{} ({:.1f}%)", statistics.first, statistics.second,
-			statistics.second == 0 ? 0.0f : statistics.first * 100.0f / statistics.second).c_str());
-		ImGui::PopFont();
-	}
 	const auto rate = renderer.PresentationRate();
 	const bool submittedRate = rate.source == ContentFrameCountSource::Submitted;
-
-	const std::string& frameRateStr = _GetResourceString(renderer.HasFrameGeneration() ?
-		(submittedRate ? L"Overlay_FG_SubmittedRate" : L"Overlay_Profiler_FrameRateWithFG") : L"Overlay_Profiler_FrameRate");
-	ImGui::TextUnformatted((frameRateStr + ": ").c_str());
-	ImGui::SameLine(0, 0);
-	ImGui::PushFont(_fontMonoNumbers);
-	ImGui::TextUnformatted(_FormatFrameRate(fps).c_str());
-	ImGui::PopFont();
-	if (renderer.HasFrameGeneration()) {
-		ImGui::TextUnformatted((_GetResourceString(submittedRate ?
-			L"Overlay_FG_SubmittedGeneratedRate" : L"Overlay_FG_GeneratedRate") + ": ").c_str());
-		ImGui::SameLine(0, 0);
-		ImGui::PushFont(_fontMonoNumbers);
-		ImGui::TextUnformatted((rate.totalKnown ? std::to_string(rate.generated) : std::string("--")).c_str());
-		ImGui::PopFont();
-		ImGui::TextUnformatted((_GetResourceString(L"Overlay_FG_IdleSubmissions") + ": ").c_str());
-		ImGui::SameLine(0, 0);
-		ImGui::PushFont(_fontMonoNumbers);
-		ImGui::TextUnformatted(std::to_string(renderer.PresentationRate().idleSubmissions).c_str());
-		ImGui::PopFont();
-		if (renderer.IsWaitingForNewContent()) ImGui::TextUnformatted(_GetResourceString(L"Overlay_FG_Waiting").c_str());
+	if (ImGui::BeginTable("##profSummary", 2, ImGuiTableFlags_SizingStretchProp)) {
+		ImGui::TableSetupColumn("k", ImGuiTableColumnFlags_WidthFixed);
+		ImGui::TableSetupColumn("v", ImGuiTableColumnFlags_WidthStretch);
+		auto addSummaryRow = [&](const char* keyText, const char* valueText, bool mono) {
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled("%s", keyText);
+			ImGui::TableNextColumn();
+			if (mono) {
+				ImGui::PushFont(_fontMonoNumbers);
+				ImGui::TextWrapped("%s", valueText);
+				ImGui::PopFont();
+			} else {
+				ImGui::TextWrapped("%s", valueText);
+			}
+		};
+		addSummaryRow(_GetResourceString(L"Overlay_Profiler_GPU").c_str(), _hardwareInfo.gpuName.c_str(), false);
+		addSummaryRow(_GetResourceString(L"Overlay_Profiler_CaptureMethod").c_str(), renderer.FrameSource().Name(), false);
+		if (options.IsStatisticsForDynamicDetectionEnabled() &&
+			options.duplicateFrameDetectionMode == DuplicateFrameDetectionMode::Dynamic) {
+			const std::pair<uint32_t, uint32_t> statistics =
+				renderer.FrameSource().GetStatisticsForDynamicDetection();
+			const std::string dynStr = fmt::format("{}/{} ({:.1f}%)", statistics.first, statistics.second,
+				statistics.second == 0 ? 0.0f : statistics.first * 100.0f / statistics.second);
+			addSummaryRow(_GetResourceString(L"Overlay_Profiler_DynamicDetection").c_str(), dynStr.c_str(), true);
+		}
+		const std::string& frameRateStr = _GetResourceString(renderer.HasFrameGeneration() ?
+			(submittedRate ? L"Overlay_FG_SubmittedRate" : L"Overlay_Profiler_FrameRateWithFG") : L"Overlay_Profiler_FrameRate");
+		const std::string fpsStr = _FormatFrameRate(fps);
+		addSummaryRow(frameRateStr.c_str(), fpsStr.c_str(), true);
+		if (renderer.HasFrameGeneration()) {
+			const std::string& genLabel = _GetResourceString(submittedRate ?
+				L"Overlay_FG_SubmittedGeneratedRate" : L"Overlay_FG_GeneratedRate");
+			const std::string genVal = rate.totalKnown ? std::to_string(rate.generated) : std::string("--");
+			addSummaryRow(genLabel.c_str(), genVal.c_str(), true);
+			const std::string idleVal = std::to_string(rate.idleSubmissions);
+			addSummaryRow(_GetResourceString(L"Overlay_FG_IdleSubmissions").c_str(), idleVal.c_str(), true);
+		}
+		ImGui::EndTable();
 	}
-	ImGui::PopTextWrapPos();
+	if (renderer.HasFrameGeneration() && renderer.IsWaitingForNewContent()) {
+		ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_FG_Waiting").c_str());
+	}
 
 	const std::vector<const EffectDesc*>& effectDescs = renderer.ActiveEffectDescs();
 	const uint32_t nEffect = (uint32_t)effectDescs.size();
@@ -3087,14 +3800,16 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	if (_DrawProfilerHeader(timingsStr.c_str(), _overlayOptions->profiler.timingsExpanded)) {
 		if (!profile.gpuAvailable) ImGui::TextDisabled("%s", _GetResourceString(L"Overlay_Profiler_TimingUnavailable").c_str());
 		if (profile.partial || hasUnmeasuredFG) {
-			ImGui::TextDisabled("%s", _GetResourceString(hasUnmeasuredFG ? L"Overlay_Profiler_FGCaveatSummary" : L"Overlay_Profiler_PartialTiming").c_str());
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("%s", _GetResourceString(hasUnmeasuredFG ? L"Overlay_Profiler_FGCaveatSummary" : L"Overlay_Profiler_PartialTiming").c_str());
+			ImGui::PopStyleColor();
 			if (ImGui::IsItemHovered()) {
 				std::string help = profile.partial ? _GetResourceString(L"Overlay_Profiler_PartialTimingHelp") : std::string{};
 				if (hasUnmeasuredFG) {
 					if (!help.empty()) help += "\n";
 					help += _GetResourceString(L"Overlay_FG_UnmeasuredTiming");
 				}
-				_imguiImpl.Tooltip(help.c_str(), _dpiScale);
+				_imguiImpl.Tooltip(help.c_str(), profilerScale);
 			}
 		}
 		float effectsTotalTime = 0.0f;
@@ -3140,7 +3855,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			ImGui::Spacing();
 			ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(0, 0));
 			ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.5f, 0.5f));
-			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5 * _dpiScale, 5 * _dpiScale));
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5 * profilerScale, 5 * profilerScale));
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
 
 			if (effectsTotalTime > FLOAT_EPSILON<float>) {
@@ -3186,8 +3901,10 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 											drawInfo.desc->passes[j].desc
 										);
 									}
-									_DrawTimelineItem(itemId, colors[passColorIdx], _dpiScale, name, t,
-										effectsTotalTime, _profilerSelectedIdx == (int)passColorIdx);
+									if (_DrawTimelineItem(itemId, colors[passColorIdx], profilerScale, name, t,
+										effectsTotalTime, _profilerSelectedIdx == (int)passColorIdx)) {
+										needRedraw = true;
+									}
 								}
 								++passColorIdx;
 							}
@@ -3222,15 +3939,17 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 							}
 
 							ImGui::TableNextColumn();
-							_DrawTimelineItem(
+							if (_DrawTimelineItem(
 								itemId,
 								colors[i],
-								_dpiScale,
+								profilerScale,
 								drawInfo.label,
 								drawInfo.totalTime,
 								effectsTotalTime,
 								_profilerSelectedIdx == (int)i
-							);
+							)) {
+								needRedraw = true;
+							}
 						}
 
 						ImGui::EndTable();
@@ -3243,11 +3962,12 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 					ImGui::TableNextRow();
 					ImGui::TableNextColumn();
 
-					ImU32 color = ImColor();
+					const ImU32 color = ImGui::GetColorU32(ImGuiCol_FrameBg);
 					ImGui::PushStyleColor(ImGuiCol_HeaderActive, color);
 					ImGui::PushStyleColor(ImGuiCol_HeaderHovered, color);
+					ImGui::PushStyleColor(ImGuiCol_Header, color);
 					ImGui::Selectable("");
-					ImGui::PopStyleColor(2);
+					ImGui::PopStyleColor(3);
 
 					ImGui::EndTable();
 				}
@@ -3264,7 +3984,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			ImGui::TableSetupColumn(nullptr, ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoResize | ImGuiTableColumnFlags_NoReorder);
 
 			if (nEffect == 1) {
-				int hovered = _DrawEffectTimings(itemId, effectDrawInfos[0], showPasses, colors, true);
+				int hovered = _DrawEffectTimings(itemId, effectDrawInfos[0], showPasses, colors, true, profilerScale);
 				if (hovered >= 0) {
 					_profilerSelectedIdx = hovered;
 				}
@@ -3282,7 +4002,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 						idx += (int)effectDesc.passTimings.size();
 					}
 
-					int hovered = _DrawEffectTimings(itemId, effectDesc, showPasses, colorSpan, false);
+					int hovered = _DrawEffectTimings(itemId, effectDesc, showPasses, colorSpan, false, profilerScale);
 					if (hovered >= 0) {
 						_profilerSelectedIdx = idxBegin + hovered;
 					}
@@ -3298,7 +4018,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			if (ImGui::BeginTable("total", 1, ImGuiTableFlags_PadOuterX)) {
 				ImGui::TableSetupColumn(nullptr, ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoResize | ImGuiTableColumnFlags_NoReorder);
 
-				_DrawTimingItem(itemId, _GetResourceString(hasUnmeasuredFG ? L"Overlay_FG_MeasuredTotal" : L"Overlay_Profiler_Timings_Total").c_str(), nullptr, effectsTotalTime);
+				_DrawTimingItem(itemId, _GetResourceString(hasUnmeasuredFG ? L"Overlay_FG_MeasuredTotal" : L"Overlay_Profiler_Timings_Total").c_str(), nullptr, effectsTotalTime, false, profilerScale);
 
 				ImGui::EndTable();
 			}

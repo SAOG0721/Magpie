@@ -224,6 +224,28 @@ private:
 						DeleteObject(accentBrush);
 					}
 
+					auto drawSingleLine = [&](const std::wstring& text, const RECT& r, bool center) {
+						SIZE textSize{};
+						if (!GetTextExtentPoint32W(hdc, text.c_str(), int(text.size()), &textSize)) return;
+						std::wstring clipped = text;
+						const int maxW = std::max<int>(1, r.right - r.left);
+						if (!center && textSize.cx > maxW && clipped.size() > 1) {
+							while (clipped.size() > 1) {
+								clipped.pop_back();
+								std::wstring cand = clipped + L"\u2026";
+								SIZE cs{};
+								if (GetTextExtentPoint32W(hdc, cand.c_str(), int(cand.size()), &cs) && cs.cx <= maxW) {
+									clipped = std::move(cand);
+									textSize = cs;
+									break;
+								}
+							}
+						}
+						const int x = center ? (r.left + (maxW - textSize.cx) / 2) : r.left;
+						const int y = r.top + (r.bottom - r.top - textSize.cy) / 2;
+						ExtTextOutW(hdc, x, y, ETO_CLIPPED, &r, clipped.c_str(), UINT(clipped.size()), nullptr);
+					};
+
 					// Large bold number (1, 2, 3...)
 					if (HFONT numFont = CreateFontW(
 						-int(std::lround(46.0 * scale)), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
@@ -232,8 +254,7 @@ private:
 						HGDIOBJ oldFont = SelectObject(hdc, numFont);
 						SetTextColor(hdc, RGB(255, 255, 255));
 						RECT numRect{ padX, 0, padX + badgeW, rc.bottom };
-						DrawTextW(hdc, info.number.c_str(), int(info.number.size()), &numRect,
-							DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+						drawSingleLine(info.number, numRect, true);
 						SelectObject(hdc, oldFont);
 						DeleteObject(numFont);
 					}
@@ -249,8 +270,7 @@ private:
 						HGDIOBJ oldFont = SelectObject(hdc, titleFont);
 						SetTextColor(hdc, RGB(245, 247, 250));
 						RECT titleRect{ textLeft, int(std::lround(22.0 * scale)), textRight, midY + int(std::lround(2.0 * scale)) };
-						DrawTextW(hdc, info.title.c_str(), int(info.title.size()), &titleRect,
-							DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+						drawSingleLine(info.title, titleRect, false);
 						SelectObject(hdc, oldFont);
 						DeleteObject(titleFont);
 					}
@@ -262,8 +282,7 @@ private:
 						HGDIOBJ oldFont = SelectObject(hdc, subFont);
 						SetTextColor(hdc, RGB(180, 188, 204));
 						RECT subRect{ textLeft, midY + int(std::lround(6.0 * scale)), textRight, rc.bottom - int(std::lround(18.0 * scale)) };
-						DrawTextW(hdc, info.subtitle.c_str(), int(info.subtitle.size()), &subRect,
-							DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+						drawSingleLine(info.subtitle, subRect, false);
 						SelectObject(hdc, oldFont);
 						DeleteObject(subFont);
 					}

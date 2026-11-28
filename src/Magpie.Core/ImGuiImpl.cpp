@@ -792,7 +792,16 @@ bool ImGuiImpl::DismissParameterPopup() noexcept {
 		return true;
 	}
 	if (context.InputTextState.ID && context.ActiveId == context.InputTextState.ID) {
-		ImGui::ClearActiveID();
+		_pendingInput.Push(PendingInputEvent{
+			.type = PendingInputEventType::Key,
+			.down = true,
+			.key = ImGuiKey_Escape
+		}, true, true);
+		_pendingInput.Push(PendingInputEvent{
+			.type = PendingInputEventType::Key,
+			.down = false,
+			.key = ImGuiKey_Escape
+		}, true, true);
 		return true;
 	}
 	return false;

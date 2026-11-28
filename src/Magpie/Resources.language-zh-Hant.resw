@@ -139,7 +139,7 @@
   <data name="ShortcutControl_ClearButton.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>清除快速鍵</value></data>
   <data name="ShortcutControl_NotSet.Text" xml:space="preserve"><value>未設定</value></data>
   <data name="ShortcutControl_ClearAutomationName" xml:space="preserve"><value>清除：{0}</value></data>
-  <data name="Overlay_Parameters_InputHintWithoutShortcut" xml:space="preserve"><value>Ctrl+按一下滑桿輸入數值。Esc：編輯→預覽→關閉；按一下預覽面板繼續編輯。</value></data>
+  <data name="Overlay_Parameters_InputHintWithoutShortcut" xml:space="preserve"><value>Ctrl+按一下滑桿輸入數值。Esc：編輯→預覽（預覽狀態下 Esc 直接傳給遊戲）；按一下預覽面板繼續編輯。</value></data>
   <data name="ShortcutDialog_Cancel" xml:space="preserve">
     <value>取消</value>
   </data>
@@ -1839,7 +1839,7 @@
 1. 請前往「效果組」頁面，使用編輯按鈕為重複項目重新命名。</value></data>
   <data name="Overlay_Parameters_Edit" xml:space="preserve"><value>編輯</value></data>
   <data name="Overlay_Parameters_Preview" xml:space="preserve"><value>預覽</value></data>
-  <data name="Overlay_Parameters_InputHint" xml:space="preserve"><value>Ctrl+點擊滑桿輸入數值。Esc：編輯→預覽→關閉；點擊預覽面板繼續編輯。面板開關快捷鍵：</value></data>
+  <data name="Overlay_Parameters_InputHint" xml:space="preserve"><value>Ctrl+點擊滑桿輸入數值。Esc：編輯→預覽（預覽狀態下 Esc 直接傳給遊戲）；點擊預覽面板繼續編輯。面板開關快捷鍵：</value></data>
   <data name="Overlay_Parameters_FocusFailed" xml:space="preserve"><value>請點擊遊戲視窗恢復控制</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>參數調整焦點切換</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>在即時參數面板中手動輸入數字時暫時切換焦點；若遊戲對切換焦點敏感請關閉（不影響滑桿）</value></data>
@@ -3134,7 +3134,7 @@
   <data name="Overlay_EffectParameters_ResetItem" xml:space="preserve"><value>重設</value></data>
   <data name="Overlay_Profiler_CompactHud" xml:space="preserve"><value>精簡 HUD</value></data>
   <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>鎖定穿透</value></data>
-  <data name="Overlay_Profiler_LockHelp" xml:space="preserve"><value>開啟後滑鼠可直接穿透浮窗操作遊戲；再次點擊工具列的效能監控圖示即可解鎖。</value></data>
+  <data name="Overlay_Profiler_LockHelp" xml:space="preserve"><value>開啟後滑鼠可直接穿透浮窗操作遊戲；再次單擊工具列上的效能浮窗按鈕即可解鎖。</value></data>
   <data name="Overlay_Profiler_FGCaveatSummary" xml:space="preserve"><value>部分耗時或補幀階段無法直接量測（懸停檢視詳情）</value></data>
   <data name="ErrorDetails_RestartMagpie" xml:space="preserve">
     <value>重新啟動 Magpie</value>
@@ -3639,5 +3639,44 @@
   </data>
   <data name="EffectParam_OKLabImageAdjustment_Sub_DitherSplitView" xml:space="preserve">
     <value>抖動與對比檢視</value>
+  </data>
+  <data name="Overlay_Parameters_PreviewButton" xml:space="preserve">
+    <value>切回預覽</value>
+  </data>
+  <data name="Overlay_Panel_OpacityHdrHint" xml:space="preserve">
+    <value>HDR 模式下已鎖定浮窗背景不透明度，以確保文字清晰可讀。</value>
+  </data>
+  <data name="Overlay_DLSSNR_PipelineSetup" xml:space="preserve">
+    <value>管線配置</value>
+  </data>
+  <data name="Overlay_DLSSNR_ExitDebugView" xml:space="preserve">
+    <value>切回正常畫面</value>
+  </data>
+  <data name="Overlay_DLSSNR_DebugViewActive" xml:space="preserve">
+    <value>目前正在檢視診斷檢視。</value>
+  </data>
+  <data name="Overlay_DLSSNR_ApplyNow" xml:space="preserve">
+    <value>立即套用並重啟</value>
+  </data>
+  <data name="Overlay_DLSSNR_PerfTabNotice" xml:space="preserve">
+    <value>此頁參數需重新啟動效果組後生效（修改後請點擊底部「套用並重啟縮放」）。</value>
+  </data>
+  <data name="Overlay_OKLab_PickArmedBanner" xml:space="preserve">
+    <value>已進入取色模式：點擊畫面任意位置取樣（Esc 或右鍵取消）。</value>
+  </data>
+  <data name="Overlay_OKLab_CancelPick" xml:space="preserve">
+    <value>取消取色</value>
+  </data>
+  <data name="Overlay_OKLab_ResetCurve" xml:space="preserve">
+    <value>重設目前曲線</value>
+  </data>
+  <data name="Overlay_OKLab_ShowRawCoords" xml:space="preserve">
+    <value>顯示精確座標數值</value>
+  </data>
+  <data name="Overlay_Profiler_GPU" xml:space="preserve">
+    <value>顯示卡</value>
+  </data>
+  <data name="Overlay_Profiler_LockedHint" xml:space="preserve">
+    <value>目前為滑鼠穿透鎖定狀態：單擊此按鈕即可解鎖。</value>
   </data>
 </root>

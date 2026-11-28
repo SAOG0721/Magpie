@@ -139,7 +139,7 @@
   <data name="ShortcutControl_ClearButton.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Clear shortcut</value></data>
   <data name="ShortcutControl_NotSet.Text" xml:space="preserve"><value>Not set</value></data>
   <data name="ShortcutControl_ClearAutomationName" xml:space="preserve"><value>Clear shortcut: {0}</value></data>
-  <data name="Overlay_Parameters_InputHintWithoutShortcut" xml:space="preserve"><value>Ctrl+click a slider to enter its value. Esc: Edit → Preview → Closed. Click the preview panel to edit.</value></data>
+  <data name="Overlay_Parameters_InputHintWithoutShortcut" xml:space="preserve"><value>Ctrl+click a slider to enter its value. Esc: Edit → Preview (Esc passes to game in Preview). Click the preview panel to edit.</value></data>
   <data name="ShortcutDialog_Cancel" xml:space="preserve">
     <value>Cancel</value>
   </data>
@@ -1870,7 +1870,7 @@ Saved to: {}</value>
 1. Go to Effect groups and rename the duplicates using the edit button.</value></data>
   <data name="Overlay_Parameters_Edit" xml:space="preserve"><value>Edit</value></data>
   <data name="Overlay_Parameters_Preview" xml:space="preserve"><value>Preview</value></data>
-  <data name="Overlay_Parameters_InputHint" xml:space="preserve"><value>Ctrl+click a slider to enter its value. Esc: Edit → Preview → Closed. Click the preview panel to edit. Open / close shortcut:</value></data>
+  <data name="Overlay_Parameters_InputHint" xml:space="preserve"><value>Ctrl+click a slider to enter its value. Esc: Edit → Preview (Esc passes to game in Preview). Click the preview panel to edit. Open / close shortcut:</value></data>
   <data name="Overlay_Parameters_FocusFailed" xml:space="preserve"><value>Click the game window to restore control</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>Switch focus for parameter adjustment</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>Temporarily switch window focus when typing numbers in the live parameter panel; turn off if the game reacts poorly (sliders still work)</value></data>
@@ -3195,7 +3195,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Overlay_EffectParameters_ResetItem" xml:space="preserve"><value>Reset</value></data>
   <data name="Overlay_Profiler_CompactHud" xml:space="preserve"><value>Compact HUD</value></data>
   <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>Click-through</value></data>
-  <data name="Overlay_Profiler_LockHelp" xml:space="preserve"><value>Lets mouse clicks pass through to the game. Toggle Profiler on the toolbar to unlock.</value></data>
+  <data name="Overlay_Profiler_LockHelp" xml:space="preserve"><value>Lets mouse clicks pass through to the game. Click the Profiler button on the toolbar once to unlock.</value></data>
   <data name="Overlay_Profiler_FGCaveatSummary" xml:space="preserve"><value>Some GPU timings or frame-gen stages are unmeasured (hover for details)</value></data>
   <data name="ErrorDetails_RestartMagpie" xml:space="preserve">
     <value>Restart Magpie</value>
@@ -3700,5 +3700,44 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="EffectParam_OKLabImageAdjustment_Sub_DitherSplitView" xml:space="preserve">
     <value>Dither &amp; split view</value>
+  </data>
+  <data name="Overlay_Parameters_PreviewButton" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="Overlay_Panel_OpacityHdrHint" xml:space="preserve">
+    <value>Panel background opacity is locked in HDR mode to keep overlay text readable.</value>
+  </data>
+  <data name="Overlay_DLSSNR_PipelineSetup" xml:space="preserve">
+    <value>Pipeline Setup</value>
+  </data>
+  <data name="Overlay_DLSSNR_ExitDebugView" xml:space="preserve">
+    <value>Return to Final</value>
+  </data>
+  <data name="Overlay_DLSSNR_DebugViewActive" xml:space="preserve">
+    <value>Diagnostic preview is active.</value>
+  </data>
+  <data name="Overlay_DLSSNR_ApplyNow" xml:space="preserve">
+    <value>Apply &amp; Restart</value>
+  </data>
+  <data name="Overlay_DLSSNR_PerfTabNotice" xml:space="preserve">
+    <value>Changes below apply after restarting scaling (click Apply &amp; Restart below).</value>
+  </data>
+  <data name="Overlay_OKLab_PickArmedBanner" xml:space="preserve">
+    <value>Eyedropper armed: click any color in the scaled image (Esc or right-click to cancel).</value>
+  </data>
+  <data name="Overlay_OKLab_CancelPick" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Overlay_OKLab_ResetCurve" xml:space="preserve">
+    <value>Reset curve</value>
+  </data>
+  <data name="Overlay_OKLab_ShowRawCoords" xml:space="preserve">
+    <value>Show exact coordinates</value>
+  </data>
+  <data name="Overlay_Profiler_GPU" xml:space="preserve">
+    <value>GPU</value>
+  </data>
+  <data name="Overlay_Profiler_LockedHint" xml:space="preserve">
+    <value>Locked (click-through): click this button once to unlock.</value>
   </data>
 </root>

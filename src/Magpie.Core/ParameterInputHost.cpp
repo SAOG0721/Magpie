@@ -491,7 +491,9 @@ LRESULT CALLBACK OverlayDrawer::_ParameterInputWndProc(HWND hwnd, UINT msg, WPAR
 	if (msg == WM_ERASEBKGND) return 1;
 	if (msg == WM_PAINT) { PAINTSTRUCT ps{}; BeginPaint(hwnd, &ps); EndPaint(hwnd, &ps); return 0; }
 	if (msg == WM_SETCURSOR) {
-		SetCursor(LoadCursor(nullptr, self->IsToolbarMoveCursor() ? IDC_SIZEALL : IDC_ARROW));
+		SetCursor(LoadCursor(nullptr, self->IsOKLabColorPicking()
+			? IDC_CROSS
+			: (self->IsToolbarMoveCursor() ? IDC_SIZEALL : IDC_ARROW)));
 		return TRUE;
 	}
 	if (self->_HandleParameterInputMessage(hwnd, msg, wParam, lParam)) {

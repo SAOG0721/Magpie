@@ -77,6 +77,7 @@ public:
 	}
 	bool IsToolbarAt(POINT screenPoint) const noexcept;
 	bool IsToolbarMoveCursor() const noexcept { return _isToolbarDragHovered || _toolbarPlacement.IsDragging(); }
+	bool IsOKLabColorPicking() const noexcept;
 
 private:
 	bool _parameterFocusSwitchingEnabled = false;
@@ -129,7 +130,8 @@ private:
 		const char* text,
 		const ImColor* color,
 		float time,
-		bool isExpanded = false
+		bool isExpanded = false,
+		float scale = 1.0f
 	) const noexcept;
 
 	int _DrawEffectTimings(
@@ -137,13 +139,14 @@ private:
 		const _EffectDrawInfo& drawInfo,
 		bool showPasses,
 		std::span<const ImColor> colors,
-		bool singleEffect
+		bool singleEffect,
+		float scale = 1.0f
 	) const noexcept;
 
-	void _DrawTimelineItem(
+	bool _DrawTimelineItem(
 		int& itemId,
 		ImU32 color,
-		float dpiScale,
+		float scale,
 		std::string_view name,
 		float time,
 		float effectsTotalTime,
@@ -189,7 +192,9 @@ private:
 	bool _profilerWindowLayoutInitialized = false;
 	bool _profilerWindowLayoutDirty = false;
 	bool _profilerSettingsDirty = false;
+	bool _lastProfilerCompactHud = false;
 	ImVec2 _profilerViewport{};
+	ImVec2 _profilerViewportOrigin{};
 	OverlayWindowRect _profilerWindowRect{};
 	// (总计时间, 帧数)
 	SmallVector<std::pair<float, uint32_t>, 0> _effectTimingsStatistics;
@@ -203,6 +208,9 @@ private:
 	EffectParameterSessionState::Snapshot _parameterSessionSnapshot;
 	std::vector<std::vector<float>> _draftEffectParameterValues;
 	std::map<size_t, OKLabEditorState> _oklabEditors;
+	std::map<size_t, std::pair<int, int>> _dlssnrTabs;
+	std::optional<OverlaySessionState> _pendingRestoredSession;
+	uint64_t _lastDlssNrRevision = 0;
 	ParameterPanelAnchor _parameterHoverAnchor;
 	std::vector<std::vector<float>> _submittedEffectParameterValues;
 	std::vector<EffectOption> _submittedEffectOptions;

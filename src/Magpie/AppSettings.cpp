@@ -893,6 +893,8 @@ std::string AppSettings::_Serialize(const _AppSettingsData& data) {
 	writer.Uint(static_cast<uint32_t>(data._screenshotContent));
 	writer.Key("profiler");
 	WriteOverlayProfilerOptions(writer, data._overlayOptions.profiler);
+	writer.Key("parameterPanelOpacity");
+	writer.Double(std::clamp(double(data._overlayOptions.parameterPanelOpacity), 0.40, 1.0));
 	writer.Key("windows");
 	writer.StartObject();
 	for (const auto& [name, windowOption] : data._overlayOptions.windows) {
@@ -1221,6 +1223,12 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 		const auto profilerNode = overlayObj.FindMember("profiler");
 		if (profilerNode != overlayObj.MemberEnd() && profilerNode->value.IsObject()) {
 			ReadOverlayProfilerOptions(profilerNode->value.GetObj(), _overlayOptions.profiler);
+		}
+		{
+			float opacity = _overlayOptions.parameterPanelOpacity;
+			if (JsonHelper::ReadFloat(overlayObj, "parameterPanelOpacity", opacity) && std::isfinite(opacity)) {
+				_overlayOptions.parameterPanelOpacity = std::clamp(opacity, 0.40f, 1.0f);
+			}
 		}
 
 		auto windowsNode = overlayObj.FindMember("windows");

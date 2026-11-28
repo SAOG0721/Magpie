@@ -332,11 +332,16 @@ struct OverlaySessionState {
 	int oklabSlot = 0;
 	int oklabCurve = 0;
 	int oklabWheel = 0;
+	int dlssnrTab = 0;
+	int dlssnrPass = 0;
+	bool hasOklabState = false;
+	bool hasDlssnrState = false;
 };
 
 struct OverlayOptions {
 	phmap::flat_hash_map<std::string, OverlayWindowOption> windows;
 	OverlayProfilerOptions profiler;
+	float parameterPanelOpacity = 0.92f;
 };
 
 // Values are exposed as MP diagnostic codes. Append new values; do not reorder.

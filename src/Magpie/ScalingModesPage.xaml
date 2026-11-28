@@ -324,7 +324,7 @@
                     </ItemsControl.ItemContainerStyle>
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <local:SimpleStackPanel Orientation="Horizontal" Spacing="{x:Bind GroupSpacing, Mode=OneTime}" />
+                            <local:SimpleStackPanel Orientation="Horizontal" Spacing="16" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -332,7 +332,7 @@
                             <Grid HorizontalAlignment="Left" VerticalAlignment="Top"
                                   Visibility="{x:Bind IsVisible, Mode=OneWay}">
                                 <Border Width="1"
-                                        Margin="-12,0,0,0"
+                                        Margin="-8,0,0,0"
                                         HorizontalAlignment="Left"
                                         Background="{ThemeResource ControlStrokeColorDefaultBrush}"
                                         IsHitTestVisible="False"

@@ -367,6 +367,8 @@ private:
 	Magpie::ScalingModeParameter _companion{ nullptr };
 	std::optional<::Magpie::EffectParameterDesc> _descriptor;
 	hstring _inputError;
+	hstring _subheader;
+	bool _allowNumericTextInput = false;
 };
 
 struct EffectParameterGroupViewModel :
@@ -374,13 +376,17 @@ struct EffectParameterGroupViewModel :
 		wil::notify_property_changed_base<EffectParameterGroupViewModel> {
 	EffectParameterGroupViewModel(
 		hstring label,
-		std::vector<IInspectable>&& params
+		std::vector<IInspectable>&& params,
+		bool isCard = false
 	);
 
 	hstring Label() const noexcept { return _label; }
 	bool HasLabel() const noexcept { return !_label.empty(); }
 	bool IsVisible() const noexcept { return _isVisible; }
 	bool ShowLeadingSeparator() const noexcept { return _showLeadingSeparator; }
+	bool IsCard() const noexcept { return _isCard; }
+	Thickness GroupPadding() const noexcept { return _isCard ? Thickness{ 14, 12, 14, 14 } : Thickness{ 0, 0, 0, 0 }; }
+	Thickness GroupBorderThickness() const noexcept { return _isCard ? Thickness{ 1, 1, 1, 1 } : Thickness{ 0, 0, 0, 0 }; }
 	IVector<IInspectable> Params() const noexcept { return _params; }
 	void RefreshVisibility();
 	void ShowLeadingSeparator(bool value);
@@ -391,6 +397,68 @@ private:
 	IVector<IInspectable> _params{ nullptr };
 	bool _isVisible = true;
 	bool _showLeadingSeparator = false;
+	bool _isCard = false;
+};
+
+struct OKLabSectionItem :
+		OKLabSectionItemT<OKLabSectionItem>,
+		wil::notify_property_changed_base<OKLabSectionItem> {
+	OKLabSectionItem(int32_t sectionIndex, hstring name, hstring categoryHeader)
+		: _sectionIndex(sectionIndex), _name(std::move(name)), _categoryHeader(std::move(categoryHeader)) {}
+
+	int32_t SectionIndex() const noexcept { return _sectionIndex; }
+	hstring Name() const noexcept { return _name; }
+	hstring CategoryHeader() const noexcept { return _categoryHeader; }
+	bool HasCategoryHeader() const noexcept { return !_categoryHeader.empty(); }
+	bool IsModified() const noexcept { return _isModified; }
+	void IsModified(bool value) {
+		if (_isModified == value) return;
+		_isModified = value;
+		RaisePropertyChanged(L"IsModified");
+	}
+	bool IsSelected() const noexcept { return _isSelected; }
+	void IsSelected(bool value) {
+		if (_isSelected == value) return;
+		_isSelected = value;
+		RaisePropertyChanged(L"IsSelected");
+	}
+
+private:
+	int32_t _sectionIndex = 0;
+	hstring _name;
+	hstring _categoryHeader;
+	bool _isModified = false;
+	bool _isSelected = false;
+};
+
+struct OKLabSwatchItem :
+		OKLabSwatchItemT<OKLabSwatchItem>,
+		wil::notify_property_changed_base<OKLabSwatchItem> {
+	OKLabSwatchItem(int32_t index, hstring name, Media::SolidColorBrush brush)
+		: _index(index), _name(std::move(name)), _swatchBrush(std::move(brush)) {}
+
+	int32_t Index() const noexcept { return _index; }
+	hstring Name() const noexcept { return _name; }
+	Media::SolidColorBrush SwatchBrush() const noexcept { return _swatchBrush; }
+	bool IsSelected() const noexcept { return _isSelected; }
+	void IsSelected(bool value) {
+		if (_isSelected == value) return;
+		_isSelected = value;
+		RaisePropertyChanged(L"IsSelected");
+	}
+	bool IsModified() const noexcept { return _isModified; }
+	void IsModified(bool value) {
+		if (_isModified == value) return;
+		_isModified = value;
+		RaisePropertyChanged(L"IsModified");
+	}
+
+private:
+	int32_t _index = 0;
+	hstring _name;
+	Media::SolidColorBrush _swatchBrush{ nullptr };
+	bool _isSelected = false;
+	bool _isModified = false;
 };
 
 struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersViewModel>,
