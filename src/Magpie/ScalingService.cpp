@@ -170,22 +170,44 @@ static std::wstring DescribeOutput(const Win32Helper::DisplayMonitorInfo& displa
 }
 
 static ManualCaptureResolution ResolveManualCapture(
-	const ManualCaptureSource& source, std::wstring_view outputDisplayId
+	const ManualCaptureSource& source, const ManualCaptureOptions& options
 ) {
 	ManualCaptureResolution result;
 	auto& settings = AppSettings::Get();
+	std::wstring sourceName;
+	bool isDisplay = false;
 	if (const auto* window = std::get_if<SessionWindowIdentity>(&source)) {
 		const HWND hwnd = window->window;
 		if (!window->Matches() || !IsWindowVisible(hwnd) || IsIconic(hwnd) ||
 			WindowHelper::IsForbiddenSystemWindow(hwnd) || Win32Helper::IsWindowHung(hwnd) ||
-			!MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL)) return result;
+			!MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL)) {
+			result.preview.blockReason = ManualCaptureBlockReason::WindowUnavailable;
+			return result;
+		}
 
 		result.profile = ProfileService::Get().GetProfileForWindow(hwnd, false);
 		const Profile& profile = *result.profile;
-		result.preview.windowed = !IsZoomed(hwnd) && !profile.Is3DGameMode() &&
-			profile.captureMethod != CaptureMethod::DesktopDuplication &&
+		sourceName = Win32Helper::GetWindowTitle(hwnd);
+		result.preview.profileName = profile.name;
+
+		const bool isMaximized = IsZoomed(hwnd);
+		const bool blockedBy3d = profile.Is3DGameMode();
+		const bool blockedByDda = profile.captureMethod == CaptureMethod::DesktopDuplication;
+		result.preview.canUseWindowed = !isMaximized && !blockedBy3d && !blockedByDda;
+		result.preview.canUseFullscreen = true;
+
+		const bool defaultWindowed = result.preview.canUseWindowed &&
 			profile.autoScale != AutoScale::Fullscreen &&
 			(profile.autoScale == AutoScale::Windowed || profile.multiMonitorUsage == MultiMonitorUsage::Closest);
+		result.preview.windowed = options.windowedOverride.value_or(defaultWindowed);
+
+		if (result.preview.windowed && !result.preview.canUseWindowed) {
+			result.preview.blockReason = blockedBy3d ? ManualCaptureBlockReason::WindowedBlockedBy3DGameMode :
+				blockedByDda ? ManualCaptureBlockReason::WindowedBlockedByDesktopDuplication :
+				ManualCaptureBlockReason::WindowedMaximized;
+			return result;
+		}
+
 		if (!result.preview.windowed && profile.multiMonitorUsage != MultiMonitorUsage::All &&
 			profile.multiMonitorUsage != MultiMonitorUsage::Intersected) {
 			const auto displays = Win32Helper::GetDisplayMonitors();
@@ -199,13 +221,24 @@ static ManualCaptureResolution ResolveManualCapture(
 			if (output) result.preview.outputDisplay = DescribeOutput(*output);
 		}
 	} else {
+		isDisplay = true;
 		const auto displays = Win32Helper::GetDisplayMonitors();
 		const auto* input = Win32Helper::FindDisplayMonitor(displays, std::get<std::wstring>(source));
-		if (!input) return result;
+		if (!input) {
+			result.preview.blockReason = ManualCaptureBlockReason::DisplayUnavailable;
+			return result;
+		}
+		sourceName = input->friendlyName;
 		result.profile = &ProfileService::Get().DefaultProfile();
+		result.preview.canUseWindowed = false;
+		result.preview.canUseFullscreen = true;
+		result.preview.windowed = false;
 
-		const auto* output = Win32Helper::FindDisplayMonitor(displays, outputDisplayId);
-		if (!outputDisplayId.empty() && !output) return result;
+		const auto* output = Win32Helper::FindDisplayMonitor(displays, options.outputDisplayId);
+		if (!options.outputDisplayId.empty() && !output) {
+			result.preview.blockReason = ManualCaptureBlockReason::DisplayUnavailable;
+			return result;
+		}
 		if (!output) {
 			const auto canProject = [input](const Win32Helper::DisplayMonitorInfo& display) {
 				return !Win32Helper::IsRectOverlap(input->rect, display.rect);
@@ -222,47 +255,120 @@ static ManualCaptureResolution ResolveManualCapture(
 			}
 		}
 		if (Win32Helper::IsRectOverlap(input->rect, output->rect) &&
-			!Win32Helper::GetOSVersion().Is20H1OrNewer()) return result;
+			!Win32Helper::GetOSVersion().Is20H1OrNewer()) {
+			result.preview.blockReason = ManualCaptureBlockReason::SelfCaptureUnsupported;
+			return result;
+		}
 		result.preview.outputDisplay = DescribeOutput(*output);
 		result.monitorCapture = MonitorCaptureTarget{ input->deviceId, output->deviceId };
 	}
 
-	const int group = result.profile->scalingMode;
 	const auto& modes = settings.ScalingModes();
-	if (group < 0 || size_t(group) >= modes.size() || modes[group].effects.empty()) return result;
-	result.preview.effectGroup = modes[group].name;
+	const int group = options.scalingModeOverride.value_or(result.profile->scalingMode);
+	result.preview.resolvedScalingMode = group;
+	if (group < 0 || size_t(group) >= modes.size()) {
+		result.preview.blockReason = ManualCaptureBlockReason::NoEffectGroup;
+		return result;
+	}
+	const auto& mode = modes[group];
+	result.preview.effectGroup = mode.name;
+	if (mode.hdrMigrationInvalid) {
+		result.preview.blockReason = ManualCaptureBlockReason::HdrInvalid;
+		return result;
+	}
+	if (mode.effects.empty()) {
+		result.preview.blockReason = ManualCaptureBlockReason::EmptyEffectGroup;
+		return result;
+	}
+	for (const EffectItem& effect : mode.effects) {
+		if (effect.isRecoveryInvalid || !EffectsService::Get().GetEffect(effect.name)) {
+			result.preview.blockReason = ManualCaptureBlockReason::UnknownEffect;
+			return result;
+		}
+	}
+	if (ValidateFrameGenerationChain(mode.effects).HasConflict()) {
+		result.preview.blockReason = ManualCaptureBlockReason::ConflictingFrameGen;
+		return result;
+	}
+
 	result.preview.valid = true;
 	return result;
 }
 
 ManualCapturePreview ScalingService::PreviewManualCapture(
-	const ManualCaptureSource& source, std::wstring_view outputDisplayId
+	const ManualCaptureSource& source, const ManualCaptureOptions& options
 ) const {
-	return ResolveManualCapture(source, outputDisplayId).preview;
+	auto preview = ResolveManualCapture(source, options).preview;
+	if (_scalingRuntime && (_isManualCaptureActive || _scalingRuntime->State() != ScalingState::Idle)) {
+		preview.valid = false;
+		preview.blockReason = ManualCaptureBlockReason::Busy;
+	}
+	return preview;
 }
 
-bool ScalingService::StartManualCapture(const ManualCaptureSource& source, std::wstring_view outputDisplayId) {
+bool ScalingService::StartManualCapture(const ManualCaptureSource& source, const ManualCaptureOptions& options) {
 	if (!_scalingRuntime || _isManualCaptureActive || _scalingRuntime->State() != ScalingState::Idle) return false;
-	auto request = ResolveManualCapture(source, outputDisplayId);
+	auto request = ResolveManualCapture(source, options);
 	if (!request.preview.valid) return false;
 	const auto* identity = std::get_if<SessionWindowIdentity>(&source);
 	const HWND window = identity ? identity->window : nullptr;
 	if (identity && !identity->Matches()) return false;
 
+	Profile effectiveProfile = *request.profile;
+	effectiveProfile.scalingMode = request.preview.resolvedScalingMode;
+
+	std::wstring sourceName;
+	if (window) {
+		sourceName = Win32Helper::GetWindowTitle(window);
+	} else {
+		const auto displays = Win32Helper::GetDisplayMonitors();
+		if (const auto* input = Win32Helper::FindDisplayMonitor(displays, std::get<std::wstring>(source))) {
+			sourceName = DescribeOutput(*input);
+		} else {
+			sourceName = std::get<std::wstring>(source);
+		}
+	}
+
 	_isManualCaptureActive = true;
 	_isManualMonitorCapture = request.monitorCapture.has_value();
+	_activeManualCapture = ActiveManualCaptureInfo{
+		.active = true,
+		.stopping = false,
+		.isDisplay = _isManualMonitorCapture,
+		.windowed = request.preview.windowed,
+		.sourceName = std::move(sourceName),
+		.effectGroup = request.preview.effectGroup,
+		.outputDisplay = request.preview.outputDisplay
+	};
 	StopTimer();
 	if (window) SetForegroundWindow(window);
-	if (!_StartScale(window, *request.profile, request.preview.windowed, false, std::move(request.monitorCapture))) {
+	if (!_StartScale(window, effectiveProfile, request.preview.windowed, false, std::move(request.monitorCapture))) {
 		_isManualCaptureActive = false;
 		_isManualMonitorCapture = false;
+		_activeManualCapture = {};
 		return false;
 	}
+	IsScalingChanged.Invoke(IsScaling());
 	return true;
 }
 
+ActiveManualCaptureInfo ScalingService::ManualCaptureInfo() const {
+	auto info = _activeManualCapture;
+	info.stopping = _scalingRuntime && _scalingRuntime->State() == ScalingState::Stopping;
+	return info;
+}
+
 void ScalingService::StopManualCapture() {
-	if (_isManualCaptureActive && _scalingRuntime) _scalingRuntime->Stop();
+	if (!_isManualCaptureActive || !_scalingRuntime) return;
+	if (_scalingRuntime->State() == ScalingState::Idle) {
+		_isManualCaptureActive = false;
+		_isManualMonitorCapture = false;
+		_activeManualCapture = {};
+		IsScalingChanged.Invoke(false);
+		return;
+	}
+	_scalingRuntime->Stop();
+	IsScalingChanged.Invoke(false);
 }
 
 void ScalingService::CheckForeground() {
@@ -466,6 +572,9 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 			_hwndCurSrc = NULL;
 			_isManualCaptureActive = false;
 			_isManualMonitorCapture = false;
+			_activeManualCapture = {};
+		} else if (value == ScalingState::Stopping) {
+			_activeManualCapture.stopping = true;
 		}
 
 		IsScalingChanged.Invoke(value == ScalingState::Scaling);

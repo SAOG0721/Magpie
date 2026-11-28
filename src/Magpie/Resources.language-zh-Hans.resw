@@ -2961,4 +2961,22 @@
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部为默认设置</value></data>
   <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 已设为同步内容帧率，但当前内容帧率为“按源窗口”；请在上方指定目标基础帧率后生效。</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>秒</value></data>
+  <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>正在停止...</value></data>
+  <data name="Home_CaptureSource_StoppingDesc" xml:space="preserve"><value>正在停用当前效果组，请稍候。</value></data>
+  <data name="Home_CaptureSource_PrimaryBadge" xml:space="preserve"><value>主显示器</value></data>
+  <data name="Home_CaptureSource_SearchPlaceholder" xml:space="preserve"><value>搜索标题或进程名</value></data>
+  <data name="Home_CaptureSource_Refresh" xml:space="preserve"><value>刷新列表</value></data>
+  <data name="Home_CaptureSource_LaunchMode" xml:space="preserve"><value>启用方式：</value></data>
+  <data name="Home_CaptureSource_NoMatches" xml:space="preserve"><value>没有匹配的窗口或显示器。</value></data>
+  <data name="Home_CaptureSource_Block_WindowUnavailable" xml:space="preserve"><value>该窗口已关闭、最小化或无法捕获。</value></data>
+  <data name="Home_CaptureSource_Block_DisplayUnavailable" xml:space="preserve"><value>所选显示器当前不可用。</value></data>
+  <data name="Home_CaptureSource_Block_NoEffectGroup" xml:space="preserve"><value>对应配置文件未选择效果组，请在左侧配置或在此处选择。</value></data>
+  <data name="Home_CaptureSource_Block_EmptyEffectGroup" xml:space="preserve"><value>该效果组未包含任何效果器。</value></data>
+  <data name="Home_CaptureSource_Block_ConflictingFrameGen" xml:space="preserve"><value>效果组中同时包含多个互斥的帧生成效果。</value></data>
+  <data name="Home_CaptureSource_Block_UnknownEffect" xml:space="preserve"><value>效果组中包含无法加载或未知的效果器。</value></data>
+  <data name="Home_CaptureSource_Block_HdrInvalid" xml:space="preserve"><value>效果组中的 HDR 配置无效，请在效果组页调整。</value></data>
+  <data name="Home_CaptureSource_Block_Windowed3D" xml:space="preserve"><value>该配置启用了 3D 游戏模式，不支持窗口模式。</value></data>
+  <data name="Home_CaptureSource_Block_WindowedDda" xml:space="preserve"><value>该配置使用 Desktop Duplication 捕获，不支持窗口模式。</value></data>
+  <data name="Home_CaptureSource_Block_WindowedMaximized" xml:space="preserve"><value>最大化窗口不支持在窗口模式下启用。</value></data>
+  <data name="Home_CaptureSource_Block_SelfCapture" xml:space="preserve"><value>当前系统版本不支持在同一块显示器上自我捕获与输出。</value></data>
 </root>

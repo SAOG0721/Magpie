@@ -19,11 +19,48 @@ struct Profile;
 
 using ManualCaptureSource = std::variant<SessionWindowIdentity, std::wstring>;
 
+enum class ManualCaptureBlockReason {
+	None,
+	WindowUnavailable,
+	DisplayUnavailable,
+	NoEffectGroup,
+	EmptyEffectGroup,
+	ConflictingFrameGen,
+	UnknownEffect,
+	HdrInvalid,
+	WindowedBlockedBy3DGameMode,
+	WindowedBlockedByDesktopDuplication,
+	WindowedMaximized,
+	SelfCaptureUnsupported,
+	Busy
+};
+
+struct ManualCaptureOptions {
+	std::wstring_view outputDisplayId;
+	std::optional<bool> windowedOverride;
+	std::optional<int> scalingModeOverride;
+};
+
 struct ManualCapturePreview {
+	std::wstring profileName;
 	std::wstring effectGroup;
 	std::wstring outputDisplay;
+	int resolvedScalingMode = -1;
 	bool windowed = false;
+	bool canUseWindowed = true;
+	bool canUseFullscreen = true;
 	bool valid = false;
+	ManualCaptureBlockReason blockReason = ManualCaptureBlockReason::None;
+};
+
+struct ActiveManualCaptureInfo {
+	bool active = false;
+	bool stopping = false;
+	bool isDisplay = false;
+	bool windowed = false;
+	std::wstring sourceName;
+	std::wstring effectGroup;
+	std::wstring outputDisplay;
 };
 
 class ScalingService {
@@ -59,9 +96,17 @@ public:
 
 	bool IsScaling() const noexcept;
 	ManualCapturePreview PreviewManualCapture(
-		const ManualCaptureSource& source, std::wstring_view outputDisplayId = {}) const;
-	bool StartManualCapture(const ManualCaptureSource& source, std::wstring_view outputDisplayId = {});
+		const ManualCaptureSource& source, const ManualCaptureOptions& options = {}) const;
+	ManualCapturePreview PreviewManualCapture(
+		const ManualCaptureSource& source, std::wstring_view outputDisplayId) const {
+		return PreviewManualCapture(source, ManualCaptureOptions{ .outputDisplayId = outputDisplayId });
+	}
+	bool StartManualCapture(const ManualCaptureSource& source, const ManualCaptureOptions& options = {});
+	bool StartManualCapture(const ManualCaptureSource& source, std::wstring_view outputDisplayId) {
+		return StartManualCapture(source, ManualCaptureOptions{ .outputDisplayId = outputDisplayId });
+	}
 	bool IsManualCaptureActive() const noexcept { return _isManualCaptureActive; }
+	ActiveManualCaptureInfo ManualCaptureInfo() const;
 	void StopManualCapture();
 
 	// 强制重新检查前台窗口
@@ -121,6 +166,7 @@ private:
 	HWND _hwndCurSrc = NULL;
 	bool _isManualCaptureActive = false;
 	bool _isManualMonitorCapture = false;
+	ActiveManualCaptureInfo _activeManualCapture;
 	// Task switching requires an explicit user start, even for automatic profiles.
 	bool _isAutoScaleSuspended = false;
 	// 1. 避免重复检查同一个窗口
