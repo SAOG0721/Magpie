@@ -420,6 +420,11 @@ void RootPage::NavigateToAboutPage() {
 	nv.SelectedItem(nv.FooterMenuItems().GetAt(0));
 }
 
+void RootPage::NavigateToSettingsPage() {
+	MUXC::NavigationView nv = RootNavigationView();
+	nv.SelectedItem(nv.SettingsItem());
+}
+
 bool RootPage::NavigateToIssueProfile(std::wstring_view name, std::wstring_view pathRule, std::wstring_view classRule) {
 	const auto& profiles = AppSettings::Get().Profiles();
 	int selected = -1;
@@ -986,17 +991,36 @@ void RootPage::_ProfileService_ProfileRenamed(uint32_t idx) {
 	if (idx < _profileNavigationViewModels.size()) {
 		_profileNavigationViewModels[idx]->Rebind(idx);
 	}
+	if (const auto page = ContentFrame().Content().try_as<winrt::Magpie::ProfilePage>()) {
+		const auto vm = get_self<ProfileViewModel>(page.ViewModel());
+		if (vm && vm->IsNotDefaultProfile() && vm->ProfileIndex() == idx) {
+			vm->Rebind(idx);
+		}
+	}
 }
 
 void RootPage::_ProfileService_ProfileRemoved(uint32_t idx) {
 	MUXC::NavigationView nv = RootNavigationView();
 	IVector<IInspectable> menuItems = nv.MenuItems();
-	nv.SelectedItem(menuItems.GetAt(FIRST_PROFILE_ITEM_IDX - 1));
+	uint32_t selectedMenuIndex = 0;
+	const bool hasSelected = nv.SelectedItem() && menuItems.IndexOf(nv.SelectedItem(), selectedMenuIndex);
+	const bool removedIsSelected = hasSelected && selectedMenuIndex == FIRST_PROFILE_ITEM_IDX + idx;
+	if (removedIsSelected) {
+		nv.SelectedItem(menuItems.GetAt(FIRST_PROFILE_ITEM_IDX - 1));
+	}
 	menuItems.RemoveAt(FIRST_PROFILE_ITEM_IDX + idx);
 	if (idx < _profileNavigationViewModels.size()) {
 		_profileNavigationViewModels.erase(_profileNavigationViewModels.begin() + idx);
 	}
 	_RebindProfileNavigationViewModels();
+	if (!removedIsSelected) {
+		if (const auto page = ContentFrame().Content().try_as<winrt::Magpie::ProfilePage>()) {
+			const auto vm = get_self<ProfileViewModel>(page.ViewModel());
+			if (vm && vm->IsNotDefaultProfile() && vm->ProfileIndex() > idx) {
+				vm->Rebind(vm->ProfileIndex() - 1);
+			}
+		}
+	}
 }
 
 void RootPage::_ProfileService_ProfileMoved(uint32_t fromIndex, uint32_t toIndex) {
@@ -1039,9 +1063,12 @@ void RootPage::_ProfileService_ProfileMoved(uint32_t fromIndex, uint32_t toIndex
 		if (menuItems.IndexOf(selectedItem, selectedIndex) &&
 			selectedIndex >= FIRST_PROFILE_ITEM_IDX &&
 			selectedIndex < FIRST_PROFILE_ITEM_IDX + _profileNavigationViewModels.size()) {
-			ContentFrame().Navigate(
-				xaml_typename<ProfilePage>(),
-				box_value(static_cast<int>(selectedIndex - FIRST_PROFILE_ITEM_IDX)));
+			if (const auto page = ContentFrame().Content().try_as<winrt::Magpie::ProfilePage>()) {
+				const auto vm = get_self<ProfileViewModel>(page.ViewModel());
+				if (vm && vm->IsNotDefaultProfile()) {
+					vm->Rebind(selectedIndex - FIRST_PROFILE_ITEM_IDX);
+				}
+			}
 		}
 	}
 }

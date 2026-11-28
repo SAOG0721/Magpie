@@ -137,6 +137,14 @@ static void WriteProfile(rapidjson::PrettyWriter<rapidjson::StringBuffer>& write
 	writer.Bool(profile.IsAdjustCursorSpeed());
 	writer.Key("disableDirectFlip");
 	writer.Bool(profile.IsDirectFlipDisabled());
+	writer.Key("allowScalingMaximized");
+	writer.Bool(profile.IsAllowScalingMaximized());
+	writer.Key("simulateExclusiveFullscreen");
+	writer.Bool(profile.IsSimulateExclusiveFullscreen());
+	writer.Key("stopEffectsOnTaskSwitch");
+	writer.Bool(profile.isStopEffectsOnTaskSwitchEnabled);
+	writer.Key("duplicateFrameDetectionMode");
+	writer.Uint(static_cast<uint32_t>(profile.duplicateFrameDetectionMode));
 	writer.Key("enableHdrCompatibility");
 	writer.Bool(profile.IsHdrCompatibilityEnabled());
 
@@ -570,6 +578,7 @@ void AppSettings::IsDeveloperMode(bool value) noexcept {
 		// 关闭开发者模式则禁用所有开发者选项
 		_isDebugMode = false;
 		_isBenchmarkMode = false;
+		_isTopmostDisabled = false;
 		_isEffectCacheDisabled = false;
 		_isFontCacheDisabled = false;
 		_isSaveEffectSources = false;
@@ -823,10 +832,6 @@ std::string AppSettings::_Serialize(const _AppSettingsData& data) {
 	writer.Bool(data._isSaveEffectSources);
 	writer.Key("warningsAreErrors");
 	writer.Bool(data._isWarningsAreErrors);
-	writer.Key("allowScalingMaximized");
-	writer.Bool(data._isAllowScalingMaximized);
-	writer.Key("simulateExclusiveFullscreen");
-	writer.Bool(data._isSimulateExclusiveFullscreen);
 	writer.Key("alwaysRunAsAdmin");
 	writer.Bool(data._isAlwaysRunAsAdmin);
 	writer.Key("adminStartupDefaultsVersion");
@@ -845,18 +850,12 @@ std::string AppSettings::_Serialize(const _AppSettingsData& data) {
 	writer.Bool(data._isCheckForPreviewUpdates);
 	writer.Key("updateCheckDate");
 	writer.Int64(data._updateCheckDate.time_since_epoch().count());
-	writer.Key("duplicateFrameDetectionMode");
-	writer.Uint((uint32_t)data._duplicateFrameDetectionMode);
-	writer.Key("simpleFrameRefresh");
-	writer.Bool(data._isSimpleFrameRefresh);
 	writer.Key("enableStatisticsForDynamicDetection");
 	writer.Bool(data._isStatisticsForDynamicDetectionEnabled);
-	writer.Key("stopEffectsOnTaskSwitch");
-	writer.Bool(data._isStopEffectsOnTaskSwitchEnabled);
-	writer.Key("vrr");
-	writer.Bool(data._isVRREnabled);
 	writer.Key("experimentalFrameRefreshVersion");
 	writer.Uint(1);
+	writer.Key("experimentalProfileScopeVersion");
+	writer.Uint(data._experimentalProfileScopeVersion);
 	writer.Key("disableFP16");
 	writer.Bool(data._isFP16Disabled);
 	writer.Key("experimentalDlssnrSettingsVersion");
@@ -1034,8 +1033,9 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 	JsonHelper::ReadBool(root, "disableFontCache", _isFontCacheDisabled);
 	JsonHelper::ReadBool(root, "saveEffectSources", _isSaveEffectSources);
 	JsonHelper::ReadBool(root, "warningsAreErrors", _isWarningsAreErrors);
-	JsonHelper::ReadBool(root, "allowScalingMaximized", _isAllowScalingMaximized);
-	JsonHelper::ReadBool(root, "simulateExclusiveFullscreen", _isSimulateExclusiveFullscreen);
+	LegacyProfileDefaults legacyDefaults;
+	JsonHelper::ReadBool(root, "allowScalingMaximized", legacyDefaults.allowScalingMaximized);
+	JsonHelper::ReadBool(root, "simulateExclusiveFullscreen", legacyDefaults.simulateExclusiveFullscreen);
 	_isConfigMigrationNeeded |= ReadAdminStartupSettings(root, _isAlwaysRunAsAdmin, _adminStartupDefaultsVersion);
 	_adminAutoStartDefaultsVersion = 0;
 	JsonHelper::ReadUInt(root, "adminAutoStartDefaultsVersion", _adminAutoStartDefaultsVersion, true);
@@ -1060,20 +1060,25 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 		if (duplicateFrameDetectionMode > 2) {
 			duplicateFrameDetectionMode = (uint32_t)DuplicateFrameDetectionMode::Never;
 		}
-		_duplicateFrameDetectionMode = (::Magpie::DuplicateFrameDetectionMode)duplicateFrameDetectionMode;
+		legacyDefaults.duplicateFrameDetectionMode = (::Magpie::DuplicateFrameDetectionMode)duplicateFrameDetectionMode;
 	}
 	JsonHelper::ReadBool(root, "enableStatisticsForDynamicDetection", _isStatisticsForDynamicDetectionEnabled);
-	_isSimpleFrameRefresh = true;
-	JsonHelper::ReadBool(root, "simpleFrameRefresh", _isSimpleFrameRefresh);
-	float legacyIdle = 10.0f;
-	JsonHelper::ReadFloat(root, "minFrameRate", legacyIdle);
-	if (!std::isfinite(legacyIdle) || legacyIdle < 0 || legacyIdle > 1000) legacyIdle = 10.0f;
-	const FrameSyncSettings legacyFrameSync = ReadProfileFrameSync(root);
+	JsonHelper::ReadBool(root, "simpleFrameRefresh", legacyDefaults.simpleFrameRefresh);
+	_experimentalProfileScopeVersion = 0;
+	JsonHelper::ReadUInt(root, "experimentalProfileScopeVersion", _experimentalProfileScopeVersion);
+	if (_experimentalProfileScopeVersion < 1) {
+		_experimentalProfileScopeVersion = 1;
+		legacyDefaults.migrateProfileScope = true;
+		_isConfigMigrationNeeded = true;
+	}
+	JsonHelper::ReadFloat(root, "minFrameRate", legacyDefaults.idle);
+	if (!std::isfinite(legacyDefaults.idle) || legacyDefaults.idle < 0 || legacyDefaults.idle > 1000) legacyDefaults.idle = 10.0f;
+	legacyDefaults.frameSync = ReadProfileFrameSync(root);
 	uint32_t refreshVersion = 0;
 	JsonHelper::ReadUInt(root, "experimentalFrameRefreshVersion", refreshVersion);
-	const bool migrateLegacyRefresh = refreshVersion < 1;
-	if (migrateLegacyRefresh) _isConfigMigrationNeeded = true;
-	_defaultProfile.frameRefresh = ReadProfileFrameRefresh(root, legacyFrameSync, legacyIdle, migrateLegacyRefresh);
+	legacyDefaults.migrateLegacyRefresh = refreshVersion < 1;
+	if (legacyDefaults.migrateLegacyRefresh) _isConfigMigrationNeeded = true;
+	_defaultProfile.frameRefresh = ReadProfileFrameRefresh(root, legacyDefaults.frameSync, legacyDefaults.idle, legacyDefaults.migrateLegacyRefresh);
 	_defaultProfile.rtss = ReadProfileRtss(root);
 	uint32_t profileFrameSyncVersion = 0;
 	JsonHelper::ReadUInt(root, "experimentalProfileFrameSyncVersion", profileFrameSyncVersion);
@@ -1083,13 +1088,14 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 		Logger::Get().Info("Migrating frame sync settings to independent profiles (version 1)");
 	}
 	// Migrate the former global choice only while loading existing profiles.
-	bool legacyParameterFocusSwitching = false;
-	JsonHelper::ReadBool(root, "parameterFocusSwitching", legacyParameterFocusSwitching);
-	_defaultProfile.isParameterFocusSwitchingEnabled = legacyParameterFocusSwitching;
+	JsonHelper::ReadBool(root, "parameterFocusSwitching", legacyDefaults.parameterFocusSwitching);
+	_defaultProfile.isParameterFocusSwitchingEnabled = legacyDefaults.parameterFocusSwitching;
 	if (root.HasMember("parameterFocusSwitching")) _isConfigMigrationNeeded = true;
-	_isStopEffectsOnTaskSwitchEnabled = false;
-	JsonHelper::ReadBool(root, "stopEffectsOnTaskSwitch", _isStopEffectsOnTaskSwitchEnabled);
-	JsonHelper::ReadBool(root, "vrr", _isVRREnabled);
+	JsonHelper::ReadBool(root, "stopEffectsOnTaskSwitch", legacyDefaults.stopEffectsOnTaskSwitch);
+	_defaultProfile.IsAllowScalingMaximized(legacyDefaults.allowScalingMaximized);
+	_defaultProfile.IsSimulateExclusiveFullscreen(legacyDefaults.simulateExclusiveFullscreen);
+	_defaultProfile.isStopEffectsOnTaskSwitchEnabled = legacyDefaults.stopEffectsOnTaskSwitch;
+	_defaultProfile.duplicateFrameDetectionMode = legacyDefaults.duplicateFrameDetectionMode;
 	JsonHelper::ReadBool(root, "disableFP16", _isFP16Disabled);
 
 	[[maybe_unused]] bool result = ScalingModesService::Get().Import(root, true);
@@ -1155,7 +1161,7 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 		if (size > 0) {
 			if (scaleProfilesArray[0].IsObject()) {
 				// 解析默认缩放配置不会失败
-				_LoadProfile(scaleProfilesArray[0].GetObj(), _defaultProfile, true, legacyParameterFocusSwitching, legacyFrameSync, legacyIdle, migrateLegacyRefresh);
+				_LoadProfile(scaleProfilesArray[0].GetObj(), _defaultProfile, true, legacyDefaults);
 			}
 
 			if (size > 1) {
@@ -1166,7 +1172,7 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 					}
 
 					Profile& rule = _profiles.emplace_back();
-					if (!_LoadProfile(scaleProfilesArray[i].GetObj(), rule, false, legacyParameterFocusSwitching, legacyFrameSync, legacyIdle, migrateLegacyRefresh)) {
+					if (!_LoadProfile(scaleProfilesArray[i].GetObj(), rule, false, legacyDefaults)) {
 						_profiles.pop_back();
 						continue;
 					}
@@ -1251,14 +1257,18 @@ bool AppSettings::_LoadProfile(
 	const rapidjson::GenericObject<true, rapidjson::Value>& profileObj,
 	Profile& profile,
 	bool isDefault,
-	bool legacyParameterFocusSwitching,
-	const FrameSyncSettings& legacyFrameSync,
-	float legacyIdle,
-	bool migrateLegacyRefresh
+	const LegacyProfileDefaults& legacy
 ) const noexcept {
-	profile.frameRefresh = ReadProfileFrameRefresh(profileObj, legacyFrameSync, legacyIdle, migrateLegacyRefresh);
+	profile.frameRefresh = ReadProfileFrameRefresh(profileObj, legacy.frameSync, legacy.idle, legacy.migrateLegacyRefresh);
 	profile.rtss = ReadProfileRtss(profileObj);
-	profile.isParameterFocusSwitchingEnabled = legacyParameterFocusSwitching;
+	if (legacy.migrateProfileScope && legacy.simpleFrameRefresh &&
+		profile.rtss.simpleContentSync && profile.rtss.scope == RtssScope::None) {
+		profile.rtss.scope = RtssScope::Target;
+		profile.rtss.rateMode = RtssRateMode::ContentSync;
+		profile.rtss.exitPolicy = RtssExitPolicy::RestoreOriginal;
+		profile.rtss.simpleContentSync = false;
+	}
+	profile.isParameterFocusSwitchingEnabled = legacy.parameterFocusSwitching;
 	JsonHelper::ReadBool(profileObj, "parameterFocusSwitching", profile.isParameterFocusSwitchingEnabled);
 	{
 		uint32_t fullscreen = 0, windowed = 0;
@@ -1416,6 +1426,20 @@ bool AppSettings::_LoadProfile(
 	}
 	JsonHelper::ReadBoolFlag(profileObj, "adjustCursorSpeed", ScalingFlags::AdjustCursorSpeed, profile.scalingFlags);
 	JsonHelper::ReadBoolFlag(profileObj, "disableDirectFlip", ScalingFlags::DisableDirectFlip, profile.scalingFlags);
+	profile.IsAllowScalingMaximized(legacy.allowScalingMaximized);
+	JsonHelper::ReadBoolFlag(profileObj, "allowScalingMaximized", ScalingFlags::AllowScalingMaximized, profile.scalingFlags);
+	profile.IsSimulateExclusiveFullscreen(legacy.simulateExclusiveFullscreen);
+	JsonHelper::ReadBoolFlag(profileObj, "simulateExclusiveFullscreen", ScalingFlags::SimulateExclusiveFullscreen, profile.scalingFlags);
+	profile.isStopEffectsOnTaskSwitchEnabled = legacy.stopEffectsOnTaskSwitch;
+	JsonHelper::ReadBool(profileObj, "stopEffectsOnTaskSwitch", profile.isStopEffectsOnTaskSwitchEnabled);
+	{
+		uint32_t duplicateMode = static_cast<uint32_t>(legacy.duplicateFrameDetectionMode);
+		JsonHelper::ReadUInt(profileObj, "duplicateFrameDetectionMode", duplicateMode);
+		if (duplicateMode > static_cast<uint32_t>(DuplicateFrameDetectionMode::Never)) {
+			duplicateMode = static_cast<uint32_t>(DuplicateFrameDetectionMode::Never);
+		}
+		profile.duplicateFrameDetectionMode = static_cast<DuplicateFrameDetectionMode>(duplicateMode);
+	}
 	JsonHelper::ReadBoolFlag(profileObj, "enableHdrCompatibility", ScalingFlags::EnableHdrCompatibility, profile.scalingFlags);
 
 	{

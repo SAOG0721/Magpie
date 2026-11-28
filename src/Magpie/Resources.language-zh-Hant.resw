@@ -2885,4 +2885,19 @@
   <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>無法驗證 RTSS 或 MSI Afterburner 的安裝來源。</value></data>
   <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>所選的擷取顯示器或輸出顯示器已無法使用。請重新連接或選擇其他顯示器。</value></data>
   <data name="Message_DisplayCaptureExclusionFailed" xml:space="preserve"><value>Windows 無法將效果輸出從目前的整個螢幕擷取中排除。請選擇另一台顯示器輸出。</value></data>
+  <data name="Settings_General_PortableMode_Description.Text" xml:space="preserve"><value>將設定與日誌儲存在應用程式安裝目錄中，方便隨身攜帶</value></data>
+  <data name="Settings_ExternalTools.Header" xml:space="preserve"><value>外部工具</value></data>
+  <data name="Settings_Advanced.Header" xml:space="preserve"><value>進階</value></data>
+  <data name="Profile_Launch_Label.Text" xml:space="preserve"><value>啟動</value></data>
+  <data name="Profile_MoreOptions_ResetLauncher.Text" xml:space="preserve"><value>還原預設啟動程式</value></data>
+  <data name="Profile_General_WindowedBlockedWarning.Title" xml:space="preserve"><value>視窗模式自動啟用效果組已受限</value></data>
+  <data name="Profile_General_WindowedBlockedWarning.Message" xml:space="preserve"><value>目前已開啟 3D 遊戲模式或 Desktop Duplication 擷取，視窗模式下不會自動啟用效果組，請改用全螢幕模式或調整設定。</value></data>
+  <data name="Profile_Display.Header" xml:space="preserve"><value>顯示與畫面</value></data>
+  <data name="Rtss_OpenSettings.Content" xml:space="preserve"><value>在「設定」中管理 RTSS</value></data>
+  <data name="Profile_Compatibility.Header" xml:space="preserve"><value>行為、相容性與啟動</value></data>
+  <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>例如 -windowed -noborder</value></data>
+  <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>閒置 {} FPS</value></data>
+  <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部為預設設定</value></data>
+  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 已設為同步內容幀率，但目前內容幀率為「依來源視窗」；請在上方指定目標基礎幀率後生效。</value></data>
+  <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>秒</value></data>
 </root>

@@ -11,6 +11,9 @@ namespace Magpie {
 
 		void OpenProgramLocation();
 		void ChangeExeForLaunching();
+		String ProfilePathRule { get; };
+		Boolean HasCustomLauncher { get; };
+		void ResetLauncher();
 
 		String RenameText;
 		Boolean IsRenameConfirmButtonEnabled { get; };
@@ -35,11 +38,16 @@ namespace Magpie {
 		Boolean IsCaptureMethodDesktopDuplication { get; };
 
 		Int32 AutoScale;
+		Boolean IsWindowedModeBlocked { get; };
 		Boolean IsParameterFocusSwitchingEnabled;
 		Boolean Is3DGameMode;
 		Boolean IsHdrCompatibilityEnabled;
+		Boolean IsAllowScalingMaximized;
+		Boolean IsSimulateExclusiveFullscreen;
+		Boolean IsStopEffectsOnTaskSwitchEnabled;
 
 		Boolean HasMultipleMonitors { get; };
+		Boolean ShowMultimonitorSettings { get; };
 		IVector<IInspectable> MonitorOptions { get; };
 		Int32 MonitorSelection;
 
@@ -52,56 +60,28 @@ namespace Magpie {
 		Boolean IsNoGraphicsCard { get; };
 		Boolean ShowGraphicsCardUnavailableWarning { get; };
 
-		Int32 FrameRefreshModeIndex;
-		Boolean IsSimpleFrameRefresh { get; };
-		Boolean IsAdvancedFrameRefresh { get; };
 		Int32 ContentFrameRateModeIndex;
-		Boolean SimpleRtssSync;
+		Double ContentFrameRate;
 		Int32 RtssModeIndex;
 		Int32 RtssTargetScopeIndex;
+		Double RtssCustomRate;
+		Int32 RtssExitPolicyIndex;
 		Boolean ShowRtssOptions { get; };
+		Boolean ShowRtssCustomRate { get; };
+		Boolean IsRtssManaged { get; };
+		Boolean IsRtssSyncAvailable { get; };
 		Boolean ShowContentPacing { get; };
+		Boolean ShowContentFrameRate { get; };
+		Boolean IsContentPacingEnabled { get; };
 		Boolean ShowRtssDownload { get; };
 		Boolean CanRetryRtss { get; };
 		void RetryRtss();
-		Int32 RtssScopeIndex;
-		Int32 RtssRateModeIndex;
-		Double RtssCustomRate;
-		Double RtssSyncedRate { get; };
-		Int32 RtssExitPolicyIndex;
-		Boolean IsRtssManaged { get; };
-		Boolean ShowRtssCustomRate { get; };
-		Boolean ShowRtssSyncedRate { get; };
-		Boolean IsRtssSyncAvailable { get; };
-		Boolean ShowRtssGlobalNotice { get; };
+		void OpenSettingsRtss();
 		String RtssStatusTitle { get; };
 		String RtssStatusDescription { get; };
 		String RtssStatusGlyph { get; };
 		Boolean IsRtssBusy { get; };
-		Boolean ShowRtssManagement { get; };
-		String RtssProgramStatus { get; };
-		String RtssSelfStatus { get; };
-		String RtssManagementResult { get; };
-		Boolean ShowRtssManagementResult { get; };
-		Boolean CanRecheckRtss { get; };
-		String RtssStatusText { get; };
-		IVector<String> RtssStatusSegments { get; };
-		String RtssSyncText { get; };
-		Boolean CanLaunchRtss { get; };
-		Boolean CanInitializeMagpie { get; };
-		Boolean ShowRtssInitialize { get; };
-		String RtssInitializeText { get; };
-		void InitializeMagpieRtss();
-		Boolean CanLaunchAfterburner { get; };
-		String RtssLaunchText { get; };
-		String AfterburnerLaunchText { get; };
-		void RefreshRtss();
-		void LaunchRtss();
-		void LaunchAfterburner();
-		Double ContentFrameRate;
 		Int32 FrameSyncModeIndex;
-		Boolean IsContentPacingEnabled { get; };
-		Boolean ShowContentFrameRate { get; };
 		Int32 CursorRefreshModeIndex;
 		Int32 CursorSupplementModeIndex;
 		Double CursorSupplementRate;
@@ -111,6 +91,7 @@ namespace Magpie {
 		Double IdleRedrawRate;
 		Boolean ShowIdleRedrawRate { get; };
 		Int32 DuplicateFrameDetectionMode;
+		String AdvancedFrameRefreshSummary { get; };
 		Boolean ShowFrameRefreshNotice { get; };
 		String FrameRefreshNotice { get; };
 		void ResetFrameRefresh();
@@ -128,6 +109,7 @@ namespace Magpie {
 		Boolean IsAdjustCursorSpeed;
 		Int32 CursorScaling;
 		Double CustomCursorScaling;
+		Boolean IsCursorInterpolationEnabled { get; };
 		Int32 CursorInterpolationMode;
 		Boolean IsAutoHideCursorEnabled;
 		Double AutoHideCursorDelay;

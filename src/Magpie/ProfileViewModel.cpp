@@ -18,6 +18,7 @@
 #include "CommonSharedConstants.h"
 #include "App.h"
 #include "MainWindow.h"
+#include "RootPage.h"
 #include "AdaptersService.h"
 #include <limits>
 
@@ -67,10 +68,6 @@ ProfileViewModel::ProfileViewModel(int profileIdx, bool initializePageData)
 		if (profile.runtimeIdentity != _data->runtimeIdentity) return;
 		_NotifyFrameRefreshChanged();
 	});
-	_frameRefreshModeChangedRevoker = AppSettings::Get().FrameRefreshModeChanged(auto_revoke, [this] {
-		_NotifyFrameRefreshChanged();
-		_LoadRtssPreview();
-	});
 	_BuildMonitorOptions();
 	_BuildGraphicsCards();
 	_rtssStatusRevoker = RtssService::Get().StatusChanged(auto_revoke, [this] {
@@ -94,6 +91,8 @@ void ProfileViewModel::Rebind(uint32_t index) noexcept {
 	_index = index;
 	_data = &ProfileService::Get().GetProfile(index);
 	RaisePropertyChanged(L"Name");
+	RaisePropertyChanged(L"ProfilePathRule");
+	RaisePropertyChanged(L"HasCustomLauncher");
 	RaisePropertyChanged(L"CanDrag");
 	RaisePropertyChanged(L"CanMoveUp");
 	RaisePropertyChanged(L"CanMoveDown");
@@ -101,6 +100,24 @@ void ProfileViewModel::Rebind(uint32_t index) noexcept {
 
 bool ProfileViewModel::IsNotDefaultProfile() const noexcept {
 	return _data && !_data->name.empty();
+}
+
+hstring ProfileViewModel::ProfilePathRule() const noexcept {
+	return _data && !_data->name.empty() ? hstring(_data->pathRule) : hstring{};
+}
+
+bool ProfileViewModel::HasCustomLauncher() const noexcept {
+	return _data && !_data->isPackaged && !_data->launcherPath.empty();
+}
+
+void ProfileViewModel::ResetLauncher() {
+	if (!_data || _data->isPackaged || _data->launcherPath.empty()) {
+		return;
+	}
+
+	_data->launcherPath.clear();
+	AppSettings::Get().SaveAsync();
+	RaisePropertyChanged(L"HasCustomLauncher");
 }
 
 bool ProfileViewModel::IsNotPackaged() const noexcept {
@@ -205,15 +222,24 @@ fire_and_forget ProfileViewModel::ChangeExeForLaunching() noexcept {
 	// FOS_NODEREFERENCELINKS 可以禁止解析，直接返回 lnk 文件。
 	std::optional<std::filesystem::path> launcherPath = FileDialogHelper::OpenFileDialog(
 		fileDialog.get(), FOS_STRICTFILETYPES | FOS_NODEREFERENCELINKS);
-	if (!launcherPath || launcherPath->empty() || *launcherPath == _data->pathRule) {
+	if (!launcherPath || launcherPath->empty()) {
 		co_return;
 	}
 
 	co_await App::Get().Dispatcher();
 
-	if (weakThis.get()) {
-		_data->launcherPath = std::move(*launcherPath);
-		AppSettings::Get().SaveAsync();
+	if (weakThis.get() && _data) {
+		if (*launcherPath == _data->pathRule) {
+			if (!_data->launcherPath.empty()) {
+				_data->launcherPath.clear();
+				AppSettings::Get().SaveAsync();
+				RaisePropertyChanged(L"HasCustomLauncher");
+			}
+		} else if (_data->launcherPath != *launcherPath) {
+			_data->launcherPath = std::move(*launcherPath);
+			AppSettings::Get().SaveAsync();
+			RaisePropertyChanged(L"HasCustomLauncher");
+		}
 	}
 }
 
@@ -424,6 +450,7 @@ void ProfileViewModel::CaptureMethod(int value) {
 	RaisePropertyChanged(L"CaptureMethod");
 	RaisePropertyChanged(L"IsCaptureMethodDesktopDuplication");
 	RaisePropertyChanged(L"CanCaptureTitleBar");
+	RaisePropertyChanged(L"IsWindowedModeBlocked");
 
 	AppSettings::Get().SaveAsync();
 }
@@ -450,11 +477,17 @@ void ProfileViewModel::AutoScale(int value) {
 	AppSettings::Get().SaveAsync();
 
 	RaisePropertyChanged(L"AutoScale");
+	RaisePropertyChanged(L"IsWindowedModeBlocked");
 
 	if (value) {
 		// 立即检查前台窗口是否应自动缩放
 		ScalingService::Get().CheckForeground();
 	}
+}
+
+bool ProfileViewModel::IsWindowedModeBlocked() const noexcept {
+	return _data->autoScale == ::Magpie::AutoScale::Windowed &&
+		(_data->Is3DGameMode() || _data->captureMethod == CaptureMethod::DesktopDuplication);
 }
 
 bool ProfileViewModel::IsParameterFocusSwitchingEnabled() const noexcept {
@@ -481,6 +514,7 @@ void ProfileViewModel::Is3DGameMode(bool value) {
 	AppSettings::Get().SaveAsync();
 
 	RaisePropertyChanged(L"Is3DGameMode");
+	RaisePropertyChanged(L"IsWindowedModeBlocked");
 }
 
 bool ProfileViewModel::IsHdrCompatibilityEnabled() const noexcept {
@@ -498,8 +532,56 @@ void ProfileViewModel::IsHdrCompatibilityEnabled(bool value) {
 	RaisePropertyChanged(L"IsHdrCompatibilityEnabled");
 }
 
+bool ProfileViewModel::IsAllowScalingMaximized() const noexcept {
+	return _data->IsAllowScalingMaximized();
+}
+
+void ProfileViewModel::IsAllowScalingMaximized(bool value) {
+	if (_data->IsAllowScalingMaximized() == value) {
+		return;
+	}
+
+	_data->IsAllowScalingMaximized(value);
+	AppSettings::Get().SaveAsync();
+	RaisePropertyChanged(L"IsAllowScalingMaximized");
+}
+
+bool ProfileViewModel::IsSimulateExclusiveFullscreen() const noexcept {
+	return _data->IsSimulateExclusiveFullscreen();
+}
+
+void ProfileViewModel::IsSimulateExclusiveFullscreen(bool value) {
+	if (_data->IsSimulateExclusiveFullscreen() == value) {
+		return;
+	}
+
+	_data->IsSimulateExclusiveFullscreen(value);
+	AppSettings::Get().SaveAsync();
+	RaisePropertyChanged(L"IsSimulateExclusiveFullscreen");
+}
+
+bool ProfileViewModel::IsStopEffectsOnTaskSwitchEnabled() const noexcept {
+	return _data->isStopEffectsOnTaskSwitchEnabled;
+}
+
+void ProfileViewModel::IsStopEffectsOnTaskSwitchEnabled(bool value) {
+	if (_data->isStopEffectsOnTaskSwitchEnabled == value) {
+		return;
+	}
+
+	_data->isStopEffectsOnTaskSwitchEnabled = value;
+	AppSettings::Get().SaveAsync();
+	RaisePropertyChanged(L"IsStopEffectsOnTaskSwitchEnabled");
+}
+
 bool ProfileViewModel::HasMultipleMonitors() const noexcept {
 	return GetSystemMetrics(SM_CMONITORS) > 1;
+}
+
+bool ProfileViewModel::ShowMultimonitorSettings() const noexcept {
+	return HasMultipleMonitors() ||
+		(_data->multiMonitorUsage == ::Magpie::MultiMonitorUsage::Specific &&
+			!_data->preferredMonitorId.empty());
 }
 
 void ProfileViewModel::_BuildMonitorOptions() {
@@ -724,9 +806,6 @@ bool ProfileViewModel::ShowGraphicsCardUnavailableWarning() const noexcept {
 }
 
 void ProfileViewModel::_NotifyFrameRefreshChanged() {
-	RaisePropertyChanged(L"FrameRefreshModeIndex");
-	RaisePropertyChanged(L"IsSimpleFrameRefresh");
-	RaisePropertyChanged(L"IsAdvancedFrameRefresh");
 	RaisePropertyChanged(L"IsVRREnabled");
 	_NotifyRtssChanged();
 	RaisePropertyChanged(L"ContentFrameRateModeIndex");
@@ -742,6 +821,8 @@ void ProfileViewModel::_NotifyFrameRefreshChanged() {
 	RaisePropertyChanged(L"IdleRedrawModeIndex");
 	RaisePropertyChanged(L"IdleRedrawRate");
 	RaisePropertyChanged(L"ShowIdleRedrawRate");
+	RaisePropertyChanged(L"DuplicateFrameDetectionMode");
+	RaisePropertyChanged(L"AdvancedFrameRefreshSummary");
 	RaisePropertyChanged(L"FrameRefreshNotice");
 	RaisePropertyChanged(L"ShowFrameRefreshNotice");
 }
@@ -751,26 +832,19 @@ void ProfileViewModel::_SaveFrameRefresh() {
 	AppSettings::Get().SaveAsync();
 }
 
-int32_t ProfileViewModel::FrameRefreshModeIndex() const noexcept { return IsSimpleFrameRefresh() ? 0 : 1; }
-void ProfileViewModel::FrameRefreshModeIndex(int32_t value) {
-	if (value < 0 || value > 1) return;
-	AppSettings::Get().IsSimpleFrameRefresh(value == 0);
-}
-bool ProfileViewModel::IsSimpleFrameRefresh() const noexcept { return AppSettings::Get().IsSimpleFrameRefresh(); }
-bool ProfileViewModel::IsAdvancedFrameRefresh() const noexcept { return !IsSimpleFrameRefresh(); }
-
 bool ProfileViewModel::IsVRREnabled() const noexcept { return _data->frameRefresh.vrrEnabled; }
 void ProfileViewModel::IsVRREnabled(bool value) {
 	if (_data->frameRefresh.vrrEnabled == value) return;
 	_data->frameRefresh.vrrEnabled = value;
 	_SaveFrameRefresh();
+	RaisePropertyChanged(L"IsVRREnabled");
 }
 
 void ProfileViewModel::_NotifyRtssChanged() {
-	for (const auto property : { L"RtssStatusTitle", L"RtssStatusDescription", L"RtssStatusGlyph", L"IsRtssBusy", L"ShowRtssManagement", L"RtssProgramStatus", L"RtssSelfStatus", L"RtssManagementResult", L"ShowRtssManagementResult", L"CanRecheckRtss", L"SimpleRtssSync", L"RtssModeIndex", L"RtssTargetScopeIndex", L"ShowRtssOptions", L"ShowContentPacing", L"ShowRtssDownload", L"CanRetryRtss", L"RtssScopeIndex", L"RtssRateModeIndex", L"RtssCustomRate", L"RtssSyncedRate", L"RtssExitPolicyIndex",
-		L"IsRtssManaged", L"ShowRtssCustomRate", L"ShowRtssSyncedRate", L"IsRtssSyncAvailable", L"ShowRtssGlobalNotice", L"RtssStatusText",
-		L"RtssStatusSegments", L"CanInitializeMagpie", L"ShowRtssInitialize", L"RtssInitializeText",
-		L"RtssSyncText", L"CanLaunchRtss", L"CanLaunchAfterburner", L"RtssLaunchText", L"AfterburnerLaunchText" })
+	for (const auto property : { L"RtssStatusTitle", L"RtssStatusDescription", L"RtssStatusGlyph", L"IsRtssBusy",
+		L"RtssModeIndex", L"RtssTargetScopeIndex", L"ShowRtssOptions", L"ShowContentPacing", L"ShowRtssDownload", L"CanRetryRtss",
+		L"RtssCustomRate", L"RtssExitPolicyIndex", L"IsRtssManaged", L"ShowRtssCustomRate", L"IsRtssSyncAvailable",
+		L"FrameRefreshNotice", L"ShowFrameRefreshNotice" })
 		RaisePropertyChanged(property);
 }
 
@@ -786,7 +860,7 @@ void ProfileViewModel::_LoadRtssPreview() {
 	const auto identity = _data->runtimeIdentity;
 	// Packaged identities and the default profile require the actual session target.
 	const auto executable = _data->isPackaged ? std::wstring{} : _data->pathRule;
-	RtssService::Get().Preview(EffectiveRtssSettings(_data->rtss, IsSimpleFrameRefresh()), executable, [weak = get_weak(), generation, identity](RtssStatus status) {
+	RtssService::Get().Preview(EffectiveRtssSettings(_data->rtss, false), executable, [weak = get_weak(), generation, identity](RtssStatus status) {
 		if (auto self = weak.get(); self && self->_rtssPreviewGeneration == generation && self->_data->runtimeIdentity == identity) {
 			self->_rtssPreview = std::move(status);
 			self->_NotifyRtssChanged();
@@ -815,11 +889,11 @@ RtssStatus ProfileViewModel::_RtssStatus() const {
 	result.readReady = inventory.readReady;
 	result.applyReady = inventory.applyReady;
 	result.initializeReady = inventory.initializeReady;
-	result.scope = EffectiveRtssSettings(_data->rtss, IsSimpleFrameRefresh()).scope;
+	result.scope = EffectiveRtssSettings(_data->rtss, false).scope;
 	// Manual initialization/tool results belong to management details. They
 	// must never replace the target's disabled/waiting state.
 	if (!IsRtssManaged()) result.state = RtssState::Disabled;
-	else if (ShowRtssSyncedRate() && !IsRtssSyncAvailable()) result.state = RtssState::WaitingContent;
+	else if (_ShowRtssSyncedRate() && !IsRtssSyncAvailable()) result.state = RtssState::WaitingContent;
 	else {
 		const auto terminal = service.SessionStatus();
 		if (service.IsLatestStatus(terminal, _data->runtimeIdentity) &&
@@ -836,16 +910,16 @@ RtssStatus ProfileViewModel::_RtssStatus() const {
 	return result;
 }
 
-bool ProfileViewModel::SimpleRtssSync() const noexcept { return _data->rtss.simpleContentSync; }
-void ProfileViewModel::SimpleRtssSync(bool value) {
-	if (!IsSimpleFrameRefresh() || _data->rtss.simpleContentSync == value) return;
-	_data->rtss.simpleContentSync = value; _SaveRtss();
+bool ProfileViewModel::_CanRecheckRtss() const noexcept {
+	const auto& service = RtssService::Get();
+	return !service.IsRechecking() && !service.IsLaunching() && !service.IsInitializingMagpie() && !service.IsPreparing() && !IsRtssBusy();
 }
+
 int32_t ProfileViewModel::RtssModeIndex() const noexcept {
 	return _data->rtss.scope == RtssScope::None ? 0 : _data->rtss.rateMode == RtssRateMode::ContentSync ? 1 : 2;
 }
 void ProfileViewModel::RtssModeIndex(int32_t value) {
-	if (IsSimpleFrameRefresh() || value < 0 || value > 2 || value == RtssModeIndex()) return;
+	if (value < 0 || value > 2 || value == RtssModeIndex()) return;
 	if (!value) _data->rtss.scope = RtssScope::None;
 	else {
 		if (_data->rtss.scope == RtssScope::None) _data->rtss.scope = RtssScope::Target;
@@ -856,34 +930,25 @@ void ProfileViewModel::RtssModeIndex(int32_t value) {
 int32_t ProfileViewModel::RtssTargetScopeIndex() const noexcept { return _data->rtss.scope == RtssScope::Global ? 0 : 1; }
 void ProfileViewModel::RtssTargetScopeIndex(int32_t value) {
 	if (value < 0 || value > 1 || !ShowRtssOptions()) return;
-	RtssScopeIndex(value == 0 ? 1 : 2);
+	const auto next = value == 0 ? RtssScope::Global : RtssScope::Target;
+	if (_data->rtss.scope == next) return;
+	_data->rtss.scope = next;
+	_SaveRtss();
 }
-bool ProfileViewModel::ShowRtssOptions() const noexcept { return IsAdvancedFrameRefresh() && IsRtssManaged(); }
-bool ProfileViewModel::ShowContentPacing() const noexcept { return IsAdvancedFrameRefresh() && ShowContentFrameRate(); }
+bool ProfileViewModel::ShowRtssOptions() const noexcept { return IsRtssManaged(); }
+bool ProfileViewModel::ShowContentPacing() const noexcept { return IsContentPacingEnabled(); }
 bool ProfileViewModel::ShowRtssDownload() const noexcept { return _RtssStatus().state == RtssState::NotInstalled; }
 bool ProfileViewModel::CanRetryRtss() const noexcept {
 	const auto s = _RtssStatus();
-	return CanRecheckRtss() && RtssService::Get().HasSession(_data->runtimeIdentity) &&
+	return _CanRecheckRtss() && RtssService::Get().HasSession(_data->runtimeIdentity) &&
 		(s.state == RtssState::Failed || s.state == RtssState::ToolStartFailed ||
 		 s.state == RtssState::NotInstalled || s.state == RtssState::Incompatible || s.state == RtssState::NotRunning);
 }
 void ProfileViewModel::RetryRtss() { if (CanRetryRtss()) RtssService::Get().Retry(_data->runtimeIdentity); }
+void ProfileViewModel::OpenSettingsRtss() const noexcept { App::Get().RootPage()->NavigateToSettingsPage(); }
 
-int32_t ProfileViewModel::RtssScopeIndex() const noexcept { return int32_t(_data->rtss.scope); }
-void ProfileViewModel::RtssScopeIndex(int32_t value) {
-	if (IsSimpleFrameRefresh()) return;
-	if (value < 0 || value > 2 || RtssScopeIndex() == value) return;
-	_data->rtss.scope = RtssScope(value); _SaveRtss();
-}
-int32_t ProfileViewModel::RtssRateModeIndex() const noexcept { return int32_t(_data->rtss.rateMode); }
-void ProfileViewModel::RtssRateModeIndex(int32_t value) {
-	if (IsSimpleFrameRefresh()) return;
-	if (value < 0 || value > 1 || RtssRateModeIndex() == value || (value == 1 && !IsRtssSyncAvailable())) return;
-	_data->rtss.rateMode = RtssRateMode(value); _SaveRtss();
-}
 double ProfileViewModel::RtssCustomRate() const noexcept { return _data->rtss.customRate; }
 void ProfileViewModel::RtssCustomRate(double value) {
-	if (IsSimpleFrameRefresh()) return;
 	// A hidden editor's delayed binding callback must not change the manual preference.
 	if (!IsRtssManaged() || !ShowRtssCustomRate()) return;
 	const auto rate = RtssSettings::EditedRate(value);
@@ -894,23 +959,15 @@ void ProfileViewModel::RtssCustomRate(double value) {
 	}
 	_data->rtss.customRate = *rate; _SaveRtss();
 }
-double ProfileViewModel::RtssSyncedRate() const noexcept {
-	if (IsRtssManaged() && ShowRtssSyncedRate() && IsRtssSyncAvailable()) {
-		if (const auto rate = RtssService::Get().ContentSyncRate(_data->runtimeIdentity)) return double(rate);
-	}
-	return std::numeric_limits<double>::quiet_NaN();
-}
 int32_t ProfileViewModel::RtssExitPolicyIndex() const noexcept { return int32_t(_data->rtss.exitPolicy); }
 void ProfileViewModel::RtssExitPolicyIndex(int32_t value) {
-	if (IsSimpleFrameRefresh()) return;
 	if (value < 0 || value > 1 || RtssExitPolicyIndex() == value) return;
 	_data->rtss.exitPolicy = RtssExitPolicy(value); _SaveRtss();
 }
-bool ProfileViewModel::IsRtssManaged() const noexcept { return EffectiveRtssSettings(_data->rtss, IsSimpleFrameRefresh()).scope != RtssScope::None; }
+bool ProfileViewModel::IsRtssManaged() const noexcept { return EffectiveRtssSettings(_data->rtss, false).scope != RtssScope::None; }
 bool ProfileViewModel::ShowRtssCustomRate() const noexcept { return ShowRtssOptions() && _data->rtss.rateMode == RtssRateMode::Custom; }
-bool ProfileViewModel::ShowRtssSyncedRate() const noexcept { return IsRtssManaged() && EffectiveRtssSettings(_data->rtss, IsSimpleFrameRefresh()).rateMode == RtssRateMode::ContentSync; }
+bool ProfileViewModel::_ShowRtssSyncedRate() const noexcept { return IsRtssManaged() && EffectiveRtssSettings(_data->rtss, false).rateMode == RtssRateMode::ContentSync; }
 bool ProfileViewModel::IsRtssSyncAvailable() const noexcept { return _data->frameRefresh.contentMode != ContentFrameRateMode::Source; }
-bool ProfileViewModel::ShowRtssGlobalNotice() const noexcept { return _data->rtss.scope == RtssScope::Global; }
 
 namespace {
 bool RtssFailed(RtssState state) {
@@ -996,149 +1053,6 @@ hstring ProfileViewModel::RtssStatusGlyph() const {
 	return L"\xE823";
 }
 bool ProfileViewModel::IsRtssBusy() const { return RtssBusy(_RtssStatus().state); }
-bool ProfileViewModel::ShowRtssManagement() const {
-	// Tools can be inspected before a fixed target rate or an active session exists.
-	// Individual actions still use their existing capability and busy-state checks.
-	return true;
-}
-bool ProfileViewModel::CanRecheckRtss() const {
-	const auto& service = RtssService::Get();
-	return !service.IsRechecking() && !service.IsLaunching() && !service.IsInitializingMagpie() && !service.IsPreparing() && !IsRtssBusy();
-}
-hstring ProfileViewModel::RtssProgramStatus() const {
-	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-	const auto s = RtssService::Get().InventoryStatus();
-	return loader.GetString(RtssService::Get().IsRechecking() || s.state == RtssState::Checking ? L"Rtss_Inventory_Checking" :
-		s.rtss.executable.empty() ? L"Rtss_Inventory_Missing" : s.rtss.running ? L"Rtss_Inventory_Running" : L"Rtss_Inventory_Stopped");
-}
-hstring ProfileViewModel::RtssSelfStatus() const {
-	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-	const auto& service = RtssService::Get();
-	return loader.GetString(service.IsInitializingMagpie() || _RtssStatus().state == RtssState::InitializingMagpie ? L"Rtss_Inventory_Initializing" :
-		service.MagpieInitialization() == RtssInitializationState::Initialized ? L"Rtss_Inventory_Unlimited" :
-		service.MagpieInitialization() == RtssInitializationState::Uninitialized ? L"Rtss_Inventory_Uninitialized" : L"Rtss_Inventory_Unknown");
-}
-hstring ProfileViewModel::RtssManagementResult() const {
-	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-	const auto& service = RtssService::Get();
-	const auto s = service.ManagementStatus();
-	if (!s.selfInitialization && !s.manualOperation) return {};
-	const wchar_t* key = L"Rtss_Management_Failed";
-	if (s.selfInitialization) {
-		if (s.state == RtssState::MagpieInitialized || s.state == RtssState::MagpieAlreadyUnlimited) key = L"Rtss_Status_MagpieInitialized";
-		else if (service.IsInitializingMagpie()) key = L"Rtss_Status_InitializingMagpie";
-	} else {
-		const bool afterburner = s.profile == L"MSI Afterburner";
-		key = s.state == RtssState::ToolStarted ? L"Rtss_Management_Started" :
-			s.state == RtssState::StartingTool ? (afterburner ? L"Rtss_Status_StartingAfterburner" : L"Rtss_Status_StartingTool") :
-			afterburner ? L"Rtss_Status_AfterburnerStartFailed" : L"Rtss_Management_LaunchFailed";
-	}
-	std::wstring text = s.profile;
-	if (!text.empty()) text += L" · ";
-	text += loader.GetString(key);
-	if (s.profileSaved) { text += L" · "; text += loader.GetString(L"Rtss_ProfileSaved"); }
-	if (!s.failureStage.empty()) { text += L" · "; text += loader.GetString(s.failureStage); }
-	return hstring(text);
-}
-bool ProfileViewModel::ShowRtssManagementResult() const { return !RtssManagementResult().empty(); }
-
-IVector<hstring> ProfileViewModel::RtssStatusSegments() const {
-	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-	const auto s = _RtssStatus();
-	const wchar_t* key = L"Rtss_Status_Checking";
-	switch (s.state) {
-	case RtssState::Disabled: key = L"Rtss_Status_Disabled"; break;
-	case RtssState::NotInstalled: key = L"Rtss_Status_NotInstalled"; break;
-	case RtssState::NotRunning: key = L"Rtss_Status_NotRunning"; break;
-	case RtssState::Incompatible: key = L"Rtss_Status_Incompatible"; break;
-	case RtssState::Failed: key = L"Rtss_Status_Failed"; break;
-	case RtssState::WaitingTarget: key = L"Rtss_Status_WaitingTarget"; break;
-	case RtssState::Read: key = L"Rtss_Status_Read"; break;
-	case RtssState::MissingProfile: key = L"Rtss_Status_MissingProfile"; break;
-	case RtssState::WaitingContent: key = L"Rtss_Status_WaitingContent"; break;
-	case RtssState::Applying: key = L"Rtss_Status_Applying"; break;
-	case RtssState::Written: key = L"Rtss_Status_Written"; break;
-	case RtssState::Conflict: key = L"Rtss_Status_Conflict"; break;
-	case RtssState::Kept: key = L"Rtss_Status_Kept"; break;
-	case RtssState::Restored: key = L"Rtss_Status_Restored"; break;
-	case RtssState::RestoreFailed: key = L"Rtss_Status_RestoreFailed"; break;
-	case RtssState::StartingTool: key = s.profile == L"MSI Afterburner" ? L"Rtss_Status_StartingAfterburner" : L"Rtss_Status_StartingTool"; break;
-	case RtssState::ToolStartFailed: key = s.profile == L"MSI Afterburner" ? L"Rtss_Status_AfterburnerStartFailed" : L"Rtss_Status_ToolStartFailed"; break;
-	case RtssState::InitializingMagpie: key = L"Rtss_Status_InitializingMagpie"; break;
-	case RtssState::MagpieInitialized: key = L"Rtss_Status_MagpieInitialized"; break;
-	case RtssState::MagpieAlreadyUnlimited: key = L"Rtss_Status_MagpieAlreadyUnlimited"; break;
-	default: break;
-	}
-	// XAML ItemsSource also needs the boxed IInspectable collection interfaces.
-	auto segments = single_threaded_observable_vector<hstring>();
-	auto add = [&](const std::wstring& value) {
-		if (!value.empty()) segments.Append(hstring(segments.Size() ? L"\u00a0-\u00a0" + value : value));
-	};
-	if (s.state != RtssState::Disabled && s.state != RtssState::WaitingContent) add(s.profile);
-	add(std::wstring(loader.GetString(key)));
-	if (s.rateKnown) add(s.timeLimit ? std::wstring(loader.GetString(L"Rtss_TimeLimit")) : s.currentRate > 0 ?
-		fmt::format(fmt::runtime(std::wstring_view(loader.GetString(L"Rtss_ProfileRate"))), s.currentRate) : std::wstring(loader.GetString(L"Rtss_NoLimit")));
-	if (s.rateUnavailable) add(std::wstring(loader.GetString(L"Rtss_RateUnknown")));
-	if (s.profileSaved) add(std::wstring(loader.GetString(L"Rtss_ProfileSaved")));
-	if (!s.failureStage.empty()) add(std::wstring(loader.GetString(s.failureStage)));
-	if (s.detectionDisabled) add(std::wstring(loader.GetString(L"Rtss_DetectionDisabled")));
-	if (s.targetOverridesGlobal) add(std::wstring(loader.GetString(L"Rtss_TargetOverridesGlobal")));
-	if (s.profile != L"MSI Afterburner" && RtssService::Get().HasSession(_data->runtimeIdentity) &&
-		(s.state == RtssState::Failed || s.state == RtssState::ToolStartFailed || s.state == RtssState::Incompatible ||
-		 s.state == RtssState::NotInstalled || s.state == RtssState::NotRunning || s.state == RtssState::Conflict))
-		add(std::wstring(loader.GetString(L"Rtss_ScalingContinues")));
-	return segments.as<IVector<hstring>>();
-}
-
-hstring ProfileViewModel::RtssStatusText() const {
-	std::wstring text;
-	for (const auto& segment : RtssStatusSegments()) text += segment;
-	return hstring(text);
-}
-
-hstring ProfileViewModel::RtssSyncText() const {
-	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-	if (!IsRtssSyncAvailable()) return loader.GetString(L"Rtss_SyncUnavailable");
-	if (_data->rtss.rateMode == RtssRateMode::Custom) return loader.GetString(L"Rtss_CustomAtStart");
-	return loader.GetString(L"Rtss_SyncAtStart");
-}
-
-bool ProfileViewModel::CanLaunchRtss() const {
-	const auto s = RtssService::Get().InventoryStatus(); return !s.rtss.executable.empty() && !s.rtss.running && CanRecheckRtss();
-}
-bool ProfileViewModel::CanLaunchAfterburner() const {
-	const auto s = RtssService::Get().InventoryStatus(); return !s.afterburner.executable.empty() && !s.afterburner.running && CanRecheckRtss();
-}
-bool ProfileViewModel::CanInitializeMagpie() const {
-	const auto s = RtssService::Get().InventoryStatus();
-	return s.initializeReady &&
-		CanRecheckRtss();
-}
-bool ProfileViewModel::ShowRtssInitialize() const {
-	return RtssService::Get().MagpieInitialization() == RtssInitializationState::Uninitialized;
-}
-hstring ProfileViewModel::RtssInitializeText() const {
-	return ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID).GetString(
-		RtssService::Get().IsInitializingMagpie() ? L"Rtss_InitializingMagpie" : L"Rtss_InitializeMagpie");
-}
-void ProfileViewModel::InitializeMagpieRtss() { if (CanInitializeMagpie()) RtssService::Get().InitializeMagpie(); }
-hstring ProfileViewModel::RtssLaunchText() const {
-	const auto s = RtssService::Get().InventoryStatus();
-	return ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID).GetString(s.rtss.executable.empty() ? L"Rtss_LaunchRtssMissing" :
-		s.rtss.running ? L"Rtss_LaunchRtssRunning" : L"Rtss_LaunchRtss");
-}
-hstring ProfileViewModel::AfterburnerLaunchText() const {
-	const auto s = RtssService::Get().InventoryStatus();
-	return ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID).GetString(s.afterburner.executable.empty() ? L"Rtss_LaunchAfterburnerMissing" :
-		s.afterburner.running ? L"Rtss_LaunchAfterburnerRunning" : L"Rtss_LaunchAfterburner");
-}
-void ProfileViewModel::RefreshRtss() {
-	if (!CanRecheckRtss()) return;
-	RtssService::Get().Recheck(false);
-	_LoadRtssPreview();
-}
-void ProfileViewModel::LaunchRtss() { RtssService::Get().Launch(false); }
-void ProfileViewModel::LaunchAfterburner() { RtssService::Get().Launch(true); }
 
 int32_t ProfileViewModel::ContentFrameRateModeIndex() const noexcept {
 	return _data->frameRefresh.contentMode == ContentFrameRateMode::Custom ? 1 : 0;
@@ -1150,6 +1064,8 @@ void ProfileViewModel::ContentFrameRateModeIndex(int32_t value) {
 	_data->frameRefresh.contentMode = next;
 	_data->frameRefresh.ContentEdited();
 	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
+	_LoadRtssPreview();
 }
 
 double ProfileViewModel::ContentFrameRate() const noexcept { return double(_data->frameRefresh.contentRate); }
@@ -1159,47 +1075,49 @@ void ProfileViewModel::ContentFrameRate(double value) {
 	_data->frameRefresh.contentRate = next;
 	_data->frameRefresh.ContentEdited();
 	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
+	_LoadRtssPreview();
 }
 
 int32_t ProfileViewModel::FrameSyncModeIndex() const noexcept { return int32_t(_data->frameRefresh.pacing); }
 void ProfileViewModel::FrameSyncModeIndex(int32_t value) {
-	if (IsSimpleFrameRefresh()) return;
 	if (value < 0 || value > 2) return;
 	const auto next = FrameSyncMode(value);
 	if (_data->frameRefresh.pacing == next) return;
 	_data->frameRefresh.pacing = next;
 	_data->frameRefresh.ContentEdited();
 	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
 }
 
 int32_t ProfileViewModel::CursorRefreshModeIndex() const noexcept { return int32_t(_data->frameRefresh.cursorMode); }
 void ProfileViewModel::CursorRefreshModeIndex(int32_t value) {
-	if (IsSimpleFrameRefresh()) return;
 	if (value < 0 || value > 2) return;
 	const auto next = CursorRefreshMode(value);
 	if (_data->frameRefresh.cursorMode == next) return;
 	_data->frameRefresh.cursorMode = next;
 	_data->frameRefresh.CursorEdited();
 	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
 }
 
 int32_t ProfileViewModel::CursorSupplementModeIndex() const noexcept { return int32_t(_data->frameRefresh.cursorSupplement); }
 void ProfileViewModel::CursorSupplementModeIndex(int32_t value) {
-	if (IsSimpleFrameRefresh()) return;
 	if (value < 0 || value > 1) return;
 	const auto next = CursorSupplementMode(value);
 	if (_data->frameRefresh.cursorSupplement == next) return;
 	_data->frameRefresh.cursorSupplement = next;
 	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
 }
 
 double ProfileViewModel::CursorSupplementRate() const noexcept { return double(_data->frameRefresh.cursorRate); }
 void ProfileViewModel::CursorSupplementRate(double value) {
-	if (IsSimpleFrameRefresh()) return;
 	const auto next = FrameRefreshSettings::ValidateEditedRate(value, 60);
 	if (_data->frameRefresh.cursorRate == next) return;
 	_data->frameRefresh.cursorRate = next;
 	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
 }
 
 int32_t ProfileViewModel::IdleRedrawModeIndex() const noexcept { return int32_t(_data->frameRefresh.idleEnabled); }
@@ -1209,6 +1127,7 @@ void ProfileViewModel::IdleRedrawModeIndex(int32_t value) {
 	if (_data->frameRefresh.idleEnabled == next) return;
 	_data->frameRefresh.idleEnabled = next;
 	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
 }
 
 double ProfileViewModel::IdleRedrawRate() const noexcept { return double(_data->frameRefresh.idleRate); }
@@ -1217,6 +1136,7 @@ void ProfileViewModel::IdleRedrawRate(double value) {
 	if (_data->frameRefresh.idleRate == next) return;
 	_data->frameRefresh.idleRate = next;
 	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
 }
 
 bool ProfileViewModel::IsContentPacingEnabled() const noexcept { return _data->frameRefresh.contentMode != ContentFrameRateMode::Source; }
@@ -1225,25 +1145,80 @@ bool ProfileViewModel::ShowCursorSupplement() const noexcept { return _data->fra
 bool ProfileViewModel::ShowCursorSupplementRate() const noexcept { return ShowCursorSupplement() && _data->frameRefresh.cursorSupplement == CursorSupplementMode::Custom; }
 bool ProfileViewModel::ShowIdleRedrawRate() const noexcept { return _data->frameRefresh.idleEnabled; }
 int32_t ProfileViewModel::DuplicateFrameDetectionMode() const noexcept {
-	return int32_t(AppSettings::Get().DuplicateFrameDetectionMode());
+	return int32_t(_data->duplicateFrameDetectionMode);
 }
 void ProfileViewModel::DuplicateFrameDetectionMode(int32_t value) {
-	if (IsSimpleFrameRefresh()) return;
 	if (value < 0 || value > int32_t(::Magpie::DuplicateFrameDetectionMode::Never)) return;
 	const auto mode = ::Magpie::DuplicateFrameDetectionMode(value);
-	AppSettings& settings = AppSettings::Get();
-	if (settings.DuplicateFrameDetectionMode() == mode) return;
-	if (mode != ::Magpie::DuplicateFrameDetectionMode::Dynamic)
-		settings.IsStatisticsForDynamicDetectionEnabled(false);
-	settings.DuplicateFrameDetectionMode(mode);
+	if (_data->duplicateFrameDetectionMode == mode) return;
+	_data->duplicateFrameDetectionMode = mode;
+	if (mode != ::Magpie::DuplicateFrameDetectionMode::Dynamic) {
+		auto& profiles = ProfileService::Get();
+		bool anyDynamic = profiles.DefaultProfile().duplicateFrameDetectionMode == ::Magpie::DuplicateFrameDetectionMode::Dynamic;
+		for (uint32_t i = 0; !anyDynamic && i < profiles.GetProfileCount(); ++i) {
+			anyDynamic = profiles.GetProfile(i).duplicateFrameDetectionMode == ::Magpie::DuplicateFrameDetectionMode::Dynamic;
+		}
+		if (!anyDynamic) {
+			AppSettings::Get().IsStatisticsForDynamicDetectionEnabled(false);
+		}
+	}
+	AppSettings::Get().SaveAsync();
 	RaisePropertyChanged(L"DuplicateFrameDetectionMode");
+	RaisePropertyChanged(L"AdvancedFrameRefreshSummary");
 }
+
+hstring ProfileViewModel::AdvancedFrameRefreshSummary() const {
+	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	std::vector<std::wstring> parts;
+	const FrameRefreshSettings defaults;
+	const auto& fr = _data->frameRefresh;
+	if (fr.contentMode != ContentFrameRateMode::Source && fr.pacing != defaults.pacing) {
+		const wchar_t* pacingKey = fr.pacing == FrameSyncMode::FrontEdge ? L"FrameSync_Mode_FrontEdge/Content" :
+			fr.pacing == FrameSyncMode::Async ? L"FrameSync_Mode_Async/Content" : L"FrameSync_Mode_Reflex/Content";
+		parts.emplace_back(loader.GetString(pacingKey));
+	}
+	if (_data->duplicateFrameDetectionMode != ::Magpie::DuplicateFrameDetectionMode::Never) {
+		const wchar_t* dupKey = _data->duplicateFrameDetectionMode == ::Magpie::DuplicateFrameDetectionMode::Always
+			? L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Always/Content"
+			: L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Dynamic/Content";
+		parts.emplace_back(loader.GetString(dupKey));
+	}
+	if (fr.idleEnabled != defaults.idleEnabled || (fr.idleEnabled && fr.idleRate != defaults.idleRate)) {
+		if (!fr.idleEnabled) {
+			parts.emplace_back(fmt::format(L"{}: {}",
+				std::wstring_view(loader.GetString(L"FrameRefresh_Idle/Header")),
+				std::wstring_view(loader.GetString(L"FrameRefresh_Off/Content"))));
+		} else {
+			parts.emplace_back(fmt::format(
+				fmt::runtime(std::wstring_view(loader.GetString(L"FrameRefresh_AdvancedSummary_Idle"))),
+				static_cast<int>(std::lround(fr.idleRate))));
+		}
+	}
+	if (fr.cursorMode != defaults.cursorMode ||
+		(fr.cursorMode == CursorRefreshMode::Supplement &&
+			(fr.cursorSupplement != defaults.cursorSupplement || fr.cursorRate != defaults.cursorRate))) {
+		const wchar_t* cursorKey = fr.cursorMode == CursorRefreshMode::Responsive ? L"FrameRefresh_Responsive/Content" :
+			fr.cursorMode == CursorRefreshMode::OriginalOnly ? L"FrameRefresh_OriginalOnly/Content" :
+			L"FrameRefresh_Supplement/Content";
+		parts.emplace_back(loader.GetString(cursorKey));
+	}
+	if (parts.empty()) {
+		return loader.GetString(L"FrameRefresh_AdvancedSummary_Default");
+	}
+	std::wstring result;
+	for (const auto& part : parts) {
+		if (!result.empty()) result += L" · ";
+		result += part;
+	}
+	return hstring(result);
+}
+
 bool ProfileViewModel::ShowFrameRefreshNotice() const noexcept {
 	return !FrameRefreshNotice().empty();
 }
 hstring ProfileViewModel::FrameRefreshNotice() const noexcept {
 	const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-	const auto s = EffectiveFrameRefreshSettings(_data->frameRefresh, IsSimpleFrameRefresh());
+	const auto s = EffectiveFrameRefreshSettings(_data->frameRefresh, false);
 	std::wstring text;
 	if (s.legacyContentLimit > 0 || s.legacySourceTarget >= 0 || s.legacyLimiterOnly || s.legacyResponsiveMinimum) {
 		text += loader.GetString(L"FrameRefresh_LegacyNotice");
@@ -1257,24 +1232,19 @@ hstring ProfileViewModel::FrameRefreshNotice() const noexcept {
 		if (!text.empty()) text += L"\n";
 		text += loader.GetString(L"FrameRefresh_IdleLimitNotice");
 	}
+	if (_ShowRtssSyncedRate() && !IsRtssSyncAvailable()) {
+		if (!text.empty()) text += L"\n";
+		text += loader.GetString(L"FrameRefresh_RtssWaitingContentNotice");
+	}
 	return hstring(text);
 }
 void ProfileViewModel::ResetFrameRefresh() {
-	if (IsSimpleFrameRefresh()) {
-		// Reset the exposed settings without discarding hidden advanced preferences.
-		const FrameRefreshSettings defaults;
-		auto& settings = _data->frameRefresh;
-		settings.contentMode = defaults.contentMode;
-		settings.contentRate = defaults.contentRate;
-		settings.ContentEdited();
-		settings.idleEnabled = defaults.idleEnabled;
-		settings.idleRate = defaults.idleRate;
-		settings.vrrEnabled = defaults.vrrEnabled;
-		SimpleRtssSync(RtssSettings{}.simpleContentSync);
-	} else {
-		_data->frameRefresh = {};
-		DuplicateFrameDetectionMode(int32_t(::Magpie::DuplicateFrameDetectionMode::Never));
-	}
+	_data->frameRefresh = {};
+	_data->rtss = {};
+	_data->duplicateFrameDetectionMode = ::Magpie::DuplicateFrameDetectionMode::Never;
+	_NotifyFrameRefreshChanged();
+	_LoadRtssPreview();
+	ProfileService::Get().RtssSettingsChanged.Invoke(*_data);
 	_SaveFrameRefresh();
 }
 
@@ -1407,6 +1377,7 @@ void ProfileViewModel::CursorScaling(int value) {
 	AppSettings::Get().SaveAsync();
 
 	RaisePropertyChanged(L"CursorScaling");
+	RaisePropertyChanged(L"IsCursorInterpolationEnabled");
 }
 
 double ProfileViewModel::CustomCursorScaling() const noexcept {
@@ -1422,6 +1393,10 @@ void ProfileViewModel::CustomCursorScaling(double value) {
 	AppSettings::Get().SaveAsync();
 
 	RaisePropertyChanged(L"CustomCursorScaling");
+}
+
+bool ProfileViewModel::IsCursorInterpolationEnabled() const noexcept {
+	return _data->cursorScaling != ::Magpie::CursorScaling::NoScaling;
 }
 
 int ProfileViewModel::CursorInterpolationMode() const noexcept {
@@ -1476,7 +1451,13 @@ void ProfileViewModel::AutoHideCursorDelay(double value) {
 }
 
 hstring ProfileViewModel::AutoHideCursorDelayText() const noexcept {
-	return App::Get().DoubleFormatter().FormatDouble(AutoHideCursorDelay());
+	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	const hstring formattedDouble = App::Get().DoubleFormatter().FormatDouble(AutoHideCursorDelay());
+	const hstring unit = loader.GetString(L"Profile_Cursor_AutoHide_Delay_Unit");
+	if (unit.empty()) {
+		return formattedDouble;
+	}
+	return hstring(std::wstring(formattedDouble) + L" " + std::wstring(unit));
 }
 
 hstring ProfileViewModel::LaunchParameters() const noexcept {

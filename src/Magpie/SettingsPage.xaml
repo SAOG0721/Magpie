@@ -48,8 +48,11 @@
 						<FontIcon Glyph="&#xE88E;" />
 					</local:SettingsCard.HeaderIcon>
 					<local:SettingsCard.Description>
-						<HyperlinkButton x:Uid="Settings_General_PortableMode_Locate"
-						                 Click="{x:Bind ViewModel.OpenConfigLocation}" />
+						<local:SimpleStackPanel Orientation="Vertical" Spacing="2">
+							<TextBlock x:Uid="Settings_General_PortableMode_Description" TextWrapping="Wrap" />
+							<HyperlinkButton x:Uid="Settings_General_PortableMode_Locate"
+							                 Click="{x:Bind ViewModel.OpenConfigLocation}" />
+						</local:SimpleStackPanel>
 					</local:SettingsCard.Description>
 					<ToggleSwitch x:Uid="ToggleSwitch"
 					              IsOn="{x:Bind ViewModel.IsPortableMode, Mode=TwoWay}" />
@@ -60,14 +63,6 @@
 					</local:SettingsCard.HeaderIcon>
 					<ToggleSwitch x:Uid="ToggleSwitch"
 					              IsOn="{x:Bind ViewModel.IsShowNotifyIcon, Mode=TwoWay}" />
-				</local:SettingsCard>
-				<local:SettingsCard x:Uid="Settings_General_SmoothMotionCompatibilityMode"
-				                    IsWrapEnabled="True">
-					<local:SettingsCard.HeaderIcon>
-						<FontIcon Glyph="&#xE72C;" />
-					</local:SettingsCard.HeaderIcon>
-					<ToggleSwitch x:Uid="ToggleSwitch"
-					              IsOn="{x:Bind ViewModel.IsSmoothMotionCompatibilityMode, Mode=TwoWay}" />
 				</local:SettingsCard>
 			</local:SettingsGroup>
 			<local:SettingsGroup x:Uid="Settings_Launch">
@@ -86,6 +81,265 @@
 					<ToggleSwitch x:Uid="ToggleSwitch"
 					              IsOn="{x:Bind ViewModel.IsAlwaysRunAsAdmin, Mode=TwoWay}" />
 				</local:SettingsCard>
+			</local:SettingsGroup>
+			<local:SettingsGroup x:Uid="Home_Toolbar">
+				<local:SettingsExpander x:Uid="Home_Toolbar_Shortcuts"
+				                        IsExpanded="False"
+				                        IsWrapEnabled="True">
+					<local:SettingsExpander.HeaderIcon>
+						<FontIcon Glyph="&#xE765;" />
+					</local:SettingsExpander.HeaderIcon>
+					<local:SettingsExpander.Items>
+						<local:SettingsCard x:Uid="Home_Toolbar_StateToggle"
+						                    IsWrapEnabled="True">
+							<local:SettingsCard.HeaderIcon>
+								<FontIcon Glyph="&#xF69E;" />
+							</local:SettingsCard.HeaderIcon>
+							<local:ShortcutControl x:Uid="Home_Toolbar_StateToggle_ShortcutControl" IsClearButtonVisible="True">
+								<local:ShortcutControl.Action>
+									<local:ShortcutAction>Toolbar</local:ShortcutAction>
+								</local:ShortcutControl.Action>
+							</local:ShortcutControl>
+						</local:SettingsCard>
+						<local:SettingsCard x:Uid="Home_Toolbar_Profiler" IsWrapEnabled="True">
+							<local:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D9;" /></local:SettingsCard.HeaderIcon>
+							<local:ShortcutControl x:Uid="Home_Toolbar_Profiler_ShortcutControl" IsClearButtonVisible="True">
+								<local:ShortcutControl.Action><local:ShortcutAction>Profiler</local:ShortcutAction></local:ShortcutControl.Action>
+							</local:ShortcutControl>
+						</local:SettingsCard>
+						<local:SettingsCard x:Uid="Home_Toolbar_EffectParameters" IsWrapEnabled="True">
+							<local:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9E9;" /></local:SettingsCard.HeaderIcon>
+							<local:ShortcutControl x:Uid="Home_Toolbar_EffectParameters_ShortcutControl" IsClearButtonVisible="True">
+								<local:ShortcutControl.Action><local:ShortcutAction>EffectParameters</local:ShortcutAction></local:ShortcutControl.Action>
+							</local:ShortcutControl>
+						</local:SettingsCard>
+						<local:SettingsCard x:Uid="Home_Toolbar_Comparison" IsWrapEnabled="True">
+							<local:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE890;" /></local:SettingsCard.HeaderIcon>
+							<local:ShortcutControl x:Uid="Home_Toolbar_Comparison_ShortcutControl" IsClearButtonVisible="True">
+								<local:ShortcutControl.Action><local:ShortcutAction>Comparison</local:ShortcutAction></local:ShortcutControl.Action>
+							</local:ShortcutControl>
+						</local:SettingsCard>
+						<local:SettingsCard x:Uid="Home_Toolbar_Screenshot" IsWrapEnabled="True">
+							<local:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE722;" /></local:SettingsCard.HeaderIcon>
+							<local:ShortcutControl x:Uid="Home_Toolbar_Screenshot_ShortcutControl" IsClearButtonVisible="True">
+								<local:ShortcutControl.Action><local:ShortcutAction>Screenshot</local:ShortcutAction></local:ShortcutControl.Action>
+							</local:ShortcutControl>
+						</local:SettingsCard>
+						<local:SettingsCard x:Uid="Home_Toolbar_ToolbarPin" IsWrapEnabled="True">
+							<local:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE718;" /></local:SettingsCard.HeaderIcon>
+							<local:ShortcutControl x:Uid="Home_Toolbar_ToolbarPin_ShortcutControl" IsClearButtonVisible="True">
+								<local:ShortcutControl.Action><local:ShortcutAction>ToolbarPin</local:ShortcutAction></local:ShortcutControl.Action>
+							</local:ShortcutControl>
+						</local:SettingsCard>
+					</local:SettingsExpander.Items>
+				</local:SettingsExpander>
+				<local:SettingsExpander x:Uid="Home_Toolbar_InitialState">
+					<local:SettingsExpander.HeaderIcon>
+						<FontIcon Glyph="&#xE890;" />
+					</local:SettingsExpander.HeaderIcon>
+					<local:SettingsExpander.Content>
+						<TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+						           Text="{x:Bind ViewModel.InitialToolbarStateDescription, Mode=OneWay}" />
+					</local:SettingsExpander.Content>
+					<local:SettingsExpander.Items>
+						<local:SettingsCard x:Uid="Home_Toolbar_InitialState_Fullscreen"
+						                    IsWrapEnabled="True">
+							<ComboBox DropDownOpened="ComboBox_DropDownOpened"
+							          SelectedIndex="{x:Bind ViewModel.FullscreenInitialToolbarState, Mode=TwoWay}">
+								<ComboBoxItem x:Uid="Home_Toolbar_InitialState_Off" />
+								<ComboBoxItem x:Uid="Home_Toolbar_InitialState_AlwaysShow" />
+								<ComboBoxItem x:Uid="Home_Toolbar_InitialState_AutoHide" />
+							</ComboBox>
+						</local:SettingsCard>
+						<local:SettingsCard x:Uid="Home_Toolbar_InitialState_Windowed"
+						                    IsWrapEnabled="True">
+							<ComboBox DropDownOpened="ComboBox_DropDownOpened"
+							          SelectedIndex="{x:Bind ViewModel.WindowedInitialToolbarState, Mode=TwoWay}">
+								<ComboBoxItem x:Uid="Home_Toolbar_InitialState_Off" />
+								<ComboBoxItem x:Uid="Home_Toolbar_InitialState_AlwaysShow" />
+								<ComboBoxItem x:Uid="Home_Toolbar_InitialState_AutoHide" />
+							</ComboBox>
+						</local:SettingsCard>
+					</local:SettingsExpander.Items>
+				</local:SettingsExpander>
+				<local:SettingsCard x:Uid="Home_Toolbar_ScreenshotContent" IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE722;" /></local:SettingsCard.HeaderIcon>
+					<ComboBox DropDownOpened="ComboBox_DropDownOpened"
+					          SelectedIndex="{x:Bind ViewModel.ScreenshotContent, Mode=TwoWay}">
+						<ComboBoxItem x:Uid="Home_Toolbar_ScreenshotContent_InputAndOutput" />
+						<ComboBoxItem x:Uid="Home_Toolbar_ScreenshotContent_OutputOnly" />
+						<ComboBoxItem x:Uid="Home_Toolbar_ScreenshotContent_InputOnly" />
+					</ComboBox>
+				</local:SettingsCard>
+				<local:SettingsCard x:Uid="Home_Toolbar_ScreenshotSaveDirectory"
+				                    Click="{x:Bind ViewModel.OpenScreenshotSaveDirectory}"
+				                    Description="{x:Bind ViewModel.ScreenshotSaveDirectory, Mode=OneWay}"
+				                    IsClickEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE8B7;" />
+					</local:SettingsCard.HeaderIcon>
+					<local:SettingsCard.ActionIcon>
+						<FontIcon Glyph="&#xE8A7;" />
+					</local:SettingsCard.ActionIcon>
+					<Button x:Uid="Home_Toolbar_ScreenshotSaveDirectory_Change"
+					        Click="{x:Bind ViewModel.ChangeScreenshotSaveDirectory}" />
+				</local:SettingsCard>
+			</local:SettingsGroup>
+			<local:SettingsGroup x:Uid="Settings_ExternalTools">
+				<local:SettingsExpander x:Uid="Rtss_Takeover"
+				                        IsExpanded="True"
+				                        IsWrapEnabled="True">
+					<local:SettingsExpander.HeaderIcon>
+						<FontIcon Glyph="&#xE71B;" />
+					</local:SettingsExpander.HeaderIcon>
+					<local:SettingsExpander.Content>
+						<local:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+							<HyperlinkButton x:Uid="Rtss_Download"
+							                 NavigateUri="https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/"
+							                 Visibility="{x:Bind ViewModel.ShowRtssDownload, Mode=OneWay}" />
+							<Button x:Uid="Rtss_Recheck"
+							        Click="{x:Bind ViewModel.RefreshRtss}"
+							        IsEnabled="{x:Bind ViewModel.CanRecheckRtss, Mode=OneWay}" />
+						</local:WrapPanel>
+					</local:SettingsExpander.Content>
+					<local:SettingsExpander.Items>
+						<local:SettingsCard Description="{x:Bind ViewModel.RtssProgramStatus, Mode=OneWay}"
+						                    IsWrapEnabled="True">
+							<local:SettingsCard.Header>
+								<TextBlock x:Uid="Rtss_ProgramLabel" TextWrapping="Wrap" />
+							</local:SettingsCard.Header>
+							<Button Click="{x:Bind ViewModel.LaunchRtss}"
+							        Content="{x:Bind ViewModel.RtssLaunchText, Mode=OneWay}"
+							        IsEnabled="{x:Bind ViewModel.CanLaunchRtss, Mode=OneWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard Description="{x:Bind ViewModel.RtssSelfStatus, Mode=OneWay}"
+						                    IsWrapEnabled="True">
+							<local:SettingsCard.Header>
+								<TextBlock x:Uid="Rtss_SelfLabel" TextWrapping="Wrap" />
+							</local:SettingsCard.Header>
+							<Button Click="{x:Bind ViewModel.InitializeMagpieRtss}"
+							        Content="{x:Bind ViewModel.RtssInitializeText, Mode=OneWay}"
+							        IsEnabled="{x:Bind ViewModel.CanInitializeMagpie, Mode=OneWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard x:Uid="Rtss_OptionalAfterburner"
+						                    IsWrapEnabled="True">
+							<Button x:Uid="Rtss_LaunchOptional"
+							        AutomationProperties.HelpText="{x:Bind ViewModel.AfterburnerLaunchText, Mode=OneWay}"
+							        Click="{x:Bind ViewModel.LaunchAfterburner}"
+							        IsEnabled="{x:Bind ViewModel.CanLaunchAfterburner, Mode=OneWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard Description="{x:Bind ViewModel.RtssManagementResult, Mode=OneWay}"
+						                    IsWrapEnabled="True"
+						                    Visibility="{x:Bind ViewModel.ShowRtssManagementResult, Mode=OneWay}" />
+					</local:SettingsExpander.Items>
+				</local:SettingsExpander>
+			</local:SettingsGroup>
+			<local:SettingsGroup x:Uid="Home_TouchSupport">
+				<local:SettingsCard x:Uid="Home_TouchSupport_EnableTouchSupport">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xEBFC;" />
+					</local:SettingsCard.HeaderIcon>
+					<local:SettingsCard.Description>
+						<local:SimpleStackPanel Orientation="Vertical">
+							<TextBlock x:Uid="Home_TouchSupport_EnableTouchSupport_Description" TextWrapping="Wrap" />
+							<HyperlinkButton x:Uid="Home_TouchSupport_EnableTouchSupport_LearnMore"
+							                 NavigateUri="{x:Bind ViewModel.TouchSupportLearnMoreUrl, Mode=OneTime}" />
+						</local:SimpleStackPanel>
+					</local:SettingsCard.Description>
+					<ToggleSwitch x:Uid="ToggleSwitch"
+					              IsOn="{x:Bind ViewModel.IsTouchSupportEnabled, Mode=TwoWay}" />
+				</local:SettingsCard>
+				<muxc:InfoBar x:Uid="Home_TouchSupport_Info"
+				              IsClosable="False"
+				              IsOpen="{x:Bind ViewModel.IsShowTouchSupportInfoBar, Mode=OneWay}"
+				              Severity="Informational">
+					<muxc:InfoBar.Resources>
+						<ResourceDictionary Source="ms-appx:///Magpie/BlueInfoBarStyle.xaml" />
+					</muxc:InfoBar.Resources>
+				</muxc:InfoBar>
+				<muxc:InfoBar x:Uid="Home_TouchSupport_Warn"
+				              IsClosable="False"
+				              IsOpen="{x:Bind ViewModel.IsTouchSupportEnabled, Mode=OneWay}"
+				              Severity="Warning" />
+			</local:SettingsGroup>
+			<local:SettingsGroup x:Uid="Settings_Advanced">
+				<local:SettingsCard x:Uid="Home_Advanced_InlineParams">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE9E9;" />
+					</local:SettingsCard.HeaderIcon>
+					<ToggleSwitch x:Uid="ToggleSwitch"
+					              IsOn="{x:Bind ViewModel.IsInlineParams, Mode=TwoWay}" />
+				</local:SettingsCard>
+				<local:SettingsCard x:Uid="Settings_General_SmoothMotionCompatibilityMode"
+				                    IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE72C;" />
+					</local:SettingsCard.HeaderIcon>
+					<ToggleSwitch x:Uid="ToggleSwitch"
+					              IsOn="{x:Bind ViewModel.IsSmoothMotionCompatibilityMode, Mode=TwoWay}" />
+				</local:SettingsCard>
+				<local:SettingsExpander x:Name="DeveloperModeExpander"
+				                        x:Uid="Home_Advanced_DeveloperOptions"
+				                        IsExpanded="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+					<local:SettingsExpander.HeaderIcon>
+						<FontIcon Glyph="&#xEC7A;" />
+					</local:SettingsExpander.HeaderIcon>
+					<local:SettingsExpander.Content>
+						<ToggleSwitch x:Uid="ToggleSwitch"
+						              IsOn="{x:Bind ViewModel.IsDeveloperMode, Mode=TwoWay}" />
+					</local:SettingsExpander.Content>
+					<local:SettingsExpander.Items>
+						<local:SettingsCard x:Uid="Home_Advanced_DeveloperOptions_LocateLogs"
+						                    IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}"
+						                    IsWrapEnabled="True">
+							<local:SimpleStackPanel Orientation="Horizontal"
+							                        Spacing="4">
+								<Button Click="{x:Bind ViewModel.LocateMagpieLogs}"
+								        Content="Magpie" />
+								<Button Click="{x:Bind ViewModel.LocateTouchHelperLogs}"
+								        Content="TouchHelper" />
+								<Button Click="{x:Bind ViewModel.LocateUpdaterLogs}"
+								        Content="Updater" />
+							</local:SimpleStackPanel>
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_DebugMode"
+							          IsChecked="{x:Bind ViewModel.IsDebugMode, Mode=TwoWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_BenchmarkMode"
+							          IsChecked="{x:Bind ViewModel.IsBenchmarkMode, Mode=TwoWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_DisableTopmost"
+							          IsChecked="{x:Bind ViewModel.IsTopmostDisabled, Mode=TwoWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_DisableEffectCache"
+							          IsChecked="{x:Bind ViewModel.IsEffectCacheDisabled, Mode=TwoWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_SaveEffectSources"
+							          IsChecked="{x:Bind ViewModel.IsSaveEffectSources, Mode=TwoWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_WarningsAreErrors"
+							          IsChecked="{x:Bind ViewModel.IsWarningsAreErrors, Mode=TwoWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_DisableFP16"
+							          IsChecked="{x:Bind ViewModel.IsFP16Disabled, Mode=TwoWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_DisableFontCache"
+							          IsChecked="{x:Bind ViewModel.IsFontCacheDisabled, Mode=TwoWay}" />
+						</local:SettingsCard>
+						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
+							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_EnableStatisticsForDynamicDetection"
+							          IsChecked="{x:Bind ViewModel.IsStatisticsForDynamicDetectionEnabled, Mode=TwoWay}" />
+						</local:SettingsCard>
+					</local:SettingsExpander.Items>
+				</local:SettingsExpander>
 			</local:SettingsGroup>
 		</local:SimpleStackPanel>
 	</local:PageFrame>

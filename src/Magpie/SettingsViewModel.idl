@@ -14,5 +14,49 @@ namespace Magpie {
 
 		Boolean IsProcessElevated { get; };
 		Boolean IsAlwaysRunAsAdmin;
+
+		String InitialToolbarStateDescription { get; };
+		Int32 FullscreenInitialToolbarState;
+		Int32 WindowedInitialToolbarState;
+		String ScreenshotSaveDirectory { get; };
+		Int32 ScreenshotContent;
+		void OpenScreenshotSaveDirectory();
+		void ChangeScreenshotSaveDirectory();
+
+		String RtssProgramStatus { get; };
+		String RtssSelfStatus { get; };
+		String RtssManagementResult { get; };
+		Boolean ShowRtssManagementResult { get; };
+		Boolean ShowRtssDownload { get; };
+		Boolean CanRecheckRtss { get; };
+		Boolean CanLaunchRtss { get; };
+		Boolean CanInitializeMagpie { get; };
+		Boolean CanLaunchAfterburner { get; };
+		String RtssLaunchText { get; };
+		String RtssInitializeText { get; };
+		String AfterburnerLaunchText { get; };
+		void RefreshRtss();
+		void LaunchRtss();
+		void InitializeMagpieRtss();
+		void LaunchAfterburner();
+
+		Boolean IsTouchSupportEnabled;
+		Windows.Foundation.Uri TouchSupportLearnMoreUrl { get; };
+		Boolean IsShowTouchSupportInfoBar { get; };
+
+		Boolean IsInlineParams;
+		Boolean IsDeveloperMode;
+		void LocateMagpieLogs();
+		void LocateTouchHelperLogs();
+		void LocateUpdaterLogs();
+		Boolean IsDebugMode;
+		Boolean IsBenchmarkMode;
+		Boolean IsTopmostDisabled;
+		Boolean IsEffectCacheDisabled;
+		Boolean IsFontCacheDisabled;
+		Boolean IsSaveEffectSources;
+		Boolean IsWarningsAreErrors;
+		Boolean IsFP16Disabled;
+		Boolean IsStatisticsForDynamicDetectionEnabled;
 	}
 }

@@ -107,6 +107,8 @@ struct Profile {
 		destAlignment = other.destAlignment;
 		scalingFlags = other.scalingFlags;
 		toolbarDocks = other.toolbarDocks;
+		duplicateFrameDetectionMode = other.duplicateFrameDetectionMode;
+		isStopEffectsOnTaskSwitchEnabled = other.isStopEffectsOnTaskSwitchEnabled;
 		
 		isCroppingEnabled = other.isCroppingEnabled;
 		isAutoHideCursorEnabled = other.isAutoHideCursorEnabled;
@@ -117,6 +119,8 @@ struct Profile {
 	DEFINE_FLAG_ACCESSOR(IsAdjustCursorSpeed, ScalingFlags::AdjustCursorSpeed, scalingFlags)
 	DEFINE_FLAG_ACCESSOR(IsDirectFlipDisabled, ScalingFlags::DisableDirectFlip, scalingFlags)
 	DEFINE_FLAG_ACCESSOR(IsHdrCompatibilityEnabled, ScalingFlags::EnableHdrCompatibility, scalingFlags)
+	DEFINE_FLAG_ACCESSOR(IsAllowScalingMaximized, ScalingFlags::AllowScalingMaximized, scalingFlags)
+	DEFINE_FLAG_ACCESSOR(IsSimulateExclusiveFullscreen, ScalingFlags::SimulateExclusiveFullscreen, scalingFlags)
 
 	// 默认规则 name、pathRule 和 classNameRule 均为空
 	std::wstring name;
@@ -159,7 +163,10 @@ struct Profile {
 	std::wstring launchParameters;
 	DestAlignment destAlignment = DestAlignment::Center;
 
-	uint32_t scalingFlags = ScalingFlags::AdjustCursorSpeed;
+	uint32_t scalingFlags = ScalingFlags::AdjustCursorSpeed | ScalingFlags::AllowScalingMaximized;
+
+	DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Never;
+	bool isStopEffectsOnTaskSwitchEnabled = false;
 
 	bool isPackaged = false;
 	bool isCroppingEnabled = false;

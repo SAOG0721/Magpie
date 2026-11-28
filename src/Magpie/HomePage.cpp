@@ -246,14 +246,6 @@ void HomePage::TimerSlider_Loaded(IInspectable const& sender, RoutedEventArgs co
 	XamlHelper::UpdateThemeOfTooltips(sender.try_as<DependencyObject>(), ActualTheme());
 }
 
-void HomePage::NumberBox_Loaded(IInspectable const& sender, RoutedEventArgs const&) const {
-	ControlHelper::NumberBox_Loaded(sender);
-}
-
-void HomePage::ComboBox_DropDownOpened(IInspectable const& sender, IInspectable const&) const {
-	ControlHelper::ComboBox_DropDownOpened(sender);
-}
-
 void HomePage::InfoBar_SizeChanged(IInspectable const& sender, SizeChangedEventArgs const&) const {
 	// 修复 InfoBar 中 Tooltip 的主题
 	XamlHelper::UpdateThemeOfTooltips(sender.try_as<DependencyObject>(), ActualTheme());

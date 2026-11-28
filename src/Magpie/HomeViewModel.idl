@@ -11,10 +11,9 @@ namespace Magpie {
 		Boolean ShowUpdateCard;
 		String UpdateCardTitle { get; };
 		Boolean IsAutoCheckForUpdates;
-		void DownloadAndInstall();
 		void ReleaseNotes();
 		void RemindMeLater();
-		
+
 		String TimerDescription { get; };
 		Boolean IsTimerOn { get; };
 		Double TimerProgressRingValue { get; };
@@ -24,43 +23,8 @@ namespace Magpie {
 		String DelayText { get; };
 
 		String TimerButtonText(Boolean windowedMode);
+		String TimerButtonTooltip(Boolean windowedMode);
 		void ToggleTimerFullscreen();
 		void ToggleTimerWindowed();
-
-		String InitialToolbarStateDescription { get; };
-		Int32 FullscreenInitialToolbarState;
-		Int32 WindowedInitialToolbarState;
-		String ScreenshotSaveDirectory { get; };
-		Int32 ScreenshotContent;
-		void OpenScreenshotSaveDirectory();
-		void ChangeScreenshotSaveDirectory();
-
-		Boolean IsTouchSupportEnabled;
-		Windows.Foundation.Uri TouchSupportLearnMoreUrl { get; };
-		Boolean IsShowTouchSupportInfoBar { get; };
-
-		Boolean IsAllowScalingMaximized;
-		Boolean IsSimulateExclusiveFullscreen;
-		Boolean IsInlineParams;
-		Boolean IsStopEffectsOnTaskSwitchEnabled;
-		Boolean IsVRREnabled;
-		String DefaultFrameRefreshSummary { get; };
-		void EditDefaultFrameRefresh();
-
-		Boolean IsDeveloperMode;
-		void LocateMagpieLogs();
-		void LocateTouchHelperLogs();
-		void LocateUpdaterLogs();
-		Boolean IsDebugMode;
-		Boolean IsBenchmarkMode;
-		Boolean IsTopmostDisabled;
-		Boolean IsEffectCacheDisabled;
-		Boolean IsFontCacheDisabled;
-		Boolean IsSaveEffectSources;
-		Boolean IsWarningsAreErrors;
-		Boolean IsFP16Disabled;
-		Int32 DuplicateFrameDetectionMode;
-		Boolean IsDynamicDection { get; };
-		Boolean IsStatisticsForDynamicDetectionEnabled;
 	}
 }

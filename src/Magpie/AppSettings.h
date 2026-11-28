@@ -38,6 +38,7 @@ struct _AppSettingsData {
 	uint32_t _experimentalDepthRemovalVersion = 1;
 	uint32_t _experimentalOpticalFlowDefaultsVersion = 1;
 	uint32_t _experimentalXeSSFGSettingsVersion = 1;
+	uint32_t _experimentalProfileScopeVersion = 1;
 
 	// LocalizationService::SupportedLanguages 索引
 	// -1 表示使用系统设置
@@ -54,13 +55,6 @@ struct _AppSettingsData {
 
 	// 上一次自动检查更新的日期
 	std::chrono::system_clock::time_point _updateCheckDate;
-
-	DuplicateFrameDetectionMode _duplicateFrameDetectionMode =
-		DuplicateFrameDetectionMode::Never;
-
-	bool _isStopEffectsOnTaskSwitchEnabled = false;
-	bool _isVRREnabled = false;
-	bool _isSimpleFrameRefresh = true;
 
 	ToolbarState _fullscreenInitialToolbarState = ToolbarState::AutoHide;
 	ToolbarState _windowedInitialToolbarState = ToolbarState::AutoHide;
@@ -82,8 +76,6 @@ struct _AppSettingsData {
 	bool _isFontCacheDisabled = false;
 	bool _isSaveEffectSources = false;
 	bool _isWarningsAreErrors = false;
-	bool _isAllowScalingMaximized = true;
-	bool _isSimulateExclusiveFullscreen = false;
 	bool _isInlineParams = false;
 	bool _isShowNotifyIcon = true;
 	bool _isSmoothMotionCompatibilityMode = false;
@@ -234,24 +226,6 @@ public:
 		SaveAsync();
 	}
 
-	bool IsAllowScalingMaximized() const noexcept {
-		return _isAllowScalingMaximized;
-	}
-
-	void IsAllowScalingMaximized(bool value) noexcept {
-		_isAllowScalingMaximized = value;
-		SaveAsync();
-	}
-
-	bool IsSimulateExclusiveFullscreen() const noexcept {
-		return _isSimulateExclusiveFullscreen;
-	}
-
-	void IsSimulateExclusiveFullscreen(bool value) noexcept {
-		_isSimulateExclusiveFullscreen = value;
-		SaveAsync();
-	}
-
 	Profile& DefaultProfile() noexcept {
 		return _defaultProfile;
 	}
@@ -324,43 +298,12 @@ public:
 		_updateCheckDate = value;
 	}
 
-	bool IsSimpleFrameRefresh() const noexcept { return _isSimpleFrameRefresh; }
-	void IsSimpleFrameRefresh(bool value) noexcept {
-		if (_isSimpleFrameRefresh == value) return;
-		_isSimpleFrameRefresh = value;
-		SaveAsync();
-		FrameRefreshModeChanged.Invoke();
-	}
-
-	DuplicateFrameDetectionMode DuplicateFrameDetectionMode() const noexcept {
-		return _duplicateFrameDetectionMode;
-	}
-
-	void DuplicateFrameDetectionMode(enum DuplicateFrameDetectionMode value) noexcept {
-		_duplicateFrameDetectionMode = value;
-		SaveAsync();
-		DuplicateFrameDetectionModeChanged.Invoke();
-	}
-
 	bool IsStatisticsForDynamicDetectionEnabled() const noexcept {
 		return _isStatisticsForDynamicDetectionEnabled;
 	}
 
 	void IsStatisticsForDynamicDetectionEnabled(bool value) noexcept {
 		_isStatisticsForDynamicDetectionEnabled = value;
-		SaveAsync();
-	}
-
-
-	bool IsStopEffectsOnTaskSwitchEnabled() const noexcept { return _isStopEffectsOnTaskSwitchEnabled; }
-	void IsStopEffectsOnTaskSwitchEnabled(bool value) noexcept {
-		if (_isStopEffectsOnTaskSwitchEnabled == value) return;
-		_isStopEffectsOnTaskSwitchEnabled = value;
-		SaveAsync();
-	}
-	bool IsVRREnabled() const noexcept { return _isVRREnabled; }
-	void IsVRREnabled(bool value) noexcept {
-		_isVRREnabled = value;
 		SaveAsync();
 	}
 
@@ -400,10 +343,21 @@ public:
 	Event<uint32_t> CountdownSecondsChanged;
 	Event<bool> IsShowNotifyIconChanged;
 	Event<bool> IsAutoCheckForUpdatesChanged;
-	Event<> DuplicateFrameDetectionModeChanged;
-	Event<> FrameRefreshModeChanged;
 
 private:
+	struct LegacyProfileDefaults {
+		bool parameterFocusSwitching = false;
+		bool allowScalingMaximized = true;
+		bool simulateExclusiveFullscreen = false;
+		bool stopEffectsOnTaskSwitch = false;
+		DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Never;
+		bool simpleFrameRefresh = true;
+		FrameSyncSettings frameSync{};
+		float idle = 10.0f;
+		bool migrateLegacyRefresh = true;
+		bool migrateProfileScope = false;
+	};
+
 	std::filesystem::path _recoveredConfigPath;
 	ScalingError _recoveryNotice = ScalingError::ConfigurationRecoveredPartial;
 	std::string _recoveryDetails;
@@ -420,10 +374,7 @@ private:
 		const rapidjson::GenericObject<true, rapidjson::Value>& profileObj,
 		Profile& profile,
 		bool isDefault = false,
-		bool legacyParameterFocusSwitching = false,
-		const FrameSyncSettings& legacyFrameSync = {},
-		float legacyIdle = 10.0f,
-		bool migrateLegacyRefresh = true
+		const LegacyProfileDefaults& legacy = {}
 	) const noexcept;
 	bool _LoadShortcuts(const rapidjson::GenericObject<true, rapidjson::Value>& root) noexcept;
 	void _SetDefaultShortcuts() noexcept;

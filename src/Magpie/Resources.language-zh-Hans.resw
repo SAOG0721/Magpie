@@ -2946,4 +2946,19 @@
   <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>无法验证 RTSS 或 MSI Afterburner 的安装来源。</value></data>
   <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>所选的捕获显示器或输出显示器已不可用。请重新连接或选择其他显示器。</value></data>
   <data name="Message_DisplayCaptureExclusionFailed" xml:space="preserve"><value>Windows 无法将效果输出从当前整屏捕获中排除。请选择另一块显示器输出。</value></data>
+  <data name="Settings_General_PortableMode_Description.Text" xml:space="preserve"><value>在应用安装目录保存配置与日志，方便随身携带</value></data>
+  <data name="Settings_ExternalTools.Header" xml:space="preserve"><value>外部工具</value></data>
+  <data name="Settings_Advanced.Header" xml:space="preserve"><value>高级</value></data>
+  <data name="Profile_Launch_Label.Text" xml:space="preserve"><value>启动</value></data>
+  <data name="Profile_MoreOptions_ResetLauncher.Text" xml:space="preserve"><value>恢复默认启动程序</value></data>
+  <data name="Profile_General_WindowedBlockedWarning.Title" xml:space="preserve"><value>窗口模式自动启用效果组已受限</value></data>
+  <data name="Profile_General_WindowedBlockedWarning.Message" xml:space="preserve"><value>当前开启了 3D 游戏模式或 Desktop Duplication 捕获，窗口模式下不会自动启用效果组，请改用全屏模式或调整设置。</value></data>
+  <data name="Profile_Display.Header" xml:space="preserve"><value>显示与画面</value></data>
+  <data name="Rtss_OpenSettings.Content" xml:space="preserve"><value>在“设置”中管理 RTSS</value></data>
+  <data name="Profile_Compatibility.Header" xml:space="preserve"><value>行为、兼容性与启动</value></data>
+  <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>例如 -windowed -noborder</value></data>
+  <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>空闲 {} FPS</value></data>
+  <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部为默认设置</value></data>
+  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 已设为同步内容帧率，但当前内容帧率为“按源窗口”；请在上方指定目标基础帧率后生效。</value></data>
+  <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>秒</value></data>
 </root>

@@ -86,22 +86,10 @@ void ScalingService::Initialize() {
 		if (_activeFrameSyncProfile.lock() != profile.runtimeIdentity) return;
 		if (_scalingRuntime) _scalingRuntime->UpdateFrameRefreshSettings(profile.frameRefresh);
 	});
-	_frameRefreshModeChangedRevoker = AppSettings::Get().FrameRefreshModeChanged(auto_revoke, [this] {
-		auto& settings = AppSettings::Get();
-		const Profile* profile = FindProfileByIdentity(settings.DefaultProfile(), settings.Profiles(), _activeFrameSyncProfile);
-		if (profile && _scalingRuntime)
-			_scalingRuntime->UpdateFrameRefreshSettings(profile->frameRefresh, settings.IsSimpleFrameRefresh());
-	});
 	_rtssChangedRevoker = ProfileService::Get().RtssSettingsChanged(auto_revoke, [this](const Profile& profile) {
 		// Page edits, including disabling management, apply at the next start.
 		if (_activeFrameSyncProfile.lock() == profile.runtimeIdentity && _scalingRuntime)
 			_scalingRuntime->UpdateFrameRefreshSettings(profile.frameRefresh, std::nullopt, true);
-	});
-
-	_duplicateRefreshChangedRevoker = AppSettings::Get().DuplicateFrameDetectionModeChanged(auto_revoke, [this] {
-		auto& settings = AppSettings::Get();
-		const Profile* profile = FindProfileByIdentity(settings.DefaultProfile(), settings.Profiles(), _activeFrameSyncProfile);
-		if (profile && _scalingRuntime) _scalingRuntime->UpdateFrameRefreshSettings(profile->frameRefresh, std::nullopt, true);
 	});
 
 	// 立即检查前台窗口
@@ -118,7 +106,6 @@ void ScalingService::Uninitialize() {
 	RtssService::Get().End();
 	_frameSyncChangedRevoker.Revoke();
 	_rtssChangedRevoker.Revoke();
-	_frameRefreshModeChangedRevoker.Revoke();
 	_toolbarShortcutsChangedRevoker.Revoke();
 	_scalingRuntime.reset();
 	RtssService::Get().Uninitialize();
@@ -284,7 +271,10 @@ void ScalingService::CheckForeground() {
 }
 
 void ScalingService::OnTaskSwitch() {
-	if (!AppSettings::Get().IsStopEffectsOnTaskSwitchEnabled()) return;
+	auto& settings = AppSettings::Get();
+	const Profile* activeProfile = FindProfileByIdentity(
+		settings.DefaultProfile(), settings.Profiles(), _activeFrameSyncProfile);
+	if (!activeProfile || !activeProfile->isStopEffectsOnTaskSwitchEnabled) return;
 	if (_isManualMonitorCapture) return;
 	if (!_scalingRuntime || !_scalingRuntime->StopForTaskSwitch()) return;
 	_isAutoScaleSuspended = true;
@@ -621,8 +611,8 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	options.graphicsCardId = profile.graphicsCardId;
 	options.captureMethod = monitorCapture ? CaptureMethod::GraphicsCapture : profile.captureMethod;
 	options.monitorCapture = std::move(monitorCapture);
-	options.isSimpleFrameRefresh = AppSettings::Get().IsSimpleFrameRefresh();
-	ApplyFrameRefreshSettings(options, profile.frameRefresh, options.isSimpleFrameRefresh);
+	options.isSimpleFrameRefresh = false;
+	ApplyFrameRefreshSettings(options, profile.frameRefresh, false);
 	options.multiMonitorUsage = profile.multiMonitorUsage;
 	options.preferredMonitorId = profile.preferredMonitorId;
 	options.destAlignment = profile.destAlignment;
@@ -716,11 +706,12 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	options.IsFontCacheDisabled(settings.IsFontCacheDisabled());
 	options.IsSaveEffectSources(settings.IsSaveEffectSources());
 	options.IsWarningsAreErrors(settings.IsWarningsAreErrors());
-	options.IsAllowScalingMaximized(settings.IsAllowScalingMaximized());
-	options.IsSimulateExclusiveFullscreen(hWnd && settings.IsSimulateExclusiveFullscreen());
-	options.duplicateFrameDetectionMode = options.isSimpleFrameRefresh ?
-		DuplicateFrameDetectionMode::Never : settings.DuplicateFrameDetectionMode();
-	options.IsStatisticsForDynamicDetectionEnabled(!options.isSimpleFrameRefresh && settings.IsStatisticsForDynamicDetectionEnabled());
+	options.IsAllowScalingMaximized(profile.IsAllowScalingMaximized());
+	options.IsSimulateExclusiveFullscreen(hWnd && profile.IsSimulateExclusiveFullscreen());
+	options.duplicateFrameDetectionMode = profile.duplicateFrameDetectionMode;
+	options.IsStatisticsForDynamicDetectionEnabled(
+		settings.IsStatisticsForDynamicDetectionEnabled() &&
+		profile.duplicateFrameDetectionMode == DuplicateFrameDetectionMode::Dynamic);
 	options.IsInlineParams(settings.IsInlineParams());
 	options.IsFP16Disabled(settings.IsFP16Disabled());
 	options.frameSyncProfileIdentity = profile.runtimeIdentity;
@@ -835,8 +826,7 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	};
 
 	if (hWnd) {
-		const auto rtssSession = RtssService::Get().Begin(hWnd, profile.runtimeIdentity,
-			EffectiveRtssSettings(profile.rtss, options.isSimpleFrameRefresh));
+		const auto rtssSession = RtssService::Get().Begin(hWnd, profile.runtimeIdentity, profile.rtss);
 		options.contentTargetChanged = [rtssSession](HWND source, bool fixed, double baseRate, bool constrained) {
 			App::Get().Dispatcher().TryEnqueue([rtssSession, source, fixed, baseRate, constrained] {
 				RtssService::Get().ContentTargetChanged(rtssSession, source, fixed, baseRate, constrained);
@@ -1041,7 +1031,7 @@ void ScalingService::_HandleEffectParametersRequest(
 	request.saveState->Complete(request.revision, EffectParametersSaveError::None);
 	EffectParameterSessionState::Snapshot refreshSnapshot;
 	if (sessionOptions.parameterSession) sessionOptions.parameterSession->ReadIfChanged(refreshSnapshot);
-	if (sessionOptions.isSimpleFrameRefresh != settings.IsSimpleFrameRefresh() || refreshSnapshot.refreshPolicyChanged) {
+	if (refreshSnapshot.refreshPolicyChanged) {
 		// Rebuild all session options, including duplicate detection and the RTSS
 		// lifecycle, instead of reusing the old mode's immutable runtime snapshot.
 		_StartScale(request.hwndSource, *frameSyncProfile, sessionOptions.IsWindowedMode(), true);

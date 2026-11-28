@@ -17,11 +17,21 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 
 	void Rebind(uint32_t index) noexcept;
 
+	uint32_t ProfileIndex() const noexcept {
+		return _index;
+	}
+
 	IconElement Icon() const noexcept {
 		return _icon;
 	}
 
 	bool IsNotDefaultProfile() const noexcept;
+
+	hstring ProfilePathRule() const noexcept;
+
+	bool HasCustomLauncher() const noexcept;
+
+	void ResetLauncher();
 
 	bool IsProgramExist() const noexcept {
 		return _isProgramExist;
@@ -81,6 +91,7 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 
 	int AutoScale() const noexcept;
 	void AutoScale(int value);
+	bool IsWindowedModeBlocked() const noexcept;
 
 	bool IsParameterFocusSwitchingEnabled() const noexcept;
 	void IsParameterFocusSwitchingEnabled(bool value);
@@ -91,7 +102,17 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	bool IsHdrCompatibilityEnabled() const noexcept;
 	void IsHdrCompatibilityEnabled(bool value);
 
+	bool IsAllowScalingMaximized() const noexcept;
+	void IsAllowScalingMaximized(bool value);
+
+	bool IsSimulateExclusiveFullscreen() const noexcept;
+	void IsSimulateExclusiveFullscreen(bool value);
+
+	bool IsStopEffectsOnTaskSwitchEnabled() const noexcept;
+	void IsStopEffectsOnTaskSwitchEnabled(bool value);
+
 	bool HasMultipleMonitors() const noexcept;
+	bool ShowMultimonitorSettings() const noexcept;
 
 	IVector<IInspectable> MonitorOptions() const noexcept {
 		return _monitorOptions;
@@ -116,67 +137,35 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	bool IsNoGraphicsCard() const noexcept;
 	bool ShowGraphicsCardUnavailableWarning() const noexcept;
 
-	int32_t FrameRefreshModeIndex() const noexcept;
-	void FrameRefreshModeIndex(int32_t value);
-	bool IsSimpleFrameRefresh() const noexcept;
-	bool IsAdvancedFrameRefresh() const noexcept;
 	int32_t ContentFrameRateModeIndex() const noexcept;
-	bool SimpleRtssSync() const noexcept;
-	void SimpleRtssSync(bool value);
+	void ContentFrameRateModeIndex(int32_t value);
+	double ContentFrameRate() const noexcept;
+	void ContentFrameRate(double value);
 	int32_t RtssModeIndex() const noexcept;
 	void RtssModeIndex(int32_t value);
 	int32_t RtssTargetScopeIndex() const noexcept;
 	void RtssTargetScopeIndex(int32_t value);
+	double RtssCustomRate() const noexcept;
+	void RtssCustomRate(double value);
+	int32_t RtssExitPolicyIndex() const noexcept;
+	void RtssExitPolicyIndex(int32_t value);
 	bool ShowRtssOptions() const noexcept;
+	bool ShowRtssCustomRate() const noexcept;
+	bool IsRtssManaged() const noexcept;
+	bool IsRtssSyncAvailable() const noexcept;
 	bool ShowContentPacing() const noexcept;
+	bool ShowContentFrameRate() const noexcept;
+	bool IsContentPacingEnabled() const noexcept;
 	bool ShowRtssDownload() const noexcept;
 	bool CanRetryRtss() const noexcept;
 	void RetryRtss();
-	int32_t RtssScopeIndex() const noexcept;
-	void RtssScopeIndex(int32_t value);
-	int32_t RtssRateModeIndex() const noexcept;
-	void RtssRateModeIndex(int32_t value);
-	double RtssCustomRate() const noexcept;
-	void RtssCustomRate(double value);
-	double RtssSyncedRate() const noexcept;
-	int32_t RtssExitPolicyIndex() const noexcept;
-	void RtssExitPolicyIndex(int32_t value);
-	bool IsRtssManaged() const noexcept;
-	bool ShowRtssCustomRate() const noexcept;
-	bool ShowRtssSyncedRate() const noexcept;
-	bool IsRtssSyncAvailable() const noexcept;
-	bool ShowRtssGlobalNotice() const noexcept;
+	void OpenSettingsRtss() const noexcept;
 	hstring RtssStatusTitle() const;
 	hstring RtssStatusDescription() const;
 	hstring RtssStatusGlyph() const;
 	bool IsRtssBusy() const;
-	bool ShowRtssManagement() const;
-	hstring RtssProgramStatus() const;
-	hstring RtssSelfStatus() const;
-	hstring RtssManagementResult() const;
-	bool ShowRtssManagementResult() const;
-	bool CanRecheckRtss() const;
-	hstring RtssStatusText() const;
-	IVector<hstring> RtssStatusSegments() const;
-	hstring RtssSyncText() const;
-	bool CanLaunchRtss() const;
-	bool CanInitializeMagpie() const;
-	bool ShowRtssInitialize() const;
-	hstring RtssInitializeText() const;
-	void InitializeMagpieRtss();
-	bool CanLaunchAfterburner() const;
-	hstring RtssLaunchText() const;
-	hstring AfterburnerLaunchText() const;
-	void RefreshRtss();
-	void LaunchRtss();
-	void LaunchAfterburner();
-	void ContentFrameRateModeIndex(int32_t value);
-	double ContentFrameRate() const noexcept;
-	void ContentFrameRate(double value);
 	int32_t FrameSyncModeIndex() const noexcept;
 	void FrameSyncModeIndex(int32_t value);
-	bool IsContentPacingEnabled() const noexcept;
-	bool ShowContentFrameRate() const noexcept;
 	int32_t CursorRefreshModeIndex() const noexcept;
 	void CursorRefreshModeIndex(int32_t value);
 	int32_t CursorSupplementModeIndex() const noexcept;
@@ -192,6 +181,7 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	bool ShowIdleRedrawRate() const noexcept;
 	int32_t DuplicateFrameDetectionMode() const noexcept;
 	void DuplicateFrameDetectionMode(int32_t value);
+	hstring AdvancedFrameRefreshSummary() const;
 	bool ShowFrameRefreshNotice() const noexcept;
 	hstring FrameRefreshNotice() const noexcept;
 	void ResetFrameRefresh();
@@ -227,6 +217,7 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	double CustomCursorScaling() const noexcept;
 	void CustomCursorScaling(double value);
 
+	bool IsCursorInterpolationEnabled() const noexcept;
 	int CursorInterpolationMode() const noexcept;
 	void CursorInterpolationMode(int value);
 	bool IsAutoHideCursorEnabled() const noexcept;
@@ -247,6 +238,8 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	void IsDirectFlipDisabled(bool value);
 
 private:
+	bool _CanRecheckRtss() const noexcept;
+	bool _ShowRtssSyncedRate() const noexcept;
 	void _NotifyFrameRefreshChanged();
 	void _NotifyRtssChanged();
 	void _SaveRtss();
@@ -273,7 +266,6 @@ private:
 	::Magpie::Event<uint32_t>::EventRevoker _dpiChangedRevoker;
 	::Magpie::Event<>::EventRevoker _adaptersChangedRevoker;
 	::Magpie::Event<::Magpie::Profile&>::EventRevoker _frameSyncChangedRevoker;
-	::Magpie::Event<>::EventRevoker _frameRefreshModeChangedRevoker;
 	::Magpie::Event<>::EventRevoker _rtssStatusRevoker;
 	::Magpie::Event<bool>::EventRevoker _scalingStatusRevoker;
 	::Magpie::RtssStatus _rtssPreview;

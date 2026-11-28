@@ -2946,4 +2946,19 @@
   <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>The RTSS or MSI Afterburner installation could not be verified.</value></data>
   <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>The selected source or output display is unavailable. Reconnect it or select another display.</value></data>
   <data name="Message_DisplayCaptureExclusionFailed" xml:space="preserve"><value>Windows could not exclude the effect output from this display capture. Choose another output display.</value></data>
+  <data name="Settings_General_PortableMode_Description.Text" xml:space="preserve"><value>Store configuration and logs in the app installation folder for portability</value></data>
+  <data name="Settings_ExternalTools.Header" xml:space="preserve"><value>External tools</value></data>
+  <data name="Settings_Advanced.Header" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Profile_Launch_Label.Text" xml:space="preserve"><value>Launch</value></data>
+  <data name="Profile_MoreOptions_ResetLauncher.Text" xml:space="preserve"><value>Reset launcher to default</value></data>
+  <data name="Profile_General_WindowedBlockedWarning.Title" xml:space="preserve"><value>Windowed auto-scaling unavailable</value></data>
+  <data name="Profile_General_WindowedBlockedWarning.Message" xml:space="preserve"><value>Windowed auto-scaling cannot start while 3D Game Mode or Desktop Duplication capture is selected.</value></data>
+  <data name="Profile_Display.Header" xml:space="preserve"><value>Display &amp; Layout</value></data>
+  <data name="Rtss_OpenSettings.Content" xml:space="preserve"><value>Manage RTSS in Settings</value></data>
+  <data name="Profile_Compatibility.Header" xml:space="preserve"><value>Behavior, Compatibility &amp; Launch</value></data>
+  <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>e.g. -windowed -noborder</value></data>
+  <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>Idle {} FPS</value></data>
+  <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>All defaults</value></data>
+  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS sync requires a fixed target content frame rate instead of Source.</value></data>
+  <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>s</value></data>
 </root>

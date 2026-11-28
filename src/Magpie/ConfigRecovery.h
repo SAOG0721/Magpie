@@ -307,6 +307,7 @@ inline Plan PrepareWithBackup(std::string_view source, ReadBackup&& readBackup,
 			enumeration(profile, "cursorScaling", path, 8);
 			enumeration(profile, "cursorInterpolationMode", path, 2);
 			enumeration(profile, "destAlignment", path, 9);
+			enumeration(profile, "duplicateFrameDetectionMode", path, 3);
 			check(profile, "cropping", path, object);
 			if (profile.HasMember("cropping")) {
 				for (const char* edge : { "left", "top", "right", "bottom" })
