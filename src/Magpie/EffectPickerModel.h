@@ -57,6 +57,36 @@ inline bool MatchesEffectSearch(std::wstring_view normalizedText, std::wstring_v
 	return true;
 }
 
+inline int ScoreEffectSearch(const EffectPickerEntry& entry, std::wstring_view query) {
+	const std::wstring normQuery = NormalizeEffectSearch(query);
+	if (normQuery.empty()) return 0;
+	if (!MatchesEffectSearch(entry.searchText, query)) return 0;
+
+	const std::wstring normName = NormalizeEffectSearch(entry.name);
+	const std::wstring normId = NormalizeEffectSearch(entry.id);
+	if (normName == normQuery || normId == normQuery) return 1000;
+	if (normName.starts_with(normQuery)) return 750;
+	if (normId.starts_with(normQuery)) return 650;
+	if (normName.find(normQuery) != std::wstring::npos) return 500;
+	if (normId.find(normQuery) != std::wstring::npos) return 350;
+	if (NormalizeEffectSearch(entry.summary).find(normQuery) != std::wstring::npos) return 200;
+
+	int termHits = 0;
+	size_t start = 0;
+	while (start < query.size()) {
+		while (start < query.size() && std::iswspace(query[start])) ++start;
+		size_t end = start;
+		while (end < query.size() && !std::iswspace(query[end])) ++end;
+		const auto term = NormalizeEffectSearch(query.substr(start, end - start));
+		if (!term.empty()) {
+			if (normName.find(term) != std::wstring::npos) termHits += 120;
+			else if (normId.find(term) != std::wstring::npos) termHits += 80;
+		}
+		start = end;
+	}
+	return 100 + termHits;
+}
+
 inline bool MatchesEffectCategory(const EffectPickerEntry& entry,
 	std::wstring_view category, std::wstring_view subcategory) {
 	if (category.empty()) return true;
@@ -69,10 +99,11 @@ inline bool MatchesEffectCategory(const EffectPickerEntry& entry,
 // A visible row always carries an effect ID or a family key, never a filtered
 // index into the catalog. Only leaves can be added to a scaling mode.
 struct EffectPickerVisibleRow {
-	std::wstring key, parent, effectId, name, summary;
+	std::wstring key, parent, effectId, name, summary, recommendation;
 	size_t count = 1;
 	int depth = 0;
 	bool expanded = false;
+	bool firstTry = false;
 	bool IsFamily() const { return effectId.empty(); }
 };
 
@@ -124,36 +155,55 @@ inline EffectPickerTree BuildEffectPickerTree(const std::vector<EffectPickerEntr
 	const std::unordered_set<std::wstring>& collapsedSearchFamilies) {
 	struct Node {
 		EffectPickerVisibleRow row;
-		std::vector<const EffectPickerEntry*> entries;
+		std::vector<std::pair<const EffectPickerEntry*, int>> entries;
+		int maxScore = 0;
 	};
 	EffectPickerTree result;
 	const bool searching = !NormalizeEffectSearch(query).empty();
 	std::map<std::wstring, Node> roots;
 	auto leaf = [](const EffectPickerEntry& entry, std::wstring parent, int depth) {
-		return EffectPickerVisibleRow{L"effect:" + entry.id, std::move(parent), entry.id,
-			entry.name, entry.summary, 1, depth};
+		EffectPickerVisibleRow row;
+		row.key = L"effect:" + entry.id;
+		row.parent = std::move(parent);
+		row.effectId = entry.id;
+		row.name = entry.name;
+		row.summary = entry.summary;
+		row.recommendation = entry.recommendation;
+		row.count = 1;
+		row.depth = depth;
+		row.firstTry = entry.firstTry;
+		return row;
 	};
 	for (const auto& entry : entries) {
-		if (!(searching ? MatchesEffectSearch(entry.searchText, query)
-			: MatchesEffectCategory(entry, category, subcategory))) continue;
+		int score = 0;
+		if (searching) {
+			score = ScoreEffectSearch(entry, query);
+			if (score <= 0) continue;
+		} else if (!MatchesEffectCategory(entry, category, subcategory)) {
+			continue;
+		}
 		++result.effectCount;
 		if (entry.family.id.empty()) {
 			auto row = leaf(entry, {}, 0);
-			roots.emplace(row.key, Node{row, {&entry}});
+			roots.emplace(row.key, Node{row, {{&entry, score}}, score});
 		} else {
 			const auto key = L"family:" + entry.family.id;
 			auto& node = roots[key];
-			node.row = {key, {}, {}, entry.family.name, entry.family.summary};
-			node.entries.push_back(&entry);
+			node.row.key = key;
+			node.row.name = entry.family.name;
+			node.row.summary = entry.family.summary;
+			node.entries.emplace_back(&entry, score);
+			node.maxScore = std::max(node.maxScore, score);
 		}
 	}
-	auto order = [](const Node* a, const Node* b) {
+	auto order = [searching](const Node* a, const Node* b) {
+		if (searching && a->maxScore != b->maxScore) return a->maxScore > b->maxScore;
 		if (a->row.name == b->row.name) return a->row.key < b->row.key;
 		return EffectNameLess(a->row.name, b->row.name);
 	};
 	auto append = [&](auto&& self, Node& node) -> void {
 		if (node.entries.size() == 1) {
-			result.rows.push_back(leaf(*node.entries[0], node.row.parent, node.row.depth));
+			result.rows.push_back(leaf(*node.entries[0].first, node.row.parent, node.row.depth));
 			return;
 		}
 		node.row.count = node.entries.size();
@@ -162,21 +212,26 @@ inline EffectPickerTree BuildEffectPickerTree(const std::vector<EffectPickerEntr
 		result.rows.push_back(node.row);
 		if (!node.row.expanded) return;
 		std::map<std::wstring, Node> children;
-		for (const auto* entry : node.entries) {
+		for (const auto& [entry, score] : node.entries) {
 			if (node.row.depth == 0 && !entry->subfamily.id.empty()) {
 				const auto key = node.row.key + L"/" + entry->subfamily.id;
 				auto& child = children[key];
-				child.row = {key, node.row.key, {}, entry->subfamily.name,
-					entry->subfamily.summary, 1, 1};
-				child.entries.push_back(entry);
+				child.row.key = key;
+				child.row.parent = node.row.key;
+				child.row.name = entry->subfamily.name;
+				child.row.summary = entry->subfamily.summary;
+				child.row.count = 1;
+				child.row.depth = 1;
+				child.entries.emplace_back(entry, score);
+				child.maxScore = std::max(child.maxScore, score);
 			} else {
 				auto row = leaf(*entry, node.row.key, node.row.depth + 1);
-				children.emplace(row.key, Node{row, {entry}});
+				children.emplace(row.key, Node{row, {{entry, score}}, score});
 			}
 		}
 		std::vector<Node*> sorted;
 		for (auto& [key, child] : children) {
-			if (child.entries.size() == 1) child.row.name = child.entries[0]->name;
+			if (child.entries.size() == 1) child.row.name = child.entries[0].first->name;
 			sorted.push_back(&child);
 		}
 		std::ranges::sort(sorted, order);
@@ -184,7 +239,7 @@ inline EffectPickerTree BuildEffectPickerTree(const std::vector<EffectPickerEntr
 	};
 	std::vector<Node*> sorted;
 	for (auto& [key, node] : roots) {
-		if (node.entries.size() == 1) node.row.name = node.entries[0]->name;
+		if (node.entries.size() == 1) node.row.name = node.entries[0].first->name;
 		sorted.push_back(&node);
 	}
 	std::ranges::sort(sorted, order);

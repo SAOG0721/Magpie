@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!--
     Microsoft ResX Schema
@@ -2918,4 +2918,23 @@
   <data name="Home_CaptureSource_Block_WindowedDda" xml:space="preserve"><value>該設定檔使用 Desktop Duplication 擷取，不支援視窗模式。</value></data>
   <data name="Home_CaptureSource_Block_WindowedMaximized" xml:space="preserve"><value>最大化視窗不支援在視窗模式下啟用。</value></data>
   <data name="Home_CaptureSource_Block_SelfCapture" xml:space="preserve"><value>目前系統版本不支援在同一台顯示器上自我擷取與輸出。</value></data>
+
+  <data name="EffectPicker_AddButton" xml:space="preserve"><value>新增</value></data>
+  <data name="EffectPicker_AddedBadge" xml:space="preserve"><value>已新增</value></data>
+  <data name="EffectPicker_RecommendedBadge" xml:space="preserve"><value>推薦</value></data>
+  <data name="EffectPicker_ConflictBadge" xml:space="preserve"><value>衝突</value></data>
+  <data name="EffectPicker_KeepOpen" xml:space="preserve"><value>新增後保持開啟</value></data>
+  <data name="EffectPicker_AddedStatus" xml:space="preserve"><value>已新增至目前效果組</value></data>
+  <data name="EffectPicker_SelectHint" xml:space="preserve"><value>點擊效果器可檢視說明；點擊右上角 + 或雙擊即可新增。</value></data>
+  <data name="ScalingModes_Parameters_ResetAllBtn/Text" xml:space="preserve"><value>全部還原預設</value></data>
+  <data name="ScalingModes_Parameters_Close" xml:space="preserve"><value>關閉</value></data>
+  <data name="EffectParam_DLSSNR_Tab_Basic" xml:space="preserve"><value>基礎與風格</value></data>
+  <data name="EffectParam_DLSSNR_Tab_Performance" xml:space="preserve"><value>效能與光流</value></data>
+  <data name="EffectParam_DLSSNR_Tab_Detail" xml:space="preserve"><value>細節與保護</value></data>
+  <data name="EffectParam_DLSSNR_Tab_Passes" xml:space="preserve"><value>多遍通道</value></data>
+  <data name="OKLabUI_SectionTitle/Text" xml:space="preserve"><value>編輯區域</value></data>
+  <data name="OKLab_ResetAllConfirm/Text" xml:space="preserve"><value>確認全部重設為預設值</value></data>
+  <data name="OKLab_ActiveSlot_None" xml:space="preserve"><value>對比基準：尚未儲存 A</value></data>
+  <data name="OKLab_ActiveSlot_A" xml:space="preserve"><value>對比基準：已儲存 A（可隨時交換 A / B）</value></data>
+  <data name="OKLabUI_CurveRawCoords/Content" xml:space="preserve"><value>顯示精確節點座標</value></data>
 </root>

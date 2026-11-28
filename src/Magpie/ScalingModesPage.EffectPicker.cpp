@@ -4,6 +4,7 @@
 #include "EffectHelper.h"
 #include "EffectsService.h"
 #include "EffectPickerLayout.h"
+#include "ScalingModeEffectItem.h"
 #include "App.h"
 #include "CommonSharedConstants.h"
 #include "MainWindow.h"
@@ -11,6 +12,7 @@
 #include <shellscalingapi.h>
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Input.h>
+#include <winrt/Windows.UI.h>
 using namespace ::Magpie;
 using namespace winrt;
 using namespace Windows::UI::Xaml::Controls::Primitives;
@@ -19,8 +21,12 @@ using Windows::UI::Xaml::Automation::AutomationProperties;
 namespace winrt::Magpie::implementation {
 namespace {
 std::wstring PickerString(std::wstring_view key) {
-	return std::wstring(ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID)
-		.GetString(hstring(key)));
+	try {
+		return std::wstring(ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID)
+			.GetString(hstring(key)));
+	} catch (...) {
+		return {};
+	}
 }
 std::wstring PickerEffectCount(std::wstring_view name, size_t count) {
 	return std::wstring(name) + PickerString(L"EffectPicker_NameSeparator") +
@@ -36,6 +42,23 @@ TextBlock PickerText(std::wstring_view text, double size = 13, bool singleLine =
 		block.TextTrimming(TextTrimming::CharacterEllipsis);
 	}
 	return block;
+}
+Border MakePickerBadge(std::wstring_view text, Windows::UI::Color fg, Windows::UI::Color bg) {
+	Border badge;
+	badge.CornerRadius({4, 4, 4, 4});
+	badge.Padding({6, 1, 6, 2});
+	badge.Background(Windows::UI::Xaml::Media::SolidColorBrush(bg));
+	badge.VerticalAlignment(VerticalAlignment::Center);
+	TextBlock label;
+	label.Text(text);
+	label.FontSize(10);
+	label.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+	label.Foreground(Windows::UI::Xaml::Media::SolidColorBrush(fg));
+	badge.Child(label);
+	return badge;
+}
+bool NeedsNvidiaRtxBadge(std::wstring_view id) noexcept {
+	return id.starts_with(L"DLSS") || id.starts_with(L"NvidiaVFX\\") || id.starts_with(L"RTXVideo\\");
 }
 ScrollViewer PickerScroll(UIElement const &content) {
 	ScrollViewer scroll;
@@ -110,11 +133,16 @@ void ScalingModesPage::_BuildEffectPicker() {
 	_pickerCategoryPane = layout.categories;
 	_pickerListPane = layout.list;
 	_pickerDetailPane = layout.details;
+
+	Grid detailRoot;
+	Row(detailRoot, 1, GridUnitType::Star);
+	Row(detailRoot, 1, GridUnitType::Auto);
+
 	_pickerDetailContent = StackPanel();
 	_pickerDetailContent.Spacing(6);
-	_pickerDetailTitle = PickerText(PickerString(L"EffectPicker_All"), 15);
+	_pickerDetailTitle = PickerText(PickerString(L"EffectPicker_GettingStarted"), 15);
 	_pickerDetailTitle.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
-	_pickerDetails = PickerText(PickerString(L"EffectPicker_AllDescription"), 12);
+	_pickerDetails = PickerText(PickerString(L"EffectPicker_GettingStartedDescription"), 12);
 	_pickerDetails.IsTextSelectionEnabled(true);
 	_pickerDetailContent.Children().Append(_pickerDetailTitle);
 	_pickerDetailContent.Children().Append(_pickerDetails);
@@ -131,7 +159,45 @@ void ScalingModesPage::_BuildEffectPicker() {
 	_pickerDetailHint.Visibility(Visibility::Collapsed);
 	Grid::SetRow(_pickerDetailHint, 1);
 	_pickerDetailArea.Children().Append(_pickerDetailHint);
-	_pickerDetailPane.Child(_pickerDetailArea);
+	detailRoot.Children().Append(_pickerDetailArea);
+
+	Grid detailFooter;
+	detailFooter.Margin({0, 8, 0, 0});
+	Column(detailFooter, 1, GridUnitType::Auto);
+	Column(detailFooter, 1, GridUnitType::Star);
+	Column(detailFooter, 1, GridUnitType::Auto);
+
+	_pickerKeepOpen = CheckBox();
+	_pickerKeepOpen.MinWidth(0);
+	_pickerKeepOpen.Content(box_value(PickerString(L"EffectPicker_KeepOpen")));
+	_pickerKeepOpen.VerticalAlignment(VerticalAlignment::Center);
+	detailFooter.Children().Append(_pickerKeepOpen);
+
+	_pickerAddStatus = PickerText(L"", 11, true);
+	_pickerAddStatus.Opacity(0.8);
+	_pickerAddStatus.Margin({12, 0, 12, 0});
+	_pickerAddStatus.VerticalAlignment(VerticalAlignment::Center);
+	_pickerAddStatus.HorizontalAlignment(HorizontalAlignment::Right);
+	Grid::SetColumn(_pickerAddStatus, 1);
+	detailFooter.Children().Append(_pickerAddStatus);
+
+	_pickerAddButton = Button();
+	_pickerAddButton.Style(Resources().Lookup(box_value(L"AccentButtonStyle")).as<Windows::UI::Xaml::Style>());
+	_pickerAddButton.Content(box_value(PickerString(L"EffectPicker_AddButton")));
+	_pickerAddButton.MinWidth(84);
+	_pickerAddButton.IsEnabled(false);
+	_pickerAddButton.Click([weak](auto const&, auto const&) {
+		if (auto page = weak.get(); page && !page->_pickerSelectedEffectId.empty()) {
+			page->_AddPickedEffect(page->_pickerSelectedEffectId);
+		}
+	});
+	Grid::SetColumn(_pickerAddButton, 2);
+	detailFooter.Children().Append(_pickerAddButton);
+
+	Grid::SetRow(detailFooter, 1);
+	detailRoot.Children().Append(detailFooter);
+	_pickerDetailPane.Child(detailRoot);
+
 	for (const FrameworkElement element : {FrameworkElement(_pickerDetailArea), FrameworkElement(_pickerDetailContent)}) {
 		element.SizeChanged([weak](auto const&, auto const&) {
 			if (auto page = weak.get()) page->_QueueEffectPickerDetailsHint();
@@ -153,16 +219,29 @@ void ScalingModesPage::_BuildEffectPicker() {
 		row.description = description;
 		row.parent = parent;
 		row.hasChildren = hasChildren;
-		row.button = _EffectPickerButton(nullptr);
-		row.button.Padding({0, 8, 6, 8});
-		Grid layout;
-		Column(layout, hasChildren ? 28 : 16, GridUnitType::Pixel);
-		Column(layout, 1, GridUnitType::Star);
+
+		Grid rowContent;
+		Column(rowContent, hasChildren ? 28 : 14, GridUnitType::Pixel);
+		Column(rowContent, 1, GridUnitType::Star);
 
 		if (hasChildren) {
-			row.icon = MakeEffectPickerToggleIcon(row.button);
-			layout.Children().Append(row.icon.root);
+			row.toggleButton = _EffectPickerButton(nullptr);
+			row.toggleButton.Padding({6, 8, 6, 8});
+			row.toggleButton.HorizontalAlignment(HorizontalAlignment::Stretch);
+			row.toggleButton.VerticalAlignment(VerticalAlignment::Stretch);
+			row.icon = MakeEffectPickerToggleIcon(row.toggleButton);
+			row.toggleButton.Content(row.icon.root);
+			AutomationProperties::SetName(row.toggleButton, name);
+			row.toggleButton.Click([weak, index](auto const&, auto const&) {
+				if (auto page = weak.get()) {
+					page->_SetEffectCategoryExpanded(index, !page->_pickerCategories[index].expanded);
+				}
+			});
+			rowContent.Children().Append(row.toggleButton);
 		}
+
+		row.button = _EffectPickerButton(nullptr);
+		row.button.Padding({4, 8, 6, 8});
 		Grid label;
 		Column(label, 1, GridUnitType::Star);
 		Column(label, 1, GridUnitType::Auto);
@@ -176,18 +255,18 @@ void ScalingModesPage::_BuildEffectPicker() {
 		number.VerticalAlignment(VerticalAlignment::Center);
 		Grid::SetColumn(number, 1);
 		label.Children().Append(number);
-		label.Margin({4, 0, 0, 0});
-		Grid::SetColumn(label, 1);
-		layout.Children().Append(label);
-		// One button owns the icon, label, count and padding, including all
-		// pointer, keyboard and accessibility activation feedback.
-		row.button.Content(layout);
+		row.button.Content(label);
+		Grid::SetColumn(row.button, 1);
+		rowContent.Children().Append(row.button);
+
 		AutomationProperties::SetName(row.button, PickerEffectCount(name, count));
 		AutomationProperties::SetHelpText(row.button, description);
 		row.button.Click([weak, index](auto const &, auto const &) {
 			if (auto page = weak.get()) {
 				const auto &item = page->_pickerCategories[index];
-				page->_SetEffectCategoryExpanded(index, !item.expanded);
+				if (item.hasChildren && !item.expanded) {
+					page->_SetEffectCategoryExpanded(index, true);
+				}
 				page->_ChooseEffectCategory(item.category, item.subcategory, item.description);
 			}
 		});
@@ -197,8 +276,6 @@ void ScalingModesPage::_BuildEffectPicker() {
 				page->_SetEffectPickerDetails(item.name, item.description);
 			}
 		};
-		// Physical pointer movement avoids reselecting a row moved under a stationary cursor.
-		row.button.PointerMoved(show);
 		row.button.GotFocus(show);
 		row.button.KeyDown([weak, index](auto const &, KeyRoutedEventArgs const &args) {
 			const auto page = weak.get();
@@ -230,7 +307,7 @@ void ScalingModesPage::_BuildEffectPicker() {
 			}
 		});
 		Grid rowLayout;
-		rowLayout.Children().Append(row.button);
+		rowLayout.Children().Append(rowContent);
 		row.container = Border();
 		row.container.Style(Resources().Lookup(box_value(L"EffectPickerCategoryStyle")).as<Windows::UI::Xaml::Style>());
 		SetEffectPickerRowMargin(row.container);
@@ -322,15 +399,62 @@ void ScalingModesPage::_BuildEffectPicker() {
 	}
 	// Keep one column even on a constrained monitor: scroll the narrow index
 	// instead of changing its reading order or opening a second letter panel.
-	auto indexScroll = PickerScroll(letters);
-	indexScroll.VerticalScrollBarVisibility(ScrollBarVisibility::Hidden);
-	indexScroll.Margin({6, 0, 0, 0});
-	Grid::SetColumn(indexScroll, 1);
-	AutomationProperties::SetName(indexScroll, PickerString(L"EffectPicker_AlphabetIndexAutomationName"));
-	resultsArea.Children().Append(indexScroll);
+	_pickerIndexScroll = PickerScroll(letters);
+	_pickerIndexScroll.VerticalScrollBarVisibility(ScrollBarVisibility::Hidden);
+	_pickerIndexScroll.Margin({6, 0, 0, 0});
+	Grid::SetColumn(_pickerIndexScroll, 1);
+	AutomationProperties::SetName(_pickerIndexScroll, PickerString(L"EffectPicker_AlphabetIndexAutomationName"));
+	resultsArea.Children().Append(_pickerIndexScroll);
+
+	if (!_pickerSearchTimer) {
+		_pickerSearchTimer = App::Get().Dispatcher().CreateTimer();
+		_pickerSearchTimer.Interval(std::chrono::milliseconds(100));
+		_pickerSearchTimer.IsRepeating(false);
+		_pickerSearchTimer.Tick([weak](auto const&, auto const&) {
+			if (const auto page = weak.get()) {
+				page->_RefreshEffectPicker();
+			}
+		});
+	}
 	_pickerSearch.TextChanged([weak](auto const &, auto const &) {
-		if (const auto page = weak.get(); page && !page->_pickerChangingCategory)
-			page->_RefreshEffectPicker();
+		if (const auto page = weak.get(); page && !page->_pickerChangingCategory) {
+			if (page->_pickerSearchTimer) {
+				page->_pickerSearchTimer.Stop();
+				page->_pickerSearchTimer.Start();
+			} else {
+				page->_RefreshEffectPicker();
+			}
+		}
+	});
+	_pickerSearch.KeyDown([weak](auto const&, KeyRoutedEventArgs const& args) {
+		const auto page = weak.get();
+		if (!page) return;
+		const auto key = args.Key();
+		if (key == VirtualKey::Down) {
+			if (!page->_pickerRows.empty()) {
+				page->_pickerRows.front().button.Focus(FocusState::Keyboard);
+				args.Handled(true);
+			}
+		} else if (key == VirtualKey::Enter) {
+			if (page->_pickerSearchTimer && page->_pickerSearchTimer.IsRunning()) {
+				page->_pickerSearchTimer.Stop();
+				page->_RefreshEffectPicker();
+			}
+			for (const auto& row : page->_pickerRows) {
+				if (!row.entry.IsFamily()) {
+					page->_AddPickedEffect(row.entry.effectId);
+					args.Handled(true);
+					return;
+				}
+			}
+			if (!page->_pickerRows.empty() && page->_pickerRows.front().entry.IsFamily()) {
+				page->_ToggleEffectFamily(page->_pickerRows.front().entry.key);
+				args.Handled(true);
+			}
+		} else if (key == VirtualKey::Escape && !page->_pickerSearch.Text().empty()) {
+			page->_pickerSearch.Text(L"");
+			args.Handled(true);
+		}
 	});
 	_pickerCategoryPane.Style(Resources().Lookup(box_value(L"EffectPickerCategoryPaneStyle")).as<Windows::UI::Xaml::Style>());
 	_pickerListPane.Style(Resources().Lookup(box_value(L"EffectPickerPaneStyle")).as<Windows::UI::Xaml::Style>());
@@ -342,13 +466,17 @@ void ScalingModesPage::_BuildEffectPicker() {
 	_effectPicker.FlyoutPresenterStyle(Resources().Lookup(box_value(L"EffectPickerPresenterStyle")).as<Windows::UI::Xaml::Style>());
 	_effectPicker.Opened([weak](auto const &, auto const &) {
 		if (auto page = weak.get()) {
+			if (page->_pickerAddStatus) page->_pickerAddStatus.Text(L"");
 			page->_pickerSearch.Focus(FocusState::Programmatic);
 			page->_QueueEffectPickerDetailsHint();
 		}
 	});
 	_effectPicker.Closed([weak](auto const &, auto const &) {
 		if (auto page = weak.get()) {
+			if (page->_pickerSearchTimer) page->_pickerSearchTimer.Stop();
 			page->_pickerMode = nullptr;
+			page->_pickerSelectedKey.clear();
+			page->_pickerSelectedEffectId.clear();
 		}
 	});
 }
@@ -395,6 +523,10 @@ void ScalingModesPage::_ChooseEffectCategory(std::wstring category, std::wstring
 											 std::wstring description) {
 	_pickerCategory = std::move(category);
 	_pickerSubcategory = std::move(subcategory);
+	_pickerSelectedKey.clear();
+	_pickerSelectedEffectId.clear();
+	if (_pickerAddStatus) _pickerAddStatus.Text(L"");
+	if (_pickerSearchTimer) _pickerSearchTimer.Stop();
 	_pickerChangingCategory = true;
 	_pickerSearch.Text(L"");
 	_pickerChangingCategory = false;
@@ -424,11 +556,34 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 	_pickerRows.clear();
 	_pickerLetterTargets.fill({});
 	const auto weak = get_weak();
+
+	auto countAdded = [&](std::wstring_view effectId) -> size_t {
+		if (!_pickerMode || effectId.empty()) return 0;
+		size_t total = 0;
+		for (const auto& item : _pickerMode.Effects()) {
+			if (const auto fx = item.try_as<winrt::Magpie::ScalingModeEffectItem>()) {
+				if (get_self<ScalingModeEffectItem>(fx)->EffectId() == effectId) ++total;
+			}
+		}
+		return total;
+	};
+
+	const auto selectedBrush = Resources().Lookup(box_value(L"SubtleFillColorSecondaryBrush")).as<Brush>();
+	const auto transparentBrush = Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Colors::Transparent());
+
 	for (const auto& entry : tree.rows) {
 		PickerRow row;
 		row.entry = entry;
+
+		const auto problem = !entry.IsFamily() && _pickerMode
+			? get_self<ScalingModeItem>(_pickerMode)->EffectAddProblem(hstring(entry.effectId)) : hstring{};
+		const size_t addedCount = countAdded(entry.effectId);
+
+		Grid rowFrame;
+		Column(rowFrame, 1, GridUnitType::Star);
+		Column(rowFrame, 1, GridUnitType::Auto);
+
 		row.button = _EffectPickerButton(nullptr);
-		SetEffectPickerRowMargin(row.button, entry.depth * 14.0);
 		Grid content;
 		Column(content, 20, GridUnitType::Pixel);
 		Column(content, 1, GridUnitType::Star);
@@ -440,22 +595,47 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 			content.Children().Append(icon.root);
 		}
 		StackPanel text;
-		Grid label;
-		Column(label, 1, GridUnitType::Star);
-		Column(label, 1, GridUnitType::Auto);
+		StackPanel labelRow;
+		labelRow.Orientation(Orientation::Horizontal);
+		labelRow.Spacing(6);
 		auto name = PickerText(entry.name, 13, true);
 		name.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
-		label.Children().Append(name);
+		name.VerticalAlignment(VerticalAlignment::Center);
+		labelRow.Children().Append(name);
 		if (entry.IsFamily()) {
 			auto count = PickerText(std::to_wstring(entry.count), 10);
-			count.Opacity(0.7); count.Margin({8, 0, 0, 0});
+			count.Opacity(0.7);
 			count.VerticalAlignment(VerticalAlignment::Center);
-			Grid::SetColumn(count, 1);
-			label.Children().Append(count);
+			labelRow.Children().Append(count);
 			AutomationProperties::SetItemStatus(row.button,
 				PickerString(entry.expanded ? L"EffectPicker_Expanded" : L"EffectPicker_Collapsed"));
+		} else {
+			if (!problem.empty()) {
+				labelRow.Children().Append(MakePickerBadge(
+					PickerString(L"EffectPicker_ConflictBadge"),
+					Windows::UI::ColorHelper::FromArgb(255, 255, 210, 120),
+					Windows::UI::ColorHelper::FromArgb(55, 255, 165, 0)));
+			} else if (addedCount > 0) {
+				std::wstring addedLabel = PickerString(L"EffectPicker_AddedBadge");
+				if (addedCount > 1) addedLabel += L" ×" + std::to_wstring(addedCount);
+				labelRow.Children().Append(MakePickerBadge(
+					addedLabel,
+					Windows::UI::ColorHelper::FromArgb(255, 130, 215, 255),
+					Windows::UI::ColorHelper::FromArgb(45, 0, 140, 220)));
+			} else if (entry.firstTry || !entry.recommendation.empty()) {
+				labelRow.Children().Append(MakePickerBadge(
+					entry.firstTry ? PickerString(L"EffectPicker_RecommendedBadge") : entry.recommendation,
+					Windows::UI::ColorHelper::FromArgb(255, 150, 235, 175),
+					Windows::UI::ColorHelper::FromArgb(40, 40, 180, 90)));
+			}
+			if (NeedsNvidiaRtxBadge(entry.effectId)) {
+				labelRow.Children().Append(MakePickerBadge(
+					L"NVIDIA RTX",
+					Windows::UI::ColorHelper::FromArgb(255, 195, 230, 175),
+					Windows::UI::ColorHelper::FromArgb(36, 118, 185, 0)));
+			}
 		}
-		text.Children().Append(label);
+		text.Children().Append(labelRow);
 		if (!entry.summary.empty()) {
 			auto summary = PickerText(entry.summary, 11, true);
 			summary.Opacity(0.75); summary.Margin({0, 3, 0, 0});
@@ -466,29 +646,61 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 		row.button.Content(content);
 		AutomationProperties::SetName(row.button,
 			entry.IsFamily() ? PickerEffectCount(entry.name, entry.count) : entry.name);
-		const auto problem = !entry.IsFamily() && _pickerMode
-			? get_self<ScalingModeItem>(_pickerMode)->EffectAddProblem(hstring(entry.effectId)) : hstring{};
 		AutomationProperties::SetHelpText(row.button, problem.empty() ? hstring(entry.summary) : problem);
-		auto show = [weak, key = entry.key](auto const&, auto const&) {
-			if (auto page = weak.get()) page->_ShowEffectPickerDetails(key);
-		};
-		// Physical pointer movement avoids reselecting a row moved under a stationary cursor.
-		row.button.PointerMoved(show);
-		row.button.GotFocus(show);
-		row.button.Click([weak, key = entry.key, id = entry.effectId](auto const&, auto const&) {
+
+		row.button.GotFocus([weak, key = entry.key](auto const&, auto const&) {
+			if (auto page = weak.get()) page->_SelectEffectPickerRow(key);
+		});
+		row.button.Click([weak, key = entry.key, isFamily = entry.IsFamily()](auto const&, auto const&) {
 			if (auto page = weak.get()) {
-				if (id.empty()) page->_ToggleEffectFamily(key);
-				else page->_AddPickedEffect(id);
+				if (isFamily) page->_ToggleEffectFamily(key);
+				else page->_SelectEffectPickerRow(key);
 			}
 		});
+		if (!entry.IsFamily()) {
+			row.button.DoubleTapped([weak, id = entry.effectId](auto const&, auto const&) {
+				if (auto page = weak.get()) page->_AddPickedEffect(id);
+			});
+		}
 		row.button.KeyDown([weak, key = entry.key](auto const&, KeyRoutedEventArgs const& args) {
 			if (auto page = weak.get()) page->_EffectPickerRowKeyDown(key, args);
 		});
+
+		rowFrame.Children().Append(row.button);
+
+		if (!entry.IsFamily()) {
+			Button quickAdd;
+			quickAdd.Padding({8, 4, 8, 4});
+			quickAdd.MinWidth(30);
+			quickAdd.MinHeight(30);
+			quickAdd.Margin({4, 0, 4, 0});
+			quickAdd.VerticalAlignment(VerticalAlignment::Center);
+			quickAdd.Background(transparentBrush);
+			quickAdd.BorderThickness({0, 0, 0, 0});
+			FontIcon plusIcon;
+			plusIcon.Glyph(L"\uE710");
+			plusIcon.FontSize(12);
+			quickAdd.Content(plusIcon);
+			ToolTipService::SetToolTip(quickAdd, box_value(PickerString(L"EffectPicker_AddButton")));
+			AutomationProperties::SetName(quickAdd, PickerString(L"EffectPicker_AddButton") + L" " + entry.name);
+			quickAdd.Click([weak, id = entry.effectId](auto const&, auto const&) {
+				if (auto page = weak.get()) page->_AddPickedEffect(id);
+			});
+			Grid::SetColumn(quickAdd, 1);
+			rowFrame.Children().Append(quickAdd);
+		}
+
+		row.container = Border();
+		row.container.CornerRadius({4, 4, 4, 4});
+		SetEffectPickerRowMargin(row.container, entry.depth * 14.0);
+		row.container.Background(_pickerSelectedKey == entry.key ? selectedBrush : transparentBrush);
+		row.container.Child(rowFrame);
+
 		if (entry.depth == 0) {
 			auto& target = _pickerLetterTargets[EffectPickerLetter(entry.name)];
 			if (target.empty()) target = entry.key;
 		}
-		_pickerResults.Children().Append(row.button);
+		_pickerResults.Children().Append(row.container);
 		_pickerRows.push_back(std::move(row));
 	}
 	std::wstring scope = PickerString(searching ? L"EffectPicker_SearchAllCategories" : L"EffectPicker_All");
@@ -496,7 +708,7 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 		for (const auto& item : _pickerCategories) {
 			if (item.category != _pickerCategory || item.subcategory != _pickerSubcategory) continue;
 			scope = item.parent >= 0 ? _pickerCategories[item.parent].name + L" › " + item.name : item.name;
-			_SetEffectPickerDetails(item.name, item.description);
+			_SetEffectPickerDetails(item.name, item.description + L"\n\n" + PickerString(L"EffectPicker_SelectHint"));
 			break;
 		}
 	} else if (!searching) {
@@ -506,13 +718,18 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 	}
 	_pickerCount.Text(scope + L" · " + std::to_wstring(tree.effectCount));
 	if (!tree.effectCount) {
+		_pickerSelectedKey.clear();
+		_pickerSelectedEffectId.clear();
 		_SetEffectPickerDetails(PickerString(L"EffectPicker_NoMatches"),
 			PickerString(L"EffectPicker_NoMatchesDescription"));
 	} else if (searching && anchor.empty()) {
-		_ShowEffectPickerDetails(_pickerRows.front().entry.key);
+		_SelectEffectPickerRow(_pickerRows.front().entry.key);
+	} else if (!anchor.empty()) {
+		_SelectEffectPickerRow(anchor);
 	}
+	_UpdateEffectPickerActionBar();
 	_UpdateEffectPickerColors();
-	_UpdateEffectPickerIndex();
+	_UpdateEffectPickerIndex(!searching && tree.rows.size() >= 20);
 	_pickerRoot.UpdateLayout();
 	if (anchor.empty()) {
 		_pickerListScroll.ChangeView(nullptr, 0.0, nullptr, true);
@@ -521,11 +738,35 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 		for (const auto& row : _pickerRows) {
 			if (row.entry.key != anchor) continue;
 			row.button.Focus(anchorFocus);
-			const double top = row.button.TransformToVisual(_pickerResults).TransformPoint({0, 0}).Y;
+			const double top = row.container.TransformToVisual(_pickerResults).TransformPoint({0, 0}).Y;
 			_pickerListScroll.ChangeView(nullptr, std::max(0.0, top - anchorTop), nullptr, true);
 			break;
 		}
 	}
+}
+
+void ScalingModesPage::_SelectEffectPickerRow(std::wstring_view key) {
+	_pickerSelectedKey = key;
+	_pickerSelectedEffectId.clear();
+	const auto selectedBrush = Resources().Lookup(box_value(L"SubtleFillColorSecondaryBrush")).as<Brush>();
+	const auto transparentBrush = Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Colors::Transparent());
+	for (const auto& row : _pickerRows) {
+		const bool match = row.entry.key == key;
+		if (row.container) row.container.Background(match ? selectedBrush : transparentBrush);
+		if (match && !row.entry.IsFamily()) _pickerSelectedEffectId = row.entry.effectId;
+	}
+	_ShowEffectPickerDetails(key);
+	_UpdateEffectPickerActionBar();
+}
+
+void ScalingModesPage::_UpdateEffectPickerActionBar() {
+	if (!_pickerAddButton) return;
+	if (_pickerSelectedEffectId.empty() || !_pickerMode) {
+		_pickerAddButton.IsEnabled(false);
+		return;
+	}
+	const auto problem = get_self<ScalingModeItem>(_pickerMode)->EffectAddProblem(hstring(_pickerSelectedEffectId));
+	_pickerAddButton.IsEnabled(problem.empty());
 }
 
 void ScalingModesPage::_ShowEffectPickerDetails(std::wstring_view key) {
@@ -623,7 +864,10 @@ void ScalingModesPage::_EffectPickerRowKeyDown(std::wstring_view key, KeyRoutedE
 	// Space uses Button's normal press/release Click behavior, including families.
 }
 
-void ScalingModesPage::_UpdateEffectPickerIndex() {
+void ScalingModesPage::_UpdateEffectPickerIndex(bool showRail) {
+	if (_pickerIndexScroll) {
+		_pickerIndexScroll.Visibility(showRail ? Visibility::Visible : Visibility::Collapsed);
+	}
 	for (int i = 0; i < 27; ++i) {
 		_pickerLetters[i].IsEnabled(!_pickerLetterTargets[i].empty());
 	}
@@ -635,7 +879,7 @@ void ScalingModesPage::_JumpEffectPickerLetter(int letter) {
 	for (const auto& row : _pickerRows) {
 		if (row.entry.key != _pickerLetterTargets[letter]) continue;
 		row.button.Focus(FocusState::Keyboard);
-		const double top = row.button.TransformToVisual(_pickerResults).TransformPoint({0, 0}).Y;
+		const double top = row.container.TransformToVisual(_pickerResults).TransformPoint({0, 0}).Y;
 		_pickerListScroll.ChangeView(nullptr, top, nullptr, true);
 		break;
 	}
@@ -648,7 +892,16 @@ void ScalingModesPage::_AddPickedEffect(std::wstring_view id) {
 	const auto mode = _pickerMode;
 	const hstring stableId(entry->id);
 	if (!get_self<ScalingModeItem>(mode)->EffectAddProblem(stableId).empty()) {
-		_ShowEffectPickerDetails(L"effect:" + entry->id);
+		_SelectEffectPickerRow(L"effect:" + entry->id);
+		return;
+	}
+	const bool keepOpen = _pickerKeepOpen && _pickerKeepOpen.IsChecked() && _pickerKeepOpen.IsChecked().Value();
+	if (keepOpen) {
+		get_self<ScalingModeItem>(mode)->AddEffect(stableId);
+		if (_pickerAddStatus) {
+			_pickerAddStatus.Text(PickerString(L"EffectPicker_AddedStatus") + L" · " + entry->name);
+		}
+		_RefreshEffectPicker(L"effect:" + entry->id);
 		return;
 	}
 	_pickerMode = nullptr;

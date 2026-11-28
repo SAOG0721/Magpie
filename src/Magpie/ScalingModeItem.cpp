@@ -10,6 +10,7 @@
 #include "AppSettings.h"
 #include "EffectsService.h"
 #include "EffectHelper.h"
+#include "EffectCatalog.h"
 #include "CommonSharedConstants.h"
 #include "App.h"
 #include "ScalingModeEffectItem.h"
@@ -253,7 +254,7 @@ hstring ScalingModeItem::EffectAddProblem(const hstring& fullName) const {
 	for (const auto& effect : _Data().effects) {
 		if (ClassifyFrameGenerationEffect(effect.name) != FrameGenerationEffectKind::None) {
 			return hstring(fmt::format(L"当前组已使用 {}；如需改用 {}，请先移除现有补帧项。",
-				EffectHelper::GetDisplayName(effect.name), EffectHelper::GetDisplayName(fullName)));
+				EffectCatalog::Get().DisplayName(effect.name), EffectCatalog::Get().DisplayName(fullName)));
 		}
 	}
 	return L"请重新打开当前效果组后再添加。";
@@ -289,7 +290,7 @@ hstring ScalingModeItem::Description() const noexcept {
 		}
 
 		if (EffectsService::Get().GetEffect(effect.name) != nullptr) {
-			result += EffectHelper::GetDisplayName(effect.name);
+			result += EffectCatalog::Get().DisplayName(effect.name);
 		} else {
 			ResourceLoader resourceLoader =
 				ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);

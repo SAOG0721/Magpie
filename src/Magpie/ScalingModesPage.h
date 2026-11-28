@@ -44,6 +44,7 @@ struct ScalingModesPage : ScalingModesPageT<ScalingModesPage> {
 	void ParameterChoice_DropDownOpened(IInspectable const& sender, IInspectable const&);
 	void ParameterChoice_DropDownClosed(IInspectable const& sender, IInspectable const&);
 	void ParameterChoice_SelectionChanged(IInspectable const& sender, IInspectable const&);
+	void ParameterAnchor_Click(IInspectable const& sender, RoutedEventArgs const&);
 	void ParameterAnchor_Loaded(IInspectable const& sender, RoutedEventArgs const&);
 	void ParameterAnchor_Unloaded(IInspectable const& sender, RoutedEventArgs const&);
 
@@ -128,8 +129,10 @@ private:
 
 	void _BuildEffectPicker();
 	void _RefreshEffectPicker(std::wstring anchor = {});
+	void _SelectEffectPickerRow(std::wstring_view key);
 	void _ShowEffectPickerDetails(std::wstring_view key);
 	void _SetEffectPickerDetails(std::wstring_view title, std::wstring_view text);
+	void _UpdateEffectPickerActionBar();
 	void _QueueEffectPickerDetailsHint();
 	void _UpdateEffectPickerDetailsHint();
 	void _EffectPickerPointerWheelChanged(IInspectable const& sender, Input::PointerRoutedEventArgs const& args);
@@ -137,7 +140,7 @@ private:
 	void _ToggleEffectFamily(std::wstring_view key);
 	void _EffectPickerRowKeyDown(std::wstring_view key, Input::KeyRoutedEventArgs const& args);
 	void _JumpEffectPickerLetter(int letter);
-	void _UpdateEffectPickerIndex();
+	void _UpdateEffectPickerIndex(bool showRail);
 	void _SizeEffectPicker(Button const& anchor);
 	Button _EffectPickerButton(UIElement const& content);
 	void _ChooseEffectCategory(std::wstring category, std::wstring subcategory, std::wstring description);
@@ -146,11 +149,13 @@ private:
 	struct PickerRow {
 		::Magpie::EffectPickerVisibleRow entry;
 		Button button{ nullptr };
+		Border container{ nullptr };
 	};
 	struct PickerCategoryRow {
 		std::wstring category, subcategory, name, description;
 		Border container{ nullptr };
 		Button button{ nullptr };
+		Button toggleButton{ nullptr };
 		::Magpie::EffectPickerToggleIcon icon;
 		FrameworkElement selectionMark{ nullptr };
 		int parent = -1;
@@ -161,11 +166,13 @@ private:
 	std::vector<PickerRow> _pickerRows;
 	std::vector<::Magpie::EffectPickerEntry> _pickerEntries;
 	std::unordered_set<std::wstring> _pickerExpandedFamilies, _pickerSearchCollapsedFamilies;
-	std::wstring _pickerLastQuery;
+	std::wstring _pickerLastQuery, _pickerSelectedKey, _pickerSelectedEffectId;
 	StackPanel _pickerResults{ nullptr };
 	StackPanel _pickerDetailContent{ nullptr };
 	Grid _pickerDetailArea{ nullptr };
-	TextBlock _pickerDetailHint{ nullptr };
+	TextBlock _pickerDetailHint{ nullptr }, _pickerAddStatus{ nullptr };
+	CheckBox _pickerKeepOpen{ nullptr };
+	Button _pickerAddButton{ nullptr };
 	bool _pickerDetailsHintQueued = false;
 	std::vector<Button> _pickerLetters;
 	std::array<std::wstring, 27> _pickerLetterTargets;
@@ -173,9 +180,10 @@ private:
 	Grid _pickerRoot{ nullptr };
 	TextBox _pickerSearch{ nullptr };
 	TextBlock _pickerCount{ nullptr }, _pickerDetails{ nullptr }, _pickerDetailTitle{ nullptr };
-	ScrollViewer _pickerListScroll{ nullptr }, _pickerDetailScroll{ nullptr }, _pickerCategoryScroll{ nullptr };
+	ScrollViewer _pickerListScroll{ nullptr }, _pickerDetailScroll{ nullptr }, _pickerCategoryScroll{ nullptr }, _pickerIndexScroll{ nullptr };
+	DispatcherQueueTimer _pickerSearchTimer{ nullptr };
 	winrt::Magpie::ScalingModeItem _pickerMode{ nullptr };
-	std::wstring _pickerCategory, _pickerSubcategory;
+	std::wstring _pickerCategory = L"first_try", _pickerSubcategory;
 	bool _pickerChangingCategory = false;
 
 	ListView _FindParentListView(DependencyObject const& element) const noexcept;

@@ -8,6 +8,9 @@ namespace Magpie {
 		Boolean IsFloat { get; };
 		Boolean IsVisible { get; };
 		Boolean IsEnabled { get; };
+		Boolean IsModified { get; };
+		Boolean HasTooltip { get; };
+		void ResetToDefault();
 		Boolean BooleanValue;
 		Int32 ChoiceValue;
 		Int32 ChoiceIndex;
@@ -46,6 +49,18 @@ namespace Magpie {
 
 	runtimeclass EffectParametersViewModel : Windows.UI.Xaml.Data.INotifyPropertyChanged {
 		Boolean IsOKLab { get; };
+		Boolean IsNotOKLab { get; };
+		Boolean IsDLSSNR { get; };
+		Boolean IsComplexEffect { get; };
+		Int32 DLSSNRTab;
+		IVector<String> DLSSNRTabs { get; };
+		Boolean HasModifiedParameters { get; };
+		void ResetAllParameters();
+		Boolean OKCanUndo { get; };
+		Boolean OKCanSwapAB { get; };
+		String OKActiveSlotLabel { get; };
+		Boolean OKShowRawCurveCoords;
+		IVector<String> OKSectionLabels { get; };
 		Int32 OKSection;
 		Int32 OKColor;
 		Int32 OKSlot;

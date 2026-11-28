@@ -144,7 +144,8 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 					param.label.empty() ? param.name : param.label)),
 				isDlssnr && (IsDLSSNRPerformanceParameter(param.name) || param.name == "antiFlicker" || param.name == "modelPreset")
 					? double(paramValue.value_or(defaultValue)) : double(normalizedValue),
-				std::move(choices));
+				std::move(choices),
+				double(defaultValue));
 			paramItem->PropertyChanged({
 				this, &EffectParametersViewModel::_ScalingModeParameter_PropertyChanged });
 			_parameterImpls.push_back(paramItem);
@@ -172,7 +173,8 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 				auto paramItem = make_self<ScalingModeParameter>(
 					i,
 					hstring(StrHelper::UTF8ToUTF16(param.label.empty() ? param.name : param.label)),
-					std::abs(normalizedValue) > FLOAT_EPSILON<float>
+					std::abs(normalizedValue) > FLOAT_EPSILON<float>,
+					std::abs(defaultValue) > FLOAT_EPSILON<float>
 				);
 				paramItem->PropertyChanged({
 					this, &EffectParametersViewModel::_ScalingModeParameter_PropertyChanged });
@@ -251,6 +253,55 @@ void EffectParametersViewModel::UpdateLayoutSize(double availableWidth, double a
 	_RefreshVisibleGroups();
 }
 
+bool EffectParametersViewModel::IsDLSSNR() const noexcept {
+	return !_IsRemoved() && _effectInfo && _effectInfo->name == L"DLSSNR\\DLSSNR_AI_Filter";
+}
+
+bool EffectParametersViewModel::IsComplexEffect() const noexcept {
+	return IsOKLab() || IsDLSSNR() || _parameterImpls.size() > 10;
+}
+
+void EffectParametersViewModel::DLSSNRTab(int32_t value) {
+	if (!IsDLSSNR() || value < 0) return;
+	value = std::clamp(value, 0, 3);
+	if (_dlssnrTab == value) return;
+	_dlssnrTab = value;
+	RaisePropertyChanged(L"DLSSNRTab");
+	_RefreshConditionalVisibility();
+	_RefreshVisibleGroups();
+}
+
+IVector<hstring> EffectParametersViewModel::DLSSNRTabs() const {
+	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	return ::Magpie::MakeEffectChoiceItems({
+		loader.GetString(L"EffectParam_DLSSNR_Tab_Basic"),
+		loader.GetString(L"EffectParam_DLSSNR_Tab_Performance"),
+		loader.GetString(L"EffectParam_DLSSNR_Tab_Detail"),
+		loader.GetString(L"EffectParam_DLSSNR_Tab_Passes")
+	});
+}
+
+bool EffectParametersViewModel::HasModifiedParameters() const noexcept {
+	for (const auto& parameter : _parameterImpls) {
+		if (parameter->IsModified()) return true;
+	}
+	return false;
+}
+
+void EffectParametersViewModel::ResetAllParameters() {
+	if (_IsRemoved()) return;
+	if (IsOKLab()) {
+		OKResetAll();
+		return;
+	}
+	auto& values = _Data();
+	values.clear();
+	_SynchronizeParameters();
+	ScalingModesService::Get().EffectParametersChanged.Invoke(_scalingModeIdx, _effectIdx);
+	_LazySaveAppSettings();
+	RaisePropertyChanged(L"HasModifiedParameters");
+}
+
 void EffectParametersViewModel::_RefreshVisibleGroups() {
 	// Conditional rows must not recreate surviving controls while a ComboBox is
 	// committing a selection. Keep the group and row collections observable and
@@ -318,7 +369,7 @@ void EffectParametersViewModel::_ScalingModeParameter_PropertyChanged(
 		TraceParameterFlyout("parameter.edit.end", uintptr_t(paramImpl));
 	});
 	const std::string& effectName = _effectInfo->params[paramImpl->Index()].name;
-	if (IsOKLab()) _okUndo = _OKSnapshot();
+	if (IsOKLab()) _OKPushUndo(false, paramImpl->Index());
 	if (_effectInfo->name == L"RTXVideo\\RTXVideo_VSR" && effectName == "category") {
 		auto& item = ScalingModesService::Get().GetScalingMode(_scalingModeIdx).effects[_effectIdx];
 		ChangeNvidiaVfxVsrCategory(item, paramImpl->ChoiceValue());
@@ -346,7 +397,11 @@ void EffectParametersViewModel::_ScalingModeParameter_PropertyChanged(
 	ScalingModesService::Get().EffectParametersChanged.Invoke(_scalingModeIdx, _effectIdx);
 
 	_LazySaveAppSettings();
-	if (IsOKLab()) _OKNotifyVisuals();
+	RaisePropertyChanged(L"HasModifiedParameters");
+	if (IsOKLab()) {
+		_OKRebuildSectionLabels();
+		_OKNotifyVisuals();
+	}
 }
 
 void EffectParametersViewModel::_RefreshConditionalVisibility() {
@@ -369,12 +424,55 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 	const bool wasSynchronizing = std::exchange(_synchronizing, true);
 	auto reset = wil::scope_exit([this, wasSynchronizing] { _synchronizing = wasSynchronizing; });
 	const bool dlssnr = effect == "DLSSNR\\DLSSNR_AI_Filter";
-	const hstring validation = dlssnr && !IsDLSSNRPerformanceConfigurationValid(getValue)
-		? to_hstring(EffectParameterLocalization::Resource(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration")) : hstring();
-	if (_validationMessage != validation) {
-		_validationMessage = validation;
+	std::wstring validation;
+	if (dlssnr && !IsDLSSNRPerformanceConfigurationValid(getValue)) {
+		validation = StrHelper::UTF8ToUTF16(EffectParameterLocalization::Resource(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration"));
+	}
+	if (dlssnr) {
+		const auto& modes = AppSettings::Get().ScalingModes();
+		if (_scalingModeIdx < modes.size() && _effectIdx < modes[_scalingModeIdx].effects.size()) {
+			const auto& mode = modes[_scalingModeIdx];
+			const auto& fx = mode.effects[_effectIdx];
+			const auto& errors = ErrorService::Get();
+			const auto& context = errors.DlssNrContext();
+			if (context.scalingModeIdentity.lock() == mode.runtimeIdentity &&
+				_effectIdx < context.effectIdentities.size() &&
+				context.effectIdentities[_effectIdx].lock() == fx.runtimeIdentity) {
+				if (const auto session = errors.DlssNrSession()) {
+					const auto snapshot = session->Read();
+					if (_effectIdx < snapshot.effects.size()) {
+						const auto& st = snapshot.effects[_effectIdx];
+						if (st.Failed()) {
+							const auto summary = errors.DlssNrSummary();
+							if (!summary.empty()) {
+								if (!validation.empty()) validation += L"\n";
+								validation += summary;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	const hstring validationHstr(validation);
+	if (_validationMessage != validationHstr) {
+		_validationMessage = validationHstr;
 		RaisePropertyChanged(L"ValidationMessage"); RaisePropertyChanged(L"HasValidationMessage");
 	}
+	auto isDlssnrTabMatch = [&](std::string_view paramName) -> bool {
+		if (_dlssnrTab == 0) {
+			return paramName == "modelPreset" || paramName == "style" || paramName == "intensity" ||
+				paramName == "localToneStrength" || paramName == "localStructureStrength" ||
+				paramName == "skinStructureStrength" || paramName == "useAutoMask" || paramName == "uiCorrection";
+		}
+		if (_dlssnrTab == 1) {
+			return IsDLSSNRPerformanceParameter(paramName) || paramName == "antiFlicker" || paramName == "antiFlickerTimeMs";
+		}
+		if (_dlssnrTab == 2) {
+			return IsDLSSNRResidualParameter(paramName);
+		}
+		return paramName == "multiPass" || DLSSNRParameterPass(paramName) > 1;
+	};
 	for (const auto& parameter : _parameterImpls) {
 		const auto& name = _effectInfo->params[parameter->Index()].name;
 		if (effect == NVIDIA_VFX_VSR_ID && name == "strength") {
@@ -392,8 +490,35 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 			parameter->SynchronizeValue(UsesFrontEdgeSyncFrameRate(frontEdgeSyncEnabled,
 				getValue(name, 0.0f)) ? 0.0f : 1.0f);
 		}
-		const bool visible = IsOKLab() ? OKLab::Visible(name, _okSection, _okColor, _okSlot, _okCurve) :
-			IsEffectParameterVisible(effect, name, getValue);
+		bool visible = false;
+		if (IsOKLab()) {
+			visible = OKLab::Visible(name, _okSection, _okColor, _okSlot, _okCurve, _okWheel);
+			if (visible && _okSection == 8 && !_okShowRawCurveCoords &&
+				std::string_view(name).starts_with("curve") && !std::string_view(name).ends_with("Enabled")) {
+				visible = false;
+			}
+		} else if (dlssnr) {
+			if (name == "residualShowAdvanced" || name == "performanceShowAdvanced" ||
+				name == "enableInputResolutionScaling" || name == "residualChromaTemporalStrength" ||
+				name == "residualMaxAgeFrames" || name == "recoveryPolicy" ||
+				name == "bufferedDelayFrames" || name == "asyncResidualComposition" ||
+				name == "__dlssnrModeVersion") {
+				visible = false;
+			} else if (DLSSNRParameterPass(name) > DLSSNRPassCount(getValue)) {
+				visible = false;
+			} else {
+				const auto mode = DLSSNRMode(getValue);
+				const float method = getValue("opticalFlowMethod", 0.0f);
+				if (name == "residualTransfer" && !SupportsDLSSNRUpdateInterval(mode)) visible = false;
+				else if (name == "sparseUpdateInterval" && !SupportsDLSSNRUpdateInterval(mode)) visible = false;
+				else if (name == "amdOpticalFlowMode" && method != 1.0f) visible = false;
+				else if (name == "nvidiaOpticalFlowQuality" && method != 2.0f) visible = false;
+				else if (name == "antiFlickerTimeMs" && DLSSNRAntiFlickerMode(getValue) == 0) visible = false;
+				else visible = isDlssnrTabMatch(name);
+			}
+		} else {
+			visible = IsEffectParameterVisible(effect, name, getValue);
+		}
 		parameter->IsVisible(visible);
 		parameter->IsEnabled(visible && IsEffectParameterEnabled(effect, name, frontEdgeSyncEnabled, getValue));
 		if (dlssnr && name == "multiPass") {
@@ -493,7 +618,11 @@ void EffectParametersViewModel::_SynchronizeParameters() {
 	}
 	_RefreshConditionalVisibility();
 	_RefreshVisibleGroups();
-	if (IsOKLab()) _OKNotifyVisuals();
+	RaisePropertyChanged(L"HasModifiedParameters");
+	if (IsOKLab()) {
+		_OKRebuildSectionLabels();
+		_OKNotifyVisuals();
+	}
 }
 
 phmap::flat_hash_map<std::wstring, float>& EffectParametersViewModel::_Data() const {

@@ -503,6 +503,71 @@ void ScalingModesPage::ParameterAnchor_Unloaded(IInspectable const& sender, Rout
 	TraceParameterFlyout("anchor.Unloaded", uintptr_t(get_abi(sender)));
 }
 
+fire_and_forget _ShowComplexParametersDialog(
+	ScalingModesPage& page,
+	winrt::Magpie::ScalingModeEffectItem const& effectItem,
+	winrt::Magpie::EffectParametersViewModel const& parameters
+) {
+	if (ContentDialogHelper::IsAnyDialogOpen() || !page.XamlRoot()) {
+		co_return;
+	}
+	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	const auto& window = App::Get().MainWindow();
+	const auto monitor = MonitorFromPoint(window.XamlRootPointToScreen({ 0, 0 }), MONITOR_DEFAULTTONEAREST);
+	MONITORINFO info{ sizeof(info) };
+	double availW = 900.0;
+	double availH = 620.0;
+	if (GetMonitorInfo(monitor, &info)) {
+		UINT dpiX = window.CurrentDpi(), dpiY = dpiX;
+		GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
+		const double scale = std::max(dpiX / 96.0, page.XamlRoot().RasterizationScale());
+		availW = std::clamp((info.rcWork.right - info.rcWork.left) / scale - 120.0, 560.0, 960.0);
+		availH = std::clamp((info.rcWork.bottom - info.rcWork.top) / scale - 180.0, 420.0, 720.0);
+	}
+	get_self<EffectParametersViewModel>(parameters)->UpdateLayoutSize(availW, availH);
+
+	ContentControl host;
+	host.Content(parameters);
+	host.ContentTemplate(page.Resources().Lookup(box_value(L"EffectParametersFlyout")).as<DataTemplate>());
+	host.IsTabStop(false);
+
+	ScrollViewer scroll;
+	scroll.Content(host);
+	scroll.HorizontalScrollMode(ScrollMode::Auto);
+	scroll.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
+	scroll.VerticalScrollMode(ScrollMode::Auto);
+	scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+	scroll.ZoomMode(ZoomMode::Disabled);
+	scroll.MaxHeight(availH);
+	scroll.IsTabStop(false);
+
+	ContentDialog dialog;
+	dialog.XamlRoot(page.XamlRoot());
+	dialog.RequestedTheme(page.ActualTheme());
+	dialog.Title(box_value(effectItem.Name()));
+	dialog.Content(scroll);
+	dialog.CloseButtonText(loader.GetString(L"ScalingModes_Parameters_Close"));
+	dialog.DefaultButton(ContentDialogButton::Close);
+	dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(std::max(720.0, availW + 64.0)));
+
+	co_await ContentDialogHelper::ShowAsync(dialog);
+	host.ContentTemplate(nullptr);
+}
+
+void ScalingModesPage::ParameterAnchor_Click(IInspectable const& sender, RoutedEventArgs const&) {
+	const auto button = sender.try_as<Button>();
+	if (!button) return;
+	const auto effectItem = button.DataContext().try_as<winrt::Magpie::ScalingModeEffectItem>();
+	const auto parameters = effectItem ? effectItem.Parameters() : nullptr;
+	if (!parameters) return;
+
+	if (parameters.IsComplexEffect()) {
+		_ShowComplexParametersDialog(*this, effectItem, parameters);
+	} else {
+		FlyoutBase::ShowAttachedFlyout(button);
+	}
+}
+
 void ScalingModesPage::AddEffectButton_Click(IInspectable const& sender, RoutedEventArgs const&) {
 	try {
 		if (!_effectPicker) _BuildEffectPicker();

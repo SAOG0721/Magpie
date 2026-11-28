@@ -19,9 +19,9 @@ namespace winrt::Magpie::implementation {
 
 struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		wil::notify_property_changed_base<ScalingModeParameter> {
-	ScalingModeParameter(uint32_t index, hstring label, bool initValue)
+	ScalingModeParameter(uint32_t index, hstring label, bool initValue, bool defaultValue = false)
 		: _index(index), _label(std::move(label)), _isBoolean(true),
-		_value(initValue ? 1.0 : 0.0) {}
+		_defaultValue(defaultValue ? 1.0 : 0.0), _value(initValue ? 1.0 : 0.0) {}
 
 	ScalingModeParameter(
 		uint32_t index,
@@ -38,9 +38,10 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		uint32_t index,
 		hstring label,
 		double initValue,
-		std::vector<std::pair<int, hstring>> choices
+		std::vector<std::pair<int, hstring>> choices,
+		double defaultValue = 0.0
 	) : _index(index), _label(std::move(label)), _isChoice(true),
-		_value(initValue) {
+		_defaultValue(defaultValue), _value(initValue) {
 		_RebuildChoices(choices);
 		// Unsupported imported values remain an unselected draft until the user
 		// explicitly chooses an option. Never reinterpret a removed enum as 0.
@@ -114,6 +115,7 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		if (!_isBoolean || !_isEnabled || _value == next) return;
 		_value = next;
 		RaisePropertyChanged(L"BooleanValue");
+		RaisePropertyChanged(L"IsModified");
 		if (isDisclosure) RaisePropertyChanged(L"DisclosureGlyph");
 	}
 
@@ -144,6 +146,7 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		_value = value;
 		RaisePropertyChanged(L"ChoiceValue");
 		RaisePropertyChanged(L"ChoiceIndex");
+		RaisePropertyChanged(L"IsModified");
 	}
 
 	int32_t ChoiceIndex() const noexcept {
@@ -192,6 +195,7 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		RaisePropertyChanged(L"ValueText");
 		RaisePropertyChanged(L"EditableValue");
 		RaisePropertyChanged(L"SliderValue");
+		RaisePropertyChanged(L"IsModified");
 	}
 	void ConfigureDescriptor(const ::Magpie::EffectParameterDesc& value) { _descriptor = value; }
 	bool IsPreciseInput() const noexcept { return _descriptor && _descriptor->inputStep > 0; }
@@ -238,8 +242,15 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 	}
 
 	double DefaultValue() const noexcept { return _defaultValue; }
+	bool IsModified() const noexcept {
+		if (_isBoolean) return BooleanValue() != (_defaultValue != 0.0);
+		return std::abs(_value - _defaultValue) > 1e-4;
+	}
 	void ResetToDefault() {
-		if (IsFloat() && _isEnabled && _isVisible) Value(_defaultValue);
+		if (!_isEnabled || !_isVisible) return;
+		if (_isBoolean) BooleanValue(_defaultValue != 0.0);
+		else if (_isChoice) ChoiceValue(static_cast<int32_t>(std::lround(_defaultValue)));
+		else Value(_defaultValue);
 	}
 
 	void SynchronizeValue(float value) {
@@ -258,6 +269,7 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 			RaisePropertyChanged(L"EditableValue");
 			RaisePropertyChanged(L"SliderValue");
 		}
+		RaisePropertyChanged(L"IsModified");
 	}
 
 	hstring ValueText() const noexcept;
@@ -266,10 +278,13 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		return _label;
 	}
 	hstring Tooltip() const noexcept { return _tooltip; }
+	bool HasTooltip() const noexcept { return !_tooltip.empty(); }
 	void Tooltip(hstring value) {
 		if (_tooltip == value) return;
+		const bool hadTooltip = !_tooltip.empty();
 		_tooltip = std::move(value);
 		RaisePropertyChanged(L"Tooltip");
+		if (hadTooltip != !_tooltip.empty()) RaisePropertyChanged(L"HasTooltip");
 	}
 
 	bool HasDescriptionLine() const noexcept {
@@ -361,6 +376,20 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 		wil::notify_property_changed_base<EffectParametersViewModel> {
 	EffectParametersViewModel(uint32_t scalingModeIdx, uint32_t effectIdx);
 	bool IsOKLab() const noexcept;
+	bool IsNotOKLab() const noexcept { return !IsOKLab(); }
+	bool IsDLSSNR() const noexcept;
+	bool IsComplexEffect() const noexcept;
+	int32_t DLSSNRTab() const noexcept { return _dlssnrTab; }
+	void DLSSNRTab(int32_t value);
+	IVector<hstring> DLSSNRTabs() const;
+	bool HasModifiedParameters() const noexcept;
+	void ResetAllParameters();
+	bool OKCanUndo() const noexcept { return !_okUndoStack.empty(); }
+	bool OKCanSwapAB() const noexcept { return !_okA.empty(); }
+	hstring OKActiveSlotLabel() const;
+	bool OKShowRawCurveCoords() const noexcept { return _okShowRawCurveCoords; }
+	void OKShowRawCurveCoords(bool value);
+	IVector<hstring> OKSectionLabels() const;
 	int32_t OKSection() const noexcept { return _okSection; }
 	int32_t OKColor() const noexcept { return _okColor; }
 	int32_t OKSlot() const noexcept { return _okSlot; }
@@ -467,11 +496,19 @@ private:
 	const ::Magpie::EffectInfo* _effectInfo = nullptr;
 	int32_t _okSection=0,_okColor=0,_okSlot=0,_okCurve=0,_okPreset=0,_okDragPoint=-1;
 	int32_t _okWheel=0;
+	int32_t _dlssnrTab=0;
 	bool _okWheelDragging=false;
+	bool _okShowRawCurveCoords=false;
 	Media::ImageSource _okWheelImage{nullptr};
 	void _OKNotifyVisuals();
 	hstring _okStatus;
-	std::vector<float> _okA, _okUndo;
+	std::vector<float> _okA;
+	std::vector<std::vector<float>> _okUndoStack;
+	std::chrono::steady_clock::time_point _okLastUndoPush{};
+	uint32_t _okLastUndoParam = UINT32_MAX;
+	IObservableVector<hstring> _okSectionLabels{ nullptr };
+	void _OKPushUndo(bool force = true, uint32_t paramIdx = UINT32_MAX);
+	void _OKRebuildSectionLabels() const;
 	std::vector<float> _OKSnapshot() const;
 	void _OKApply(const std::vector<float>& values, bool remember=true);
 	void _OKRefreshEditor();

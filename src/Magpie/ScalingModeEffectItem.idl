@@ -12,6 +12,8 @@ namespace Magpie {
 
 		Boolean CanScale { get; };
 		Boolean HasParameters { get; };
+		String ParameterSummary { get; };
+		String CardDescription { get; };
 
 		IVector<IInspectable> ScalingTypes { get; };
 		Int32 ScalingType;

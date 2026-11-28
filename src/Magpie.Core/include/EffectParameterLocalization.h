@@ -45,7 +45,6 @@ struct EffectParameterLocalization {
 			const auto newline = parameter.label.find('\n');
 			if (newline != std::string::npos) text = parameter.label.substr(newline + 1);
 		}
-		if (effect == "DLSSNR\\DLSSNR_AI_Filter") return text;
 		auto append = [&](std::string value) {
 			if (!text.empty()) text += '\n';
 			text += value;

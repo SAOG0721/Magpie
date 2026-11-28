@@ -39,12 +39,50 @@ IVector<hstring> EffectParametersViewModel::OKSections() const {
     for(const auto section:OKLab::Sections)items.push_back(OKText(L"EffectParam_OKLabImageAdjustment_Group_"+StrHelper::UTF8ToUTF16(section)));
     return ::Magpie::MakeEffectChoiceItems(std::move(items));
 }
+IVector<hstring> EffectParametersViewModel::OKSectionLabels() const {
+    if(!_okSectionLabels) {
+        const_cast<EffectParametersViewModel*>(this)->_okSectionLabels = ::Magpie::MakeEffectChoiceItems({});
+    }
+    _OKRebuildSectionLabels();
+    return _okSectionLabels;
+}
+void EffectParametersViewModel::_OKRebuildSectionLabels() const {
+    if(!_okSectionLabels) return;
+    std::vector<hstring> items;
+    items.reserve(std::size(OKLab::Sections));
+    const bool active = IsOKLab();
+    for(const auto section:OKLab::Sections) {
+        std::wstring text(OKText(L"EffectParam_OKLabImageAdjustment_Group_"+StrHelper::UTF8ToUTF16(section)));
+        if(active) {
+            bool dirty = false;
+            const auto& values = _Data();
+            for(const auto& p:OKLab::Parameters) {
+                if(p.group != section) continue;
+                const auto it = values.find(StrHelper::UTF8ToUTF16(p.name));
+                const float cur = it == values.end() ? p.value : OKLab::Normalize(p, it->second);
+                if(std::abs(cur - p.value) > 1e-4f) { dirty = true; break; }
+            }
+            if(dirty) text = L"\u25CF " + text;
+        }
+        items.push_back(hstring(std::move(text)));
+    }
+    _okSectionLabels.ReplaceAll(items);
+}
 IVector<hstring> EffectParametersViewModel::OKColors() const {return OKList(L"OKLab_Color_",8);}
 IVector<hstring> EffectParametersViewModel::OKSlots() const {return ::Magpie::MakeEffectChoiceItems({L"A",L"B"});}
 IVector<hstring> EffectParametersViewModel::OKCurves() const {return OKList(L"OKLab_Curve_",6);}
 IVector<hstring> EffectParametersViewModel::OKPresets() const {return OKList(L"OKLab_Preset_",6);}
 IVector<hstring> EffectParametersViewModel::OKWheels() const {return OKList(L"OKLab_Wheel_",3);}
-void EffectParametersViewModel::_OKNotifyVisuals(){for(auto key:{L"OKCurvePoints",L"OKCurveGeometry",L"OKWheelX",L"OKWheelY"})RaisePropertyChanged(key);}
+void EffectParametersViewModel::_OKNotifyVisuals(){for(auto key:{L"OKCurvePoints",L"OKCurveGeometry",L"OKWheelX",L"OKWheelY",L"OKCanUndo",L"OKCanSwapAB",L"OKActiveSlotLabel"})RaisePropertyChanged(key);}
+hstring EffectParametersViewModel::OKActiveSlotLabel() const {
+    return OKText(_okA.empty() ? L"OKLab_ActiveSlot_None" : L"OKLab_ActiveSlot_A");
+}
+void EffectParametersViewModel::OKShowRawCurveCoords(bool value) {
+    if(_okShowRawCurveCoords == value) return;
+    _okShowRawCurveCoords = value;
+    RaisePropertyChanged(L"OKShowRawCurveCoords");
+    if(IsOKLab()) _OKRefreshEditor();
+}
 void EffectParametersViewModel::_OKRefreshSourceGroup() {
     // Publish the selected semantic section; XAML wraps its natural-size rows
     // into adjacent columns without changing the parameter objects.
@@ -76,9 +114,24 @@ std::vector<float> EffectParametersViewModel::_OKSnapshot() const {
     for(const auto&p:OKLab::Parameters){const auto it=_Data().find(StrHelper::UTF8ToUTF16(p.name));result.push_back(OKLab::Normalize(p,it==_Data().end()?p.value:it->second));}
     return result;
 }
+void EffectParametersViewModel::_OKPushUndo(bool force, uint32_t paramIdx) {
+    auto snap = _OKSnapshot();
+    if(snap.empty()) return;
+    const auto now = std::chrono::steady_clock::now();
+    if(!force && paramIdx != UINT32_MAX && paramIdx == _okLastUndoParam &&
+        (now - _okLastUndoPush) < std::chrono::milliseconds(350)) {
+        return;
+    }
+    _okLastUndoParam = paramIdx;
+    _okLastUndoPush = now;
+    if(!_okUndoStack.empty() && _okUndoStack.back() == snap) return;
+    if(_okUndoStack.size() >= 30) _okUndoStack.erase(_okUndoStack.begin());
+    _okUndoStack.push_back(std::move(snap));
+    RaisePropertyChanged(L"OKCanUndo");
+}
 void EffectParametersViewModel::_OKApply(const std::vector<float>& values,bool remember) {
     if(!IsOKLab() || values.size()!=std::size(OKLab::Parameters))return;
-    auto before=_OKSnapshot();if(remember)_okUndo=before;
+    auto before=_OKSnapshot();if(remember)_OKPushUndo(true);
     for(size_t i=0;i<values.size();++i){
         const auto&p=OKLab::Parameters[i];const float value=OKLab::Normalize(p,values[i]);
         if(value==before[i])continue;
@@ -100,9 +153,9 @@ void EffectParametersViewModel::OKResetGroup(){
     _OKApply(values);
 }
 void EffectParametersViewModel::OKResetAll(){auto values=_OKSnapshot();if(values.empty())return;for(size_t i=0;i<values.size();++i)values[i]=OKLab::Parameters[i].value;_OKApply(values);}
-void EffectParametersViewModel::OKStoreA(){_okA=_OKSnapshot();}
-void EffectParametersViewModel::OKSwapAB(){auto current=_OKSnapshot();if(_okA.empty()){_okA=current;return;}_OKApply(_okA);_okA=std::move(current);}
-void EffectParametersViewModel::OKUndo(){auto current=_OKSnapshot();if(_okUndo.empty())return;_OKApply(_okUndo,false);_okUndo=std::move(current);}
+void EffectParametersViewModel::OKStoreA(){_okA=_OKSnapshot();_OKNotifyVisuals();}
+void EffectParametersViewModel::OKSwapAB(){auto current=_OKSnapshot();if(_okA.empty()){_okA=current;_OKNotifyVisuals();return;}_OKApply(_okA);_okA=std::move(current);_OKNotifyVisuals();}
+void EffectParametersViewModel::OKUndo(){if(_okUndoStack.empty())return;auto prev=std::move(_okUndoStack.back());_okUndoStack.pop_back();_OKApply(prev,false);RaisePropertyChanged(L"OKCanUndo");}
 Media::PointCollection EffectParametersViewModel::OKCurvePoints() const {
     Media::PointCollection result;
     if(!IsOKLab())return result;
@@ -131,7 +184,7 @@ void EffectParametersViewModel::OKCurvePressed(IInspectable const& sender,Input:
     auto canvas=sender.as<Controls::Canvas>();auto p=args.GetCurrentPoint(canvas).Position();
     auto points=OKCurvePoints();float best=std::numeric_limits<float>::max();
     for(uint32_t i=0;i<points.Size();++i){auto q=points.GetAt(i);float d=(q.X-p.X)*(q.X-p.X)+(q.Y-p.Y)*(q.Y-p.Y);if(d<best){best=d;_okDragPoint=int(i);}}
-    _okUndo=_OKSnapshot();canvas.CapturePointer(args.Pointer());OKCurveMoved(sender,args);args.Handled(true);
+    _OKPushUndo(true);canvas.CapturePointer(args.Pointer());OKCurveMoved(sender,args);args.Handled(true);
 }
 void EffectParametersViewModel::OKCurveMoved(IInspectable const& sender,Input::PointerRoutedEventArgs const& args) {
     if(_okDragPoint<0 || !OKCurveVisible())return;
@@ -168,17 +221,17 @@ Media::ImageSource EffectParametersViewModel::OKWheelImage(){
     bitmap.Invalidate();_okWheelImage=bitmap;return _okWheelImage;
 }
 double EffectParametersViewModel::OKWheelX() const {
-    if(!IsOKLab())return 76;
+    if(!IsOKLab())return 75;
     auto get=[&](std::wstring_view suffix){auto it=_Data().find(L"wheel"+std::to_wstring(_okWheel)+std::wstring(suffix));return it==_Data().end()?0.f:it->second;};
-    return 76+std::cos(get(L"Hue")*.01745329252)*std::clamp(get(L"Chroma"),0.f,.1f)*800;
+    return 75+std::cos(get(L"Hue")*.01745329252)*std::clamp(get(L"Chroma"),0.f,.1f)*800;
 }
 double EffectParametersViewModel::OKWheelY() const {
-    if(!IsOKLab())return 76;
+    if(!IsOKLab())return 75;
     auto get=[&](std::wstring_view suffix){auto it=_Data().find(L"wheel"+std::to_wstring(_okWheel)+std::wstring(suffix));return it==_Data().end()?0.f:it->second;};
-    return 76-std::sin(get(L"Hue")*.01745329252)*std::clamp(get(L"Chroma"),0.f,.1f)*800;
+    return 75-std::sin(get(L"Hue")*.01745329252)*std::clamp(get(L"Chroma"),0.f,.1f)*800;
 }
 void EffectParametersViewModel::OKWheelPressed(IInspectable const& sender,Input::PointerRoutedEventArgs const& args){
-    if(!OKWheelVisible())return;_okUndo=_OKSnapshot();_okWheelDragging=true;sender.as<Controls::Canvas>().CapturePointer(args.Pointer());OKWheelMoved(sender,args);args.Handled(true);
+    if(!OKWheelVisible())return;_OKPushUndo(true);_okWheelDragging=true;sender.as<Controls::Canvas>().CapturePointer(args.Pointer());OKWheelMoved(sender,args);args.Handled(true);
 }
 void EffectParametersViewModel::OKWheelMoved(IInspectable const& sender,Input::PointerRoutedEventArgs const& args){
     if(!_okWheelDragging||!OKWheelVisible())return;

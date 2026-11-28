@@ -22,10 +22,11 @@ template<class Get> float Value(std::string_view name, Get&& get) noexcept {
     const auto* p = Find(name);
     return p ? Normalize(*p, get(name, p->value)) : 0;
 }
-inline bool Visible(std::string_view name, int section, int color, int slot, int curve) noexcept {
+inline bool Visible(std::string_view name, int section, int color, int slot, int curve, int wheel = -1) noexcept {
     const auto* p = Find(name);
     if (!p || section < 0 || section >= int(std::size(Sections)) || p->group != Sections[section]) return false;
     if (name.starts_with("mix") && name != "mixerFeather") return name[3] == char('0' + color);
+    if (name.starts_with("wheel") && wheel >= 0) return name[5] == char('0' + wheel);
     if (name.starts_with("sel")) return name[3] == char('0' + slot);
     if (name.starts_with("curve")) return name[5] == char('0' + curve);
     return true;

@@ -40,12 +40,16 @@ struct ScalingModeEffectItem : ScalingModeEffectItemT<ScalingModeEffectItem>,
 		return _effectIdx;
 	}
 
+	std::wstring_view EffectId() const noexcept;
+
 	void EffectIdx(uint32_t value) noexcept;
 
 	bool CanScale() const noexcept;
 
 	bool HasParameters() const noexcept;
 	hstring IssueDescription() const noexcept;
+	hstring ParameterSummary() const;
+	hstring CardDescription() const;
 
 	IVector<IInspectable> ScalingTypes() noexcept;
 

@@ -10,7 +10,10 @@
 #include "AppSettings.h"
 #include "CommonSharedConstants.h"
 #include "EffectsService.h"
+#include "EffectCatalog.h"
 #include "EffectHelper.h"
+#include "EffectParameterRules.h"
+#include "EffectParameterValue.h"
 #include "Logger.h"
 #include "MainWindow.h"
 #include "ScalingMode.h"
@@ -41,13 +44,15 @@ ScalingModeEffectItem::ScalingModeEffectItem(uint32_t scalingModeIdx, uint32_t e
 				RaisePropertyChanged(L"CanScale"); RaisePropertyChanged(L"ScalingType");
 				RaisePropertyChanged(L"IsShowScaleFactors");
 				RaisePropertyChanged(L"IsShowScalingPixels");
+				RaisePropertyChanged(L"ParameterSummary");
+				RaisePropertyChanged(L"CardDescription");
 			}
 		});
 
 	_effectInfo = data.isRecoveryInvalid ? nullptr : EffectsService::Get().GetEffect(data.name);
 
 	if (_effectInfo) {
-		_name = EffectHelper::GetDisplayName(data.name);
+		_name = EffectCatalog::Get().DisplayName(data.name);
 		_parametersViewModel = make_self<EffectParametersViewModel>(scalingModeIdx, effectIdx);
 	} else {
 		ResourceLoader resourceLoader =
@@ -112,6 +117,92 @@ hstring ScalingModeEffectItem::IssueDescription() const noexcept {
 	if (_effectInfo) return {};
 	return ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID).GetString(
 		_Data().isRecoveryInvalid ? L"ScalingModes_RecoveryInvalid_Description" : L"ScalingModes_MissingEffect_Description");
+}
+
+hstring ScalingModeEffectItem::ParameterSummary() const {
+	if (_IsRemoved() || !_effectInfo) {
+		return {};
+	}
+
+	const EffectItem& data = _Data();
+	std::vector<std::wstring> parts;
+	if (_effectInfo->CanScale()) {
+		if (data.name == L"NvidiaVFX\\Upscale") {
+			const auto it = data.parameters.find(L"upscaleMode");
+			const int mode = it == data.parameters.end() ? 0 : int(std::lround(it->second));
+			static constexpr const wchar_t* RATIO_LABELS[] = { L"", L"4/3×", L"1.5×", L"2×", L"3×", L"4×" };
+			if (mode > 0 && mode <= 5) {
+				parts.push_back(RATIO_LABELS[mode]);
+			}
+		} else if (!_IsNvidiaVfxSameSize()) {
+			if (data.scalingType == ::Magpie::ScalingType::Normal &&
+				(std::abs(data.scale.first - 1.0f) > 1e-3f || std::abs(data.scale.second - 1.0f) > 1e-3f)) {
+				parts.push_back(fmt::format(L"{:.3g}×{:.3g}", data.scale.first, data.scale.second));
+			} else if (data.scalingType == ::Magpie::ScalingType::Absolute) {
+				parts.push_back(fmt::format(L"{:.0f}×{:.0f}", data.scale.first, data.scale.second));
+			}
+		}
+	}
+
+	auto localized = _effectInfo->params;
+	EffectParameterLocalization::Localize(StrHelper::UTF16ToUTF8(_effectInfo->name), localized);
+	for (const auto& param : localized) {
+		if (parts.size() >= 3) {
+			break;
+		}
+		if (param.name.starts_with("__") || param.name == "residualShowAdvanced" || param.name == "performanceShowAdvanced") {
+			continue;
+		}
+		const auto it = data.parameters.find(StrHelper::UTF8ToUTF16(param.name));
+		if (it == data.parameters.end()) {
+			continue;
+		}
+		const float defaultVal = param.constant.index() == 0
+			? std::get<0>(param.constant).defaultValue
+			: static_cast<float>(std::get<1>(param.constant).defaultValue);
+		const float val = NormalizeEffectParameterValue(param, it->second);
+		if (std::abs(val - defaultVal) <= 1e-4f) {
+			continue;
+		}
+		std::wstring label = StrHelper::UTF8ToUTF16(param.label.empty() ? param.name : param.label);
+		if (const size_t nl = label.find(L'\n'); nl != std::wstring::npos) {
+			label.resize(nl);
+		}
+		if (IsChoiceEffectParameter(param)) {
+			const int iv = static_cast<int>(std::lround(val));
+			for (const auto& choice : param.choices) {
+				if (choice.value == iv) {
+					parts.push_back(label + L": " + StrHelper::UTF8ToUTF16(choice.label));
+					break;
+				}
+			}
+		} else if (param.constant.index() == 1 &&
+			std::get<1>(param.constant).minValue == 0 &&
+			std::get<1>(param.constant).maxValue == 1 &&
+			std::get<1>(param.constant).step == 1) {
+			if (val != 0.0f) {
+				parts.push_back(label);
+			}
+		} else {
+			parts.push_back(fmt::format(L"{} {:.4g}", label, val));
+		}
+	}
+
+	std::wstring result;
+	for (const auto& part : parts) {
+		if (!result.empty()) {
+			result.append(L" · ");
+		}
+		result.append(part);
+	}
+	return hstring(result);
+}
+
+hstring ScalingModeEffectItem::CardDescription() const {
+	if (const auto issue = IssueDescription(); !issue.empty()) {
+		return issue;
+	}
+	return ParameterSummary();
 }
 
 IVector<IInspectable> ScalingModeEffectItem::ScalingTypes() noexcept {
@@ -365,6 +456,8 @@ bool ScalingModeEffectItem::_IsNvidiaVfxSameSize() const noexcept {
 }
 
 void ScalingModeEffectItem::_SaveScaleChange() {
+	RaisePropertyChanged(L"ParameterSummary");
+	RaisePropertyChanged(L"CardDescription");
 	AppSettings::Get().SaveAsync();
 }
 
@@ -383,6 +476,10 @@ void ScalingModeEffectItem::RefreshDragState() {
 	}
 
 	RaisePropertyChanged(L"CanDrag");
+}
+
+std::wstring_view ScalingModeEffectItem::EffectId() const noexcept {
+	return _effectInfo ? std::wstring_view(_effectInfo->name) : std::wstring_view{};
 }
 
 EffectItem& ScalingModeEffectItem::_Data() noexcept {
