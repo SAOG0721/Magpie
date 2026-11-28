@@ -499,8 +499,15 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 		return false;
 	}
 	// Independent overlays also need timing refreshes when the FPS text is
-	// unchanged. Bound them to 2 Hz, including when no new sample is available.
-	if (_isProfilerVisible && steady_clock::now() - _lastProfilerDrawTime >= 500ms) return true;
+	// unchanged. Refresh smoothly (~30 Hz) when live graphs are expanded so
+	// rolling charts do not stutter on proxy FG layers, and at 5 Hz otherwise.
+	if (_isProfilerVisible) {
+		const bool smoothGraphs = _overlayOptions &&
+			_overlayOptions->profiler.graphsExpanded &&
+			!_overlayOptions->profiler.compactHud &&
+			!_overlayOptions->profiler.windowCollapsed;
+		if (steady_clock::now() - _lastProfilerDrawTime >= (smoothGraphs ? 33ms : 200ms)) return true;
+	}
 	if (_isEffectParametersVisible) {
 		const auto& opts = ScalingWindow::Get().Options();
 		if (!_effectParametersInitialized ||
@@ -1687,6 +1694,7 @@ static bool IsEffectParameterDescriptorValid(
 
 void OverlayDrawer::_InitEffectParameterValues() noexcept {
 	_oklabEditors.clear();
+	_hdrBridgeAdvancedExpanded.clear();
 	const ScalingOptions& options = ScalingWindow::Get().Options();
 	_effectParametersSaveState = options.parameterSession->saveState;
 	_effectParametersRevision = options.parameterSession->saveRevision;
@@ -1723,6 +1731,11 @@ void OverlayDrawer::_InitEffectParameterValues() noexcept {
 			if (auto it = options.effects[effectIdx].parameters.find(parameter.name);
 				it != options.effects[effectIdx].parameters.end()) {
 				value = it->second;
+			}
+			if (description.name == NVIDIA_VFX_VSR_ID && parameter.name == "strength") {
+				const auto catIt = options.effects[effectIdx].parameters.find("category");
+				const int cat = NvidiaVfxCategory(catIt == options.effects[effectIdx].parameters.end() ? 0.f : catIt->second);
+				value = float(NvidiaVfxTier(cat, value));
 			}
 			const bool preserveChoice = description.name == "DLSSNR\\DLSSNR_AI_Filter" &&
 				(IsDLSSNRPerformanceParameter(parameter.name) || parameter.name == "antiFlicker" || parameter.name == "modelPreset");
@@ -1776,7 +1789,12 @@ void OverlayDrawer::_SyncEffectParameterValues() noexcept {
 				if (option.name == "Color\\SDR_to_HDR" && parameter.name == "nativeWhiteNits")
 					return NormalizeEffectParameterValue(parameter, NativeHdrWhiteValue(option.parameters, std::string("nativeWhiteNits"), std::string("whiteNits"), std::string("exposure")));
 				const auto it = option.parameters.find(parameter.name);
-				const float stored = it == option.parameters.end() ? fallback : it->second;
+				float stored = it == option.parameters.end() ? fallback : it->second;
+				if (option.name == NVIDIA_VFX_VSR_ID && parameter.name == "strength") {
+					const auto catIt = option.parameters.find("category");
+					const int cat = NvidiaVfxCategory(catIt == option.parameters.end() ? 0.f : catIt->second);
+					stored = float(NvidiaVfxTier(cat, stored));
+				}
 				const bool preserveChoice = option.name == "DLSSNR\\DLSSNR_AI_Filter" &&
 					(IsDLSSNRPerformanceParameter(parameter.name) || parameter.name == "antiFlicker" || parameter.name == "modelPreset");
 				return preserveChoice ? stored : NormalizeEffectParameterValue(parameter, stored);
@@ -1821,6 +1839,13 @@ std::vector<EffectOption> OverlayDrawer::_BuildDraftEffectOptions(bool restoreSt
 					_submittedEffectParameterValues[effectIdx][parameterIdx])) continue;
 			effects[effectIdx].parameters[description.params[parameterIdx].name] =
 				_draftEffectParameterValues[effectIdx][parameterIdx];
+		}
+		if (effects[effectIdx].name == NVIDIA_VFX_VSR_ID) {
+			const auto catIt = effects[effectIdx].parameters.find("category");
+			const int cat = NvidiaVfxCategory(catIt == effects[effectIdx].parameters.end() ? 0.f : catIt->second);
+			const auto strIt = effects[effectIdx].parameters.find("strength");
+			const float str = strIt == effects[effectIdx].parameters.end() ? 1.f : strIt->second;
+			effects[effectIdx].parameters["strength"] = float(NvidiaVfxTier(cat, str));
 		}
 	}
 	return effects;
@@ -2897,7 +2922,6 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					if (parameterValid) GetEffectParameterTicks(parameter, value, currentTick, maximumTick);
 				}
 				parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
-				ImGui::SetNextItemWidth(-FLT_MIN);
 				bool sliderChanged = false;
 				if (parameterValid) {
 					const std::string displayValue =
@@ -2907,6 +2931,14 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 							: fmt::format("{}",
 								static_cast<int>(std::lround(value)));
 					const float previousValue = value;
+					const bool showInlineInput = parameter.inputStep > 0 && _parameterFocusSwitchingEnabled;
+					const float inlineInputW = showInlineInput ? 72.0f * parameterScale : 0.0f;
+					if (showInlineInput) {
+						const float availW = ImGui::GetContentRegionAvail().x;
+						ImGui::SetNextItemWidth(std::max(60.0f * parameterScale, availW - inlineInputW - style.ItemInnerSpacing.x));
+					} else {
+						ImGui::SetNextItemWidth(-FLT_MIN);
+					}
 					if (_parameterFocusSwitchingEnabled) {
 						sliderChanged = DrawEffectParameterSlider("##value", parameter, value,
 							currentTick, maximumTick, displayValue.c_str());
@@ -2928,7 +2960,26 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 							ImGui::ClearActiveID();
 						}
 					}
+					if (showInlineInput) {
+						ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+						ImGui::SetNextItemWidth(inlineInputW);
+						const int precision = GetEffectParameterDisplayPrecision(parameter);
+						const std::string fmtStr = "%." + std::to_string(precision) + "f";
+						float editVal = value;
+						const bool entered = ImGui::InputFloat("##exact", &editVal, 0.0f, 0.0f, fmtStr.c_str(),
+							ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+						const bool committed = entered || ImGui::IsItemDeactivatedAfterEdit();
+						if (committed && std::isfinite(editVal)) {
+							const float clamped = NormalizeEffectParameterInput(parameter, editVal);
+							if (!ParameterValuesEqual(clamped, value)) {
+								value = clamped;
+								sliderChanged = true;
+							}
+						}
+						parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+					}
 				} else {
+					ImGui::SetNextItemWidth(-FLT_MIN);
 					float unavailableValue = 0.0f;
 					ImGui::SliderFloat("##value", &unavailableValue, 0.0f, 1.0f, "--");
 				}
@@ -2942,10 +2993,12 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					okEditor->PushUndo(preOkSnap, parameter.name);
 					okEditor->resetAllConfirmPending = false;
 				}
-				if (effectName == NVIDIA_VFX_VSR_ID && parameter.name == "category") {
-					const auto switched = _BuildDraftEffectOptions();
+				if (effectName == NVIDIA_VFX_VSR_ID && parameter.name == "category" &&
+					effectIdx < _submittedEffectOptions.size()) {
+					EffectOption switchedEffect = _submittedEffectOptions[effectIdx];
+					ChangeNvidiaVfxVsrCategory(switchedEffect, NvidiaVfxCategory(value));
 					for (size_t p = 0; p < description.params.size(); ++p)
-						if (description.params[p].name == "strength") _draftEffectParameterValues[effectIdx][p] = switched[effectIdx].parameters.at("strength");
+						if (description.params[p].name == "strength") _draftEffectParameterValues[effectIdx][p] = switchedEffect.parameters.at("strength");
 				}
 				parameterEdited = true;
 				value = NormalizeEffectParameterInput(parameter, value);
@@ -3071,10 +3124,14 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			}
 			layout.End();
 
+			auto getNrVisibility = [&](std::string_view name, float fallback) {
+				if (name == "residualShowAdvanced" || name == "performanceShowAdvanced") return 1.0f;
+				return getNr(name, fallback);
+			};
 			auto renderNrList = [&](std::initializer_list<std::string_view> names) {
 				for (const auto name : names) {
 					if (auto idx = findParamIdx(name)) {
-						if (IsEffectParameterVisible(description.name, description.params[*idx].name, getNr)) {
+						if (IsEffectParameterVisible(description.name, description.params[*idx].name, getNrVisibility)) {
 							renderParameter(*idx, true, false);
 						}
 					}
@@ -3084,7 +3141,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				bool anyVisible = false;
 				for (const auto name : names) {
 					if (auto idx = findParamIdx(name)) {
-						if (IsEffectParameterVisible(description.name, description.params[*idx].name, getNr)) {
+						if (IsEffectParameterVisible(description.name, description.params[*idx].name, getNrVisibility)) {
 							anyVisible = true;
 							break;
 						}
@@ -3247,10 +3304,38 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				std::abs(getDraftValue(effectIdx, description, "peakNits", 1000.f) - 1000.f) > 1e-4f ||
 				std::abs(getDraftValue(effectIdx, description, "exposure", 1.f) - 1.f) > 1e-4f ||
 				std::abs(getDraftValue(effectIdx, description, "shoulder", 1.f) - 1.f) > 1e-4f;
+			auto [advIt, inserted] = _hdrBridgeAdvancedExpanded.try_emplace(effectIdx, anyBridgeModified);
+			bool& advOpen = advIt->second;
 			layout.Group("##hdrBridgeAdv");
-			const bool advOpen = ImGui::CollapsingHeader(
-				_GetResourceString(L"HdrParameter_BridgeAdvancedToggle").c_str(),
-				anyBridgeModified ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None);
+			{
+				const std::string& toggleLabel = _GetResourceString(L"HdrParameter_BridgeAdvancedToggle");
+				const float btnW = ImGui::GetContentRegionAvail().x;
+				const float btnH = ImGui::GetFrameHeight() + 2.0f * parameterScale;
+				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.180f, 0.188f, 0.212f, 0.72f));
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.235f, 0.247f, 0.282f, 0.92f));
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.155f, 0.163f, 0.186f, 0.95f));
+				ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+				if (ImGui::Button((toggleLabel + "##hdrAdvBtn").c_str(), ImVec2(btnW, btnH))) {
+					advOpen = !advOpen;
+					needRedraw = true;
+				}
+				ImGui::PopStyleVar();
+				ImGui::PopStyleColor(3);
+				const ImVec2 bMin = ImGui::GetItemRectMin();
+				const ImVec2 bMax = ImGui::GetItemRectMax();
+				const float cx = bMax.x - 14.0f * parameterScale;
+				const float cy = (bMin.y + bMax.y) * 0.5f;
+				const float r = 3.5f * parameterScale;
+				const ImU32 chevCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+				ImDrawList* dl = ImGui::GetWindowDrawList();
+				if (advOpen) {
+					dl->AddLine({ cx - r, cy + r * 0.45f }, { cx, cy - r * 0.55f }, chevCol, 1.4f * parameterScale);
+					dl->AddLine({ cx, cy - r * 0.55f }, { cx + r, cy + r * 0.45f }, chevCol, 1.4f * parameterScale);
+				} else {
+					dl->AddLine({ cx - r, cy - r * 0.45f }, { cx, cy + r * 0.55f }, chevCol, 1.4f * parameterScale);
+					dl->AddLine({ cx, cy + r * 0.55f }, { cx + r, cy - r * 0.45f }, chevCol, 1.4f * parameterScale);
+				}
+			}
 			layout.End();
 			if (advOpen) {
 				for (size_t parameterIdx = 0; parameterIdx < description.params.size(); ++parameterIdx) {

@@ -81,7 +81,7 @@ HdrComponentPlan BuildHdrComponentPlan(const Effects& effects, std::optional<boo
 		};
 		if (stage.kind != HdrComponentKind::None) {
 			stage.whiteNits = read("whiteNits", 203, 80, 400);
-			stage.peakNits = read("peakNits", 1000, 400, 4000);
+			stage.peakNits = read("peakNits", 1000, 400, 10000);
 			stage.exposure = read("exposure", 1, 0.1f, 4);
 			stage.shoulder = read("shoulder", 1, 0.1f, 4);
 			if (plan.error != HdrComponentError::None) return plan;
@@ -106,7 +106,7 @@ HdrComponentPlan BuildHdrComponentPlan(const Effects& effects, std::optional<boo
 			// white-point metadata contracts of legacy exposure configurations.
 			// Low legacy values remain representable without an implicit clamp.
 			if (stage.pairIndex == static_cast<size_t>(-1) && effect.parameters.contains("nativeWhiteNits")) {
-				stage.whiteNits = read("nativeWhiteNits", 203, 8, 4000);
+				stage.whiteNits = read("nativeWhiteNits", 203, 8, 10000);
 				stage.exposure = 1;
 				// SDR [0,1] white is also the predicted maximum of this proportional
 				// mapping. Keep FG/presentation metadata aligned with the new signal,

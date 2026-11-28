@@ -15,7 +15,7 @@ int mode;
 //!LABEL SDR white brightness (nits)
 //!DEFAULT 203
 //!MIN 8
-//!MAX 4000
+//!MAX 10000
 //!STEP 1
 float nativeWhiteNits;
 

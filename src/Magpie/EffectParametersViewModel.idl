@@ -168,6 +168,9 @@ namespace Magpie {
 		Boolean ShowHdrAdvancedToggle { get; };
 		Boolean HdrAdvancedExpanded;
 		String HdrAdvancedGlyph { get; };
+		void ToggleHdrAdvanced();
+		Boolean ShowHdrHeaderParams { get; };
+		Boolean ShowDlssNrHeaderParams { get; };
 		Boolean ShowMatchDisplayWhite { get; };
 		String MatchDisplayWhiteLabel { get; };
 		void MatchDisplayWhite();

@@ -55,9 +55,21 @@ struct NvidiaVfxImageBackend::Impl {
 			const float categoryValue = value("category", 0.f);
 			const int category = NvidiaVfxCategory(categoryValue);
 			const float tier = value("strength", 1.f);
-			if (categoryValue != float(category) || !NvidiaVfxTierValid(category, tier) ||
-				(category == 2 && session.Context().ComputeMajor() < 8)) return nullptr;
-			if (!NvidiaVfxSucceeded(NvVFX_SetU32(effect, "QualityLevel", NvidiaVfxQualityLevel(category, int(tier))), "SetQualityLevel")) return nullptr;
+			if (category == 2 && session.Context().ComputeMajor() < 8) {
+				Logger::Get().Error("Nvidia VFX VSR Streaming requires Ampere (RTX 30) or newer GPU");
+				return nullptr;
+			}
+			if (categoryValue != float(category) || !std::isfinite(tier) || tier < 0.f || tier > 3.f || std::floor(tier) != tier) {
+				Logger::Get().Error(fmt::format("Nvidia VFX VSR invalid parameters: category={} strength={}", categoryValue, tier));
+				return nullptr;
+			}
+			int resolvedTier = int(tier);
+			if (!NvidiaVfxTierValid(category, tier)) {
+				resolvedTier = NvidiaVfxTier(category, tier);
+				Logger::Get().Warn(fmt::format("Nvidia VFX VSR strength={} is unsupported for category={}; falling back to {}",
+					tier, category, resolvedTier));
+			}
+			if (!NvidiaVfxSucceeded(NvVFX_SetU32(effect, "QualityLevel", NvidiaVfxQualityLevel(category, resolvedTier)), "SetQualityLevel")) return nullptr;
 			// The deployed strength key remains a tier. Vendor continuous Strength
 			// is independent and intentionally has no third first-level control.
 			float enhancement = 0.f;

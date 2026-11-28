@@ -826,6 +826,10 @@ void XeSSFGPresenter::SetFrameGuidance(
 }
 
 bool XeSSFGPresenter::SetBaseFrameRateLimit(double baseFPS) noexcept {
+	return _ApplyBaseFrameRateLimit(baseFPS, false);
+}
+
+bool XeSSFGPresenter::_ApplyBaseFrameRateLimit(double baseFPS, bool alreadyDrained) noexcept {
 	if (!_impl) return false;
 	auto& impl = *_impl;
 	impl.baseFrameRateLimit = baseFPS;
@@ -835,9 +839,11 @@ bool XeSSFGPresenter::SetBaseFrameRateLimit(double baseFPS) noexcept {
 		static_cast<uint32_t>(std::max(1.0, std::round(1'000'000.0 / outputFPS))) : 0;
 	if (intervalUs == impl.limiterIntervalUs && impl.limiterEnabled == !impl.idleGenerationSuspended) return true;
 	// Only configuration changes drain outstanding work, never every frame.
-	const HRESULT frontendWait = _WaitForGpu();
-	if (FAILED(frontendWait)) return impl.Fail("XeSSFG frame limit render fence failed", frontendWait);
-	if (!WaitForQueue(impl)) return false;
+	if (!alreadyDrained) {
+		const HRESULT frontendWait = _WaitForGpu();
+		if (FAILED(frontendWait)) return impl.Fail("XeSSFG frame limit render fence failed", frontendWait);
+		if (!WaitForQueue(impl)) return false;
+	}
 	xell_sleep_params_t params{};
 	params.bLowLatencyMode = !impl.idleGenerationSuspended;
 	params.minimumIntervalUs = intervalUs;
@@ -893,12 +899,12 @@ bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		// disable FG first, then remove XeLL low-latency/limiter pacing.
 		if (!idle) {
 			impl.idleGenerationSuspended = false;
-			if (!SetBaseFrameRateLimit(impl.baseFrameRateLimit)) return impl.Fail("XeLL resume failed");
+			if (!_ApplyBaseFrameRateLimit(impl.baseFrameRateLimit, true)) return impl.Fail("XeLL resume failed");
 		}
 		const auto result = xefgSwapChainSetEnabled(impl.xefg, !idle);
 		if (!XeFGSucceeded(result)) { LogXeFGResult("idle transition failed", result); return impl.Fail("XeSSFG idle transition failed"); }
 		impl.idleGenerationSuspended = idle;
-		if (idle && !SetBaseFrameRateLimit(impl.baseFrameRateLimit)) return impl.Fail("XeLL idle configuration failed");
+		if (idle && !_ApplyBaseFrameRateLimit(impl.baseFrameRateLimit, true)) return impl.Fail("XeLL idle configuration failed");
 		impl.resetHistory = true;
 		impl.timing.Reset();
 		if (impl.compatibility.Patched()) impl.compatibility.Reset();
@@ -1383,6 +1389,7 @@ PresentationIntervals XeSSFGPresenter::TakePresentationIntervals() noexcept { re
 float XeSSFGPresenter::LastFrameGenGpuMilliseconds() const noexcept { return 0.0f; }
 uint32_t XeSSFGPresenter::LastFrameGenSubFrames() const noexcept { return 1; }
 bool XeSSFGPresenter::SetBaseFrameRateLimit(double) noexcept { return false; }
+bool XeSSFGPresenter::_ApplyBaseFrameRateLimit(double, bool) noexcept { return false; }
 bool XeSSFGPresenter::HasFatalError() const noexcept { return false; }
 const PresenterFailure* XeSSFGPresenter::GetFailure() const noexcept { return nullptr; }
 bool XeSSFGPresenter::WaitForFrameCapacity(DWORD) noexcept { return false; }

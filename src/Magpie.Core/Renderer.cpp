@@ -1224,9 +1224,11 @@ bool Renderer::_FrontendRender(
 	const auto& sourceMetadata = stableBaseOnly ? _frontendPresentedFrameMetadata : _frontendFrameMetadata;
 	FrameTrace::SetFrame(sourceMetadata.frameId);
 	// A live parameter edit can publish new color for the same captured frame.
-	// Present it through the proxy's non-FG path and reset on the next input.
-	idleRedraw |= !stableBaseOnly && _HasProxyFrameGenerator() && sourceMetadata.contentRedraw;
-	if (!stableBaseOnly && !idleRedraw && IsContentUpdate(sourceMetadata.updateReason)) {
+	// FSR3 rejects duplicate capture IDs so route it through BeginIdleFrame;
+	// XeSS accepts monotonic present IDs with history reset without tearing down XeFG/XeLL.
+	idleRedraw |= !stableBaseOnly && _HasProxyFrameGenerator() && !_isXeSSFrameGenerationActive && sourceMetadata.contentRedraw;
+	if (!stableBaseOnly && !idleRedraw && (IsContentUpdate(sourceMetadata.updateReason) ||
+		(_isXeSSFrameGenerationActive && sourceMetadata.contentRedraw))) {
 		_presenter->SetSourceTiming(sourceMetadata.frameId,
 			sourceMetadata.captureSequence, sourceMetadata.resourceGeneration,
 			sourceMetadata.timestamp100ns);
@@ -1236,7 +1238,7 @@ bool Renderer::_FrontendRender(
 		_presenter->SetFrameGuidance(
 			_frontendMotionValid ? _frontendMotionTexture.get() : nullptr,
 			_frontendMotionFrameId,
-			_frontendMotionReset || !_frontendMotionValid,
+			_frontendMotionReset || !_frontendMotionValid || sourceMetadata.contentRedraw,
 			guidanceDestination);
 	}
 	FrameTrace::Scope traceBegin(FrameTrace::Event::BeginFrame);
@@ -1497,6 +1499,25 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	// Keep color work pending even if BeginOverlayFrame cannot provide a target.
 	// The revision is acknowledged only by a successful independent UI commit.
 	if (overlayColorChanged) ++_overlayActionRevision;
+	if (submitted && uiInIndependentLayer && _presenter) {
+		if (_HasProxyFrameGenerator()) {
+			const float proxyFgMs = _presenter->LastFrameGenGpuMilliseconds();
+			if (proxyFgMs > 0.0f) {
+				for (uint32_t i = 0; i < _activeEffectDescs.size(); ++i) {
+					const auto fg = ClassifyFrameGenerationEffect(_activeEffectDescs[i]->name);
+					if (fg == FrameGenerationEffectKind::FSR3 || fg == FrameGenerationEffectKind::XeSSX2 ||
+						fg == FrameGenerationEffectKind::XeSSMultiFrame) {
+						_effectsProfiler.SetExternalEffectTiming(
+							i, proxyFgMs, _presenter->LastFrameGenSubFrames(), _presenter->IsFrameGenTimingEstimated());
+						break;
+					}
+				}
+			}
+		}
+		if (_presentationRate.Profiling()) {
+			_presentationRate.RecordIntervals(_presenter->TakePresentationIntervals());
+		}
+	}
 	if (submitted && uiInIndependentLayer &&
 		(overlayColorChanged || _HasPendingOverlayAction() || _isPassThroughActive || _cursorDrawer.NeedRedraw() || _cursorDrawer.IsBackgroundDependent() ||
 			_overlayDrawer.NeedRedraw(_stepTimer.FPS()))) {
@@ -2358,7 +2379,7 @@ ID3D11Texture2D* Renderer::_BuildEffects() noexcept {
 	_vfxExecutionPlan = PlanNvidiaVfxExecution(effects, _runtimeHdrComponents);
 	if (_vfxExecutionPlan.error != NvidiaVfxPlanError::None) {
 		_backendInitError = ScalingError::FrameGenerationInitFailed;
-		_backendInitContext = fmt::format("Nvidia VFX VFG plan error={} at effect #{}. VFG requires SDR input and supports only TrueHDR/Bicubic/Bilinear/CAS/RCAS after its boundary.",
+		_backendInitContext = fmt::format("Nvidia VFX VFG plan error={} at effect #{}. VFG requires SDR input and supports only SDR_to_HDR/TrueHDR/Bicubic/Bilinear/CAS/RCAS after its boundary.",
 			int(_vfxExecutionPlan.error), _vfxExecutionPlan.errorIndex + 1);
 		return nullptr;
 	}
@@ -3279,7 +3300,12 @@ bool Renderer::_DrawNvidiaVfxPostEffects(ID3D11Texture2D* input, uint32_t index,
 		for (size_t i = _vfxExecutionPlan.postStart; i < _effectDrawers.size(); ++i) {
 			auto& drawer = _effectDrawers[i];
 			drawer.SetHdrInputSource(result);
-			if (i < _nativeEffectBackends.size() && _nativeEffectBackends[i]) {
+			const auto component = i < _runtimeEffectOptions.size()
+				? ClassifyHdrComponent(_runtimeEffectOptions[i].name) : HdrComponentKind::None;
+			if (component == HdrComponentKind::SdrToHdr || component == HdrComponentKind::HdrToSdr) {
+				EffectsProfiler dummyProfiler;
+				if (!drawer.DrawHdrComponent(profilePost ? _vfxPostProfiler : dummyProfiler)) return false;
+			} else if (i < _nativeEffectBackends.size() && _nativeEffectBackends[i]) {
 				const bool borrowedCuda = cudaFrame && i == _vfxExecutionPlan.postStart;
 				if (!borrowedCuda && !drawer.PrepareHdrInput()) return false;
 				const NativeEffectDrawContext context{
@@ -3779,10 +3805,21 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 			return NULL;
 		}
 	}
+	HdrTransformParameters passThroughTransform = HdrColorTransform::ForFrame(_pipelineOutputMetadata.color);
+	if (ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() &&
+		!ScalingWindow::Get().Options().IsHdrCaptureEnabled()) {
+		// Original comparison for an SDR source on an HDR swap chain must reflect
+		// Windows' desktop SDR presentation white level, not SDR_to_HDR's output target.
+		const HMONITOR monitor = MonitorFromWindow(ScalingWindow::Get().Handle(), MONITOR_DEFAULTTONEAREST);
+		const float monitorSdrWhite = Win32Helper::GetMonitorSdrWhiteNits(monitor);
+		passThroughTransform = {};
+		passThroughTransform.sdrWhiteNits =
+			(std::isfinite(monitorSdrWhite) && monitorSdrWhite >= 80.0f) ? monitorSdrWhite : 203.0f;
+	}
 	if (!_passThroughFrames.InitializeBackend(_backendResources,
 		_frameSource->GetPipelineTexture(), effectsOutput, _sharedTextureSlotCount,
 		ScalingWindow::Get().Options().IsHdrCompatibilityEnabled(),
-		HdrColorTransform::ForFrame(_pipelineOutputMetadata.color),
+		passThroughTransform,
 		_pipelineOutputMetadata, ScalingWindow::Get().Options().IsHdrCaptureEnabled())) {
 		const auto& window = ScalingWindow::Get();
 		if (const auto& report = window.Options().reportErrorDetails) {
@@ -4991,7 +5028,7 @@ void Renderer::_CompleteBackendFrame(
 			newOutputContent, [this](ID3D11Texture2D* frame, uint32_t index, uint32_t multiplier) {
 				return _DrawNvidiaVfxPostEffects(frame, index, multiplier);
 			}, cudaPublish);
-		if (!success && !_sessionLifetime->IsStopping()) _FailColorPipeline("Nvidia VFX VFG -> TrueHDR", ScalingError::EffectResourceFailed);
+		if (!success && !_sessionLifetime->IsStopping()) _FailColorPipeline("Nvidia VFX VFG post-processing", ScalingError::EffectResourceFailed);
 		if (success && _effectsProfiler.IsProfiling()) {
 			const float vfgMs = _nvidiaVfxFrameGenerator->LastGpuMilliseconds();
 			if (vfgMs > 0.0f) {

@@ -68,7 +68,7 @@ int main() {
 		assert(BuildHdrComponentPlan(Effects{{"Color\\SDR_to_HDR",{{"mode",value}}}}).error == HdrComponentError::InvalidParameters);
 	for (float value : {399.0f, 2001.0f, 1000.5f})
 		assert(BuildHdrComponentPlan(Effects{{"RTXVideo\\RTXVideo_HDR",{{"peakNits",value}}}}).error == HdrComponentError::InvalidParameters);
-	for (float white : {8.f, 203.f, 1000.f, 1500.f, 4000.f}) {
+	for (float white : {8.f, 203.f, 1000.f, 1500.f, 4000.f, 10000.f}) {
 		const auto p = BuildHdrComponentPlan(Effects{{"Color\\SDR_to_HDR",{{"nativeWhiteNits",white}}}});
 		assert(p.error == HdrComponentError::None && p.stages[0].whiteNits == white && p.stages[0].exposure == 1);
 		HdrFrameMetadata frame;
@@ -77,6 +77,9 @@ int main() {
 		assert(frame.overlayReferenceWhiteNits == white);
 		assert(ResolveOverlayWhiteScale(true, output.Format, frame, 250) == std::clamp(white, 160.f, 300.f) / 80);
 	}
+	assert(BuildHdrComponentPlan(Effects{{"Color\\SDR_to_HDR",{{"nativeWhiteNits",10001.f}}}}).error == HdrComponentError::InvalidParameters);
+	assert(BuildHdrComponentPlan(Effects{{"Color\\HDR_to_SDR",{{"peakNits",10000.f}}}}).error == HdrComponentError::None);
+	assert(BuildHdrComponentPlan(Effects{{"Color\\HDR_to_SDR",{{"peakNits",10001.f}}}}).error == HdrComponentError::InvalidParameters);
 	for (const auto& values : {std::map<std::string,float>{{"whiteNits",80},{"exposure",.1f}},
 		std::map<std::string,float>{{"whiteNits",400},{"exposure",4}}}) {
 		const auto p = BuildHdrComponentPlan(Effects{{"Color\\SDR_to_HDR",values}});

@@ -170,13 +170,14 @@ int main() {
 	{
 		EffectParameterDesc precise{};
 		precise.name = "peakNits";
-		precise.constant = EffectConstant<float>{ 1000.0f, 400.0f, 4000.0f, 10.0f };
+		precise.constant = EffectConstant<float>{ 1000.0f, 400.0f, 10000.0f, 10.0f };
 		precise.inputStep = 1.0f;
 		precise.sliderStep = 10.0f;
 		precise.coarseStep = 100.0f;
 		precise.segmentedSteps = true;
 		// Non-grid saved value must not be quantized on binding initialization
 		VerifyBindPreservesValue(precise, 1003.0);
+		VerifyBindPreservesValue(precise, 5432.0);
 	}
 
 	std::cout << "EffectParameterSliderTicksTests passed.\n";

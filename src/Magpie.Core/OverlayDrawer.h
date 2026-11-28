@@ -220,6 +220,7 @@ private:
 	std::vector<std::vector<float>> _draftEffectParameterValues;
 	std::map<size_t, OKLabEditorState> _oklabEditors;
 	std::map<size_t, std::pair<int, int>> _dlssnrTabs;
+	std::map<size_t, bool> _hdrBridgeAdvancedExpanded;
 	std::optional<OverlaySessionState> _pendingRestoredSession;
 	uint64_t _lastDlssNrRevision = 0;
 	ParameterPanelAnchor _parameterHoverAnchor;

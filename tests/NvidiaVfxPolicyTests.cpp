@@ -81,6 +81,21 @@ int main() {
 	assert(PlanNvidiaVfxExecution(hdr,BuildHdrComponentPlan(hdr)).error==NvidiaVfxPlanError::None);
 	hdr={{"Color\\SDR_to_HDR"},{std::string(NVIDIA_VFX_VFG_ID)}};
 	assert(PlanNvidiaVfxExecution(hdr,BuildHdrComponentPlan(hdr)).error==NvidiaVfxPlanError::ExpectedSdr);
+	{
+		std::vector<StoredEffect> wrapped{{"Color\\HDR_to_SDR"},{std::string(NVIDIA_VFX_VFG_ID)},{"Color\\SDR_to_HDR"}};
+		const auto p = PlanNvidiaVfxExecution(wrapped, BuildHdrComponentPlan(wrapped));
+		assert(p.enabled && p.error == NvidiaVfxPlanError::None && p.generatorIndex == 1 && p.postStart == 2);
+	}
+	{
+		std::vector<StoredEffect> sdrWrapped{{std::string(NVIDIA_VFX_VFG_ID)},{"Color\\SDR_to_HDR"}};
+		const auto p = PlanNvidiaVfxExecution(sdrWrapped, BuildHdrComponentPlan(sdrWrapped));
+		assert(p.enabled && p.error == NvidiaVfxPlanError::None && p.generatorIndex == 0 && p.postStart == 1);
+	}
+	{
+		std::vector<StoredEffect> fullChain{{"Color\\HDR_to_SDR"},{std::string(NVIDIA_VFX_VSR_ID)},{std::string(NVIDIA_VFX_VFG_ID)},{"Color\\SDR_to_HDR"},{"CAS\\CAS"}};
+		const auto p = PlanNvidiaVfxExecution(fullChain, BuildHdrComponentPlan(fullChain));
+		assert(p.enabled && p.error == NvidiaVfxPlanError::None && p.generatorIndex == 2 && p.postStart == 3);
+	}
 	unsafe[0].parameters["multiplier"]=std::numeric_limits<float>::quiet_NaN();
 	assert(PlanNvidiaVfxExecution(unsafe,BuildHdrComponentPlan(unsafe)).error==NvidiaVfxPlanError::InvalidSettings);
 

@@ -111,9 +111,9 @@ inline std::vector<float> GetEffectParameterInteractionTicks(const EffectParamet
 		for (double v = std::ceil(double(low) / step) * step; v <= high; v += step) ticks.push_back(float(v));
 	};
 	if (parameter.segmentedSteps && !coarse) {
-		addBand(minimum, std::min(maximum, 400.f), 5);
-		addBand(std::max(minimum, 400.f), std::min(maximum, 1000.f), 10);
-		addBand(std::max(minimum, 1000.f), maximum, 50);
+		addBand(minimum, std::min(maximum, 1000.f), 10);
+		addBand(std::max(minimum, 1000.f), std::min(maximum, 4000.f), 50);
+		addBand(std::max(minimum, 4000.f), maximum, 100);
 	} else addBand(minimum, maximum, coarse ? parameter.coarseStep : parameter.sliderStep);
 	ticks.push_back(minimum); ticks.push_back(maximum);
 	if (defaultValue >= minimum && defaultValue <= maximum) ticks.push_back(defaultValue);

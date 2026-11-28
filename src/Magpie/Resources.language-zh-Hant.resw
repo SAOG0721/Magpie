@@ -2998,8 +2998,8 @@
   <data name="EffectParam_NvidiaVFX_VFG_automaticShotDetection_Description" xml:space="preserve"><value>識別鏡頭切換，切換時沿用當前畫面，以保持場景過渡清楚。修改后需重新啟動縮放。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_contrast_Description" xml:space="preserve"><value>調整亮部與暗部的明暗對比。可即時調整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_saturation_Description" xml:space="preserve"><value>調整顏色的濃淡程度。可即時調整。</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Description" xml:space="preserve"><value>調整畫面中間調的亮度。可即時調整。</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Description" xml:space="preserve"><value>設置目標亮部亮度，按輸出顯示器的峰值能力調整。可即時調整。</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Description" xml:space="preserve"><value>調整畫面整體與中間調亮度；若覺得畫面整體偏暗或偏亮請優先調節此項。可即時調整。</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Description" xml:space="preserve"><value>設置亮部亮度上限（400–2000 尼特），僅影響極亮高光區域且不改變中間調亮度；若高於顯示器實際 HDR 峰值，超出部分會被顯示器裁切而變化不明顯。可即時調整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_debanding_Description" xml:space="preserve"><value>平滑漸變中的分層邊界，減輕色帶。可即時調整。</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：AMD 光流可跨品牌顯示卡使用，NVIDIA 光流需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 光流時有效；效能檔開銷較低，品質檔較均衡，高品質檔運動估計更精細但開銷較高。修改後需重新啟動縮放。</value></data>

@@ -15,13 +15,15 @@ struct NvidiaVfxExecutionPlan {
 // temporal semantics have been checked; never silently move a user's effects.
 inline bool NvidiaVfxPostEffectSupported(std::string_view name) noexcept {
 	return name == NVIDIA_VFX_TRUE_HDR_ID || name == NVIDIA_VFX_VFG_ID ||
+		name == "Color\\SDR_to_HDR" ||
 		name == "Bicubic" || name == "Bilinear" || name == "CAS\\CAS" || name == "FSR\\FSR_RCAS";
 }
 template<class Effects> NvidiaVfxExecutionPlan PlanNvidiaVfxExecution(const Effects& effects,
 	const HdrComponentPlan& colors) noexcept {
 	NvidiaVfxExecutionPlan plan; plan.postStart = effects.size();
+	size_t firstTrueHdr = effects.size();
 	for (size_t i = 0; i < effects.size(); ++i) {
-		if (effects[i].name == NVIDIA_VFX_TRUE_HDR_ID && plan.postStart == effects.size()) plan.postStart = i;
+		if (effects[i].name == NVIDIA_VFX_TRUE_HDR_ID && firstTrueHdr == effects.size()) firstTrueHdr = i;
 		if (effects[i].name != NVIDIA_VFX_VFG_ID) continue;
 		if (plan.enabled) { plan.error = NvidiaVfxPlanError::DuplicateGenerator; plan.errorIndex = i; return plan; }
 		plan.enabled = true; plan.generatorIndex = i;
@@ -41,6 +43,14 @@ template<class Effects> NvidiaVfxExecutionPlan PlanNvidiaVfxExecution(const Effe
 		plan.settings.automaticShotDetection = read("automaticShotDetection", 1, 0, 1) != 0;
 	}
 	if (!plan.enabled || plan.error != NvidiaVfxPlanError::None) return plan;
+	size_t firstPostSdrToHdr = effects.size();
+	for (size_t i = plan.generatorIndex + 1; i < effects.size(); ++i) {
+		if (effects[i].name == "Color\\SDR_to_HDR") {
+			firstPostSdrToHdr = i;
+			break;
+		}
+	}
+	plan.postStart = std::min(firstTrueHdr, firstPostSdrToHdr);
 	if (colors.error != HdrComponentError::None) {
 		plan.error = NvidiaVfxPlanError::InvalidColorPlan; plan.errorIndex = colors.errorIndex; return plan;
 	}

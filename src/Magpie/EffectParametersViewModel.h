@@ -609,7 +609,10 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 	bool ShowHdrAdvancedToggle() const noexcept { return _showHdrAdvancedToggle; }
 	bool HdrAdvancedExpanded() const noexcept { return _hdrAdvancedExpanded; }
 	void HdrAdvancedExpanded(bool value);
-	hstring HdrAdvancedGlyph() const { return _hdrAdvancedExpanded ? L"\uE70D" : L"\uE76C"; }
+	void ToggleHdrAdvanced() { HdrAdvancedExpanded(!_hdrAdvancedExpanded); }
+	bool ShowDlssNrHeaderParams() const noexcept { return IsDLSSNR() && HasHeaderParams(); }
+	bool ShowHdrHeaderParams() const noexcept { return !IsDLSSNR() && HasHeaderParams(); }
+	hstring HdrAdvancedGlyph() const { return _hdrAdvancedExpanded ? L"\uE70E" : L"\uE70D"; }
 	bool ShowMatchDisplayWhite() const noexcept { return _showMatchDisplayWhite; }
 	hstring MatchDisplayWhiteLabel() const noexcept { return _matchDisplayWhiteLabel; }
 	void MatchDisplayWhite();

@@ -16,7 +16,13 @@ inline void ApplyHdrParameterPolicy(std::string_view effect, std::vector<EffectP
 		if (parameter.name == "nativeWhiteNits") {
 			parameter.segmentedSteps = true;
 			parameter.editMinimum = 80;
-		} else if (parameter.name == "peakNits") parameter.sliderStep = 10;
+			parameter.sliderStep = 10;
+			parameter.coarseStep = 100;
+		} else if (parameter.name == "peakNits") {
+			parameter.segmentedSteps = true;
+			parameter.sliderStep = 10;
+			parameter.coarseStep = 100;
+		}
 		else if (parameter.name == "exposure" || parameter.name == "shoulder") {
 			parameter.inputStep = .01f; parameter.sliderStep = .05f; parameter.coarseStep = .25f;
 		} else if (parameter.name == "middleGray") {

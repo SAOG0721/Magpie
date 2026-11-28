@@ -74,6 +74,7 @@ protected:
 private:
 	bool _BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset, bool idle) noexcept;
+	bool _ApplyBaseFrameRateLimit(double baseFPS, bool alreadyDrained) noexcept;
 	bool _ResizeOverlaySurface() noexcept;
 
 	// 仅在 MP_ENABLE_XESS_FRAME_GENERATION 构建中使用；无 SDK 的 CI 构建里 ClangCL -Werror 会报未使用

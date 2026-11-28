@@ -237,6 +237,7 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 		}
 	}
 	_headerParams = single_threaded_vector<IInspectable>();
+	const bool isHdrToSdrEffect = scalingMode.effects[_effectIdx].name == L"Color\\HDR_to_SDR";
 	if (isDlssnr) {
 		_RebuildDLSSNRGroups();
 	} else {
@@ -244,6 +245,17 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 		groups.reserve(groupBuilders.size());
 		_sourceGroups.reserve(groupBuilders.size());
 		for (GroupBuilder& builder : groupBuilders) {
+			if (isHdrToSdrEffect) {
+				std::erase_if(builder.params, [&](const IInspectable& item) {
+					const auto param = get_self<ScalingModeParameter>(item.as<Magpie::ScalingModeParameter>());
+					if (_effectInfo->params[param->Index()].name == "mode") {
+						_headerParams.Append(item);
+						return true;
+					}
+					return false;
+				});
+			}
+			if (builder.params.empty()) continue;
 			if (ClassifyFrameGenerationEffect(std::wstring_view(_effectInfo->name)) ==
 				FrameGenerationEffectKind::None) {
 				std::stable_partition(
@@ -348,6 +360,8 @@ void EffectParametersViewModel::_RebuildDLSSNRGroups() {
 	SynchronizeParameterItems(_headerParams, headerList);
 	if (hadHeader != HasHeaderParams()) {
 		RaisePropertyChanged(L"HasHeaderParams");
+		RaisePropertyChanged(L"ShowDlssNrHeaderParams");
+		RaisePropertyChanged(L"ShowHdrHeaderParams");
 	}
 
 	_sourceGroups.clear();
@@ -439,7 +453,7 @@ void EffectParametersViewModel::_RefreshDetectedMonitorWhite() {
 			return TRUE;
 		}, reinterpret_cast<LPARAM>(&detected));
 	}
-	_detectedMonitorWhiteNits = std::clamp(detected, 0.0f, 4000.0f);
+	_detectedMonitorWhiteNits = std::clamp(detected, 0.0f, 10000.0f);
 }
 
 void EffectParametersViewModel::MatchDisplayWhite() {
@@ -693,15 +707,26 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 	for (const auto& parameter : _parameterImpls) {
 		const auto& name = _effectInfo->params[parameter->Index()].name;
 		if (effect == NVIDIA_VFX_VSR_ID && name == "strength") {
+			const int vsrCategory = NvidiaVfxCategory(getValue("category", 0.f));
 			auto descriptor = _effectInfo->params[parameter->Index()];
 			std::vector<EffectParameterDesc> localized{ std::move(descriptor) };
 			EffectParameterLocalization::Localize(effect, localized);
-			FilterNvidiaVfxVsrChoices(effect, localized.front(), NvidiaVfxCategory(getValue("category", 0.f)));
+			FilterNvidiaVfxVsrChoices(effect, localized.front(), vsrCategory);
 			std::vector<std::pair<int, hstring>> choices;
 			for (const auto& choice : localized.front().choices)
 				choices.emplace_back(choice.value, to_hstring(choice.label));
 			parameter->_RebuildChoices(choices);
-			parameter->SynchronizeValue(float(NvidiaVfxTier(NvidiaVfxCategory(getValue("category", 0.f)), getValue("strength", 1.f))));
+			const float rawStrength = getValue("strength", 1.f);
+			const float validStrength = float(NvidiaVfxTier(vsrCategory, rawStrength));
+			if (!NvidiaVfxTierValid(vsrCategory, rawStrength)) {
+				auto& mutableValues = _Data();
+				if (const auto storedIt = mutableValues.find(L"strength");
+					storedIt != mutableValues.end() && !NvidiaVfxTierValid(vsrCategory, storedIt->second)) {
+					storedIt->second = validStrength;
+					_LazySaveAppSettings();
+				}
+			}
+			parameter->SynchronizeValue(validStrength);
 		}
 		if (IsFrameRateFilterEffect(effect) && name == "frameRateMode") {
 			parameter->SynchronizeValue(UsesFrontEdgeSyncFrameRate(frontEdgeSyncEnabled,

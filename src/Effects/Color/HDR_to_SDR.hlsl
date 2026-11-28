@@ -22,7 +22,7 @@ float whiteNits;
 //!LABEL Source HDR peak (nits)
 //!DEFAULT 1000
 //!MIN 400
-//!MAX 4000
+//!MAX 10000
 //!STEP 10
 float peakNits;
 

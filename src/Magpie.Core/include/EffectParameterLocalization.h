@@ -57,7 +57,7 @@ struct EffectParameterLocalization {
 				(choice == parameter.choices.end() ? std::to_string(value) : choice->label));
 		} else {
 			std::visit([&](const auto& constant) {
-				const std::string step=parameter.segmentedSteps ? "5 / 10 / 50" : fmt::format("{:.7g}",
+				const std::string step=parameter.segmentedSteps ? "10 / 50 / 100" : fmt::format("{:.7g}",
 					parameter.inputStep > 0 ? double(parameter.sliderStep) : double(constant.step));
 				append(fmt::format("{} {:.7g}–{:.7g} · {} {:.7g} · {} {}",
 					Resource(L"EffectParameter_Help_Range", "Range"), parameter.inputStep > 0 ? std::max(double(constant.minValue), double(parameter.editMinimum)) : double(constant.minValue), double(constant.maxValue),

@@ -41,29 +41,38 @@ int main() {
 	assert(!IsEffectParameterVisible("Color\\HDR_to_SDR", "peakNits", get));
 	assert(IsEffectParameterVisible("Custom", "peakNits", get));
 	std::vector<EffectParameterDesc> parameters{ { .name = "nativeWhiteNits",
-		.constant = EffectConstant<float>{203, 8, 4000, 1} } };
+		.constant = EffectConstant<float>{203, 8, 10000, 1} } };
 	ApplyHdrParameterPolicy("Color\\SDR_to_HDR", parameters);
 	const auto& whiteParameter = parameters.front();
-	for (const float value : {8.f, 79.999f, 203.f, 1000.f, 1500.f, 4000.f})
+	for (const float value : {8.f, 79.999f, 203.f, 1000.f, 1500.f, 4000.f, 10000.f})
 		assert(NormalizeEffectParameterValue(whiteParameter, value) == value);
 	assert(NormalizeEffectParameterInput(whiteParameter, 8) == 80);
-	assert(StepEffectParameter(whiteParameter, 203, true) == 205);
+	assert(StepEffectParameter(whiteParameter, 203, true) == 210);
 	assert(StepEffectParameter(whiteParameter, 203, false) == 200);
 	assert(StepEffectParameter(whiteParameter, 200, true) == 203);
-	for (const float value : {400.f, 1000.f, 1500.f}) {
+	for (const float value : {400.f, 1000.f, 1500.f, 4000.f, 6000.f}) {
 		const float next = StepEffectParameter(whiteParameter, value, true);
 		assert(StepEffectParameter(whiteParameter, next, false) == value);
 		const float previous = StepEffectParameter(whiteParameter, value, false);
 		assert(StepEffectParameter(whiteParameter, previous, true) == value);
 	}
-	assert(StepEffectParameter(whiteParameter, 1000, true) == 1050);
 	assert(StepEffectParameter(whiteParameter, 400, true) == 410);
+	assert(StepEffectParameter(whiteParameter, 1000, true) == 1050);
+	assert(StepEffectParameter(whiteParameter, 4000, true) == 4100);
 	assert(StepEffectParameter(whiteParameter, 1499, true, true) == 1500);
 	int tick = 0, maximum = 0;
-	for (const float value : {203.f, 1000.f, 1500.f, 4000.f}) {
+	for (const float value : {203.f, 1000.f, 1500.f, 4000.f, 10000.f}) {
 		assert(GetEffectParameterTicks(whiteParameter, value, tick, maximum));
 		assert(GetEffectParameterValueFromTick(whiteParameter, tick, maximum) == value);
 	}
+	std::vector<EffectParameterDesc> peakParams{ { .name = "peakNits",
+		.constant = EffectConstant<float>{1000, 400, 10000, 10} } };
+	ApplyHdrParameterPolicy("Color\\HDR_to_SDR", peakParams);
+	assert(peakParams.front().segmentedSteps);
+	assert(StepEffectParameter(peakParams.front(), 400, true) == 410);
+	assert(StepEffectParameter(peakParams.front(), 1000, true) == 1050);
+	assert(StepEffectParameter(peakParams.front(), 4000, true) == 4100);
+	assert(StepEffectParameter(peakParams.front(), 9900, true) == 10000);
 	EffectParameterDesc legacy{ .constant = EffectConstant<float>{203,80,4000,50} };
 	assert(NormalizeEffectParameterValue(legacy, 203) == 180);
 	assert(NormalizeEffectParameterValue(legacy, 1500) == 1480);
