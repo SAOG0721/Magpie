@@ -29,6 +29,11 @@ public:
 	SrcTracker(SrcTracker&&) = delete;
 
 	ScalingError Set(HWND hWnd, const ScalingOptions& options, bool& isInvisibleOrMinimized) noexcept;
+	void ClearWindow() noexcept {
+		_hWnd = nullptr;
+		_isSessionForeground = false;
+		_isSourceForeground = false;
+	}
 
 	bool UpdateState(
 		HWND hwndFore,

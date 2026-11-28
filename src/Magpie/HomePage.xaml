@@ -57,6 +57,14 @@
 			        x:Load="{x:Bind ViewModel.ShowIssueHistory, Mode=OneWay}"
 			        Click="{x:Bind ViewModel.ShowRecentIssueDetails}" />
 			<local:SettingsGroup x:Uid="Home_Activation">
+				<local:SettingsCard x:Name="CaptureSourceCard"
+				                    x:Uid="Home_CaptureSource"
+				                    IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE7F4;" />
+					</local:SettingsCard.HeaderIcon>
+					<Button x:Name="CaptureSourceButton" Click="CaptureSourceButton_Click" />
+				</local:SettingsCard>
 				<local:SettingsCard x:Uid="Home_Activation_FullscreenScaling"
 				                    IsWrapEnabled="True">
 					<local:SettingsCard.HeaderIcon>

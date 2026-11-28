@@ -50,6 +50,7 @@ struct StoredEffect {
 int main() {
 	using namespace Magpie;
 	const auto nvBalanced = MotionVectorRequest::Nvidia(NvidiaOpticalFlowQuality::Balanced);
+	const auto amdHigher = MotionVectorRequest::Amd(AmdOpticalFlowMode::HigherQuality);
 	for (auto id : {L"DLSSNR\\DLSSNR_AI_Filter", L"DLSSFG\\DLSS_FrameGeneration"}) {
 		for (int quality = 0; quality <= 5; ++quality) {
 			StoredEffect effect{id, {{L"motionVectorQuality", float(quality)}, {L"other", 0.25f}}};
@@ -79,10 +80,10 @@ int main() {
 		StoredEffect fresh{id};
 		assert(MigrateDlssOpticalFlowParameters(fresh));
 		assert(fresh.parameters.at(L"opticalFlowMethod") == 0);
-		StoredEffect selected{id, {{L"opticalFlowMethod", 1.0f}, {L"amdOpticalFlowMode", 0.0f},
+		StoredEffect selected{id, {{L"opticalFlowMethod", 1.0f}, {L"amdOpticalFlowMode", float(amdHigher.quality)},
 			{L"motionVectorQuality", 0.0f}, {L"nvidiaOpticalFlowQuality", 5.0f}}};
 		assert(MigrateDlssOpticalFlowParameters(selected));
-		assert(selected.parameters.at(L"opticalFlowMethod") == 1 && selected.parameters.at(L"amdOpticalFlowMode") == 0);
+		assert(selected.parameters.at(L"opticalFlowMethod") == 1 && selected.parameters.at(L"amdOpticalFlowMode") == amdHigher.quality);
 		assert(selected.parameters.at(L"nvidiaOpticalFlowQuality") == 5);
 		assert(!MigrateDlssOpticalFlowParameters(selected));
 	}
@@ -103,9 +104,11 @@ int main() {
 	FrameGuidanceDiagnostics diagnostic;
 	assert(ParseOpticalFlowRequest({}) == MotionVectorRequest{});
 	for (int method = 0; method <= 2; ++method) {
-		for (int quality = (method == 2 ? 1 : 0); quality <= (method == 2 ? 5 : 1); ++quality) {
-			const auto request = ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", float(method)},
-				{"amdOpticalFlowMode", float(quality)}, {"nvidiaOpticalFlowQuality", float(quality)}}});
+		for (int quality = (method == 2 ? 1 : 0); quality <= (method == 2 ? NVIDIA_OPTICAL_FLOW_MAX_QUALITY : AMD_OPTICAL_FLOW_MAX_QUALITY); ++quality) {
+			const EffectOption option{{{"opticalFlowMethod", float(method)},
+				{"amdOpticalFlowMode", float(quality)}, {"nvidiaOpticalFlowQuality", float(quality)}}};
+			const auto request = ParseDlssOpticalFlowRequest(option);
+			assert(ParseOpticalFlowRequest(option) == request);
 			assert(request.method == static_cast<OpticalFlowMethod>(method));
 			nr._settings.motionRequest = fg._requestedSettings.motionRequest = request;
 			diagnostic._settings.motionRequest = request;
@@ -138,6 +141,8 @@ int main() {
 	assert(!nr.GetFrameGuidanceRequirements().Any());
 	FrameGuidanceRequirements mixed{.zero = true};
 	mixed.Add(MotionVectorRequest::Amd(AmdOpticalFlowMode::Quality));
+	mixed.Add(amdHigher);
+	assert(mixed.Resolved().Contains(amdHigher));
 	mixed.Add(nvBalanced);
 	assert(mixed.PreferredMotion() == nvBalanced);
 	mixed.Add(MotionVectorRequest::Amd(AmdOpticalFlowMode::Performance));

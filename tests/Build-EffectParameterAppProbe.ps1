@@ -122,7 +122,7 @@ if ($Run) {
             $parameters = $saved.scalingModes[0].effects[0].parameters
             if ($parameters.PSObject.Properties.Name -contains 'opticalFlowScaleOrder' -or
                 $parameters.modelPreset -ne 2 -or $parameters.processingMode -ne 0 -or
-                $parameters.__dlssnrModeVersion -ne 2 -or $parameters.sparseUpdateInterval -ne 4 -or
+                $parameters.__dlssnrModeVersion -ne 4 -or $parameters.sparseUpdateInterval -ne 4 -or
                 $parameters.resolutionControl -ne 1 -or $parameters.inputResolutionPercent -ne 75 -or
                 $parameters.residualLowFrequencyGain -ne 2 -or $parameters.style -ne 2 -or
                 $parameters.pass2_style -ne 2 -or $parameters.pass3_style -ne 2) {

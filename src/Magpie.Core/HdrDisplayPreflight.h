@@ -38,9 +38,8 @@ inline bool IsHdrMonitorActive(HMONITOR monitor) noexcept {
 	return false;
 }
 
-inline ScalingError CheckHdrComponentPrerequisites(HWND source, const ScalingOptions& options) noexcept {
+inline ScalingError CheckHdrComponentSourcePrerequisites(HMONITOR source, const ScalingOptions& options) noexcept {
 	const auto& plan = options.hdrComponents;
-	if (!plan.enabled) return ScalingError::NoError;
 	switch (plan.error) {
 	case HdrComponentError::ExpectedHdr: return ScalingError::HdrComponentExpectedHdr;
 	case HdrComponentError::ExpectedSdr: return ScalingError::HdrComponentExpectedSdr;
@@ -64,11 +63,30 @@ inline ScalingError CheckHdrComponentPrerequisites(HWND source, const ScalingOpt
 		}
 		break;
 	}
-	const HMONITOR sourceMonitor = MonitorFromWindow(source, MONITOR_DEFAULTTONEAREST);
 	if (plan.captureHdr) {
 		if (options.captureMethod != CaptureMethod::GraphicsCapture) return ScalingError::HdrCaptureMethodRequired;
-		if (!IsHdrMonitorActive(sourceMonitor)) return ScalingError::HdrCaptureRequired;
+		if (!IsHdrMonitorActive(source)) return ScalingError::HdrCaptureRequired;
 	}
+	return ScalingError::NoError;
+}
+
+inline ScalingError CheckMonitorHdrComponentPrerequisites(
+	HMONITOR source, HMONITOR output, const ScalingOptions& options
+) noexcept {
+	const auto& plan = options.hdrComponents;
+	if (!plan.enabled) return ScalingError::NoError;
+	if (const auto error = CheckHdrComponentSourcePrerequisites(source, options); error != ScalingError::NoError)
+		return error;
+	if (plan.outputHdr && !IsHdrMonitorActive(output)) return ScalingError::HdrDisplayRequired;
+	return ScalingError::NoError;
+}
+
+inline ScalingError CheckHdrComponentPrerequisites(HWND source, const ScalingOptions& options) noexcept {
+	const auto& plan = options.hdrComponents;
+	if (!plan.enabled) return ScalingError::NoError;
+	const HMONITOR sourceMonitor = MonitorFromWindow(source, MONITOR_DEFAULTTONEAREST);
+	if (const auto error = CheckHdrComponentSourcePrerequisites(sourceMonitor, options); error != ScalingError::NoError)
+		return error;
 	if (!plan.outputHdr) return ScalingError::NoError;
 	if (options.IsWindowedMode() || options.multiMonitorUsage == MultiMonitorUsage::Closest)
 		return IsHdrMonitorActive(sourceMonitor) ? ScalingError::NoError : ScalingError::HdrDisplayRequired;

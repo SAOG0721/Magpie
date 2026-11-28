@@ -257,6 +257,19 @@ std::wstring Win32Helper::GetWindowClassName(HWND hWnd) noexcept {
 	return className;
 }
 
+const Win32Helper::DisplayMonitorInfo* Win32Helper::FindDisplayMonitor(
+	const std::vector<DisplayMonitorInfo>& monitors, std::wstring_view deviceId
+) noexcept {
+	if (deviceId.empty()) return nullptr;
+	const DisplayMonitorInfo* result = nullptr;
+	for (const auto& monitor : monitors) {
+		if (!EqualDeviceName(monitor.deviceId, deviceId)) continue;
+		if (result) return nullptr;
+		result = &monitor;
+	}
+	return result;
+}
+
 std::wstring Win32Helper::GetWindowTitle(HWND hWnd) noexcept {
 	int len = GetWindowTextLength(hWnd);
 	if (len == 0) {

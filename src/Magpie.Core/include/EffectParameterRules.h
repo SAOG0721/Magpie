@@ -39,7 +39,7 @@ bool IsEffectParameterVisible(std::string_view effect, std::string_view paramete
 	if (effect == "DLSSNR\\DLSSNR_AI_Filter" && IsDLSSNRPerformanceParameter(parameter)) {
 		if (getValue("performanceShowAdvanced", 0.f) == 0) return false;
 		const auto mode = DLSSNRMode(getValue);
-		if (parameter == "residualTransfer" && mode == DLSSNRProcessingMode::EveryFrame) return false;
+		if (parameter == "residualTransfer" && !SupportsDLSSNRUpdateInterval(mode)) return false;
 		if (parameter == "sparseUpdateInterval") return SupportsDLSSNRUpdateInterval(mode);
 	}
 	if (HasOpticalFlowSelection(effect)) {

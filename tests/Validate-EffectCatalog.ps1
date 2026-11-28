@@ -88,7 +88,8 @@ foreach ($entry in $catalog.effects) {
 }
 $dlssnr = $catalog.effects | Where-Object id -eq 'DLSSNR\DLSSNR_AI_Filter'
 if ($dlssnr.category -ne 'style' -or $dlssnr.purposes -contains 'cleanup' -or $dlssnr.summary -match '降噪') { throw 'DLSSNR purpose regression' }
-if ($dlssnr.details -notmatch '1～3' -or $dlssnr.details -notmatch '调整输入分辨率' -or $dlssnr.details -match '615|RTX 50|手动替换') { throw 'DLSSNR capability or compatibility guidance regression' }
+if ($dlssnr.details -notmatch '1～3' -or $dlssnr.details -notmatch '调整输入分辨率' -or
+    $dlssnr.details -match '异步叠层|615|RTX 50|手动替换') { throw 'DLSSNR capability or compatibility guidance regression' }
 # Detail-control application timing lives in parameter help; checked by
 # validate_effect_descriptions.py together with the bilingual resources.
 $limiter = $catalog.effects | Where-Object id -eq 'FrameRate_Filter'

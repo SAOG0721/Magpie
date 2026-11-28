@@ -558,6 +558,11 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 				DWORD((std::max<int64_t>(rest.count(), 0) + ratio - 1) / ratio);
 			scalingWindow.Renderer().WaitForFrontendWork(std::chrono::milliseconds(std::min(restMs, DWORD(250))));
 		} else if (scalingWindow.IsSrcRepositioning()) {
+			if (scalingWindow.IsMonitorCapture()) {
+				_State(ScalingState::Scaling);
+				scalingWindow.RestartAfterSrcRepositioned();
+				continue;
+			}
 			std::optional<bool> repositioning =
 				IsSrcRepositioning(scalingWindow.SrcTracker().Handle());
 			if (repositioning.has_value()) {

@@ -173,7 +173,7 @@ class EffectDescriptionContracts(unittest.TestCase):
                 key = 'EffectParam_' + re.sub(r'[^A-Za-z0-9]', '_', effect) + '_' + param + '_Description'
                 self.assertRegex(self.resources[lang][key], r'重新启动缩放|Restart scaling')
 
-    def test_dlssnr_two_mode_controls_and_localized_help(self):
+    def test_dlssnr_processing_modes_and_localized_help(self):
         shader = read('src/Effects/DLSSNR/DLSSNR_AI_Filter.hlsl')
         modes = re.search(r'//!PARAMETER\s*\n(?:(?!//!PARAMETER).)*int processingMode;', shader, re.S)[0]
         self.assertEqual(re.findall(r'//!OPTION (\d+) (.*)', modes), [
@@ -189,10 +189,12 @@ class EffectDescriptionContracts(unittest.TestCase):
             nodes = ET.fromstring(read(f'src/Magpie/Resources.language-{language}.resw')).findall('data')
             resources = {node.attrib['name']: node.findtext('value') for node in nodes}
             prefix = 'EffectParam_DLSSNR_DLSSNR_AI_Filter_'
-            for value in range(2):
+            for value in (0, 1):
                 self.assertTrue(resources[prefix + f'processingMode_Option_{value}'])
             for value in (2, 3, 4, 5, 6):
                 self.assertNotIn(prefix + f'processingMode_Option_{value}', resources)
+            for name in ('processingMode', 'multiPass'):
+                self.assertNotRegex(resources[prefix + f'{name}_Description'], r'Async Stacking|异步叠层|非同步疊層')
             for name in retired:
                 self.assertFalse(any(key.startswith(prefix + name + '_') for key in resources))
             for suffix in ('Label', 'Description', 'Option_2', 'Option_3', 'Option_4'):
@@ -206,7 +208,7 @@ class EffectDescriptionContracts(unittest.TestCase):
         english = self.effects['en-US'][r'DLSSNR\DLSSNR_AI_Filter']['details']
         for label in ('Every Frame', 'Alternating Frames'):
             self.assertIn(label, english)
-        for label in ('Async Every Frame', 'Async Alternating Frames', 'Buffered Balanced', 'Sparse Economy',
+        for label in ('Async Stacking', 'Async Every Frame', 'Async Alternating Frames', 'Buffered Balanced', 'Sparse Economy',
                       'Bidirectional Quality', 'Recovery Policy', 'lightweight NR'):
             self.assertNotIn(label, english)
 

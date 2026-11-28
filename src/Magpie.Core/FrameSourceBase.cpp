@@ -292,8 +292,7 @@ ColorDescription FrameSourceBase::_GetSourceColorDescription() const noexcept {
 	ColorDescription result{};
 	if (!_deviceResources) return result;
 
-	const HMONITOR monitor = MonitorFromWindow(
-		ScalingWindow::Get().SrcTracker().Handle(), MONITOR_DEFAULTTONEAREST);
+	const HMONITOR monitor = ScalingWindow::Get().CaptureMonitor();
 	if (!monitor) return result;
 
 	IDXGIAdapter4* adapter = _deviceResources->GetGraphicsAdapter();

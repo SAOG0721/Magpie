@@ -23,8 +23,12 @@ inline constexpr uint8_t NVIDIA_OPTICAL_FLOW_MAX_QUALITY =
 
 enum class AmdOpticalFlowMode : uint8_t {
 	Performance = 0,
-	Quality = 1
+	Quality = 1,
+	HigherQuality = 2
 };
+
+inline constexpr uint8_t AMD_OPTICAL_FLOW_MAX_QUALITY =
+	static_cast<uint8_t>(AmdOpticalFlowMode::HigherQuality);
 
 enum class OpticalFlowInitializationError : uint8_t {
 	None,
@@ -65,7 +69,7 @@ struct FrameGuidanceRequirements {
  void Add(MotionVectorRequest request) noexcept {
   if (request.method == OpticalFlowMethod::Nvidia && request.quality >= 1 && request.quality <= NVIDIA_OPTICAL_FLOW_MAX_QUALITY)
    nvidiaMask |= uint8_t(1u << request.quality);
-  else if (request.method == OpticalFlowMethod::Amd && request.quality <= 1)
+  else if (request.method == OpticalFlowMethod::Amd && request.quality <= AMD_OPTICAL_FLOW_MAX_QUALITY)
    amdMask |= uint8_t(1u << request.quality);
  }
  void Merge(const FrameGuidanceRequirements& other) noexcept {
@@ -82,7 +86,7 @@ struct FrameGuidanceRequirements {
  template<class F> void ForEachMotion(F&& visit) const {
   for (uint8_t q = 1; q <= NVIDIA_OPTICAL_FLOW_MAX_QUALITY; ++q)
    if (nvidiaMask & (1u << q)) visit(MotionVectorRequest::Nvidia(static_cast<NvidiaOpticalFlowQuality>(q)));
-  for (uint8_t q = 0; q <= 1; ++q)
+  for (uint8_t q = 0; q <= AMD_OPTICAL_FLOW_MAX_QUALITY; ++q)
    if (amdMask & (1u << q)) visit(MotionVectorRequest::Amd(static_cast<AmdOpticalFlowMode>(q)));
  }
  MotionVectorRequest FirstMotion() const noexcept {
@@ -95,7 +99,7 @@ struct FrameGuidanceRequirements {
  MotionVectorRequest PreferredMotion() const noexcept {
   for (int q = NVIDIA_OPTICAL_FLOW_MAX_QUALITY; q >= 1; --q)
    if (nvidiaMask & (1u << q)) return { OpticalFlowMethod::Nvidia, static_cast<uint8_t>(q) };
-  for (int q = 1; q >= 0; --q)
+  for (int q = AMD_OPTICAL_FLOW_MAX_QUALITY; q >= 0; --q)
    if (amdMask & (1u << q)) return { OpticalFlowMethod::Amd, static_cast<uint8_t>(q) };
   return {};
  }

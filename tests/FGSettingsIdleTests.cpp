@@ -42,7 +42,7 @@ template<class Char> static void Parameters() {
 		NormalizeFrameGenerationParameters(copy);
 		Check(copy.parameters.at(key("amdOpticalFlowMode")) == 1, "reset defaults to Quality");
 	}
-	for (float method : {1.f, 2.f}) for (float amd : {0.f, 1.f}) for (float nv : {1.f, 2.f, 3.f, 4.f, 5.f}) {
+	for (float method : {1.f, 2.f}) for (float amd : {0.f, 1.f, 2.f}) for (float nv : {1.f, 2.f, 3.f, 4.f, 5.f}) {
 		Effect<Char> effect{key("FSR3FG\\FSR3_FrameGeneration"), {
 			{key("opticalFlowMethod"), method}, {key("amdOpticalFlowMode"), amd}, {key("nvidiaOpticalFlowQuality"), nv}}};
 		Check(!NormalizeFrameGenerationParameters(effect), "explicit valid provider and qualities preserved");

@@ -1,4 +1,5 @@
 #pragma once
+#include "../MotionVectorRequest.h"
 #include <cmath>
 #include <string>
 #include <string_view>
@@ -40,7 +41,7 @@ bool NormalizeFrameGenerationParameters(Effect& effect) {
 		store("opticalFlowMethod", 1);
 		store("amdOpticalFlowMode", 1);
 	}
-	if (!valid("amdOpticalFlowMode", 0, 1)) store("amdOpticalFlowMode", 1);
+	if (!valid("amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY)) store("amdOpticalFlowMode", 1);
 	if (!valid("nvidiaOpticalFlowQuality", 1, 5)) store("nvidiaOpticalFlowQuality", 2);
 	return changed;
 }

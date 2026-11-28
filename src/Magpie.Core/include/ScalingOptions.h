@@ -442,7 +442,9 @@ enum class ScalingError {
 	FSR3FGEffectChainUnsupported,
 	FSR3FGHdrUnsupported,
 	WindowIntegrityQueryFailed,
-	DlssNrStopped
+	DlssNrStopped,
+	DisplayCaptureTargetUnavailable,
+	DisplayCaptureExclusionFailed
 };
 
 struct ScalingFlags {
@@ -467,6 +469,11 @@ struct ScalingFlags {
 	static constexpr uint32_t DeveloperMode = 1 << 21;
 	static constexpr uint32_t DisableTopmost = 1 << 22;
 	static constexpr uint32_t EnableHdrCompatibility = 1 << 23;
+};
+
+struct MonitorCaptureTarget {
+	std::wstring sourceDeviceId;
+	std::wstring outputDeviceId;
 };
 
 struct ScalingOptions {
@@ -529,6 +536,7 @@ struct ScalingOptions {
 	float cursorScaling = 1.0f;
 	CursorRefreshSettings cursorRefresh;
 	CaptureMethod captureMethod = CaptureMethod::GraphicsCapture;
+	std::optional<MonitorCaptureTarget> monitorCapture;
 	MultiMonitorUsage multiMonitorUsage = MultiMonitorUsage::Closest;
 	std::wstring preferredMonitorId;
 	DestAlignment destAlignment = DestAlignment::Center;

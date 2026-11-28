@@ -1,4 +1,5 @@
 #pragma once
+#include "../MotionVectorRequest.h"
 #include <cmath>
 #include <optional>
 #include <string>
@@ -28,7 +29,7 @@ DlssOpticalFlowChoices ReadDlssOpticalFlowChoices(GetValue&& getValue) noexcept 
 		std::isfinite(*legacyEnabled) && *legacyEnabled >= 0.5f ? 2 : 0);
 	const int method = getValue("opticalFlowMethod")
 		? choice("opticalFlowMethod", 0, 2, 0) : (legacyQuality == 0 ? 0 : 2);
-	return { method, choice("amdOpticalFlowMode", 0, 1, 1),
+	return { method, choice("amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1),
 		choice("nvidiaOpticalFlowQuality", 1, 5,
 			!getValue("nvidiaOpticalFlowQuality") && legacyQuality > 0 ? legacyQuality : 2) };
 }

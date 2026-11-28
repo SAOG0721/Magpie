@@ -487,7 +487,7 @@ static V065NormalizationStats NormalizeV065ScalingModes(
 				}
 				for (const auto& [name, minimum, maximum, fallback] : {
 					std::tuple{ L"opticalFlowMethod", 0.0f, 2.0f, 0.0f },
-					std::tuple{ L"amdOpticalFlowMode", 0.0f, 1.0f, 1.0f },
+					std::tuple{ L"amdOpticalFlowMode", 0.0f, float(AMD_OPTICAL_FLOW_MAX_QUALITY), 1.0f },
 					std::tuple{ L"nvidiaOpticalFlowQuality", 1.0f, 5.0f, 2.0f } }) {
 					auto [it, inserted] = effect.parameters.try_emplace(name, fallback);
 					if (inserted || !std::isfinite(it->second) || it->second < minimum ||
@@ -524,7 +524,7 @@ static V065NormalizationStats NormalizeV065ScalingModes(
 				if (effect.name == L"XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV") {
 					normalizeChoice(L"opticalFlowMethod", 0, 2, 0,
 						stats.migratedMotionVectorChoices);
-					normalizeChoice(L"amdOpticalFlowMode", 0, 1, 1,
+					normalizeChoice(L"amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1,
 						stats.migratedMotionVectorChoices);
 					normalizeChoice(L"nvidiaOpticalFlowQuality", 1, 5, 2,
 						stats.migratedMotionVectorChoices);
@@ -533,7 +533,7 @@ static V065NormalizationStats NormalizeV065ScalingModes(
 					// never clamp to AMDOF. MFG x2 is a valid cross-vendor request.
 					normalizeChoice(L"opticalFlowMethod", 0, 1, 0,
 						stats.migratedXeSSMfgSettings);
-					normalizeChoice(L"amdOpticalFlowMode", 0, 1, 1,
+					normalizeChoice(L"amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1,
 						stats.migratedMotionVectorChoices);
 					normalizeChoice(L"multiplier", 2, 4, 3,
 						stats.migratedXeSSMfgSettings);

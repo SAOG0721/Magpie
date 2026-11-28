@@ -487,7 +487,7 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 			2, 1);
 		if (method == static_cast<int>(OpticalFlowMethod::Amd)) {
 			const int quality = ReadIntegralEffectParameter(
-				effect, "amdOpticalFlowMode", 0, 1, 1);
+				effect, "amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1);
 			_proxyMotionRequest = MotionVectorRequest::Amd(
 				static_cast<AmdOpticalFlowMode>(quality));
 		} else if (method == static_cast<int>(OpticalFlowMethod::Nvidia)) {
@@ -686,22 +686,26 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		_destRect.left, _destRect.top, _destRect.right, _destRect.bottom,
 		_destRect.right - _destRect.left, _destRect.bottom - _destRect.top));
 
-	if (!_cursorDrawer.Initialize(_frontendResources)) {
-		Logger::Get().Error("Initialize CursorDrawer failed");
-		return ScalingError::OverlayInitFailed;
-	}
-	_cursorDrawer.SetDisplayRate(_presentationRefreshRate.load(std::memory_order_acquire));
+	const auto& scaling = ScalingWindow::Get();
+	if (!scaling.IsMonitorCapture()) {
+		if (!_cursorDrawer.Initialize(_frontendResources)) {
+			Logger::Get().Error("Initialize CursorDrawer failed");
+			return ScalingError::OverlayInitFailed;
+		}
+		_cursorDrawer.SetDisplayRate(_presentationRefreshRate.load(std::memory_order_acquire));
 
-	if (!_overlayDrawer.Initialize(_frontendResources, overlayOptions)) {
-		Logger::Get().Error("初始化 OverlayDrawer 失败");
-		return ScalingError::OverlayInitFailed;
+		if (!_overlayDrawer.Initialize(_frontendResources, overlayOptions)) {
+			Logger::Get().Error("初始化 OverlayDrawer 失败");
+			return ScalingError::OverlayInitFailed;
+		}
 	}
 
 	_ResetDLSSFGSlotEvents();
 	_presentationClock.Reset();
 	_synchronousFramePresentationEnabled.store(true, std::memory_order_release);
+	if (scaling.IsMonitorCapture()) return ScalingError::NoError;
 
-	const ScalingOptions& options = ScalingWindow::Get().Options();
+	const ScalingOptions& options = scaling.Options();
 	if (!options.Is3DGameMode()) {
 		_overlayDrawer.ToolbarState(options.IsWindowedMode() ?
 			options.windowedInitialToolbarState : options.fullscreenInitialToolbarState);
@@ -735,6 +739,7 @@ void Renderer::OnSourceFocusChanged() noexcept {
 
 bool Renderer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
 	if (msg == WM_DISPLAYCHANGE && _presenter) _presenter->OutputEnvironmentChanged(true);
+	if (ScalingWindow::Get().IsMonitorCapture()) return false;
 	if ((msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE) &&
 		ScalingWindow::Get().Options().IsHdrCompatibilityEnabled()) {
 		_overlayWhiteMonitor = nullptr;
@@ -748,7 +753,7 @@ bool Renderer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
 }
 
 void Renderer::ClearOverlayStates() noexcept {
-	_overlayDrawer.ClearStates();
+	if (!ScalingWindow::Get().IsMonitorCapture()) _overlayDrawer.ClearStates();
 }
 
 void Renderer::StartProfile() noexcept {
@@ -1096,6 +1101,7 @@ bool Renderer::_FrontendRender(
 	assert(!idleRedraw || stableBaseOnly);
 	if (droppedFrame) *droppedFrame = false;
 	if (_pendingFrontendFrame) return _SubmitFrontendFrame();
+	const bool windowOverlay = !ScalingWindow::Get().IsMonitorCapture();
 	_frontendPacingDeadline.reset();
 	if (sharedTextureSlot >= _sharedTextureSlotCount) {
 		sharedTextureSlot = _latestSharedTextureSlot.load(std::memory_order_acquire);
@@ -1129,8 +1135,8 @@ bool Renderer::_FrontendRender(
 			// The queued content is not due yet. A changed cursor can use the
 			// last successfully presented background during that gap without
 			// consuming content, advancing history, or moving its deadline.
-			const bool overlayPending = _HasPendingOverlayAction() || _cursorDrawer.NeedRedraw() ||
-				_overlayDrawer.NeedRedraw(_stepTimer.FPS());
+			const bool overlayPending = windowOverlay && (_HasPendingOverlayAction() ||
+				_cursorDrawer.NeedRedraw() || _overlayDrawer.NeedRedraw(_stepTimer.FPS()));
 			const bool submitted = !stableBaseOnly && _frontendPresentedBaseValid && overlayPending &&
 				_FrontendRender(false, sharedTextureSlot, nullptr, true);
 			_frontendPacingDeadline = prepareAt;
@@ -1139,7 +1145,8 @@ bool Renderer::_FrontendRender(
 	} else if (!stableBaseOnly && !frontEdgePacing) {
 		_frontEdgeClock.Reset();
 	}
-	if (stableBaseOnly && !idleRedraw && !paced && !_CanRenderOverlay()) return false;
+	if (stableBaseOnly && !idleRedraw && !paced &&
+		!(windowOverlay ? _CanRenderOverlay() : _presenter->NeedsRedraw())) return false;
 	if (_frameSyncEnabled && _isXeSSFrameGenerationActive &&
 		!_presenter->SetBaseFrameRateLimit(_FrameSyncFrameRate())) {
 		if (!_frameSyncLimiterFailed) {
@@ -1249,7 +1256,7 @@ bool Renderer::_FrontendRender(
 		FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
 		_CopySceneToTarget(scene, frameTex.get(), frameRtv.get(), drawOffset);
 	}
-	if (!uiInIndependentLayer) {
+	if (windowOverlay && !uiInIndependentLayer) {
 		ID3D11RenderTargetView* target = frameRtv.get();
 		d3dDC->OMSetRenderTargets(1, &target, nullptr);
 		// Input is injected inside Draw immediately before ImGui::NewFrame. All
@@ -1311,14 +1318,17 @@ void Renderer::_ReportPresenterFailure() noexcept {
 bool Renderer::_SubmitFrontendFrame() noexcept {
 	assert(_pendingFrontendFrame);
 	const auto frame = *_pendingFrontendFrame;
+	const bool windowOverlay = !ScalingWindow::Get().IsMonitorCapture();
 	if (frame.stableBaseOnly && frame.idleRedraw && _UsesVrrCaptureRefresh() &&
 		(_IsFrameSyncPublicationPending() || _backendContentInFlight.load(std::memory_order_acquire))) {
 		// Content arriving during the stable copy owns this acquired capacity
 		// token. Keep it for the next BeginFrame, without submitting old pixels.
 		_pendingFrontendFrame.reset();
 		_frontendPacingDeadline.reset();
-		_overlayDrawer.OnPresentFailed();
-		_cursorDrawer.OnPresent(false);
+		if (windowOverlay) {
+			_overlayDrawer.OnPresentFailed();
+			_cursorDrawer.OnPresent(false);
+		}
 		return false;
 	}
 	const auto submitStart = std::chrono::steady_clock::now();
@@ -1438,12 +1448,14 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		}
 		if (!stableBaseOnly) _frontendBaseNeedsPresent = false;
 		if (!uiInIndependentLayer) {
-			_overlayDrawer.OnPresentSucceeded();
-			_cursorDrawer.OnPresent(true);
+			if (windowOverlay) {
+				_overlayDrawer.OnPresentSucceeded();
+				_cursorDrawer.OnPresent(true);
+			}
 			_overlayPresentationClock.Presented(std::chrono::steady_clock::now());
 			_presentedOverlayActionRevision = overlayActionRevision;
 		}
-	} else if (!uiInIndependentLayer) {
+	} else if (windowOverlay && !uiInIndependentLayer) {
 		_overlayDrawer.OnPresentFailed();
 		_cursorDrawer.OnPresent(false);
 	}
@@ -1453,6 +1465,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		SetEvent(_frameSyncConsumedEvent.get());
 	}
 
+	if (!windowOverlay) return submitted;
 	if (submitted && contentFrame && uiInIndependentLayer) {
 		_cursorDrawer.OnContentPresented({ _frontendFrameMetadata.frameId,
 			_frontendFrameMetadata.captureSequence, _frontendFrameMetadata.resourceGeneration },
@@ -1496,7 +1509,7 @@ void Renderer::_DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& fra
 }
 
 bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
-	if (!_presenter->HasIndependentOverlay()) {
+	if (ScalingWindow::Get().IsMonitorCapture() || !_presenter->HasIndependentOverlay()) {
 		return false;
 	}
 	// A comparison image or XOR cursor background must follow new content even
@@ -1550,7 +1563,7 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 }
 
 uint32_t Renderer::_FrontendDiagnosticReasons() noexcept {
-	if (!VRRPerformance::Enabled()) return 0;
+	if (!VRRPerformance::Enabled() || ScalingWindow::Get().IsMonitorCapture()) return 0;
 	// Non-exclusive causes, sampled before drawing drains the input queues.
 	return (_cursorDrawer.NeedRedraw() ? 1u : 0u) |
 		(_overlayDrawer.NeedRedraw(_stepTimer.FPS()) ? 2u : 0u) |
@@ -1602,14 +1615,13 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 			// 第一帧尚未完成
 			return false;
 		}
+		const bool overlayPending = !ScalingWindow::Get().IsMonitorCapture() &&
+			(_HasPendingOverlayAction() || _cursorDrawer.NeedRedraw() || _overlayDrawer.NeedRedraw(_stepTimer.FPS()));
 		if (_HasProxyFrameGenerator()) {
-			return (_HasPendingOverlayAction() || _cursorDrawer.NeedRedraw() ||
-				_overlayDrawer.NeedRedraw(_stepTimer.FPS())) &&
-				_FrontendOverlayRender();
+			return overlayPending && _FrontendOverlayRender();
 		}
 
-		if (!_HasPendingOverlayAction() && !_cursorDrawer.NeedRedraw() &&
-			!_overlayDrawer.NeedRedraw(_stepTimer.FPS()) && !_presenter->NeedsRedraw()) {
+		if (!overlayPending && !_presenter->NeedsRedraw()) {
 			return false;
 		}
 	}
@@ -1637,8 +1649,9 @@ bool Renderer::RenderOverlay() noexcept {
 		return false;
 	}
 	if (_TryIdleRedraw()) return true;
-	if (!_HasPendingOverlayAction() && !_overlayDrawer.NeedRedraw(_stepTimer.FPS()) &&
-		!_cursorDrawer.NeedRedraw() && !_presenter->NeedsRedraw()) {
+	const bool overlayPending = !ScalingWindow::Get().IsMonitorCapture() &&
+		(_HasPendingOverlayAction() || _overlayDrawer.NeedRedraw(_stepTimer.FPS()) || _cursorDrawer.NeedRedraw());
+	if (!overlayPending && !_presenter->NeedsRedraw()) {
 		return false;
 	}
 	if (_presenter->HasIndependentOverlay()) {
@@ -2084,6 +2097,7 @@ void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
         TakeDisplayedScreenshot();
         return;
     }
+    if (window.IsMonitorCapture()) return;
     if (window.Options().Is3DGameMode()) {
         window.ShowToast(window.GetLocalizedString(L"Message_ToolbarIn3DGameMode"));
         return;
@@ -2100,6 +2114,7 @@ void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
 }
 
 void Renderer::RestoreOverlayState(const OverlaySessionState& state) noexcept {
+	if (ScalingWindow::Get().IsMonitorCapture()) return;
 	++_overlayActionRevision;
 	_overlayDrawer.RestoreSessionState(state);
 	Render();
@@ -2128,6 +2143,7 @@ bool Renderer::SetPassThroughActive(bool value) noexcept {
 
 void Renderer::SwitchToolbarState() noexcept {
 	const ScalingWindow& scalingWindow = ScalingWindow::Get();
+	if (scalingWindow.IsMonitorCapture()) return;
 
 	if (scalingWindow.Options().Is3DGameMode()) {
 		scalingWindow.ShowToast(scalingWindow.GetLocalizedString(L"Message_ToolbarIn3DGameMode"));
@@ -2160,7 +2176,7 @@ void Renderer::SwitchToolbarState() noexcept {
 }
 
 const RECT& Renderer::SrcRect() const noexcept {
-	return ScalingWindow::Get().SrcTracker().SrcRect();
+	return ScalingWindow::Get().CaptureRect();
 }
 
 bool Renderer::_InitFrameSource() noexcept {
@@ -2849,17 +2865,25 @@ void Renderer::_UpdateActiveEffectDescs() noexcept {
 	}
 }
 
+static bool NeedsSameMonitorFill() noexcept {
+	const auto& scaling = ScalingWindow::Get();
+	return scaling.IsMonitorCapture() && scaling.CaptureMonitor() == scaling.OutputMonitor();
+}
+
 bool Renderer::_ShouldAppendBicubic(ID3D11Texture2D* outTexture) noexcept {
 	const ScalingOptions& options = ScalingWindow::Get().Options();
-	for (auto it = _runtimeEffectOptions.rbegin(); it != _runtimeEffectOptions.rend(); ++it) {
-		if (it->name == NVIDIA_VFX_UPSCALE_ID) {
-			const auto mode = it->parameters.find("upscaleMode");
-			// Its private Bicubic has already fitted the proportional content.
-			// The frontend crops/letterboxes it; a second Fill would stretch it.
-			if (mode == it->parameters.end() || mode->second == 0.f) return false;
-			break;
+	const bool sameMonitor = NeedsSameMonitorFill();
+	if (!sameMonitor) {
+		for (auto it = _runtimeEffectOptions.rbegin(); it != _runtimeEffectOptions.rend(); ++it) {
+			if (it->name == NVIDIA_VFX_UPSCALE_ID) {
+				const auto mode = it->parameters.find("upscaleMode");
+				// Its private Bicubic has already fitted the proportional content.
+				// The frontend crops/letterboxes it; a second Fill would stretch it.
+				if (mode == it->parameters.end() || mode->second == 0.f) return false;
+				break;
+			}
+			if (it->HasScale()) break;
 		}
-		if (it->HasScale()) break;
 	}
 
 	D3D11_TEXTURE2D_DESC texDesc;
@@ -2867,8 +2891,8 @@ bool Renderer::_ShouldAppendBicubic(ID3D11Texture2D* outTexture) noexcept {
 	const SIZE lastOutputSize = { (LONG)texDesc.Width, (LONG)texDesc.Height };
 	const SIZE rendererSize = Win32Helper::GetSizeOfRect(ScalingWindow::Get().RendererRect());
 
-	if (options.IsWindowedMode()) {
-		// 窗口模式缩放时使用 Bicubic 放大。Bicubic (B=0, C=0.5) 的锐利度和 Lanczos 相差无几
+	if (options.IsWindowedMode() || sameMonitor) {
+		// Same-monitor click-through needs a full-screen image in desktop coordinates.
 		return lastOutputSize != rendererSize;
 	} else {
 		// 输出尺寸大于交换链尺寸则需要降采样
@@ -2879,6 +2903,7 @@ bool Renderer::_ShouldAppendBicubic(ID3D11Texture2D* outTexture) noexcept {
 bool Renderer::_AppendBicubic(ID3D11Texture2D** inOutTexture) noexcept {
 	const ScalingOptions& options = ScalingWindow::Get().Options();
 	const bool hdrEnabled = options.IsHdrCompatibilityEnabled();
+	const bool sameMonitor = NeedsSameMonitorFill();
 	EffectDesc& bicubicDesc = GetBicubicDesc(hdrEnabled);
 
 	EffectOption bicubicOption{
@@ -2887,9 +2912,10 @@ bool Renderer::_AppendBicubic(ID3D11Texture2D** inOutTexture) noexcept {
 			{"paramB", 0.0f},
 			{"paramC", 0.5f}
 		},
-		.scalingType = options.IsWindowedMode() ? ScalingType::Fill : ScalingType::Fit
+		.scalingType = options.IsWindowedMode() || sameMonitor ? ScalingType::Fill : ScalingType::Fit
 	};
-	if (std::ranges::any_of(_runtimeEffectOptions, [](const auto& effect) { return effect.name == NVIDIA_VFX_UPSCALE_ID; })) {
+	if (!sameMonitor && std::ranges::any_of(_runtimeEffectOptions,
+		[](const auto& effect) { return effect.name == NVIDIA_VFX_UPSCALE_ID; })) {
 		D3D11_TEXTURE2D_DESC td{}; (*inOutTexture)->GetDesc(&td);
 		const auto target = Win32Helper::GetSizeOfRect(ScalingWindow::Get().RendererRect());
 		const double factor = std::min(double(target.cx) / td.Width, double(target.cy) / td.Height);
@@ -3050,7 +3076,7 @@ ID3D11Texture2D* Renderer::_ResizeEffects() noexcept {
 					{"paramB", 0.0f},
 					{"paramC", 0.5f}
 				},
-				.scalingType = ScalingWindow::Get().Options().IsWindowedMode()
+				.scalingType = ScalingWindow::Get().Options().IsWindowedMode() || NeedsSameMonitorFill()
 					? ScalingType::Fill : ScalingType::Fit
 			};
 
@@ -3454,8 +3480,9 @@ bool Renderer::_ReleaseNgxConsumers() noexcept {
 }
 
 void Renderer::_UpdateDestRect() noexcept {
-	const RECT& rendererRect = ScalingWindow::Get().RendererRect();
-	DestAlignment alignment = ScalingWindow::Get().Options().destAlignment;
+	const auto& scaling = ScalingWindow::Get();
+	const RECT& rendererRect = scaling.RendererRect();
+	const DestAlignment alignment = scaling.Options().destAlignment;
 
 	LONG destWidth;
 	LONG destHeight;
@@ -3469,8 +3496,8 @@ void Renderer::_UpdateDestRect() noexcept {
 	using enum DestAlignment;
 
 	if (alignment == LeftTop || alignment == Left || alignment == LeftBottom) {
-		_destRect.left = 0;
-		_destRect.right = destWidth;
+		_destRect.left = scaling.IsMonitorCapture() ? rendererRect.left : 0;
+		_destRect.right = _destRect.left + destWidth;
 	} else if (alignment == Top || alignment == Center || alignment == Bottom) {
 		_destRect.left = (rendererRect.left + rendererRect.right - destWidth) / 2;
 		_destRect.right = _destRect.left + destWidth;
@@ -3480,8 +3507,8 @@ void Renderer::_UpdateDestRect() noexcept {
 	}
 
 	if (alignment == LeftTop || alignment == Top || alignment == RightTop) {
-		_destRect.top = 0;
-		_destRect.bottom = destHeight;
+		_destRect.top = scaling.IsMonitorCapture() ? rendererRect.top : 0;
+		_destRect.bottom = _destRect.top + destHeight;
 	} else if (alignment == Left || alignment == Center || alignment == Right) {
 		_destRect.top = (rendererRect.top + rendererRect.bottom - destHeight) / 2;
 		_destRect.bottom = _destRect.top + destHeight;
@@ -4175,8 +4202,7 @@ HANDLE Renderer::_InitBackend() noexcept {
 	{
 		if (_frameSource->WaitType() == FrameSourceWaitType::NoWait) {
 			// 某些捕获方式不会限制捕获帧率，因此将捕获帧率限制为屏幕刷新率
-			const HWND hwndSrc = ScalingWindow::Get().SrcTracker().Handle();
-			if (HMONITOR hMon = MonitorFromWindow(hwndSrc, MONITOR_DEFAULTTONEAREST)) {
+			if (const HMONITOR hMon = ScalingWindow::Get().CaptureMonitor()) {
 				MONITORINFOEX mi{ { sizeof(MONITORINFOEX) } };
 				GetMonitorInfo(hMon, &mi);
 

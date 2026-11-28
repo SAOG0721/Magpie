@@ -50,6 +50,7 @@ private:
 	void _FinishRecovery() noexcept;
 
 	bool _CaptureWindow(IGraphicsCaptureItemInterop* interop) noexcept;
+	bool _CaptureMonitor(IGraphicsCaptureItemInterop* interop) noexcept;
 
 	bool _TryCreateGraphicsCaptureItem(IGraphicsCaptureItemInterop* interop) noexcept;
 

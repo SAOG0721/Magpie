@@ -144,6 +144,7 @@ struct Resources {
 
 struct Candidate : Resources {
     using Resources::Resources;
+    static constexpr bool refinement = false;
 #include "AmdConfidenceStateUnderTest.inl"
 #include "AmdConfidenceDensifyUnderTest.inl"
     void ResetAfterResourceDestroy() {
@@ -151,6 +152,11 @@ struct Candidate : Resources {
     }
     bool Frame(bool resetFrame) {
         auto& impl = *this;
+        const auto fail = [&impl] {
+            impl.historyValid = false;
+            impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
+            return false;
+        };
 #include "AmdConfidenceResetUnderTest.inl"
         return true;
     }

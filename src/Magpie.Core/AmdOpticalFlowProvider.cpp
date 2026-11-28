@@ -5,6 +5,7 @@
 #include "Logger.h"
 
 #ifdef MP_ENABLE_AMD_OPTICAL_FLOW
+#include "AmdOpticalFlowRefinement.h"
 #include <d3d12.h>
 #include <ffx_dx12.h>
 #include <ffx_opticalflow.h>
@@ -19,7 +20,11 @@ constexpr uint32_t AMD_OPTICAL_FLOW_MIN_ESTIMATION_DIMENSION = 64;
 constexpr char PREPARE_INPUT_HLSL[] = R"(
 Texture2D<float4> Source : register(t0);
 RWTexture2D<float4> Target : register(u0);
-cbuffer Params : register(b0) { uint2 SourceExtent; uint2 TargetExtent; };
+cbuffer Params : register(b0) {
+    uint2 SourceExtent;
+    uint2 TargetExtent;
+    float HdrLumaScale;
+};
 [numthreads(8, 8, 1)]
 void Prepare(uint3 tid : SV_DispatchThreadID) {
     if (any(tid.xy >= TargetExtent)) return;
@@ -34,7 +39,12 @@ void Prepare(uint3 tid : SV_DispatchThreadID) {
             ++count;
         }
     }
-    Target[tid.xy] = value / max(count, 1);
+    value /= max(count, 1);
+    if (HdrLumaScale > 0) {
+        float luma = max(0, dot(value.rgb, float3(0.2126, 0.7152, 0.0722)));
+        value.rgb = saturate(log2(1 + luma) * HdrLumaScale);
+    }
+    Target[tid.xy] = value;
 }
 )";
 
@@ -114,18 +124,22 @@ struct AmdOpticalFlowProvider::Impl {
 		sharedInput12 = nullptr;
 		sparseFlow11 = nullptr;
 		sparseFlow12 = nullptr;
+		scd11 = nullptr;
 		scd12 = nullptr;
 		denseMotion = nullptr;
 		denseConfidence = nullptr;
 		inputSrv = nullptr;
 		sharedInputUav = nullptr;
+		sharedInputSrv = nullptr;
 		sparseFlowSrv = nullptr;
+		scdSrv = nullptr;
 		denseMotionUav = nullptr;
 		denseConfidenceUav = nullptr;
 		prepareShader = nullptr;
 		densifyShader = nullptr;
 		prepareParams = nullptr;
 		densifyParams = nullptr;
+		refinement.reset();
 		commandList12 = nullptr;
 		allocator12 = nullptr;
 		queue12 = nullptr;
@@ -141,6 +155,7 @@ struct AmdOpticalFlowProvider::Impl {
 		fenceValue = 0;
 		historyValid = false;
 		confidenceIsNormal = false;
+		previousFrame = {};
 	}
 
 	bool CreateSharedTexture(
@@ -243,7 +258,7 @@ struct AmdOpticalFlowProvider::Impl {
 			return false;
 		}
 		const D3D11_BUFFER_DESC prepareDesc{
-			.ByteWidth = 16, .Usage = D3D11_USAGE_DYNAMIC,
+			.ByteWidth = 32, .Usage = D3D11_USAGE_DYNAMIC,
 			.BindFlags = D3D11_BIND_CONSTANT_BUFFER,
 			.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE
 		};
@@ -361,9 +376,27 @@ struct AmdOpticalFlowProvider::Impl {
 			!CreateSharedTexture(DXGI_FORMAT_R16G16_SINT,
 				vectorDesc.width, vectorDesc.height,
 				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
-				sparseFlow11, sparseFlow12) ||
-			!CreateD3D12Texture(
-				shared.opticalFlowSCD.resourceDescription, scd12)) return false;
+				sparseFlow11, sparseFlow12)) return false;
+
+		const auto& sceneChange = shared.opticalFlowSCD.resourceDescription;
+		if (mode == AmdOpticalFlowMode::HigherQuality && AmdOpticalFlowRefinement::SupportsExtent(extent)) {
+			if (sceneChange.format != FFX_API_SURFACE_FORMAT_R32_UINT ||
+				sceneChange.width < 2 || sceneChange.height != 1) {
+				Logger::Get().Error("Unexpected FidelityFX scene-change texture layout");
+				return false;
+			}
+			if (!CreateSharedTexture(DXGI_FORMAT_R32_UINT, sceneChange.width, sceneChange.height,
+				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, scd11, scd12)) return false;
+			refinement = std::make_unique<AmdOpticalFlowRefinement>();
+			if (!refinement->Initialize(device11, extent, sparseExtent)) return false;
+		} else {
+			if (mode == AmdOpticalFlowMode::HigherQuality) {
+				Logger::Get().Warn(fmt::format(
+					"AMD OF Higher Quality needs both dimensions >= 256 pixels; using Quality at {}x{}",
+					extent.width, extent.height));
+			}
+			if (!CreateD3D12Texture(sceneChange, scd12)) return false;
+		}
 
 		const UINT guideBind =
 			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
@@ -382,6 +415,10 @@ struct AmdOpticalFlowProvider::Impl {
 		if (SUCCEEDED(hr)) hr = device11->CreateShaderResourceView(sparseFlow11.get(), nullptr, sparseFlowSrv.put());
 		if (SUCCEEDED(hr)) hr = device11->CreateUnorderedAccessView(denseMotion.get(), nullptr, denseMotionUav.put());
 		if (SUCCEEDED(hr)) hr = device11->CreateUnorderedAccessView(denseConfidence.get(), nullptr, denseConfidenceUav.put());
+		if (SUCCEEDED(hr) && refinement) {
+			hr = device11->CreateShaderResourceView(sharedInput11.get(), nullptr, sharedInputSrv.put());
+			if (SUCCEEDED(hr)) hr = device11->CreateShaderResourceView(scd11.get(), nullptr, scdSrv.put());
+		}
 		if (FAILED(hr)) {
 			Logger::Get().ComError("Create AMD OF input/output resource views failed", hr);
 			return false;
@@ -394,22 +431,35 @@ struct AmdOpticalFlowProvider::Impl {
 			"Frame Guidance AMD OF initialized: mode={} input={}x{} source={}x{} "
 			"sparse={}x{} block=8x8 stages=7 vendorIndependent=true "
 			"convention=current-to-previous/source-pixels",
-			mode == AmdOpticalFlowMode::Performance ? "Performance-50%" :
-				"Quality-100%",
+			refinement ? "HigherQuality-PyramidAffine" :
+				mode == AmdOpticalFlowMode::Performance ? "Performance-50%" : "Quality-100%",
 			opticalFlowExtent.width, opticalFlowExtent.height,
 			extent.width, extent.height, sparseExtent.width, sparseExtent.height));
 		initializationError = OpticalFlowInitializationError::None;
 		return true;
 	}
 
-	bool PrepareInput(ID3D11Texture2D* source) noexcept {
+	bool PrepareInput(const FrameGuidanceFrame& frame) noexcept {
+		ID3D11Texture2D* source = frame.color;
 		if (inputTexture != source || !inputSrv) {
 			inputTexture = source;
 			inputSrv = nullptr;
 			if (FAILED(device11->CreateShaderResourceView(
 				source, nullptr, inputSrv.put()))) return false;
 		}
-		struct Params { uint32_t sw, sh, tw, th; };
+		struct Params {
+			uint32_t sw, sh, tw, th;
+			float hdrLumaScale;
+			float pad[3];
+		};
+		float hdrLumaScale = 0;
+		if (refinement && frame.colorDescription.transfer == HdrTransferFunction::Linear) {
+			// Use the same bounded luma for FFX and the pyramid, preserving
+			// useful contrast above scRGB reference white.
+			const auto& color = frame.colorDescription;
+			const float peak = color.displayPeakNits / std::max(color.referenceWhiteNits, 1.0f);
+			hdrLumaScale = 1.f / std::log2(1.f + std::clamp(std::isfinite(peak) ? peak : 12.5f, 1.f, 125.f));
+		}
 		D3D11_MAPPED_SUBRESOURCE mapped{};
 		if (FAILED(context11->Map(
 			prepareParams.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
@@ -417,7 +467,8 @@ struct AmdOpticalFlowProvider::Impl {
 		}
 		*static_cast<Params*>(mapped.pData) = {
 			extent.width, extent.height,
-			opticalFlowExtent.width, opticalFlowExtent.height
+			opticalFlowExtent.width, opticalFlowExtent.height,
+			hdrLumaScale, {}
 		};
 		context11->Unmap(prepareParams.get(), 0);
 		ID3D11ShaderResourceView* srv = inputSrv.get();
@@ -497,19 +548,23 @@ struct AmdOpticalFlowProvider::Impl {
 	winrt::com_ptr<ID3D12Resource> sharedInput12;
 	winrt::com_ptr<ID3D11Texture2D> sparseFlow11;
 	winrt::com_ptr<ID3D12Resource> sparseFlow12;
+	winrt::com_ptr<ID3D11Texture2D> scd11;
 	winrt::com_ptr<ID3D12Resource> scd12;
 	winrt::com_ptr<ID3D11Texture2D> denseMotion;
 	winrt::com_ptr<ID3D11Texture2D> denseConfidence;
 	ID3D11Texture2D* inputTexture = nullptr;
 	winrt::com_ptr<ID3D11ShaderResourceView> inputSrv;
 	winrt::com_ptr<ID3D11UnorderedAccessView> sharedInputUav;
+	winrt::com_ptr<ID3D11ShaderResourceView> sharedInputSrv;
 	winrt::com_ptr<ID3D11ShaderResourceView> sparseFlowSrv;
+	winrt::com_ptr<ID3D11ShaderResourceView> scdSrv;
 	winrt::com_ptr<ID3D11UnorderedAccessView> denseMotionUav;
 	winrt::com_ptr<ID3D11UnorderedAccessView> denseConfidenceUav;
 	winrt::com_ptr<ID3D11ComputeShader> prepareShader;
 	winrt::com_ptr<ID3D11ComputeShader> densifyShader;
 	winrt::com_ptr<ID3D11Buffer> prepareParams;
 	winrt::com_ptr<ID3D11Buffer> densifyParams;
+	std::unique_ptr<AmdOpticalFlowRefinement> refinement;
 	std::vector<uint8_t> backendScratch;
 	FfxOpticalflowContext opticalFlowContext{};
 	FrameGuidanceExtent extent{};
@@ -517,6 +572,7 @@ struct AmdOpticalFlowProvider::Impl {
 	FrameGuidanceExtent sparseExtent{};
 	AmdOpticalFlowMode mode = AmdOpticalFlowMode::Quality;
 	AmdOpticalFlowHdrProtocol hdrProtocol{};
+	FrameGuidanceFrame previousFrame{};
 	FrameGuidanceResetReason resetReason = FrameGuidanceResetReason::Initialize;
 	uint64_t fenceValue = 0;
 	uint64_t lastSubmittedValue = 0;
@@ -547,10 +603,18 @@ bool AmdOpticalFlowProvider::BeginFrame(
 	MotionVectorProviderOutput& output
 ) noexcept {
 	Impl& impl = *_impl;
+	const auto fail = [&impl] {
+		impl.historyValid = false;
+		impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
+		return false;
+	};
+	if (impl.historyValid && !frame.ContinuesMotionHistory(impl.previousFrame)) {
+		Reset(FrameGuidanceResetReason::CaptureInterrupted);
+	}
 	const auto prepareStart = std::chrono::steady_clock::now();
 	if (!frame.color || frame.sourceExtent != impl.extent ||
-		!impl.contextCreated || !impl.PrepareInput(frame.color) ||
-		!WaitForFence(impl.fence12.get(), impl.lastSubmittedValue)) return false;
+		!impl.contextCreated || !impl.PrepareInput(frame) ||
+		!WaitForFence(impl.fence12.get(), impl.lastSubmittedValue)) return fail();
 
 	const auto prepareEnd = std::chrono::steady_clock::now();
 	const uint64_t inputReady = ++impl.fenceValue;
@@ -560,7 +624,7 @@ bool AmdOpticalFlowProvider::BeginFrame(
 	if (SUCCEEDED(hr)) hr = impl.allocator12->Reset();
 	if (SUCCEEDED(hr)) hr = impl.commandList12->Reset(
 		impl.allocator12.get(), nullptr);
-	if (FAILED(hr)) return false;
+	if (FAILED(hr)) return fail();
 
 	FfxOpticalflowDispatchDescription dispatch{
 		.commandList = ffxGetCommandListDX12(impl.commandList12.get()),
@@ -589,22 +653,21 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		.minMaxLuminance = { impl.hdrProtocol.minMaxLuminance[0], impl.hdrProtocol.minMaxLuminance[1] }
 	};
 	const auto opticalFlowStart = std::chrono::steady_clock::now();
-	if (ffxOpticalflowContextDispatch(
-		&impl.opticalFlowContext, &dispatch) != FFX_OK || FAILED(
-		impl.commandList12->Close())) {
-		impl.historyValid = false;
-		impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
-		return false;
-	}
+	const FfxErrorCode result = ffxOpticalflowContextDispatch(&impl.opticalFlowContext, &dispatch);
+	hr = impl.commandList12->Close();
+	if (result != FFX_OK || FAILED(hr)) return fail();
 	ID3D12CommandList* lists[]{ impl.commandList12.get() };
 	impl.queue12->ExecuteCommandLists(1, lists);
 	const uint64_t outputReady = ++impl.fenceValue;
 	impl.lastSubmittedValue = outputReady;
 	if (FAILED(impl.queue12->Signal(impl.fence12.get(), outputReady)) || FAILED(
-		impl.context11->Wait(impl.fence11.get(), outputReady))) return false;
+		impl.context11->Wait(impl.fence11.get(), outputReady))) return fail();
 	const auto opticalFlowEnd = std::chrono::steady_clock::now();
 
 	const bool resetFrame = dispatch.reset;
+	if (impl.refinement && !impl.refinement->Evaluate(impl.context11, impl.sharedInputSrv.get(),
+		impl.sparseFlowSrv.get(), impl.scdSrv.get(), impl.denseMotionUav.get(),
+		impl.denseConfidenceUav.get(), resetFrame)) return fail();
 	if (resetFrame) {
 		static constexpr float ZERO[4]{};
 		impl.context11->ClearUnorderedAccessViewFloat(
@@ -612,10 +675,8 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		impl.context11->ClearUnorderedAccessViewFloat(
 			impl.denseConfidenceUav.get(), ZERO);
 		impl.confidenceIsNormal = false;
-	} else if (!impl.Densify()) {
-		impl.historyValid = false;
-		impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
-		return false;
+	} else if (!impl.refinement && !impl.Densify()) {
+		return fail();
 	}
 	const auto densifyEnd = std::chrono::steady_clock::now();
 	++impl.executeCount;
@@ -647,6 +708,10 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		.format = DXGI_FORMAT_R8_UNORM,
 		.metadata = metadata
 	};
+	output.motionPair = resetFrame ? FrameGuidanceMotionPair{} :
+		FrameGuidanceMotionPair{ frame.frameId, impl.previousFrame.frameId,
+			frame.captureSequence, impl.previousFrame.captureSequence, true };
+	impl.previousFrame = frame;
 	impl.historyValid = true;
 	impl.resetReason = FrameGuidanceResetReason::None;
 	return true;

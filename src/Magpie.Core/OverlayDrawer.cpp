@@ -2074,6 +2074,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 							IsDLSSNRChoiceEnabled(parameter.name, choice.value, [&](std::string_view name, float fallback) {
 								return getDraftValue(effectIdx, description, name, fallback);
 							});
+						if (!choiceEnabled && parameter.name == "multiPass") continue;
 						ImGui::BeginDisabled(!choiceEnabled);
 						if (ImGui::Selectable(choice.label.c_str(), isSelected) && choiceEnabled) {
 							value = static_cast<float>(choice.value);

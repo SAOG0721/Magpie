@@ -59,9 +59,9 @@ if result.returncode:
     sys.exit(result.returncode)
 env = dict(os.environ)
 env["PATH"] = str(runtime) + os.pathsep + env.get("PATH", "")
-cases = [(method, quality) for method, qualities in ((1, (0, 1)), (2, (1, 2, 3, 4, 5)))
+cases = [(method, quality) for method, qualities in ((1, (0, 1, 2)), (2, (1, 2, 3, 4, 5)))
          for quality in qualities] + [("mixed",)]
-cases += [(1, 0, 127, 127), (1, 1, 64, 64), (1, 0, 126, 126), (1, 1, 63, 63)]
+cases += [(1, 0, 127, 127), (1, 1, 64, 64), (1, 2, 255, 257), (1, 0, 126, 126), (1, 1, 63, 63)]
 results = []
 with (output / "FrameGuidanceScalingNativeTests.stdout.log").open("w", encoding="utf-8") as stdout:
     for case in cases:

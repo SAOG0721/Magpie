@@ -2,7 +2,7 @@
 param([string]$RuntimeDirectory, [switch]$IsolateProcessName, [int[]]$Modes = @(2,3,4,2,5),
     [ValidateRange(1,900)][int]$Seconds = 12, [switch]$StartupTrace, [switch]$Fullscreen,
     [ValidateSet('AMD','NVIDIA','None')][string]$OpticalFlow = 'AMD',
-    [ValidateRange(1,5)][int]$NvidiaQuality = 2)
+    [ValidateRange(1,5)][int]$NvidiaQuality = 2, [ValidateRange(0,2)][int]$AmdQuality = 1)
 $ErrorActionPreference = 'Stop'
 if ($StartupTrace -and $Modes.Count -gt 2) {
     throw 'Startup tracing retains at most two sessions per run within the rotating log budget; split longer sequences or omit -StartupTrace.'
@@ -42,7 +42,7 @@ foreach ($mode in @(2,3,4,5)) {
         }}
     }
     $effects += @{name='XeSSFG\XeSS_FrameGeneration'; scalingType=0; scale=@{x=1;y=1}; parameters=@{
-        multiplier=$multiplier; opticalFlowMethod=$flowMethod; amdOpticalFlowMode=1; nvidiaOpticalFlowQuality=$NvidiaQuality
+        multiplier=$multiplier; opticalFlowMethod=$flowMethod; amdOpticalFlowMode=$AmdQuality; nvidiaOpticalFlowQuality=$NvidiaQuality
     }}
     $profiles += @{
         name="Capture $mode"; packaged=$false; pathRule=$fixture; classNameRule="MagpieXeSSCapture$mode";
@@ -53,6 +53,7 @@ foreach ($mode in @(2,3,4,5)) {
 }
 $config = @{
     alwaysRunAsAdmin=$false; autoCheckForUpdates=$false; showNotifyIcon=$true; simulateExclusiveFullscreen=$false;
+    adminStartupDefaultsVersion=1; adminAutoStartDefaultsVersion=1;
     frontEdgeSync=$true; frontEdgeSyncFrameRate=60; frameSyncMode=1; vrr=$false; stopEffectsOnTaskSwitch=$false;
     smoothMotionCompatibilityMode=$false; experimentalXeSSFGSettingsVersion=1; experimentalDlssnrSettingsVersion=2;
     experimentalDlssSrSettingsVersion=1; experimentalDepthRemovalVersion=1; experimentalOpticalFlowDefaultsVersion=1;
@@ -116,6 +117,10 @@ for ($i = 0; $i -lt $sessions.Count; ++$i) {
         $profile = @('4F','4M','4S','2M','2S')[$NvidiaQuality - 1]
         if ($sessionLog -notmatch "Frame Guidance NVOF initialized: profile=$profile ") { throw 'Requested NVOF quality did not initialize' }
     }
+    if ($OpticalFlow -eq 'AMD') {
+        $profile = @('Performance-50%','Quality-100%','HigherQuality-PyramidAffine')[$AmdQuality]
+        if ($sessionLog -notmatch "Frame Guidance AMD OF initialized: mode=$profile ") { throw 'Requested AMDOF quality did not initialize' }
+    }
     $sdkMatches = [regex]::Matches($sessionLog, "XeSSFG SDK output: requested=${multiplier}x frames=(\d+) submissions=(\d+) partialBursts=(\d+)")
     if (!$sdkMatches.Count) { throw "No ${multiplier}x SDK observations" }
     foreach ($match in $sdkMatches) {
@@ -154,7 +159,7 @@ for ($i = 0; $i -lt $sessions.Count; ++$i) {
 if ($log -match 'XeSSFG disabled|XeSSFG.*failed|compatibility.*poison') { throw 'XeSSFG runtime failure in capture log' }
 if ($log -match 'Frame Guidance NVOF failed|NVOF input format mismatch|XeSSFG motion frame mismatch') { throw 'Optical-flow failure in capture log' }
 @{runtime=$runtime; rtssInjected=$rtssInjected; observations=$observations; seconds=$Seconds;
-    startupTrace=[bool]$StartupTrace; fullscreen=[bool]$Fullscreen; opticalFlow=$OpticalFlow; nvidiaQuality=$NvidiaQuality;
+    startupTrace=[bool]$StartupTrace; fullscreen=[bool]$Fullscreen; opticalFlow=$OpticalFlow; nvidiaQuality=$NvidiaQuality; amdQuality=$AmdQuality;
     executableSha256=(Get-FileHash -LiteralPath $appPath).Hash} | ConvertTo-Json -Depth 6 |
     Set-Content -LiteralPath (Join-Path $output 'capture-verification.json') -Encoding utf8
 Write-Output "Actual WGC + $OpticalFlow capture passed for modes $($Modes -join '/'), where 5 means DLSSNR + 4x. SDK counts are not display events."

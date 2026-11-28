@@ -75,7 +75,7 @@ count = blocks["multiPass"]
 assert list(blocks).index("multiPass") == list(blocks).index("uiCorrection") + 1
 assert re.search(r"//!LABEL (.*)", count)[1] == "Multi Pass"
 assert "//!GROUP DLSSNR · Pass 1" in count and "//!DEFAULT 1" in count
-assert re.findall(r"//!OPTION (\d+) (\d+)", count) == [("1", "1"), ("2", "2"), ("3", "3")]
+assert re.findall(r"//!OPTION (\d+) (\d+)", count) == [(str(i), str(i)) for i in (1, 2, 3)]
 names = ("style", "intensity", "localToneStrength", "localStructureStrength",
          "skinStructureStrength", "useAutoMask", "uiCorrection")
 for name in names:
@@ -118,4 +118,4 @@ for lang in ("en-US", "zh-Hans", "zh-Hant"):
         assert entries[f"EffectParam_DLSSNR_DLSSNR_AI_Filter_antiFlicker_Option_{i}"]
     for i in (1, 2, 3):
         assert entries[f"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR____Pass_{i}"] == f"DLSSNR · Pass {i}"
-print("Multi Pass metadata: 50 unique keys, two contiguous processing modes, capture-interval choices 2/3/4 with default 2, retired controls absent, independent Async frame sync, adaptive/flow defaults, performance order, fixed-age/transfer choices, midpoint position, viewport and localization passed.")
+print("Multi Pass metadata: 50 unique keys, two visible processing modes, capture-interval choices 2/3/4 with default 2, retired controls absent, independent Async frame sync, adaptive/flow defaults, performance order, fixed-age/transfer choices, midpoint position, viewport and localization passed.")

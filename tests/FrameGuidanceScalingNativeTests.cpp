@@ -15,6 +15,7 @@
 #include <stdexcept>
 
 using namespace Magpie;
+constexpr uint64_t CAPTURE_SESSION = 1001;
 static winrt::com_ptr<ID3D11InfoQueue> messages11;
 static winrt::com_ptr<ID3D12InfoQueue> messages12;
 static bool debugFailure = false;
@@ -80,7 +81,7 @@ static void Validate(DeviceResources& resources, const FrameGuidanceConsumerView
 	Require(views.produced.motionDirection == FrameGuidanceMotionDirection::CurrentToPrevious &&
 		views.produced.motionUnit == FrameGuidanceMotionUnit::SourcePixels, "Wrong motion convention");
 	for (const auto* channel : {&views.produced.motion, &views.produced.depth, &views.produced.confidence}) {
-		Require(channel->metadata.captureSequence == frame + 1000 && channel->metadata.resourceGeneration == generation &&
+		Require(channel->metadata.captureSequence == CAPTURE_SESSION && channel->metadata.resourceGeneration == generation &&
 			channel->metadata.timestamp100ns == int64_t(frame * 166667), "Lost capture metadata");
 		Require(channel->metadata.validRegion == FrameGuidanceRegion::Full(extent), "Wrong valid region");
 		if (channel->metadata.sync.fence && channel->metadata.sync.value)
@@ -89,6 +90,10 @@ static void Validate(DeviceResources& resources, const FrameGuidanceConsumerView
 	Require(views.produced.requiresHistoryReset == reset, "Unexpected history-reset state");
 	Require(views.produced.motion.metadata.isZero == reset, "Unexpected zero motion state");
 	Require(views.motionAvailability == (reset ? FrameGuidanceAvailability::ResetOnly : FrameGuidanceAvailability::Valid), "Wrong provider availability");
+	const auto& pair = views.produced.motionPair;
+	Require(reset ? !pair.valid : pair.valid && pair.currentFrameId == frame && pair.previousFrameId == frame - 1 &&
+		pair.currentCaptureSequence == CAPTURE_SESSION && pair.previousCaptureSequence == CAPTURE_SESSION,
+		"Missing or stale motion-pair identity");
 	for (const auto* channel : {&views.produced.motion, &views.produced.confidence}) {
 		D3D11_TEXTURE2D_DESC desc{}; channel->texture->GetDesc(&desc);
 		Require(desc.Width == extent.width && desc.Height == extent.height, "Texture/metadata dimensions differ");
@@ -151,7 +156,7 @@ static bool Case(DeviceResources& resources, const std::vector<MotionVectorReque
 					input = Color(resources, extent, unsigned(frame));
 					const uint64_t generation = frame >= 5 ? 8 : 7;
 					const bool reset = frame == 1 || frame == 3 || frame == 5;
-					service.BeginFrame(frame, input.get(), requirements, frame + 1000, generation, int64_t(frame * 166667));
+					service.BeginFrame(frame, input.get(), requirements, CAPTURE_SESSION, generation, int64_t(frame * 166667));
 					Require(service.SourceExtent() == extent && service._providers.size() == 1,
 						"Capture resize introduced another estimator");
 					std::vector<ID3D11Texture2D*> outputs;
@@ -164,7 +169,7 @@ static bool Case(DeviceResources& resources, const std::vector<MotionVectorReque
 					}
 					if (outputs.size() == 2) Require(outputs[0] == outputs[1], "Mixed consumers did not share the selected motion field");
 					const auto* cached = service.View().motion.texture;
-					service.BeginFrame(frame, input.get(), requirements, frame + 1000, generation, int64_t(frame * 166667));
+					service.BeginFrame(frame, input.get(), requirements, CAPTURE_SESSION, generation, int64_t(frame * 166667));
 					Require(service.View().motion.texture == cached, "Same capture regenerated its field");
 					Require(DebugClean(), "GPU debug warning/error");
 				}
@@ -214,7 +219,7 @@ int main(int argc, char** argv) {
 			if (!Case(resources, {{static_cast<OpticalFlowMethod>(std::atoi(argv[1])),
 				static_cast<uint8_t>(std::atoi(argv[2]))}}, unsupported, extent)) ++failed;
 		} else if (argc == 1) {
-			for (uint8_t quality : {0, 1}) {
+			for (uint8_t quality = 0; quality <= AMD_OPTICAL_FLOW_MAX_QUALITY; ++quality) {
 				++cases; if (!Case(resources, {{OpticalFlowMethod::Amd, quality}}, unsupported)) ++failed;
 			}
 			for (uint8_t quality : {1, 2, 3, 4, 5}) {

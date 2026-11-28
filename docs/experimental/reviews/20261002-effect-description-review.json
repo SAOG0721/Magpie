@@ -5233,7 +5233,7 @@
       "level": "diagnostic",
       "source": {
         "path": "src/Effects/Diagnostics/FrameGuidance_Confidence.hlsl",
-        "sha256": "db8c6609062acedfc17f1e9e97e1996a42dcb5964383b24693174265c05f3a94",
+        "sha256": "ec0daf3152566223015f0704946680903f4d88d065670b8e1df6c4f0e2d79a97",
         "output": {
           "WIDTH": "INPUT_WIDTH",
           "HEIGHT": "INPUT_HEIGHT"
@@ -5258,7 +5258,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -5304,14 +5305,14 @@
         "subcategory": "诊断",
         "summary": "用色图查看帧间运动估计的可靠程度。",
         "details": "将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。",
-        "search": "Diagnostics\\FrameGuidance_Confidence FrameGuidance Confidence 诊断调试 诊断 Diagnostics\\FrameGuidance_Confidence Optical Flow Method OF Quality OF Quality 用色图查看帧间运动估计的可靠程度。 将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。"
+        "search": "Diagnostics\\FrameGuidance_Confidence FrameGuidance Confidence 诊断调试 诊断 Diagnostics\\FrameGuidance_Confidence Optical Flow Method OF Quality OF Quality 用色图查看帧间运动估计的可靠程度。 将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "FrameGuidance Confidence",
         "subcategory": "Diagnostics",
         "summary": "Visualizes confidence in estimated motion between frames.",
         "details": "Displays motion-estimation confidence as a color map to locate occlusion, fast motion, and low-confidence regions. For debugging temporal processing; keeps the input size. Place at the point you want to inspect.",
-        "search": "Diagnostics\\FrameGuidance_Confidence FrameGuidance Confidence Diagnostics Diagnostics Diagnostics\\FrameGuidance_Confidence Optical Flow Method OF Quality OF Quality Visualizes confidence in estimated motion between frames. Displays motion-estimation confidence as a color map to locate occlusion, fast motion, and low-confidence regions. For debugging temporal processing; keeps the input size. Place at the point you want to inspect."
+        "search": "Diagnostics\\FrameGuidance_Confidence FrameGuidance Confidence Diagnostics Diagnostics Diagnostics\\FrameGuidance_Confidence Optical Flow Method OF Quality OF Quality Visualizes confidence in estimated motion between frames. Displays motion-estimation confidence as a color map to locate occlusion, fast motion, and low-confidence regions. For debugging temporal processing; keeps the input size. Place at the point you want to inspect. AMD optical flow Higher Quality"
       }
     },
     {
@@ -5325,7 +5326,7 @@
       "level": "diagnostic",
       "source": {
         "path": "src/Effects/Diagnostics/FrameGuidance_Motion.hlsl",
-        "sha256": "e074107771574b0f5ea369e872f3b5c4758dbbf19590fbff988c0860184fc63d",
+        "sha256": "120a9bce673c87b235a6a77d88e5a85b6f3b671bdc7de3dbfa12ff63770915d7",
         "output": {
           "WIDTH": "INPUT_WIDTH",
           "HEIGHT": "INPUT_HEIGHT"
@@ -5350,7 +5351,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -5406,14 +5408,14 @@
         "subcategory": "诊断",
         "summary": "用色图查看连续捕获帧的运动方向与幅度。",
         "details": "以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。",
-        "search": "Diagnostics\\FrameGuidance_Motion FrameGuidance Motion 诊断调试 诊断 Diagnostics\\FrameGuidance_Motion Optical Flow Method OF Quality OF Quality Display Gain 用色图查看连续捕获帧的运动方向与幅度。 以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。"
+        "search": "Diagnostics\\FrameGuidance_Motion FrameGuidance Motion 诊断调试 诊断 Diagnostics\\FrameGuidance_Motion Optical Flow Method OF Quality OF Quality Display Gain 用色图查看连续捕获帧的运动方向与幅度。 以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "FrameGuidance Motion",
         "subcategory": "Diagnostics",
         "summary": "Visualizes motion direction and magnitude between captured frames.",
         "details": "Shows motion direction as hue and displacement magnitude as brightness and saturation, for inspecting optical flow. Keeps the input size. Select an available optical-flow method, then adjust gain for color-map visibility.",
-        "search": "Diagnostics\\FrameGuidance_Motion FrameGuidance Motion Diagnostics Diagnostics Diagnostics\\FrameGuidance_Motion Optical Flow Method OF Quality OF Quality Display Gain Visualizes motion direction and magnitude between captured frames. Shows motion direction as hue and displacement magnitude as brightness and saturation, for inspecting optical flow. Keeps the input size. Select an available optical-flow method, then adjust gain for color-map visibility."
+        "search": "Diagnostics\\FrameGuidance_Motion FrameGuidance Motion Diagnostics Diagnostics Diagnostics\\FrameGuidance_Motion Optical Flow Method OF Quality OF Quality Display Gain Visualizes motion direction and magnitude between captured frames. Shows motion direction as hue and displacement magnitude as brightness and saturation, for inspecting optical flow. Keeps the input size. Select an available optical-flow method, then adjust gain for color-map visibility. AMD optical flow Higher Quality"
       }
     },
     {
@@ -5427,7 +5429,7 @@
       "level": "advanced",
       "source": {
         "path": "src/Effects/DLSS/DLSS_SR.hlsl",
-        "sha256": "b9f7661972088159dfb9923f270621d8f4d602e95c50aef90a9b713d7179ccf5",
+        "sha256": "6c6898f0c53677ce579456f7163ed571f34689c54f48712f206921a12e0dbb0a",
         "output": {
           "mode": "group-output-size"
         },
@@ -5470,7 +5472,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -5528,14 +5531,14 @@
         "subcategory": "时序重建",
         "summary": "DLSS 时序超分，结合连续帧重建放大细节。",
         "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。 模型预设默认 K，可按效果实例选择；修改后重新启动缩放。",
-        "search": "DLSS\\DLSS_SR DLSS SR 放大与超分 时序重建 DLSS\\DLSS_SR DLSS\\DLSS_ZeroMV DLSS\\DLSS_ZeroMV_Jitter DLSS\\DLSS_OpticalFlow Optical Flow Method OF Quality OF Quality DLSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。 模型预设默认 K，可按效果实例选择；修改后重新启动缩放。"
+        "search": "DLSS\\DLSS_SR DLSS SR 放大与超分 时序重建 DLSS\\DLSS_SR DLSS\\DLSS_ZeroMV DLSS\\DLSS_ZeroMV_Jitter DLSS\\DLSS_OpticalFlow Optical Flow Method OF Quality OF Quality DLSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。 模型预设默认 K，可按效果实例选择；修改后重新启动缩放。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "DLSS SR",
         "subcategory": "Temporal reconstruction",
         "summary": "DLSS temporal upscaling reconstructs detail from consecutive frames.",
         "details": "Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Requires a supported NVIDIA RTX rendering GPU and matching DLSS runtime. Model Preset defaults to K and is saved per effect. Restart scaling after changing it.",
-        "search": "DLSS\\DLSS_SR DLSS SR Upscaling and super resolution Temporal reconstruction DLSS\\DLSS_SR DLSS\\DLSS_ZeroMV DLSS\\DLSS_ZeroMV_Jitter DLSS\\DLSS_OpticalFlow Optical Flow Method OF Quality OF Quality DLSS temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Requires a supported NVIDIA RTX rendering GPU and matching DLSS runtime. Model Preset defaults to K and is saved per effect. Restart scaling after changing it."
+        "search": "DLSS\\DLSS_SR DLSS SR Upscaling and super resolution Temporal reconstruction DLSS\\DLSS_SR DLSS\\DLSS_ZeroMV DLSS\\DLSS_ZeroMV_Jitter DLSS\\DLSS_OpticalFlow Optical Flow Method OF Quality OF Quality DLSS temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Requires a supported NVIDIA RTX rendering GPU and matching DLSS runtime. Model Preset defaults to K and is saved per effect. Restart scaling after changing it. AMD optical flow Higher Quality"
       }
     },
     {
@@ -5549,7 +5552,7 @@
       "level": "advanced",
       "source": {
         "path": "src/Effects/DLSSFG/DLSS_FrameGeneration.hlsl",
-        "sha256": "d32c6c9939d3c582ac3df8c07c111c2df79761af81e654c0c38bd2ed39ea986c",
+        "sha256": "db3f595e3bcc5184cb494eb7dc0e74567da90682169305d4249f581216ab8ac1",
         "output": {
           "WIDTH": "INPUT_WIDTH",
           "HEIGHT": "INPUT_HEIGHT"
@@ -5596,7 +5599,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -5663,14 +5667,14 @@
         "subcategory": "补帧",
         "summary": "在连续画面之间补帧，可选 2×～4× 倍率。",
         "details": "生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启喜鹊。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。",
-        "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration 在连续画面之间补帧，可选 2×～4× 倍率。 生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启喜鹊。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。"
+        "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration 在连续画面之间补帧，可选 2×～4× 倍率。 生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启喜鹊。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "DLSS FrameGeneration",
         "subcategory": "Frame generation",
         "summary": "Generates intermediate frames at selectable 2x–4x multipliers.",
         "details": "Adds intermediate frames for smoother motion in games and video while keeping the image size. Start at 2x and set the base frame rate in Frame rate and refresh. Requires an NVIDIA rendering GPU supporting the chosen multiplier, a suitable driver, and the bundled compatibility runtime. Restart Magpie after changing the rendering GPU. Model Preset offers Auto, A, B and C, with Auto as the default. Restart scaling after changing it.",
-        "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration Generates intermediate frames at selectable 2x–4x multipliers. Adds intermediate frames for smoother motion in games and video while keeping the image size. Start at 2x and set the base frame rate in Frame rate and refresh. Requires an NVIDIA rendering GPU supporting the chosen multiplier, a suitable driver, and the bundled compatibility runtime. Restart Magpie after changing the rendering GPU. Model Preset offers Auto, A, B and C, with Auto as the default. Restart scaling after changing it."
+        "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration Generates intermediate frames at selectable 2x–4x multipliers. Adds intermediate frames for smoother motion in games and video while keeping the image size. Start at 2x and set the base frame rate in Frame rate and refresh. Requires an NVIDIA rendering GPU supporting the chosen multiplier, a suitable driver, and the bundled compatibility runtime. Restart Magpie after changing the rendering GPU. Model Preset offers Auto, A, B and C, with Auto as the default. Restart scaling after changing it. AMD optical flow Higher Quality"
       }
     },
     {
@@ -5684,7 +5688,7 @@
       "level": "advanced",
       "source": {
         "path": "src/Effects/DLSSNR/DLSSNR_AI_Filter.hlsl",
-        "sha256": "2583d4a498230ee95d724b1bacb65b2330d1b8b0c8343fdb2f264374671c2e14",
+        "sha256": "8abfe3e438be446a109ea73a08beb1b4c8be3c5ef59e3c03271c7f67ce24e4ae",
         "output": {
           "WIDTH": "INPUT_WIDTH",
           "HEIGHT": "INPUT_HEIGHT"
@@ -5972,7 +5976,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -6389,15 +6394,15 @@
         "name": "DLSSNR AI Filter",
         "subcategory": "AI 画面重塑",
         "summary": "用 AI 重塑纹理与细节，保持画面尺寸。",
-        "details": "支持自动、HT、CC Small FP8 模型和 1～3 次连续处理，调整明暗、色度与细节。逐帧完整计算每个新捕获帧；隔帧按每 2／3／4 个新捕获帧更新完整 NR，默认每 2 帧，并连续复用历史增强。可调整输入分辨率、光流和抗闪烁。",
-        "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI 画面重塑 Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix 逐帧 隔帧 NR 更新间隔 每 2 帧 每 3 帧 每 4 帧 用 AI 重塑纹理与细节，保持画面尺寸。 支持自动、HT、CC Small FP8 模型和 1～3 次连续处理，调整明暗、色度与细节。逐帧完整计算每个新捕获帧；隔帧按每 2／3／4 个新捕获帧更新完整 NR，默认每 2 帧，并连续复用历史增强。可调整输入分辨率、光流和抗闪烁。"
+        "details": "支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。",
+        "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI 画面重塑 Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix 逐帧 隔帧 NR 更新间隔 每 2 帧 每 3 帧 每 4 帧 用 AI 重塑纹理与细节，保持画面尺寸。 支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "DLSSNR AI Filter",
         "subcategory": "AI image enhancement",
         "summary": "Reshapes textures and detail with AI at the original image size.",
-        "details": "Choose Automatic, HT or CC Small FP8 and run 1–3 consecutive passes to adjust lightness, chroma and detail. Every Frame fully processes each new capture. Alternating Frames updates full NR every 2, 3 or 4 new captures, defaulting to 2, and continuously reuses historical enhancement. Input resolution, optical flow and anti-flicker can be adjusted.",
-        "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI image enhancement Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Every Frame Alternating Frames Every 2 Frames Every 3 Frames Every 4 Frames Reshapes textures and detail with AI at the original image size. Choose Automatic, HT or CC Small FP8 and run 1–3 consecutive passes to adjust lightness, chroma and detail. Every Frame fully processes each new capture. Alternating Frames updates full NR every 2, 3 or 4 new captures, defaulting to 2, and continuously reuses historical enhancement. Input resolution, optical flow and anti-flicker can be adjusted."
+        "details": "Choose Automatic, HT or CC Small FP8 and adjust lightness, chroma and detail. Every Frame and Alternating Frames support 1–3 consecutive passes. Alternating Frames runs NR every 2, 3 or 4 new captures and reuses enhancement between updates. Input resolution, optical flow and anti-flicker can be adjusted.",
+        "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI image enhancement Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Every Frame Alternating Frames Every 2 Frames Every 3 Frames Every 4 Frames Reshapes textures and detail with AI at the original image size. Choose Automatic, HT or CC Small FP8 and adjust lightness, chroma and detail. Every Frame and Alternating Frames support 1–3 consecutive passes. Alternating Frames runs NR every 2, 3 or 4 new captures and reuses enhancement between updates. Input resolution, optical flow and anti-flicker can be adjusted. AMD optical flow Higher Quality"
       }
     },
     {
@@ -6629,7 +6634,7 @@
       "level": "advanced",
       "source": {
         "path": "src/Effects/FSR2/FSR2_SR.hlsl",
-        "sha256": "77a7da36e0d7a4f4f1ef3833f41c7d569c6ff07e1e5539cf4b865acdbc3a1329",
+        "sha256": "c20dc2c053ba3d385074c7969a850cec467fbe5b970bc2a6191c4614165e2d00",
         "output": {
           "mode": "group-output-size"
         },
@@ -6653,7 +6658,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -6710,14 +6716,14 @@
         "subcategory": "时序重建",
         "summary": "FSR2 时序超分，结合连续帧重建放大细节。",
         "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。",
-        "search": "FSR2\\FSR2_SR FSR2 SR 放大与超分 时序重建 FSR2\\FSR2_SR Optical Flow Method OF Quality OF Quality FSR2 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。"
+        "search": "FSR2\\FSR2_SR FSR2 SR 放大与超分 时序重建 FSR2\\FSR2_SR Optical Flow Method OF Quality OF Quality FSR2 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "FSR2 SR",
         "subcategory": "Temporal reconstruction",
         "summary": "FSR2 temporal upscaling reconstructs detail from consecutive frames.",
         "details": "Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Requires a supported rendering GPU and matching FSR2 runtime.",
-        "search": "FSR2\\FSR2_SR FSR2 SR Upscaling and super resolution Temporal reconstruction FSR2\\FSR2_SR Optical Flow Method OF Quality OF Quality FSR2 temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Requires a supported rendering GPU and matching FSR2 runtime."
+        "search": "FSR2\\FSR2_SR FSR2 SR Upscaling and super resolution Temporal reconstruction FSR2\\FSR2_SR Optical Flow Method OF Quality OF Quality FSR2 temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Requires a supported rendering GPU and matching FSR2 runtime. AMD optical flow Higher Quality"
       }
     },
     {
@@ -6731,7 +6737,7 @@
       "level": "advanced",
       "source": {
         "path": "src/Effects/FSR3/FSR3_SR.hlsl",
-        "sha256": "03c8143365a98f404f4cd99023200f3fcb5e774812cbd1b25fcb484a375cc798",
+        "sha256": "9e67dbe6434da5f0e064bed45325640b89fd9c826b2c38737049f03fa6d7f5a1",
         "output": {
           "mode": "group-output-size"
         },
@@ -6755,7 +6761,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -6812,14 +6819,14 @@
         "subcategory": "时序重建",
         "summary": "FSR3 时序超分，结合连续帧重建放大细节。",
         "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。",
-        "search": "FSR3\\FSR3_SR FSR3 SR 放大与超分 时序重建 FSR3\\FSR3_SR Optical Flow Method OF Quality OF Quality FSR3 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。"
+        "search": "FSR3\\FSR3_SR FSR3 SR 放大与超分 时序重建 FSR3\\FSR3_SR Optical Flow Method OF Quality OF Quality FSR3 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "FSR3 SR",
         "subcategory": "Temporal reconstruction",
         "summary": "FSR3 temporal upscaling reconstructs detail from consecutive frames.",
         "details": "Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching FSR3 runtime.",
-        "search": "FSR3\\FSR3_SR FSR3 SR Upscaling and super resolution Temporal reconstruction FSR3\\FSR3_SR Optical Flow Method OF Quality OF Quality FSR3 temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching FSR3 runtime."
+        "search": "FSR3\\FSR3_SR FSR3 SR Upscaling and super resolution Temporal reconstruction FSR3\\FSR3_SR Optical Flow Method OF Quality OF Quality FSR3 temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching FSR3 runtime. AMD optical flow Higher Quality"
       }
     },
     {
@@ -6833,7 +6840,7 @@
       "level": "advanced",
       "source": {
         "path": "src/Effects/FSR4/FSR4_SR.hlsl",
-        "sha256": "885f6e990171d72e31526fbb428bcd603def5491f84a2831c15e05dd0da95b78",
+        "sha256": "0f4188819e71e6e42c7ea34c49fd97c900526cd62845615e28c5821dcf1193a1",
         "output": {
           "mode": "group-output-size"
         },
@@ -6857,7 +6864,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -6914,14 +6922,14 @@
         "subcategory": "时序重建",
         "summary": "FSR4 时序超分，结合连续帧重建放大细节。",
         "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。",
-        "search": "FSR4\\FSR4_SR FSR4 SR 放大与超分 时序重建 FSR4\\FSR4_SR Optical Flow Method OF Quality OF Quality FSR4 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。"
+        "search": "FSR4\\FSR4_SR FSR4 SR 放大与超分 时序重建 FSR4\\FSR4_SR Optical Flow Method OF Quality OF Quality FSR4 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "FSR4 SR",
         "subcategory": "Temporal reconstruction",
         "summary": "FSR4 temporal upscaling reconstructs detail from consecutive frames.",
         "details": "Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching FSR4 runtime.",
-        "search": "FSR4\\FSR4_SR FSR4 SR Upscaling and super resolution Temporal reconstruction FSR4\\FSR4_SR Optical Flow Method OF Quality OF Quality FSR4 temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching FSR4 runtime."
+        "search": "FSR4\\FSR4_SR FSR4 SR Upscaling and super resolution Temporal reconstruction FSR4\\FSR4_SR Optical Flow Method OF Quality OF Quality FSR4 temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching FSR4 runtime. AMD optical flow Higher Quality"
       }
     },
     {
@@ -12093,7 +12101,7 @@
       "level": "advanced",
       "source": {
         "path": "src/Effects/XeSS/XeSS_SR.hlsl",
-        "sha256": "91bced615a2aee788afb8714b749792a8e1960ec5bd09a4abbb6aebabf5ef70a",
+        "sha256": "dda9dd2189e558631656d857f3ba6f8ee750b842b56c6beff3bc9a58e3c6b997",
         "output": {
           "mode": "group-output-size"
         },
@@ -12117,7 +12125,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -12180,14 +12189,14 @@
         "subcategory": "时序重建",
         "summary": "XeSS 时序超分，结合连续帧重建放大细节。",
         "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。",
-        "search": "XeSS\\XeSS_SR XeSS SR 放大与超分 时序重建 XeSS\\XeSS_SR Optical Flow Method OF Quality OF Quality XeSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。"
+        "search": "XeSS\\XeSS_SR XeSS SR 放大与超分 时序重建 XeSS\\XeSS_SR Optical Flow Method OF Quality OF Quality XeSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "XeSS SR",
         "subcategory": "Temporal reconstruction",
         "summary": "XeSS temporal upscaling reconstructs detail from consecutive frames.",
         "details": "Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching XeSS runtime.",
-        "search": "XeSS\\XeSS_SR XeSS SR Upscaling and super resolution Temporal reconstruction XeSS\\XeSS_SR Optical Flow Method OF Quality OF Quality XeSS temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching XeSS runtime."
+        "search": "XeSS\\XeSS_SR XeSS SR Upscaling and super resolution Temporal reconstruction XeSS\\XeSS_SR Optical Flow Method OF Quality OF Quality XeSS temporal upscaling reconstructs detail from consecutive frames. Reconstructs detail from the current image and frame history for upscaling games and continuous video. Set an enlarged output size in the effect group; optical-flow options add motion estimated from captured images. Supports 1x–3x per axis and requires a supported rendering GPU and matching XeSS runtime. AMD optical flow Higher Quality"
       }
     },
     {
@@ -12201,7 +12210,7 @@
       "level": "advanced",
       "source": {
         "path": "src/Effects/XeSSFG/XeSS_FrameGeneration.hlsl",
-        "sha256": "6ffb72744c82e43b1106c889cc85c99370b5958db90aaf62fde46ff11f89b8d9",
+        "sha256": "556d711159f95167048f9c2ebb9b9b34d6295b9ba92072ec83715264175f14c0",
         "output": {
           "WIDTH": "INPUT_WIDTH",
           "HEIGHT": "INPUT_HEIGHT"
@@ -12236,7 +12245,8 @@
             "default": "1",
             "options": [
               "0 Performance",
-              "1 Quality"
+              "1 Quality",
+              "2 Higher Quality"
             ]
           },
           {
@@ -12301,14 +12311,14 @@
         "subcategory": "补帧",
         "summary": "为游戏与视频补帧，可选 2×～4× 倍率。",
         "details": "在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。",
-        "search": "XeSSFG\\XeSS_FrameGeneration XeSS FrameGeneration XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV XeSS Frame Generation 为游戏与视频补帧，可选 2×～4× 倍率。 在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。"
+        "search": "XeSSFG\\XeSS_FrameGeneration XeSS FrameGeneration XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV XeSS Frame Generation 为游戏与视频补帧，可选 2×～4× 倍率。 在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "XeSS FrameGeneration",
         "subcategory": "Frame generation",
         "summary": "Adds intermediate frames to games and video at 2x–4x multipliers.",
         "details": "Generates intermediate frames for smoother motion while keeping the image size. Start with the default 2x multiplier and AMD optical flow at Quality. Requires a supported rendering GPU and matching runtime; 3x/4x on non-Intel GPUs uses this project’s experimental compatibility path.",
-        "search": "XeSSFG\\XeSS_FrameGeneration XeSS FrameGeneration XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV XeSS Frame Generation Adds intermediate frames to games and video at 2x–4x multipliers. Generates intermediate frames for smoother motion while keeping the image size. Start with the default 2x multiplier and AMD optical flow at Quality. Requires a supported rendering GPU and matching runtime; 3x/4x on non-Intel GPUs uses this project’s experimental compatibility path."
+        "search": "XeSSFG\\XeSS_FrameGeneration XeSS FrameGeneration XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV XeSS Frame Generation Adds intermediate frames to games and video at 2x–4x multipliers. Generates intermediate frames for smoother motion while keeping the image size. Start with the default 2x multiplier and AMD optical flow at Quality. Requires a supported rendering GPU and matching runtime; 3x/4x on non-Intel GPUs uses this project’s experimental compatibility path. AMD optical flow Higher Quality"
       }
     },
     {

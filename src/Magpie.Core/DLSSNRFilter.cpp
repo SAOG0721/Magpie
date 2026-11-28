@@ -15,6 +15,7 @@
 #include "DLSSNRGpuTimer.h"
 #include "DLSSNRPerformanceShader.h"
 #include "DLSSNRTemporal.h"
+#include "DLSSNRStacking.h"
 #include "FrameTrace.h"
 #include "DeviceResources.h"
 #include "DirectXHelper.h"
@@ -2704,7 +2705,14 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		_failure.operation = "Invalid DLSSNR model preset";
 		return false;
 	}
-	if (settings.processingMode != DLSSNRProcessingMode::EveryFrame && settings.experimentalHdr.enabled) {
+	const bool directInference = settings.processingMode == DLSSNRProcessingMode::EveryFrame ||
+		settings.processingMode == DLSSNRProcessingMode::AsyncStacking;
+	if (settings.processingMode == DLSSNRProcessingMode::AsyncStacking && passes.size() != 1) {
+		_failure.reason = DlssNrReason::Compatibility;
+		_failure.operation = "DLSSNR async stacking requires one inference pass";
+		return false;
+	}
+	if (!directInference && settings.experimentalHdr.enabled) {
 		_failure.reason = DlssNrReason::Compatibility;
 		_failure.operation = "DLSSNR performance modes currently require SDR; HDR must be validated separately";
 		return false;
@@ -3143,8 +3151,7 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		createMs[0], createMs[1], createMs[2], impl->initializationWaitMs,
 		deferInitialization, elapsedMs(initializeStart), timeForeground));
 	_impl = std::move(impl);
-	return settings.processingMode == DLSSNRProcessingMode::EveryFrame ||
-		InitializePerformance(input, output);
+	return directInference || InitializePerformance(input, output);
 }
 
 bool DLSSNRFilter::Resize(
@@ -3222,6 +3229,16 @@ static void TransitionColor(ID3D12GraphicsCommandList* list, ID3D12Resource* res
 }
 
 bool DLSSNRFilter::Draw(const NativeEffectDrawContext& context) noexcept {
+	return DrawFrame(context, nullptr, nullptr, false);
+}
+
+bool DLSSNRFilter::DrawStacked(const NativeEffectDrawContext& rawContext, ID3D11Texture2D* output,
+	DLSSNRStacking& stacking, bool bypassHistory) noexcept {
+	return DrawFrame(rawContext, &stacking, output, bypassHistory);
+}
+
+bool DLSSNRFilter::DrawFrame(const NativeEffectDrawContext& context, DLSSNRStacking* stacking,
+	ID3D11Texture2D* output, bool bypassHistory) noexcept {
 	if (!_impl) return false;
 	auto* dc = _impl->context11;
 	const bool timeForeground = _impl->foregroundTimer.IsInitialized();
@@ -3233,7 +3250,8 @@ bool DLSSNRFilter::Draw(const NativeEffectDrawContext& context) noexcept {
 	bool result = false;
 	{
 		FrameTrace::NativeNrScope trace(FrameTrace::NativeNrStage::FilterDraw, context.frameId);
-		result = _sparse ? DrawSparse(context) : _performance ? DrawPerformance(context) : DrawInference(context);
+		result = stacking ? DrawStackingInference(context, output, *stacking, bypassHistory) :
+			_sparse ? DrawSparse(context) : _performance ? DrawPerformance(context) : DrawInference(context);
 	}
 	if (timeForeground && context.isNewCaptureFrame) {
 		FrameTrace::NativeNrScope trace(FrameTrace::NativeNrStage::FilterTimingEnd, context.frameId);
@@ -3436,6 +3454,47 @@ bool DLSSNRFilter::ServiceInferenceSubmission(bool wait) noexcept {
 	return submission.Complete(*this);
 }
 
+bool DLSSNRFilter::CompositeInferenceOutput(const NativeEffectDrawContext& context) noexcept {
+	auto& impl = *_impl;
+	auto& last = impl.laterPasses.empty() ? impl : *impl.laterPasses.back();
+	if (impl.useResolutionScaling)
+		return CompositeResidual(impl, context.output,
+			impl.disabled ? impl.sharedInputSrv11.get() : last.sharedOutputSrv11.get(), _settings);
+	impl.context11->CopyResource(context.output,
+		impl.disabled ? impl.sharedInput11.get() : last.sharedOutput11.get());
+	return true;
+}
+
+bool DLSSNRFilter::DrawStackingInference(const NativeEffectDrawContext& context, ID3D11Texture2D* output,
+	DLSSNRStacking& stacking, bool bypassHistory) noexcept {
+	if (_impl->disabled || !DrawInference(context, true, false)) return false;
+	const bool prepared = stacking.Prepare(context, output, bypassHistory);
+	// Acquire the worker's submission result before enqueuing the GPU wait.
+	// Failed command recording may never signal the reserved output fence.
+	if (!ServiceInferenceSubmission(true)) return false;
+	auto& impl = *_impl;
+	if (prepared) {
+		const HRESULT hr = impl.context11->Wait(impl.fence11.get(), impl.pendingInferenceValue);
+		if (SUCCEEDED(hr)) {
+			impl.foregroundTimer.MarkFullInference();
+			impl.foregroundTimer.BeginSection(impl.context11);
+			const bool success = CompositeInferenceOutput(context) && stacking.Publish();
+			impl.foregroundTimer.EndSection(impl.context11);
+			if (success) {
+				impl.residualParametersDirty = false;
+				return true;
+			}
+		} else {
+			_failure = DlssNrApiFailure(DlssNrStage::Evaluate, DlssNrCodeKind::HResult,
+				static_cast<uint32_t>(hr), "DLSSNR async stacking output wait");
+		}
+	}
+	if (_failure.operation.empty()) _failure = {DlssNrStage::Evaluate, DlssNrReason::Unknown,
+		DlssNrCodeKind::None, 0, "DLSSNR async stacking history or composition"};
+	impl.disabled = true;
+	return false;
+}
+
 bool DLSSNRFilter::DrawInference(const NativeEffectDrawContext& context,
 	bool background, bool compositeOutput, ID3D11Texture2D* preparedInput) noexcept {
 	if (!ServiceInferenceSubmission(true)) return false;
@@ -3446,14 +3505,6 @@ bool DLSSNRFilter::DrawInference(const NativeEffectDrawContext& context,
 	Impl& impl = *_impl;
 	const size_t count = _passSettings.size();
 	auto passAt = [&](size_t i) -> Impl& { return i ? *impl.laterPasses[i - 1] : impl; };
-	Impl& final = passAt(count - 1);
-	auto composite = [&]() noexcept {
-		if (impl.useResolutionScaling) return CompositeResidual(impl, context.output,
-			impl.disabled ? impl.sharedInputSrv11.get() : final.sharedOutputSrv11.get(), _settings);
-		impl.context11->CopyResource(context.output,
-			impl.disabled ? impl.sharedInput11.get() : final.sharedOutput11.get());
-		return true;
-	};
 	auto fail = [&](std::string_view stage) noexcept {
 		if (_failure.operation.empty()) _failure = { DlssNrStage::Evaluate, DlssNrReason::Unknown, DlssNrCodeKind::None, 0, std::string(stage) };
 		impl.disabled = true;
@@ -3464,7 +3515,7 @@ bool DLSSNRFilter::DrawInference(const NativeEffectDrawContext& context,
 	};
 	if (impl.disabled) {
 		if (count > 1 || !Drain() || !PrepareInput(impl, context.input)) return false;
-		return composite(); // preserve the legacy single-feature pass-through
+		return CompositeInferenceOutput(context); // preserve the legacy single-feature pass-through
 	}
 	FrameGuidanceView guidance = SelectGuidance(context, _settings,
 		{ impl.sourceWidth, impl.sourceHeight });
@@ -3481,7 +3532,7 @@ bool DLSSNRFilter::DrawInference(const NativeEffectDrawContext& context,
 		sameGuidance, activeRevisions);
 	if (first == count) {
 		if (impl.residualParametersDirty && compositeOutput) {
-			if (!composite()) return fail("cached-residual-composite");
+			if (!CompositeInferenceOutput(context)) return fail("cached-residual-composite");
 			impl.residualParametersDirty = false;
 		}
 		++impl.duplicateFrameReuseCount;
@@ -3594,7 +3645,7 @@ bool DLSSNRFilter::DrawInference(const NativeEffectDrawContext& context,
 	if (FAILED(impl.context11->Wait(impl.fence11.get(), job.outputReady))) return fail("output-wait");
 	impl.foregroundTimer.MarkFullInference();
 	if (compositeOutput) {
-		if (!composite()) return fail("composite");
+		if (!CompositeInferenceOutput(context)) return fail("composite");
 		impl.residualParametersDirty = false;
 	}
 	return true;
@@ -3679,6 +3730,10 @@ bool DLSSNRFilter::ApplyLiveParameters(
 	return false;
 }
 bool DLSSNRFilter::Draw(const NativeEffectDrawContext&) noexcept {
+	return false;
+}
+bool DLSSNRFilter::DrawStacked(const NativeEffectDrawContext&, ID3D11Texture2D*,
+	DLSSNRStacking&, bool) noexcept {
 	return false;
 }
 

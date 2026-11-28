@@ -21,6 +21,8 @@ struct Win32Helper {
 	// 返回当前处于活动状态的物理显示器。deviceId 优先使用显示器设备接口路径，
 	// 相比 \\.\DISPLAY1 之类的 GDI 名称，在显示器插拔和顺序变化后更稳定。
 	static std::vector<DisplayMonitorInfo> GetDisplayMonitors() noexcept;
+	static const DisplayMonitorInfo* FindDisplayMonitor(
+		const std::vector<DisplayMonitorInfo>& monitors, std::wstring_view deviceId) noexcept;
 
 	// Returns the Windows HDR SDR-white calibration for a monitor in nits.
 	// The value is unavailable on older paths or when the display driver does

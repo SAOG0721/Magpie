@@ -14,6 +14,7 @@
 #include <fstream>
 #include <string>
 #include "DLSSNRTemporalShader.h"
+#include "DLSSNRStackingShader.h"
 #include "DLSSNRTemporalState.h"
 #include "DLSSNRColorReference.h"
 using Microsoft::WRL::ComPtr;
@@ -147,6 +148,126 @@ struct Harness {
 	}
 };
 void Near(float a,float b,float tolerance=1e-4f) { if (!std::isfinite(a) || std::abs(a-b)>tolerance) { std::cerr<<"Expected "<<b<<", got "<<a<<'\n'; std::abort(); } }
+
+void TestStackingShader(Harness& h) {
+	struct StackConstants {
+		unsigned width=W,height=H,count=0,route=2;
+		std::array<unsigned,4> region{0,0,W,H}, slots{3,2,1,0};
+		std::array<float,4> weights{.8f,.6f,.4f,.2f};
+		unsigned hdr=0,enforceZero=1,reserved[2]{};
+	} constants;
+	static_assert(sizeof(StackConstants)==80);
+
+	std::array<ComPtr<ID3D11ComputeShader>,2> shaders;
+	for (unsigned variant=0; variant<shaders.size(); ++variant) {
+		ComPtr<ID3DBlob> code, errors;
+		const auto hr=D3DCompile(DLSSNR_STACKING_SHADER.data(),DLSSNR_STACKING_SHADER.size(),"DLSSNRStacking",nullptr,nullptr,
+			variant?"mainTwoLayers":"main","cs_5_0",
+			D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_ALL_RESOURCES_BOUND|
+			D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&errors);
+		if (errors) std::cerr<<static_cast<const char*>(errors->GetBufferPointer());
+		Check(hr);
+		Check(h.device->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&shaders[variant]));
+	}
+
+	std::array<Texture,4> history;
+	D3D11_TEXTURE2D_DESC desc{};
+	desc.Width=W; desc.Height=H; desc.ArraySize=4; desc.MipLevels=desc.SampleDesc.Count=1;
+	desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+	for (auto& channel:history) {
+		Check(h.device->CreateTexture2D(&desc,nullptr,&channel.texture));
+		Check(h.device->CreateShaderResourceView(channel.texture.Get(),nullptr,&channel.srv));
+	}
+	D3D11_BUFFER_DESC bufferDesc{};
+	bufferDesc.ByteWidth=sizeof(constants); bufferDesc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+	ComPtr<ID3D11Buffer> constantsBuffer;
+	Check(h.device->CreateBuffer(&bufferDesc,nullptr,&constantsBuffer));
+	desc.ArraySize=1; desc.Usage=D3D11_USAGE_STAGING; desc.BindFlags=0; desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+	ComPtr<ID3D11Texture2D> readback;
+	Check(h.device->CreateTexture2D(&desc,nullptr,&readback));
+	auto write=[&](unsigned channel,unsigned slot,const Image& image) {
+		h.dc->UpdateSubresource(history[channel].texture.Get(),slot,nullptr,image.data(),W*sizeof(Pixel),0);
+	};
+	auto solid=[&](unsigned channel,unsigned slot,Pixel pixel) { write(channel,slot,Image(W*H,pixel)); };
+	auto run=[&](unsigned x=8,unsigned y=8,bool twoLayers=false,bool validFlow=true) {
+		ID3D11ShaderResourceView* srvs[]{
+			h.inputs[0].srv.Get(),h.inputs[2].srv.Get(),
+			validFlow?h.inputs[5].srv.Get():nullptr,validFlow?h.inputs[6].srv.Get():nullptr,
+			history[0].srv.Get(),history[1].srv.Get(),
+			twoLayers?nullptr:history[2].srv.Get(),twoLayers?nullptr:history[3].srv.Get()};
+		auto* output=h.outputs[0].uav.Get();
+		auto* cb=constantsBuffer.Get(); auto* sample=h.sampler.Get();
+		h.dc->UpdateSubresource(cb,0,nullptr,&constants,0,0);
+		h.dc->CSSetShader(shaders[twoLayers?1:0].Get(),nullptr,0);
+		h.dc->CSSetConstantBuffers(0,1,&cb); h.dc->CSSetSamplers(0,1,&sample);
+		h.dc->CSSetShaderResources(0,8,srvs); h.dc->CSSetUnorderedAccessViews(0,1,&output,nullptr);
+		h.dc->Dispatch((W+7)/8,(H+7)/8,1);
+		ID3D11ShaderResourceView* empty[8]{}; output=nullptr;
+		h.dc->CSSetShaderResources(0,8,empty); h.dc->CSSetUnorderedAccessViews(0,1,&output,nullptr);
+		h.dc->CopyResource(readback.Get(),h.outputs[0].texture.Get());
+		D3D11_MAPPED_SUBRESOURCE view{}; Check(h.dc->Map(readback.Get(),0,D3D11_MAP_READ,0,&view));
+		const Pixel result=reinterpret_cast<const Pixel*>(static_cast<const char*>(view.pData)+y*view.RowPitch)[x];
+		h.dc->Unmap(readback.Get(),0);
+		h.CheckDebug();
+		return result;
+	};
+
+	// Different corrections occur only one pixel further back at each age.
+	// Validate current-to-previous direction, composition and the wrapped slots.
+	h.Default(); h.Constant(5,{1,0,0,0}); h.Constant(6,{1,0,0,0});
+	constexpr std::array corrections{.2f,.25f,.15f,-.1f};
+	for (unsigned i=0;i<4;++i) {
+		const unsigned slot=constants.slots[i];
+		const float value=.4f+corrections[i];
+		solid(0,slot,{.4f,.4f,.4f,1}); solid(2,slot,{1,0,0,0}); solid(3,slot,{1,0,0,0});
+		Image raw(W*H,{.4f,.4f,.4f,1});
+		for (unsigned y=0;y<H;++y) raw[y*W+9+i]={value,value,value,1};
+		write(1,slot,raw);
+	}
+	constexpr std::array stacked{.50f,.66f,.81f,.87f,.85f};
+	for (unsigned count=0;count<stacked.size();++count) {
+		constants.count=count;
+		const auto color=run();
+		Near(color[0],stacked[count]); Near(color[3],.7f);
+	}
+	Near(run(W-1)[0],.5f); // No full history footprint outside the source.
+	solid(3,3,{0,0,0,0});
+	Near(run()[0],.66f); // Second link fails, older layers stop.
+	solid(3,3,{1,0,0,0});
+	solid(0,2,{.8f,.8f,.8f,1});
+	Near(run()[0],.66f); // Reject different surface.
+	solid(0,2,{.4f,.4f,.4f,1});
+	h.Constant(6,{.3f,0,0,0});
+	Near(run()[0],.675f); // Partial confidence reduces every crossed contribution.
+	h.Constant(6,{0,0,0,0});
+	Near(run()[0],.5f);
+	h.Constant(6,{1,0,0,0});
+	h.Constant(2,{.4f,.4f,.4f,1});
+	Near(run()[0],.4f); // Exact zero-current SDR correction stays zero.
+	h.Constant(2,{.5f,.5f,.5f,.7f});
+	constants.route=3;
+	Near(run()[0],.87f); // Reject the opposing correction on the oldest layer.
+	constants.route=4; constants.count=1;
+	Image detail(W*H,{.5f,.5f,.5f,1});
+	for (unsigned y=0;y<H;++y) for (unsigned x=1;x<W;x+=2) detail[y*W+x]={.6f,.6f,.6f,1};
+	h.Set(2,detail); solid(1,3,{.6f,.6f,.6f,1});
+	Near(run(8)[0],.66f); Near(run(9)[0],.76f);
+	constants.route=2; constants.count=2;
+	constants.weights={1,1,1,1};
+	h.Constant(2,{.5f,.5f,.5f,.7f});
+	solid(1,3,{.5f,.5f,.5f,1}); solid(1,2,{.5f,.5f,.5f,1});
+	Near(run()[0],.7f); // Three identical corrections each contribute at full weight.
+	constants.count=1; constants.weights={.8f,.6f,.4f,.2f};
+	constants.hdr=1; constants.route=2; constants.enforceZero=0;
+	h.Constant(0,{1.4f,1.4f,1.4f,1}); h.Constant(2,{1.6f,1.6f,1.6f,1});
+	solid(0,3,{1.4f,1.4f,1.4f,1}); solid(1,3,{1.8f,1.8f,1.8f,1});
+	Near(run()[0],1.92f);
+	Near(run(8,8,true)[0],run()[0]);
+	constants.count=0;
+	Near(run(8,8,true,false)[0],1.6f);
+	std::cout<<"Stacking WARP: additive correction, weighted history, motion links, rejected history, SDR/HDR and low-frequency detail passed.\n";
+}
+
 int main(int argc, char** argv) {
 	DLSSNRTemporalState state;
 	assert(state.Weight(1,0,0,1000000,false)==0);
@@ -396,6 +517,7 @@ int main(int argc, char** argv) {
 		for (const auto& p : odd.Run()) { Near(p[0],.5f); Near(p[3],.7f); }
 		odd.CheckDebug();
 	}
+	TestStackingShader(h);
 	h.CheckDebug();
 	std::cout << "D3D11 debug layer: " << (h.debug ? "no resource/API warnings" : "not installed; validation skipped") << '\n';
 

@@ -885,6 +885,63 @@
   <data name="Home_Activation.Description" xml:space="preserve">
     <value>按下快捷键可为前台窗口启用效果组，或停用当前正在运行的效果组。</value>
   </data>
+  <data name="Home_CaptureSource.Header" xml:space="preserve">
+    <value>选择捕获源</value>
+  </data>
+  <data name="Home_CaptureSource_Description" xml:space="preserve">
+    <value>为指定的窗口或显示器启用效果组。</value>
+  </data>
+  <data name="Home_CaptureSource_Choose" xml:space="preserve">
+    <value>选择</value>
+  </data>
+  <data name="Home_CaptureSource_Stop" xml:space="preserve">
+    <value>停止</value>
+  </data>
+  <data name="Home_CaptureSource_Running" xml:space="preserve">
+    <value>正在处理选定的捕获源。</value>
+  </data>
+  <data name="Home_CaptureSource_Busy" xml:space="preserve">
+    <value>停用当前效果组后即可选择捕获源。</value>
+  </data>
+  <data name="Home_CaptureSource_Windows" xml:space="preserve">
+    <value>窗口</value>
+  </data>
+  <data name="Home_CaptureSource_Displays" xml:space="preserve">
+    <value>显示器</value>
+  </data>
+  <data name="Home_CaptureSource_NoWindows" xml:space="preserve">
+    <value>没有可用的窗口。</value>
+  </data>
+  <data name="Home_CaptureSource_NoDisplays" xml:space="preserve">
+    <value>没有可用的显示器。</value>
+  </data>
+  <data name="Home_CaptureSource_Enable" xml:space="preserve">
+    <value>启用</value>
+  </data>
+  <data name="Home_CaptureSource_Auto" xml:space="preserve">
+    <value>自动</value>
+  </data>
+  <data name="Home_CaptureSource_OutputDisplay" xml:space="preserve">
+    <value>输出显示器</value>
+  </data>
+  <data name="Home_CaptureSource_EffectGroup" xml:space="preserve">
+    <value>效果组</value>
+  </data>
+  <data name="Home_CaptureSource_Output" xml:space="preserve">
+    <value>输出</value>
+  </data>
+  <data name="Home_CaptureSource_Windowed" xml:space="preserve">
+    <value>窗口模式</value>
+  </data>
+  <data name="Home_CaptureSource_Fullscreen" xml:space="preserve">
+    <value>全屏模式</value>
+  </data>
+  <data name="Home_CaptureSource_Unavailable" xml:space="preserve">
+    <value>此捕获源或其效果组不可用。</value>
+  </data>
+  <data name="Home_CaptureSource_StartFailed" xml:space="preserve">
+    <value>无法为选定的捕获源启用效果组。</value>
+  </data>
   <data name="Home_Activation_FullscreenScaling.Header" xml:space="preserve">
     <value>效果组快捷键（全屏模式）</value>
   </data>
@@ -1289,6 +1346,7 @@
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1384,6 +1442,7 @@
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1396,6 +1455,7 @@
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1408,6 +1468,7 @@
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1420,6 +1481,7 @@
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1432,6 +1494,7 @@
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1578,6 +1641,7 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡</value></data>
@@ -1591,6 +1655,7 @@
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1604,6 +1669,7 @@
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1617,6 +1683,7 @@
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1748,7 +1815,7 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_skinStructureStrength_Description" xml:space="preserve"><value>调节本层的皮肤结构处理强度。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_useAutoMask_Description" xml:space="preserve"><value>启用本层模型的自动遮罩。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_uiCorrection_Description" xml:space="preserve"><value>调整 NR 对画面中界面元素的处理。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_multiPass_Description" xml:space="preserve"><value>设置连续执行的 NR 处理层数。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_multiPass_Description" xml:space="preserve"><value>设置串联的 NR 遍数。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_antiFlicker_Description" xml:space="preserve"><value>结合历史帧减少纹理闪烁。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_Advanced_Adjustments" xml:space="preserve"><value>进阶调整</value></data>
   <data name="EffectParameter_Help_Range" xml:space="preserve"><value>范围</value></data>
@@ -2054,6 +2121,7 @@
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -2410,10 +2478,11 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualTransfer_Option_1" xml:space="preserve"><value>历史帧重投影</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_performanceShowAdvanced_Description" xml:space="preserve"><value>显示性能进阶参数。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMidtoneStrength_Description" xml:space="preserve"><value>调节中间调区域的 NR 明暗变化。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_processingMode_Description" xml:space="preserve"><value>逐帧完整处理每个新捕获帧；隔帧按 NR 更新间隔完整计算，并连续复用历史增强。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_processingMode_Description" xml:space="preserve"><value>逐帧对每个新捕获帧执行 NR。隔帧按设定间隔执行 NR，期间复用历史增强。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualTransfer_Description" xml:space="preserve"><value>原位复用历史帧的 NR 修正，或通过光流对齐后复用。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>选择 AMDOF 或 NVOF 后可用。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration" xml:space="preserve"><value>请选择有效的处理模式、更新间隔、分辨率和光流设置。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_StackingAntiFlickerRequired" xml:space="preserve"><value>异步叠层需要启用抗闪烁。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration" xml:space="preserve"><value>请选择兼容的处理模式、Multi Pass、抗闪烁和光流设置。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Label" xml:space="preserve"><value>模型预设</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Option_0" xml:space="preserve"><value>自动（DLL 默认）</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Option_1" xml:space="preserve"><value>HT</value></data>
@@ -2875,4 +2944,6 @@
   <data name="EffectParam_OKLabImageAdjustment_tint_Description" xml:space="preserve"><value>调整白平衡在绿色与洋红之间的偏移。</value></data>
   <data name="Rtss_Failure_ProtectedLaunch" xml:space="preserve"><value>请从安装目录手动启动 RTSS 或 MSI Afterburner，再重新检测。</value></data>
   <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>无法验证 RTSS 或 MSI Afterburner 的安装来源。</value></data>
+  <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>所选的捕获显示器或输出显示器已不可用。请重新连接或选择其他显示器。</value></data>
+  <data name="Message_DisplayCaptureExclusionFailed" xml:space="preserve"><value>Windows 无法将效果输出从当前整屏捕获中排除。请选择另一块显示器输出。</value></data>
 </root>

@@ -403,7 +403,14 @@
     <ClCompile Include="FSR3FGPresenter.cpp"><Filter>Presenter</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="AmdOpticalFlowRefinement.h"><Filter>Render</Filter></ClInclude>
+    <ClInclude Include="AmdOpticalFlowRefinementShaders.h"><Filter>Shaders</Filter></ClInclude>
+    <ClCompile Include="AmdOpticalFlowRefinement.cpp"><Filter>Render</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
     <ClInclude Include="DLSSNRPerformanceShader.h"><Filter>Render</Filter></ClInclude>
+    <ClInclude Include="DLSSNRStacking.h"><Filter>Render</Filter></ClInclude>
+    <ClInclude Include="DLSSNRStackingShader.h"><Filter>Render</Filter></ClInclude>
     <ClInclude Include="DLSSNRLocalHistoryShader.h"><Filter>Render</Filter></ClInclude>
     <ClInclude Include="DLSSNRPerformance.inl"><Filter>Render</Filter></ClInclude>
     <ClInclude Include="include\DLSSNRPerformanceParameters.h"><Filter>Include</Filter></ClInclude>

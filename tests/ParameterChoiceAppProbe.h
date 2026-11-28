@@ -38,7 +38,7 @@ static void CheckChoiceProbeLocalization(const ComboBox& combo, std::string_view
         else {
             expected = {L"逐帧", L"隔帧"};
             expectedLabel = L"处理模式";
-            expectedTooltip = L"逐帧完整处理每个新捕获帧；隔帧按 NR 更新间隔完整计算，并连续复用历史增强。";
+            expectedTooltip = L"逐帧对每个新捕获帧执行 NR。隔帧按设定间隔执行 NR，期间复用历史增强。";
         }
     }
     else if (language == L"zh-hant") {
@@ -50,7 +50,7 @@ static void CheckChoiceProbeLocalization(const ComboBox& combo, std::string_view
         else {
             expected = {L"逐幀", L"隔幀"};
             expectedLabel = L"處理模式";
-            expectedTooltip = L"逐幀完整處理每個新擷取幀；隔幀按 NR 更新間隔完整計算，並連續複用歷史增強。";
+            expectedTooltip = L"逐幀對每個新擷取幀執行 NR。隔幀按設定間隔執行 NR，期間重複使用歷史增強。";
         }
     }
     else if (language == L"en-us") {
@@ -62,7 +62,7 @@ static void CheckChoiceProbeLocalization(const ComboBox& combo, std::string_view
         else {
             expected = {L"Every Frame", L"Alternating Frames"};
             expectedLabel = L"Processing Mode";
-            expectedTooltip = L"Every Frame fully processes each new capture. Alternating Frames updates full NR at the selected interval and continuously reuses historical enhancement.";
+            expectedTooltip = L"Every Frame runs NR on each new capture. Alternating Frames runs NR at the selected interval and reuses the enhancement between updates.";
         }
     }
     else throw std::runtime_error("Unexpected probe language");
@@ -451,11 +451,22 @@ static fire_and_forget RunParameterFlyoutAppProbe() {
                 }
             }
         }
-        // Continue the adaptive/runtime-status checks after exercising both modes.
         findControl("processingMode", ComboBox{nullptr}).SelectedIndex(0);
-        co_await WaitForChoiceProbe([&] { return values().at(L"processingMode") == 0; }, "restore every-frame probe mode");
+        co_await WaitForChoiceProbe([&] { return values().at(L"processingMode") == 0; }, "restore Every Frame mode");
+        const auto multiPass = findControl("multiPass", ComboBox{nullptr});
+        RequireChoiceProbe(multiPass && multiPass.Items().Size() == 3, "Expected three Multi Pass choices");
+        for (uint32_t index = 0; index < 3; ++index) {
+            RequireChoiceProbe(unbox_value<hstring>(multiPass.Items().GetAt(index)) == to_hstring(index + 1),
+                "Unexpected Multi Pass choice");
+        }
         findControl("nvidiaOpticalFlowQuality", ComboBox{nullptr}).SelectedIndex(4);
         co_await WaitForChoiceProbe([&] { return values().at(L"nvidiaOpticalFlowQuality") == 5; }, "restore NVOF quality probe value");
+        auto sliderPosition = [&](const Slider& slider, float value) {
+            const auto parameter = slider.DataContext().as<winrt::Magpie::ScalingModeParameter>();
+            const auto& descriptor = info.params.at(get_self<ScalingModeParameter>(parameter)->Index());
+            int tick = 0, maximum = 0;
+            return GetEffectParameterTicks(descriptor, value, tick, maximum) ? double(tick) : double(value);
+        };
         for (const auto name : {"residualLowFrequencyGain", "style", "pass2_style", "pass3_style"}) {
             const auto key = StrHelper::UTF8ToUTF16(name);
             const std::vector<float> cases = std::string_view(name) == "residualLowFrequencyGain"
@@ -465,20 +476,20 @@ static fire_and_forget RunParameterFlyoutAppProbe() {
                 auto slider = findControl(name, Slider{nullptr});
                 RequireChoiceProbe(slider && slider.IsEnabled(), "Required numeric slider was not realized or enabled");
                 // Exercise the real two-way binding even after a persisted test run.
-                slider.Value(0);
+                slider.Value(sliderPosition(slider, 0));
                 co_await WaitForChoiceProbe([&] { return values().at(key) == 0.f; }, "numeric reset before edit");
                 auto expected = values(); expected[key] = value;
-                slider.Value(value);
+                slider.Value(sliderPosition(slider, value));
                 co_await WaitForChoiceProbe([&] { return values() == expected; }, "numeric edit persistence");
                 const unsigned expectedEdits = *edits;
                 co_await CloseChoiceProbePopup(parent, popup);
                 RequireChoiceProbe(values() == expected && *edits == expectedEdits, "Numeric close/unload rewrote values");
                 co_await OpenChoiceProbePopup(parent, anchor, popup);
                 slider = findControl(name, Slider{nullptr});
-                RequireChoiceProbe(slider && std::abs(slider.Value() - double(value)) < .00001 &&
+                RequireChoiceProbe(slider && std::abs(slider.Value() - sliderPosition(slider, value)) < .00001 &&
                     values() == expected && *edits == expectedEdits,
                     "Numeric value above one changed after close/reopen");
-                Logger::Get().Info(fmt::format("NumericReopen PASS: parameter={} requested={} displayed={} saved={}",
+                Logger::Get().Info(fmt::format("NumericReopen PASS: parameter={} requested={} sliderPosition={} saved={}",
                     name, value, slider.Value(), values().at(key)));
             }
         }
@@ -505,18 +516,18 @@ static fire_and_forget RunParameterFlyoutAppProbe() {
         context.dlssNrSession = session;
         ErrorService::Get().BeginScalingSession(session, context);
         auto percent = findControl("inputResolutionPercent", Slider{nullptr});
-        RequireChoiceProbe(percent && !percent.IsEnabled() && percent.Value() == 55 &&
+        RequireChoiceProbe(percent && !percent.IsEnabled() && percent.Value() == sliderPosition(percent, 55) &&
             values() == beforeStatus && *edits == statusEdits, "Active percentage changed saved manual value or emitted an edit");
         auto wrongContext = context;
         const auto wrongIdentity = std::make_shared<const uint8_t>(uint8_t{0});
         wrongContext.effectIdentities = {wrongIdentity};
         ErrorService::Get().BeginScalingSession(session, wrongContext);
-        RequireChoiceProbe(percent.Value() == manual && values() == beforeStatus && *edits == statusEdits,
+        RequireChoiceProbe(percent.Value() == sliderPosition(percent, manual) && values() == beforeStatus && *edits == statusEdits,
             "Another effect's runtime percentage leaked into this page");
         ErrorService::Get().BeginScalingSession(session, context);
         resolution.SelectedIndex(1);
-        co_await WaitForChoiceProbe([&] { return percent.IsEnabled() && percent.Value() == manual; }, "manual percentage restoration");
-        RequireChoiceProbe(percent.IsEnabled() && percent.Value() == manual && values().at(L"inputResolutionPercent") == manual,
+        co_await WaitForChoiceProbe([&] { return percent.IsEnabled() && percent.Value() == sliderPosition(percent, manual); }, "manual percentage restoration");
+        RequireChoiceProbe(percent.IsEnabled() && percent.Value() == sliderPosition(percent, manual) && values().at(L"inputResolutionPercent") == manual,
             "Switching to manual did not restore the saved percentage");
         checkPerformanceOrder();
         RequireChoiceProbe(values().at(L"modelPreset") == 2 && values().at(L"processingMode") == 0 && manual == 75 &&

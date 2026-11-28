@@ -26,7 +26,10 @@ struct EffectParameterLocalization {
 	}
 
 	template<class GetValue>
-	static std::string DLSSNRChoiceReason(std::string_view /*parameter*/, GetValue&& /*getValue*/) {
+	static std::string DLSSNRChoiceReason(std::string_view parameter, GetValue&& getValue) {
+		if (DLSSNRMode(getValue) == DLSSNRProcessingMode::AsyncStacking && parameter == "antiFlicker")
+			return Resource(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_StackingAntiFlickerRequired",
+				"Async Stacking requires an anti-flicker mode.");
 		return Resource(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired",
 			"Select AMDOF or NVOF to use this option.");
 	}

@@ -396,6 +396,16 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 			IsEffectParameterVisible(effect, name, getValue);
 		parameter->IsVisible(visible);
 		parameter->IsEnabled(visible && IsEffectParameterEnabled(effect, name, frontEdgeSyncEnabled, getValue));
+		if (dlssnr && name == "multiPass") {
+			std::vector<std::pair<int, hstring>> choices;
+			for (const auto& choice : _effectInfo->params[parameter->Index()].choices) {
+				if (IsDLSSNRChoiceEnabled(name, choice.value, getValue))
+					choices.emplace_back(choice.value, to_hstring(choice.label));
+			}
+			parameter->ChoiceAvailability({}, {});
+			parameter->_RebuildChoices(choices);
+			parameter->SynchronizeValue(getValue(name, 1.f));
+		}
 		if (dlssnr && parameter->IsChoice()) {
 			std::vector<bool> allowed;
 			for (int value : parameter->ChoiceValues()) allowed.push_back(IsDLSSNRChoiceEnabled(name, value, getValue));

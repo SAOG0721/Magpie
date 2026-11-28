@@ -11,6 +11,13 @@ namespace Magpie {
 
 inline constexpr float DLSSNR_ANTI_FLICKER_TIME_DEFAULT_MS = 80.f;
 
+template<class GetValue>
+int DLSSNRStackLayerCount(GetValue&& getValue) noexcept {
+	if (DLSSNRMode(getValue) != DLSSNRProcessingMode::AsyncStacking) return 0;
+	const float value = getValue("multiPass", 2.f);
+	return value >= 2.f && value <= DLSSNR_MAX_STACK_LAYERS && value == std::floor(value) ? int(value) : 2;
+}
+
 inline float NormalizeDLSSNRAntiFlickerTimeMs(float value) noexcept {
 	if (!std::isfinite(value)) return DLSSNR_ANTI_FLICKER_TIME_DEFAULT_MS;
 	return std::round(std::clamp(value, 5.f, 200.f) / 5.f) * 5.f;
@@ -45,6 +52,7 @@ inline bool DLSSNRParameterChangesCurrentOutput(std::string_view name, int activ
 
 template<class GetValue>
 int DLSSNRPassCount(GetValue&& getValue) noexcept {
+	if (DLSSNRMode(getValue) == DLSSNRProcessingMode::AsyncStacking) return 1;
 	const float value = getValue("multiPass", 1.0f);
 	if (!std::isfinite(value) || value < 0.5f || value >= 3.5f) return 1;
 	return std::max(1, static_cast<int>(std::lround(value)));

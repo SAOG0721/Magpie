@@ -116,19 +116,25 @@ LRESULT NotifyIconService::_NotifyIconWndProc(HWND hWnd, UINT message, WPARAM wP
 			hstring mainWindowText = resourceLoader.GetString(L"NotifyIcon_MainWindow");
 			AppendMenu(hMenu.get(), MF_STRING, 1, mainWindowText.c_str());
 
-			hstring fmtStr = resourceLoader.GetString(L"NotifyIcon_Timer_Fullscreen");
-			std::wstring timerText = fmt::format(
-				fmt::runtime(std::wstring_view(fmtStr)),
-				AppSettings::Get().CountdownSeconds()
-			);
-			AppendMenu(hMenu.get(), MF_STRING, 2, timerText.c_str());
+			auto& scaling = ScalingService::Get();
+			if (scaling.IsManualCaptureActive()) {
+				const auto stopText = resourceLoader.GetString(L"Overlay_Toolbar_Close");
+				AppendMenu(hMenu.get(), MF_STRING, 5, stopText.c_str());
+			} else {
+				hstring fmtStr = resourceLoader.GetString(L"NotifyIcon_Timer_Fullscreen");
+				std::wstring timerText = fmt::format(
+					fmt::runtime(std::wstring_view(fmtStr)),
+					AppSettings::Get().CountdownSeconds()
+				);
+				AppendMenu(hMenu.get(), MF_STRING, 2, timerText.c_str());
 
-			fmtStr = resourceLoader.GetString(L"NotifyIcon_Timer_Windowed");
-			timerText = fmt::format(
-				fmt::runtime(std::wstring_view(fmtStr)),
-				AppSettings::Get().CountdownSeconds()
-			);
-			AppendMenu(hMenu.get(), MF_STRING, 3, timerText.c_str());
+				fmtStr = resourceLoader.GetString(L"NotifyIcon_Timer_Windowed");
+				timerText = fmt::format(
+					fmt::runtime(std::wstring_view(fmtStr)),
+					AppSettings::Get().CountdownSeconds()
+				);
+				AppendMenu(hMenu.get(), MF_STRING, 3, timerText.c_str());
+			}
 
 			hstring exitText = resourceLoader.GetString(L"NotifyIcon_Exit");
 			AppendMenu(hMenu.get(), MF_STRING, 4, exitText.c_str());
@@ -160,6 +166,9 @@ LRESULT NotifyIconService::_NotifyIconWndProc(HWND hWnd, UINT message, WPARAM wP
 				break;
 			case 4:
 				App::Get().Quit();
+				break;
+			case 5:
+				scaling.StopManualCapture();
 				break;
 			}
 			break;

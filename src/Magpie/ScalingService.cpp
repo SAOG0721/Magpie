@@ -132,6 +132,7 @@ void ScalingService::Uninitialize() {
 }
 
 void ScalingService::StartTimer(bool windowedMode) {
+	if (_isManualCaptureActive) return;
 	_curCountdownSeconds = AppSettings::Get().CountdownSeconds();
 	_isCurCountdownWindowedMode = windowedMode;
 	_timerStartTimePoint = std::chrono::steady_clock::now();
@@ -168,6 +169,115 @@ bool ScalingService::IsScaling() const noexcept {
 	return _scalingRuntime->State() == ScalingState::Scaling;
 }
 
+struct ManualCaptureResolution {
+	ManualCapturePreview preview;
+	const Profile* profile = nullptr;
+	std::optional<MonitorCaptureTarget> monitorCapture;
+};
+
+static std::wstring DescribeOutput(const Win32Helper::DisplayMonitorInfo& display) {
+	const std::wstring& name = display.gdiDeviceName;
+	const size_t separator = name.find_last_of(L'\\');
+	return fmt::format(L"{} ({})", display.friendlyName,
+		separator == std::wstring::npos ? name : std::wstring_view(name).substr(separator + 1));
+}
+
+static ManualCaptureResolution ResolveManualCapture(
+	const ManualCaptureSource& source, std::wstring_view outputDisplayId
+) {
+	ManualCaptureResolution result;
+	auto& settings = AppSettings::Get();
+	if (const auto* window = std::get_if<SessionWindowIdentity>(&source)) {
+		const HWND hwnd = window->window;
+		if (!window->Matches() || !IsWindowVisible(hwnd) || IsIconic(hwnd) ||
+			WindowHelper::IsForbiddenSystemWindow(hwnd) || Win32Helper::IsWindowHung(hwnd) ||
+			!MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL)) return result;
+
+		result.profile = ProfileService::Get().GetProfileForWindow(hwnd, false);
+		const Profile& profile = *result.profile;
+		result.preview.windowed = !IsZoomed(hwnd) && !profile.Is3DGameMode() &&
+			profile.captureMethod != CaptureMethod::DesktopDuplication &&
+			profile.autoScale != AutoScale::Fullscreen &&
+			(profile.autoScale == AutoScale::Windowed || profile.multiMonitorUsage == MultiMonitorUsage::Closest);
+		if (!result.preview.windowed && profile.multiMonitorUsage != MultiMonitorUsage::All &&
+			profile.multiMonitorUsage != MultiMonitorUsage::Intersected) {
+			const auto displays = Win32Helper::GetDisplayMonitors();
+			const auto* output = profile.multiMonitorUsage == MultiMonitorUsage::Specific
+				? Win32Helper::FindDisplayMonitor(displays, profile.preferredMonitorId) : nullptr;
+			if (!output) {
+				const HMONITOR closest = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+				const auto found = std::ranges::find(displays, closest, &Win32Helper::DisplayMonitorInfo::handle);
+				if (found != displays.end()) output = &*found;
+			}
+			if (output) result.preview.outputDisplay = DescribeOutput(*output);
+		}
+	} else {
+		const auto displays = Win32Helper::GetDisplayMonitors();
+		const auto* input = Win32Helper::FindDisplayMonitor(displays, std::get<std::wstring>(source));
+		if (!input) return result;
+		result.profile = &ProfileService::Get().DefaultProfile();
+
+		const auto* output = Win32Helper::FindDisplayMonitor(displays, outputDisplayId);
+		if (!outputDisplayId.empty() && !output) return result;
+		if (!output) {
+			const auto canProject = [input](const Win32Helper::DisplayMonitorInfo& display) {
+				return !Win32Helper::IsRectOverlap(input->rect, display.rect);
+			};
+			const auto* preferred = result.profile->multiMonitorUsage == MultiMonitorUsage::Specific
+				? Win32Helper::FindDisplayMonitor(displays, result.profile->preferredMonitorId) : nullptr;
+			const HMONITOR mainUI = MonitorFromWindow(App::Get().MainWindow().Handle(), MONITOR_DEFAULTTONULL);
+			const auto main = std::ranges::find(displays, mainUI, &Win32Helper::DisplayMonitorInfo::handle);
+			if (preferred && canProject(*preferred)) output = preferred;
+			else if (main != displays.end() && canProject(*main)) output = &*main;
+			else {
+				const auto other = std::ranges::find_if(displays, canProject);
+				output = other == displays.end() ? input : &*other;
+			}
+		}
+		if (Win32Helper::IsRectOverlap(input->rect, output->rect) &&
+			!Win32Helper::GetOSVersion().Is20H1OrNewer()) return result;
+		result.preview.outputDisplay = DescribeOutput(*output);
+		result.monitorCapture = MonitorCaptureTarget{ input->deviceId, output->deviceId };
+	}
+
+	const int group = result.profile->scalingMode;
+	const auto& modes = settings.ScalingModes();
+	if (group < 0 || size_t(group) >= modes.size() || modes[group].effects.empty()) return result;
+	result.preview.effectGroup = modes[group].name;
+	result.preview.valid = true;
+	return result;
+}
+
+ManualCapturePreview ScalingService::PreviewManualCapture(
+	const ManualCaptureSource& source, std::wstring_view outputDisplayId
+) const {
+	return ResolveManualCapture(source, outputDisplayId).preview;
+}
+
+bool ScalingService::StartManualCapture(const ManualCaptureSource& source, std::wstring_view outputDisplayId) {
+	if (!_scalingRuntime || _isManualCaptureActive || _scalingRuntime->State() != ScalingState::Idle) return false;
+	auto request = ResolveManualCapture(source, outputDisplayId);
+	if (!request.preview.valid) return false;
+	const auto* identity = std::get_if<SessionWindowIdentity>(&source);
+	const HWND window = identity ? identity->window : nullptr;
+	if (identity && !identity->Matches()) return false;
+
+	_isManualCaptureActive = true;
+	_isManualMonitorCapture = request.monitorCapture.has_value();
+	StopTimer();
+	if (window) SetForegroundWindow(window);
+	if (!_StartScale(window, *request.profile, request.preview.windowed, false, std::move(request.monitorCapture))) {
+		_isManualCaptureActive = false;
+		_isManualMonitorCapture = false;
+		return false;
+	}
+	return true;
+}
+
+void ScalingService::StopManualCapture() {
+	if (_isManualCaptureActive && _scalingRuntime) _scalingRuntime->Stop();
+}
+
 void ScalingService::CheckForeground() {
 	_hwndChecked = NULL;
 	_CheckForegroundTimer_Tick(nullptr, nullptr);
@@ -175,6 +285,7 @@ void ScalingService::CheckForeground() {
 
 void ScalingService::OnTaskSwitch() {
 	if (!AppSettings::Get().IsStopEffectsOnTaskSwitchEnabled()) return;
+	if (_isManualMonitorCapture) return;
 	if (!_scalingRuntime || !_scalingRuntime->StopForTaskSwitch()) return;
 	_isAutoScaleSuspended = true;
 	StopTimer();
@@ -189,6 +300,10 @@ void ScalingService::_ShortcutService_ShortcutPressed(ShortcutAction action) {
 		const bool isWindowdMode = action == ShortcutAction::WindowedModeScale;
 
 		const ScalingState state = _scalingRuntime->State();
+		if (_isManualCaptureActive && (_isManualMonitorCapture || state == ScalingState::Waiting)) {
+			StopManualCapture();
+			break;
+		}
 		if (state == ScalingState::Scaling) {
 			_scalingRuntime->ToggleScaling(isWindowdMode);
 		} else if (state == ScalingState::Starting) {
@@ -311,7 +426,7 @@ static bool IsReadyForScaling(HWND hwndFore) noexcept {
 }
 
 void ScalingService::_CheckForegroundTimer_Tick(winrt::DispatcherQueueTimer const&, winrt::IInspectable const&) {
-	if (_isAutoScaleSuspended) return;
+	if (_isAutoScaleSuspended || _isManualCaptureActive) return;
 	const HWND hwndFore = Win32Helper::GetRealForegroundWindow();
 	if (!hwndFore || hwndFore == _hwndChecked) {
 		return;
@@ -352,12 +467,15 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 			// 缩放结束后源窗口位于前台则不要检查自动缩放，用户可能刚通过快捷键或
 			// 工具栏终止缩放。_CheckForegroundTimer_Tick 也实现了类似功能，但它
 			// 的触发频率较低，容易错过时机。
-			if (Win32Helper::GetRealForegroundWindow() == _hwndCurSrc) {
-				_hwndChecked = _hwndCurSrc;
+			const HWND foreground = Win32Helper::GetRealForegroundWindow();
+			if (_isManualCaptureActive || foreground == _hwndCurSrc) {
+				_hwndChecked = foreground;
 			}
 
 			// 缩放结束后清空 _hwndCurSrc，等待状态下则保留
 			_hwndCurSrc = NULL;
+			_isManualCaptureActive = false;
+			_isManualMonitorCapture = false;
 		}
 
 		IsScalingChanged.Invoke(value == ScalingState::Scaling);
@@ -380,10 +498,12 @@ void ScalingService::_ScaleForegroundWindow(bool windowedMode) {
 	_StartScale(hWnd, profile, windowedMode, false);
 }
 
-void ScalingService::_StartScale(HWND hWnd, const Profile& profile, bool windowedMode, bool force) {
-	assert(hWnd);
+bool ScalingService::_StartScale(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
+	std::optional<MonitorCaptureTarget> monitorCapture) {
+	assert(bool(hWnd) != monitorCapture.has_value());
 
-	const ScalingError error = _StartScaleImpl(hWnd, profile, windowedMode, force);
+	const bool isMonitorCapture = monitorCapture.has_value();
+	const ScalingError error = _StartScaleImpl(hWnd, profile, windowedMode, force, std::move(monitorCapture));
 	if (error != ScalingError::NoError) {
 		std::string context;
 		const auto& modes = AppSettings::Get().ScalingModes();
@@ -399,8 +519,11 @@ void ScalingService::_StartScale(HWND hWnd, const Profile& profile, bool windowe
 				}
 			}
 		}
-		ErrorService::Get().Report(error, std::move(context), hWnd, 0, MakeIssueContext(hWnd, profile));
+		auto issue = MakeIssueContext(hWnd, profile);
+		if (isMonitorCapture) issue.captureMethod = CaptureMethod::GraphicsCapture;
+		ErrorService::Get().Report(error, std::move(context), hWnd, 0, std::move(issue));
 	}
+	return error == ScalingError::NoError;
 }
 
 void ScalingService::_SaveToolbarDock(std::weak_ptr<const uint8_t> profileIdentity,
@@ -428,13 +551,14 @@ void ScalingService::_SaveToolbarDock(std::weak_ptr<const uint8_t> profileIdenti
 	settings.SaveAsync();
 }
 
-ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force) {
+ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
+	std::optional<MonitorCaptureTarget> monitorCapture) {
 	// ScalingRuntime::Start 会检查是否正在缩放，这里提前检查以避免无效操作
 	if (!force && _scalingRuntime->State() == ScalingState::Scaling) {
 		return ScalingError::NoError;
 	}
 
-	if (WindowHelper::IsForbiddenSystemWindow(hWnd)) {
+	if (hWnd && WindowHelper::IsForbiddenSystemWindow(hWnd)) {
 		return ScalingError::NoError;
 	}
 
@@ -488,14 +612,15 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	}
 
 	// 尝试启用触控支持
-	bool isTouchSupportEnabled;
-	if (!TouchHelper::TryLaunchTouchHelper(isTouchSupportEnabled)) {
+	bool isTouchSupportEnabled = false;
+	if (hWnd && !TouchHelper::TryLaunchTouchHelper(isTouchSupportEnabled)) {
 		Logger::Get().Error("TryLaunchTouchHelper 失败");
 		return ScalingError::TouchSupport;
 	}
 
 	options.graphicsCardId = profile.graphicsCardId;
-	options.captureMethod = profile.captureMethod;
+	options.captureMethod = monitorCapture ? CaptureMethod::GraphicsCapture : profile.captureMethod;
+	options.monitorCapture = std::move(monitorCapture);
 	options.isSimpleFrameRefresh = AppSettings::Get().IsSimpleFrameRefresh();
 	ApplyFrameRefreshSettings(options, profile.frameRefresh, options.isSimpleFrameRefresh);
 	options.multiMonitorUsage = profile.multiMonitorUsage;
@@ -506,6 +631,7 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 
 	options.IsWindowedMode(windowedMode);
 	options.IsTouchSupportEnabled(isTouchSupportEnabled);
+	if (options.monitorCapture) options.Is3DGameMode(false);
 
 	switch (profile.initialWindowedScaleFactor) {
 	case InitialWindowedScaleFactor::Auto:
@@ -537,7 +663,7 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 		break;
 	}
 
-	if (profile.isCroppingEnabled) {
+	if (hWnd && profile.isCroppingEnabled) {
 		options.cropping = profile.cropping;
 	}
 
@@ -591,7 +717,7 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	options.IsSaveEffectSources(settings.IsSaveEffectSources());
 	options.IsWarningsAreErrors(settings.IsWarningsAreErrors());
 	options.IsAllowScalingMaximized(settings.IsAllowScalingMaximized());
-	options.IsSimulateExclusiveFullscreen(settings.IsSimulateExclusiveFullscreen());
+	options.IsSimulateExclusiveFullscreen(hWnd && settings.IsSimulateExclusiveFullscreen());
 	options.duplicateFrameDetectionMode = options.isSimpleFrameRefresh ?
 		DuplicateFrameDetectionMode::Never : settings.DuplicateFrameDetectionMode();
 	options.IsStatisticsForDynamicDetectionEnabled(!options.isSimpleFrameRefresh && settings.IsStatisticsForDynamicDetectionEnabled());
@@ -621,10 +747,12 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	options.overlayOptions = settings.OverlayOptions();
 
 	options.showToast = [](HWND hwndTarget, std::wstring_view msg) noexcept {
-		ToastService::Get().ShowMessageOnWindow({}, msg, hwndTarget);
+		if (hwndTarget) ToastService::Get().ShowMessageOnWindow({}, msg, hwndTarget);
+		else ToastService::Get().ShowMessageInApp({}, msg);
 	};
 
 	IssueContext issueContext = MakeIssueContext(hWnd, profile);
+	issueContext.captureMethod = options.captureMethod;
 	issueContext.dlssNrSession = options.dlssNrSession;
 	ErrorService::Get().BeginScalingSession(options.dlssNrSession, issueContext);
 	options.dlssNrStatusChanged = [issueContext](uint32_t runId, uint32_t index, const DlssNrStatus& status) {
@@ -706,13 +834,15 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 		}
 	};
 
-	const auto rtssSession = RtssService::Get().Begin(hWnd, profile.runtimeIdentity,
-		EffectiveRtssSettings(profile.rtss, options.isSimpleFrameRefresh));
-	options.contentTargetChanged = [rtssSession](HWND source, bool fixed, double baseRate, bool constrained) {
-		App::Get().Dispatcher().TryEnqueue([rtssSession, source, fixed, baseRate, constrained] {
-			RtssService::Get().ContentTargetChanged(rtssSession, source, fixed, baseRate, constrained);
-		});
-	};
+	if (hWnd) {
+		const auto rtssSession = RtssService::Get().Begin(hWnd, profile.runtimeIdentity,
+			EffectiveRtssSettings(profile.rtss, options.isSimpleFrameRefresh));
+		options.contentTargetChanged = [rtssSession](HWND source, bool fixed, double baseRate, bool constrained) {
+			App::Get().Dispatcher().TryEnqueue([rtssSession, source, fixed, baseRate, constrained] {
+				RtssService::Get().ContentTargetChanged(rtssSession, source, fixed, baseRate, constrained);
+			});
+		};
+	}
 	if (!_scalingRuntime->Start(hWnd, std::move(options), force)) {
 		RtssService::Get().End();
 		return ScalingError::ScalingFailedGeneral;

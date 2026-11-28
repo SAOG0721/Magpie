@@ -34,11 +34,11 @@ bool NormalizeDLSSNRDetailParameters(Map& values) {
 	// Decode the old numbering before retiring async modes (2 -> 0, 3 -> 1).
 	// The local version 3 build also used contiguous values and stored K.
 	// Unversioned mode 1 used a fixed two-capture cadence; its hidden interval
-	// must not become active. Version 2 persists only the two supported modes.
+	// must not become active. The version 4 preview also saved Async Stacking as mode 4.
 	const auto version = values.find(L"__dlssnrModeVersion");
 	const float savedVersion = version == values.end() ? 0.f : version->second;
 	const bool currentModes = savedVersion == DLSSNR_MODE_VERSION;
-	const bool contiguousModes = currentModes || savedVersion == 1.f || savedVersion == 3.f;
+	const bool contiguousModes = currentModes || savedVersion == 1.f || savedVersion == 2.f || savedVersion == 3.f;
 	const auto mode = values.find(L"processingMode");
 	const float oldMode = mode == values.end() ? 0.f : mode->second;
 	const float contiguousMode = contiguousModes
@@ -46,6 +46,10 @@ bool NormalizeDLSSNRDetailParameters(Map& values) {
 		: (oldMode == 1.f ? 1.f : oldMode == 3.f ? 2.f : oldMode == 5.f ? 3.f : 0.f);
 	const float normalizedMode = contiguousMode == 1.f || contiguousMode == 3.f ? 1.f : 0.f;
 	if (mode == values.end() || oldMode != normalizedMode) {
+		// The stacking preview used one inference per capture. Its count measured history layers.
+		if (currentModes && oldMode == float(DLSSNRProcessingMode::AsyncStacking)) {
+			values[L"multiPass"] = 1.f;
+		}
 		values[L"processingMode"] = normalizedMode;
 		changed = true;
 	}

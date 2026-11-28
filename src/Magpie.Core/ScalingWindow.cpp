@@ -15,6 +15,7 @@
 #include "HdrDisplayPreflight.h"
 #include "Win32Helper.h"
 #include "WindowHelper.h"
+#include <dbt.h>
 #include <dwmapi.h>
 #include <ShellScalingApi.h>
 #include <timeapi.h>
@@ -146,8 +147,10 @@ ScalingError ScalingWindow::_StartImpl(HWND hwndSrc, bool& rendererInitializatio
 	));
 
 #if _DEBUG
-	OutputDebugString(fmt::format(L"可执行文件路径: {}\n窗口类: {}\n",
-		Win32Helper::GetWindowPath(hwndSrc), Win32Helper::GetWindowClassName(hwndSrc)).c_str());
+	if (hwndSrc) {
+		OutputDebugString(fmt::format(L"可执行文件路径: {}\n窗口类: {}\n",
+			Win32Helper::GetWindowPath(hwndSrc), Win32Helper::GetWindowClassName(hwndSrc)).c_str());
+	}
 #endif
 
 	_runtimeError = ScalingError::NoError;
@@ -173,6 +176,25 @@ ScalingError ScalingWindow::_StartImpl(HWND hwndSrc, bool& rendererInitializatio
 	}
 
 	InitMessage();
+
+	[[maybe_unused]] static Ignore _ = []() {
+		WNDCLASSEXW wcex{
+			.cbSize = sizeof(wcex),
+			.lpfnWndProc = _WndProc,
+			.hInstance = wil::GetModuleInstanceHandle(),
+			.hCursor = LoadCursor(nullptr, IDC_ARROW),
+			.lpszClassName = CommonSharedConstants::SCALING_WINDOW_CLASS_NAME
+		};
+		RegisterClassEx(&wcex);
+
+		wcex.lpfnWndProc = _RendererWndProc;
+		wcex.lpszClassName = CommonSharedConstants::RENDERER_CHILD_WINDOW_CLASS_NAME;
+		RegisterClassEx(&wcex);
+
+		return Ignore();
+	}();
+
+	if (IsMonitorCapture()) return _StartMonitorCapture(rendererInitializationFailed);
 
 	bool isSrcInvisibleOrMinimized = false;
 	if (ScalingError error = _srcTracker.Set(hwndSrc, _options, isSrcInvisibleOrMinimized);
@@ -233,23 +255,6 @@ ScalingError ScalingWindow::_StartImpl(HWND hwndSrc, bool& rendererInitializatio
 	// Fullscreen layout calculation may move the source. Check responsiveness
 	// before that operation as well as immediately before window creation.
 	if (Win32Helper::IsWindowHung(hwndSrc)) return ScalingError::SourceWindowUnresponsive;
-
-	[[maybe_unused]] static Ignore _ = []() {
-		WNDCLASSEXW wcex{
-			.cbSize = sizeof(wcex),
-			.lpfnWndProc = _WndProc,
-			.hInstance = wil::GetModuleInstanceHandle(),
-			.hCursor = LoadCursor(nullptr, IDC_ARROW),
-			.lpszClassName = CommonSharedConstants::SCALING_WINDOW_CLASS_NAME
-		};
-		RegisterClassEx(&wcex);
-
-		wcex.lpfnWndProc = _RendererWndProc;
-		wcex.lpszClassName = CommonSharedConstants::RENDERER_CHILD_WINDOW_CLASS_NAME;
-		RegisterClassEx(&wcex);
-
-		return Ignore();
-	}();
 
 	const SrcWindowKind srcWindowKind = _srcTracker.WindowKind();
 	const bool isWin11 = Win32Helper::GetOSVersion().IsWin11();
@@ -432,11 +437,7 @@ ScalingError ScalingWindow::_StartImpl(HWND hwndSrc, bool& rendererInitializatio
 	NvidiaForegroundCompatibility::Prepare(_sourceCoordinator.Source(), _hwndRenderer, RunId(),
 		_options.isVRREnabled, _options.IsWindowedMode(), _options.mainUI);
 
-	_renderer = std::make_unique<class Renderer>();
-	ScalingError error = _renderer->Initialize(_hwndRenderer, _options.overlayOptions);
-	if (error != ScalingError::NoError) {
-		rendererInitializationFailed = true;
-		Logger::Get().Error("初始化 Renderer 失败");
+	if (const auto error = _InitializeRenderer(rendererInitializationFailed); error != ScalingError::NoError) {
 		return error;
 	}
 
@@ -460,6 +461,116 @@ ScalingError ScalingWindow::_StartImpl(HWND hwndSrc, bool& rendererInitializatio
 	// First-frame GPU/presenter preparation must also stay unowned. Admission
 	// and the success notification happen in the common first-display path.
 	return ScalingError::NoError;
+}
+
+HMONITOR ScalingWindow::CaptureMonitor() const noexcept {
+	return IsMonitorCapture() ? _captureMonitor :
+		MonitorFromWindow(_srcTracker.Handle(), MONITOR_DEFAULTTONEAREST);
+}
+
+HMONITOR ScalingWindow::OutputMonitor() const noexcept {
+	return IsMonitorCapture() ? _outputMonitor :
+		MonitorFromWindow(Handle(), MONITOR_DEFAULTTONEAREST);
+}
+
+const RECT& ScalingWindow::CaptureRect() const noexcept {
+	return IsMonitorCapture() ? _monitorCaptureRect : _srcTracker.SrcRect();
+}
+
+ScalingError ScalingWindow::_InitializeRenderer(bool& rendererInitializationFailed) noexcept {
+	_renderer = std::make_unique<class Renderer>();
+	const ScalingError error = _renderer->Initialize(_hwndRenderer, _options.overlayOptions);
+	rendererInitializationFailed = error != ScalingError::NoError;
+	if (rendererInitializationFailed) Logger::Get().Error("初始化 Renderer 失败");
+	return error;
+}
+
+ScalingError ScalingWindow::_StartMonitorCapture(bool& rendererInitializationFailed) noexcept {
+	_srcTracker.ClearWindow();
+	_avoidChromiumOcclusion = false;
+	_monitorLayoutDirty = false;
+	const auto& target = *_options.monitorCapture;
+	const auto monitors = Win32Helper::GetDisplayMonitors();
+	const auto* source = Win32Helper::FindDisplayMonitor(monitors, target.sourceDeviceId);
+	const auto* output = Win32Helper::FindDisplayMonitor(monitors, target.outputDeviceId);
+	if (!source || !output) {
+		_startupFailureContext = "Selected source or output display is no longer available";
+		return ScalingError::DisplayCaptureTargetUnavailable;
+	}
+	if (const auto error = CheckCapturePrerequisites(_options.captureMethod); error != ScalingError::NoError) {
+		return error;
+	}
+	if (const auto error = CheckMonitorHdrComponentPrerequisites(source->handle, output->handle, _options);
+		error != ScalingError::NoError) {
+		return error;
+	}
+
+	_captureMonitor = source->handle;
+	_outputMonitor = output->handle;
+	_monitorCaptureRect = source->rect;
+	_windowRect = _rendererRect = output->rect;
+	_topBorderThicknessInClient = 0;
+	_nonTopBorderThicknessInClient = 0;
+	const bool overlapsCapture = Win32Helper::IsRectOverlap(source->rect, output->rect);
+	if (overlapsCapture && !Win32Helper::GetOSVersion().Is20H1OrNewer()) {
+		_startupFailureContext = "Overlapping display capture needs Windows capture exclusion";
+		return ScalingError::DisplayCaptureExclusionFailed;
+	}
+
+	DWORD exStyle = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW;
+	// The system cursor already targets the unscaled desktop at the same screen
+	// coordinates. A projection on another monitor instead absorbs clicks on
+	// its own surface, where the real target would be an unrelated application.
+	if (overlapsCapture) exStyle |= WS_EX_TRANSPARENT;
+	CreateWindowEx(exStyle, CommonSharedConstants::SCALING_WINDOW_CLASS_NAME, nullptr,
+		WS_POPUP, _windowRect.left, _windowRect.top,
+		_windowRect.right - _windowRect.left, _windowRect.bottom - _windowRect.top,
+		nullptr, nullptr, wil::GetModuleInstanceHandle(), this);
+	if (!Handle()) {
+		_startupFailureSystemError = GetLastError();
+		_startupFailureContext = "Create display scaling output failed";
+		return ScalingError::ScalingWindowCreationFailed;
+	}
+	if (overlapsCapture && !SetWindowDisplayAffinity(Handle(), WDA_EXCLUDEFROMCAPTURE)) {
+		_startupFailureSystemError = GetLastError();
+		_startupFailureContext = "Exclude overlapping display scaling output from capture failed";
+		return ScalingError::DisplayCaptureExclusionFailed;
+	}
+	_hwndRenderer = Handle();
+	LogRects(_monitorCaptureRect, _rendererRect, _windowRect);
+	Logger::Get().Info(fmt::format("Display capture: source={} output={} overlap={} captureExcluded={}",
+		StrHelper::UTF16ToUTF8(source->gdiDeviceName), StrHelper::UTF16ToUTF8(output->gdiDeviceName),
+		overlapsCapture, overlapsCapture));
+	return _InitializeRenderer(rendererInitializationFailed);
+}
+
+void ScalingWindow::_CheckMonitorLayout() noexcept {
+	MONITORINFO sourceInfo{ sizeof(MONITORINFO) };
+	MONITORINFO outputInfo{ sizeof(MONITORINFO) };
+	if (!std::exchange(_monitorLayoutDirty, false) &&
+		GetMonitorInfo(_captureMonitor, &sourceInfo) && GetMonitorInfo(_outputMonitor, &outputInfo) &&
+		EqualRect(&sourceInfo.rcMonitor, &_monitorCaptureRect) &&
+		EqualRect(&outputInfo.rcMonitor, &_windowRect)) {
+		return;
+	}
+	const auto& target = *_options.monitorCapture;
+	const auto monitors = Win32Helper::GetDisplayMonitors();
+	const auto* source = Win32Helper::FindDisplayMonitor(monitors, target.sourceDeviceId);
+	const auto* output = Win32Helper::FindDisplayMonitor(monitors, target.outputDeviceId);
+	if (source && output && source->handle == _captureMonitor && output->handle == _outputMonitor &&
+		EqualRect(&source->rect, &_monitorCaptureRect) && EqualRect(&output->rect, &_windowRect)) {
+		return;
+	}
+
+	_HideOutputForSourceTransition();
+	if (source && output) {
+		Logger::Get().Info("Display capture layout changed; reopening the same devices");
+		_DelayedStop(false, true);
+	} else {
+		Logger::Get().Info("Display capture stopped after a selected device disconnected");
+		ShowError(ScalingError::DisplayCaptureTargetUnavailable);
+		_DelayedStop();
+	}
 }
 
 bool ScalingWindow::_EstablishWindowCoordination() noexcept {
@@ -606,6 +717,10 @@ void ScalingWindow::_BeginDestroy(HWND window) noexcept {
 	if (_cursorManager) _cursorManager->BeginShutdown();
 	if (_renderer) _renderer->BeginShutdown();
 	++_runId;
+	if (IsMonitorCapture()) {
+		Logger::Get().Info(fmt::format("Display capture output retiring: {:#x}", uintptr_t(window)));
+		return;
+	}
 	const auto result = TrySetScalingWindowOwner(window, nullptr);
 	const auto diagnostic = DescribeScalingWindowOwner("retire-before-destroy", window, _srcTracker.Handle(), nullptr, result);
 	if (result.IsApplied()) {
@@ -636,9 +751,16 @@ bool ScalingWindow::CompletePendingDestroy() noexcept {
 
 void ScalingWindow::PollSourceState() noexcept {
 	if (_isDestroying) return;
+	const auto now = std::chrono::steady_clock::now();
+	if (IsMonitorCapture()) {
+		if (Handle() && !HasPendingSourceTransition() && (_monitorLayoutDirty || now >= _nextSourceStateCheck)) {
+			_nextSourceStateCheck = now + 250ms;
+			_CheckMonitorLayout();
+		}
+		return;
+	}
 	NvidiaForegroundCompatibility::Poll();
 	const bool dirty = _sourceCoordinator.TakeDirty();
-	const auto now = std::chrono::steady_clock::now();
 	if (!dirty && now < _nextSourceStateCheck) return;
 	_nextSourceStateCheck = now + 250ms;
 	if (_sourceCoordinator.Source().capture && !_sourceCoordinator.Ready()) {
@@ -672,6 +794,10 @@ void ScalingWindow::_HideOutputForSourceTransition() noexcept {
 
 void ScalingWindow::ToggleScaling(bool isWindowedMode) noexcept {
 	assert(Handle());
+	if (IsMonitorCapture()) {
+		Stop();
+		return;
+	}
 	if (HasHeldParameterInput()) {
 		_pendingWindowedMode = isWindowedMode;
 		return;
@@ -714,6 +840,7 @@ void ScalingWindow::Render() noexcept {
 bool ScalingWindow::_PrepareFrontendRender() noexcept {
 	FrameTrace::Scope tracePrepare(FrameTrace::Event::FrontendPrepare);
 	if (HasPendingSourceTransition()) return false;
+	if (IsMonitorCapture()) return true;
 	bool isSrcRepositioning = false;
 	bool srcFocusedChanged = false;
 	if (!_UpdateSrcState(isSrcRepositioning, srcFocusedChanged)) {
@@ -759,7 +886,7 @@ void ScalingWindow::_CompleteFrontendRender(
 		if (!_Show()) return;
 		_isFirstFrame = false;
 		Logger::Get().Info(fmt::format("Scaling output shown: run={} epoch={} mode={}",
-			RunId(), _sourceCoordinator.Epoch(), _sourceCoordinator.ModeName()));
+			RunId(), _sourceCoordinator.Epoch(), IsMonitorCapture() ? "Monitor" : _sourceCoordinator.ModeName()));
 		// 缩放已开始，给用户一个确认；失败路径已有错误提示
 		ShowToast(GetLocalizedString(L"Message_ScalingStarted"));
 		const auto& notice = _renderer->MotionConfigurationNotice();
@@ -854,6 +981,9 @@ void ScalingWindow::CleanAfterSrcRepositioned() noexcept {
 	if (_options.save) {
 		_options = {};
 	}
+	_captureMonitor = nullptr;
+	_outputMonitor = nullptr;
+	_monitorLayoutDirty = false;
 	_lastWindowedRendererWidth = 0;
 	_isSrcRepositioning = false;
 }
@@ -1006,7 +1136,49 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 	if (_isDestroying && msg != WM_DESTROY) {
 		return DefWindowProc(Handle() ? Handle() : _retirement.Window(), msg, wParam, lParam);
 	}
-	if (_renderer && !_isDestroying) {
+	if (IsMonitorCapture()) {
+		switch (msg) {
+		case WM_CREATE:
+			timeBeginPeriod(1);
+			return SetLayeredWindowAttributes(Handle(), 0, 255, LWA_ALPHA) ? 0 : -1;
+		case WM_DISPLAYCHANGE:
+			_monitorLayoutDirty = true;
+			return 0;
+		case WM_DEVICECHANGE:
+			if (wParam == DBT_DEVNODES_CHANGED) _monitorLayoutDirty = true;
+			return TRUE;
+		case WM_CLOSE:
+			_HideOutputForSourceTransition();
+			_DelayedStop();
+			return 0;
+		case WM_MOUSEACTIVATE:
+			return MA_NOACTIVATE;
+		case WM_CONTEXTMENU: {
+			// Cross-screen projection has no input target behind its image.
+			// Provide a local stop action even when no global shortcut is set.
+			wil::unique_hmenu menu(CreatePopupMenu());
+			if (menu) {
+				const auto stop = GetLocalizedString(L"Overlay_Toolbar_Close");
+				AppendMenu(menu.get(), MF_STRING, 1, stop.c_str());
+				POINT point{};
+				GetCursorPos(&point);
+				SetForegroundWindow(Handle());
+				if (TrackPopupMenu(menu.get(), TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+					point.x, point.y, 0, Handle(), nullptr) == 1) {
+					PostMessage(Handle(), WM_CLOSE, 0, 0);
+				}
+				PostMessage(Handle(), WM_NULL, 0, 0);
+			}
+			return 0;
+		}
+		case CommonSharedConstants::WM_FRONTEND_RENDER:
+		case CommonSharedConstants::WM_FRONTEND_RENDER_DLSSFG:
+			break;
+		default:
+			return base_type::_MessageHandler(msg, wParam, lParam);
+		}
+	}
+	if (_renderer && !_isDestroying && !IsMonitorCapture()) {
 		_renderer->MessageHandler(msg, wParam, lParam);
 	}
 
@@ -1492,8 +1664,10 @@ void ScalingWindow::_FinishDestroy() noexcept {
 		hWnd.reset(); // Unowned touch holes remain alive after output destruction.
 	}
 
-	_cursorManager.reset();
-	Logger::Get().Info("CursorManager 已析构");
+	if (_cursorManager) {
+		_cursorManager.reset();
+		Logger::Get().Info("CursorManager 已析构");
+	}
 
 	_renderer.reset();
 	NvidiaForegroundCompatibility::FinishRetire();
@@ -1858,7 +2032,25 @@ ScalingError ScalingWindow::_InitialMoveSrcWindowInFullscreen() noexcept {
 	return ScalingError::NoError;
 }
 
+bool ScalingWindow::_ShowMonitorCapture() noexcept {
+	if (_isDestroying || HasPendingSourceTransition()) return false;
+	_CheckMonitorLayout();
+	if (HasPendingSourceTransition()) return false;
+	if (SetWindowPos(Handle(), HWND_TOPMOST, 0, 0, 0, 0,
+		SWP_SHOWWINDOW | SWP_NO_ACTIVATE_MOVE_SIZE) && IsWindowVisible(Handle())) {
+		return true;
+	}
+	const DWORD error = GetLastError();
+	Logger::Get().Win32Error("First display of monitor output failed");
+	if (const auto report = _options.reportErrorDetails) {
+		report(nullptr, ScalingError::ScalingWindowCreationFailed, "Show monitor output", error);
+	} else ShowError(ScalingError::ScalingWindowCreationFailed);
+	_DelayedStop();
+	return false;
+}
+
 bool ScalingWindow::_Show() noexcept {
+	if (IsMonitorCapture()) return _ShowMonitorCapture();
 	if (!_sourceCoordinator.Ready() || _isDestroying || HasPendingSourceTransition()) return false;
 	if (!IsWindowVisible(SourceRoot()) || IsIconic(SourceRoot())) {
 		_DelayedStop(false, true);

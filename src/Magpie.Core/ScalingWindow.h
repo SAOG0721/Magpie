@@ -44,6 +44,10 @@ public:
 	bool CompletePendingDestroy() noexcept;
 	bool IsRetiring() const noexcept { return _retirement.Pending(); }
 	void PollSourceState() noexcept;
+	bool IsMonitorCapture() const noexcept { return _options.monitorCapture.has_value(); }
+	HMONITOR CaptureMonitor() const noexcept;
+	HMONITOR OutputMonitor() const noexcept;
+	const RECT& CaptureRect() const noexcept;
 	bool SourceIdentityValid() const noexcept { return _sourceCoordinator.Ready(); }
 	HWND SourceRoot() const noexcept { return _sourceCoordinator.Source().root; }
 	SourceForegroundKind ClassifyForeground(HWND foreground) const noexcept;
@@ -182,6 +186,9 @@ private:
 	~ScalingWindow() noexcept;
 
 	ScalingError _StartImpl(HWND hwndSrc, bool& rendererInitializationFailed) noexcept;
+	ScalingError _StartMonitorCapture(bool& rendererInitializationFailed) noexcept;
+	ScalingError _InitializeRenderer(bool& rendererInitializationFailed) noexcept;
+	void _CheckMonitorLayout() noexcept;
 	void _BeginDestroy(HWND window) noexcept;
 	void _FinishDestroy() noexcept;
 	void _HideOutputForSourceTransition() noexcept;
@@ -202,6 +209,7 @@ private:
 	ScalingError _InitialMoveSrcWindowInFullscreen() noexcept;
 
 	bool _Show() noexcept;
+	bool _ShowMonitorCapture() noexcept;
 	bool _PrepareFrontendRender() noexcept;
 	void _CompleteFrontendRender(bool submitted, bool fromDLSSFGQueue) noexcept;
 
@@ -281,6 +289,10 @@ private:
 	std::unique_ptr<class CursorManager> _cursorManager;
 
 	class SrcTracker _srcTracker;
+	HMONITOR _captureMonitor = nullptr;
+	HMONITOR _outputMonitor = nullptr;
+	RECT _monitorCaptureRect{};
+	bool _monitorLayoutDirty = false;
 	SourceWindowCoordinator _sourceCoordinator;
 	ScalingWindowRetirement _retirement;
 	unsigned _windowCallbackDepth = 0;

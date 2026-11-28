@@ -1,4 +1,5 @@
 #pragma once
+#include "../MotionVectorRequest.h"
 #include <cmath>
 #include <string>
 #include <string_view>
@@ -35,7 +36,7 @@ bool MigrateXeSSFGEffects(ModeRange& modes) {
             };
             // Missing legacy flow means None; missing unified flow means AMD.
             normalize(L"opticalFlowMethod", 0, 2, legacy ? 0.0f : 1.0f);
-            normalize(L"amdOpticalFlowMode", 0, 1, 1);
+            normalize(L"amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1);
             normalize(L"nvidiaOpticalFlowQuality", 1, 5, 2);
             normalize(L"multiplier", 2, 4, 2);
             ++it;

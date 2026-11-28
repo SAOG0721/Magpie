@@ -27,7 +27,9 @@ for prerequisite in ('_options.effects.empty()', 'ValidateFrameGenerationChain('
                      'CheckCapturePrerequisites(', 'Win32Helper::IsWindowHung(hwndSrc)'):
     assert start.index(prerequisite) < start.index('CreateWindowEx(')
     assert start.index(prerequisite) < start.index('_CalcFullscreenRendererRect(')
-assert start.index('if (!_hwndRenderer)') < start.index('_renderer->Initialize(')
+assert start.index('if (!_hwndRenderer)') < start.index('_InitializeRenderer(')
+initialize_renderer = block(window, 'ScalingError ScalingWindow::_InitializeRenderer(')
+assert '_renderer->Initialize(_hwndRenderer' in initialize_renderer
 assert 'startupDiagnostic.Details()' in window and 'startupDiagnostic.SystemError()' in window
 assert service.index('if (windowedMode && profile.captureMethod == CaptureMethod::DesktopDuplication)') < service.index('TouchHelper::TryLaunchTouchHelper(')
 assert service.index('if (effect.isRecoveryInvalid || !EffectsService::Get().GetEffect(effect.name))') < service.index('TouchHelper::TryLaunchTouchHelper(')

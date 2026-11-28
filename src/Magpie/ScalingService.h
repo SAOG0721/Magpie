@@ -2,6 +2,9 @@
 #include "Event.h"
 #include "ScalingRuntime.h"
 #include "EffectParameterPersistence.h"
+#include "ScalingOptions.h"
+#include "SourceWindowRelations.h"
+#include <variant>
 
 namespace Magpie {
 class ScalingRuntime;
@@ -13,6 +16,15 @@ enum class ToolbarDock : uint8_t;
 namespace Magpie {
 
 struct Profile;
+
+using ManualCaptureSource = std::variant<SessionWindowIdentity, std::wstring>;
+
+struct ManualCapturePreview {
+	std::wstring effectGroup;
+	std::wstring outputDisplay;
+	bool windowed = false;
+	bool valid = false;
+};
 
 class ScalingService {
 public:
@@ -46,6 +58,11 @@ public:
 	double SecondsLeft() const noexcept;
 
 	bool IsScaling() const noexcept;
+	ManualCapturePreview PreviewManualCapture(
+		const ManualCaptureSource& source, std::wstring_view outputDisplayId = {}) const;
+	bool StartManualCapture(const ManualCaptureSource& source, std::wstring_view outputDisplayId = {});
+	bool IsManualCaptureActive() const noexcept { return _isManualCaptureActive; }
+	void StopManualCapture();
 
 	// 强制重新检查前台窗口
 	void CheckForeground();
@@ -73,9 +90,11 @@ private:
 
 	void _ScaleForegroundWindow(bool windowedMode);
 
-	void _StartScale(HWND hWnd, const Profile& profile, bool windowedMode, bool force);
+	bool _StartScale(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
+		std::optional<MonitorCaptureTarget> monitorCapture = {});
 
-	ScalingError _StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force);
+	ScalingError _StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
+		std::optional<MonitorCaptureTarget> monitorCapture);
 	void _SaveToolbarDock(std::weak_ptr<const uint8_t> profileIdentity,
 		bool windowed, ToolbarDock dock, uint32_t runId);
 	void _HandleEffectParametersRequest(
@@ -102,6 +121,8 @@ private:
 	bool _isCurCountdownWindowedMode = false;
 
 	HWND _hwndCurSrc = NULL;
+	bool _isManualCaptureActive = false;
+	bool _isManualMonitorCapture = false;
 	// Task switching requires an explicit user start, even for automatic profiles.
 	bool _isAutoScaleSuspended = false;
 	// 1. 避免重复检查同一个窗口

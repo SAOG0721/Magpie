@@ -81,6 +81,8 @@ static const wchar_t* MessageKey(ScalingError error) noexcept {
 	case ScalingError::ScalingAlreadyActive: return L"Message_ScalingAlreadyActive";
 	case ScalingError::ScalingWindowCreationFailed: return L"Message_ScalingWindowCreationFailed";
 	case ScalingError::DisplayLayoutFailed: return L"Message_DisplayLayoutFailed";
+	case ScalingError::DisplayCaptureTargetUnavailable: return L"Message_DisplayCaptureTargetUnavailable";
+	case ScalingError::DisplayCaptureExclusionFailed: return L"Message_DisplayCaptureExclusionFailed";
 	case ScalingError::ImportReadFailed: return L"Message_ImportReadFailed";
 	case ScalingError::ImportEmpty: return L"Message_ImportEmpty";
 	case ScalingError::ImportInvalidJson: return L"Message_ImportInvalidJson";

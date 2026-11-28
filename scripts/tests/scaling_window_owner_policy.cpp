@@ -80,6 +80,9 @@ static std::string reportedContext;
 static std::string _startupFailureContext;
 static uint32_t _startupFailureSystemError;
 static bool _isDestroying, _isSrcRepositioning, _sourceStateCheckDeferred;
+static bool _monitorLayoutDirty;
+static bool IsMonitorCapture() { return false; }
+static void _CheckMonitorLayout() { assert(false); }
 static std::chrono::steady_clock::time_point _nextSourceStateCheck;
 static int transition, focusUpdates;
 static ScalingError startupError;

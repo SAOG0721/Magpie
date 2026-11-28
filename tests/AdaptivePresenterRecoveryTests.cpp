@@ -111,6 +111,7 @@ static int Tick() { return 0; }
 struct ScalingWindow {
     RECT rect;
     static ScalingWindow& Get() { static ScalingWindow value; return value; }
+    bool IsMonitorCapture() const { return false; }
     bool IsResizingOrMoving() const { return windowResizing; }
     bool IsFirstFramePending() const { return false; }
     HWND Handle() const { return nullptr; }

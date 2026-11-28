@@ -16,7 +16,7 @@ struct Mode { std::wstring name; std::vector<Effect> effects; };
 
 static void Migration() {
     for (const auto* id : {L"XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV", L"XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV"}) {
-        for (int method = 0; method < 3; ++method) for (int amd = 0; amd < 2; ++amd) for (int nv = 1; nv <= 5; ++nv) {
+        for (int method = 0; method < 3; ++method) for (int amd = 0; amd <= AMD_OPTICAL_FLOW_MAX_QUALITY; ++amd) for (int nv = 1; nv <= 5; ++nv) {
             std::vector<Mode> modes{{L"Custom", {{L"First"}, {id, {{L"multiplier",4.0f},
                 {L"opticalFlowMethod",float(method)}, {L"amdOpticalFlowMode",float(amd)}, {L"nvidiaOpticalFlowQuality",float(nv)}}},
                 {L"Last"}, {id}}}};

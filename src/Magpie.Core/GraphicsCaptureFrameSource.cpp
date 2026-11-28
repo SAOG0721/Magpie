@@ -98,7 +98,6 @@ bool GraphicsCaptureFrameSource::_Initialize() noexcept {
 			return false;
 		}
 
-		// 从窗口句柄获取 GraphicsCaptureItem
 		interop = winrt::get_activation_factory<winrt::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
 		if (!interop) {
 			Logger::Get().Error("获取 IGraphicsCaptureItemInterop 失败");
@@ -109,8 +108,10 @@ bool GraphicsCaptureFrameSource::_Initialize() noexcept {
 		return false;
 	}
 
-	if (!_CaptureWindow(interop.get())) {
-		Logger::Get().Error("窗口捕获失败");
+	const auto& scaling = ScalingWindow::Get();
+	const bool captured = scaling.IsMonitorCapture() ? _CaptureMonitor(interop.get()) : _CaptureWindow(interop.get());
+	if (!captured) {
+		Logger::Get().Error(scaling.IsMonitorCapture() ? "显示器捕获失败" : "窗口捕获失败");
 		return false;
 	}
 
@@ -164,7 +165,7 @@ ColorDescription GraphicsCaptureFrameSource::_GetSourceColorDescription() const 
 }
 
 bool GraphicsCaptureFrameSource::Start() noexcept {
-	_DisableRoundCornerInWin11();
+	if (!ScalingWindow::Get().IsMonitorCapture()) _DisableRoundCornerInWin11();
 	return _StartCapture("initial start");
 }
 
@@ -217,9 +218,12 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 			winrt::check_hresult(access->GetInterface(IID_PPV_ARGS(&texture)));
 			D3D11_TEXTURE2D_DESC desc{};
 			texture->GetDesc(&desc);
-			// Content may legitimately exceed pool size. Only the copied crop must
-			// fit both the valid content and the actual surface allocation.
+			// A window can exceed the crop. A display geometry transition requires
+			// rebuilding the frame source and effects for the entire new size.
+			const bool monitorSizeMatches = !ScalingWindow::Get().IsMonitorCapture() ||
+				(UINT(content.Width) == _frameBox.right && UINT(content.Height) == _frameBox.bottom);
 			const bool valid = content.Width > 0 && content.Height > 0 &&
+				monitorSizeMatches &&
 				_frameBox.left < _frameBox.right && _frameBox.top < _frameBox.bottom &&
 				_frameBox.front == 0 && _frameBox.back == 1 &&
 				_frameBox.right <= UINT(content.Width) && _frameBox.bottom <= UINT(content.Height) &&
@@ -235,8 +239,8 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 						_captureSessionGeneration, _captureSequence, content.Width, content.Height,
 						desc.Width, desc.Height, _frameBox.left, _frameBox.top, _frameBox.right,
 						_frameBox.bottom, timestamp, _lastFrameTimestamp100ns));
-					// The frontend's existing SrcTracker path owns geometry changes and
-					// effect-chain rebuilding. Wake it even when no frame can be published.
+					// The frontend owns geometry changes and effect-chain rebuilding.
+					// Wake it even when no frame can be published.
 					PostMessage(ScalingWindow::Get().Handle(),
 						CommonSharedConstants::WM_FRONTEND_RENDER, 0, 0);
 					_lastRecoveryGeometryCheck = std::chrono::steady_clock::now();
@@ -300,7 +304,7 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 }
 
 void GraphicsCaptureFrameSource::OnCursorVisibilityChanged(bool isVisible, bool onDestory) noexcept {
-	if (_captureStopping) return;
+	if (_captureStopping || ScalingWindow::Get().IsMonitorCapture()) return;
 	if (onDestory) {
 		_captureStopping = true;
 		_FinishRecovery();
@@ -485,13 +489,31 @@ bool GraphicsCaptureFrameSource::_CaptureWindow(IGraphicsCaptureItemInterop* int
 	}
 }
 
-bool GraphicsCaptureFrameSource::_TryCreateGraphicsCaptureItem(IGraphicsCaptureItemInterop* interop) noexcept {
+bool GraphicsCaptureFrameSource::_CaptureMonitor(IGraphicsCaptureItemInterop* interop) noexcept {
+	if (!_TryCreateGraphicsCaptureItem(interop)) return false;
 	try {
-		HRESULT hr = interop->CreateForWindow(
-			ScalingWindow::Get().SrcTracker().Handle(),
-			winrt::guid_of<winrt::GraphicsCaptureItem>(),
-			winrt::put_abi(_captureItem)
-		);
+		const auto size = _captureItem.Size();
+		const SIZE expected = Win32Helper::GetSizeOfRect(ScalingWindow::Get().CaptureRect());
+		if (size.Width <= 0 || size.Height <= 0 || size.Width != expected.cx || size.Height != expected.cy) {
+			Logger::Get().Error(fmt::format("WGC monitor size changed: expected={}x{} item={}x{}",
+				expected.cx, expected.cy, size.Width, size.Height));
+			return false;
+		}
+		_frameBox = { 0, 0, 0, UINT(size.Width), UINT(size.Height), 1 };
+		return true;
+	} catch (const winrt::hresult_error& e) {
+		Logger::Get().ComError("WGC monitor size query failed", e.code());
+		return false;
+	}
+}
+
+bool GraphicsCaptureFrameSource::_TryCreateGraphicsCaptureItem(IGraphicsCaptureItemInterop* interop) noexcept {
+	const auto& scaling = ScalingWindow::Get();
+	try {
+		const auto iid = winrt::guid_of<winrt::GraphicsCaptureItem>();
+		const HRESULT hr = scaling.IsMonitorCapture() ?
+			interop->CreateForMonitor(scaling.CaptureMonitor(), iid, winrt::put_abi(_captureItem)) :
+			interop->CreateForWindow(scaling.SrcTracker().Handle(), iid, winrt::put_abi(_captureItem));
 		if (FAILED(hr)) {
 			Logger::Get().ComError("创建 GraphicsCaptureItem 失败", hr);
 			return false;
@@ -501,7 +523,8 @@ bool GraphicsCaptureFrameSource::_TryCreateGraphicsCaptureItem(IGraphicsCaptureI
 			lifetime->Close();
 		});
 	} catch (const winrt::hresult_error& e) {
-		Logger::Get().Info(StrHelper::Concat("源窗口无法使用窗口捕获: ", StrHelper::UTF16ToUTF8(e.message())));
+		Logger::Get().Info(StrHelper::Concat(scaling.IsMonitorCapture() ? "无法使用 Graphics Capture 捕获显示器: " :
+			"源窗口无法使用窗口捕获: ", StrHelper::UTF16ToUTF8(e.message())));
 		return false;
 	}
 
@@ -622,12 +645,15 @@ bool GraphicsCaptureFrameSource::_StartCapture(const char* reason) noexcept {
 
 		_captureSession = _captureFramePool.CreateCaptureSession(_captureItem);
 
-		// 禁止捕获光标。从 Win10 v2004 开始支持
+		// A same-display overlay leaves the system cursor visible. A mirror on
+		// another display includes the source cursor in the captured frame.
 		if (winrt::ApiInformation::IsPropertyPresent(
 			winrt::name_of<winrt::GraphicsCaptureSession>(),
 			L"IsCursorCaptureEnabled"
 		)) {
-			_captureSession.IsCursorCaptureEnabled(false);
+			const auto& scaling = ScalingWindow::Get();
+			_captureSession.IsCursorCaptureEnabled(scaling.IsMonitorCapture() &&
+				scaling.CaptureMonitor() != scaling.OutputMonitor());
 		}
 
 		// 不显示黄色边框，Win32 应用中无需请求权限。从 Win11 开始支持

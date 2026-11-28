@@ -265,7 +265,8 @@ hstring HomeViewModel::TimerLabelText() const noexcept {
 }
 
 bool HomeViewModel::IsNotRunning() const noexcept {
-	return !ScalingService::Get().IsScaling();
+	const auto& scaling = ScalingService::Get();
+	return !scaling.IsScaling() && !scaling.IsManualCaptureActive();
 }
 
 hstring HomeViewModel::TimerButtonText(bool windowedMode) const noexcept {

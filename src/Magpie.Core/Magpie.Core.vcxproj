@@ -177,6 +177,8 @@
     <ClInclude Include="include\DLSSNRPerformanceState.h" />
     <ClInclude Include="include\DLSSNRDetailParameters.h" />
     <ClInclude Include="DLSSNRMultiPass.h" />
+    <ClInclude Include="DLSSNRStacking.h" />
+    <ClInclude Include="DLSSNRStackingShader.h" />
     <ClInclude Include="DLSSNRTemporal.h" />
     <ClInclude Include="DLSSNRTemporalShader.h" />
     <ClInclude Include="include\DLSSNRTemporalState.h" />
@@ -206,6 +208,8 @@
     <ClInclude Include="ZeroFrameGuidanceProvider.h" />
     <ClInclude Include="NvidiaOpticalFlowProvider.h" />
     <ClInclude Include="AmdOpticalFlowProvider.h" />
+    <ClInclude Include="AmdOpticalFlowRefinement.h" />
+    <ClInclude Include="AmdOpticalFlowRefinementShaders.h" />
     <ClInclude Include="FrameGuidanceDiagnostics.h" />
     <ClInclude Include="PassThroughFrames.h" />
     <ClInclude Include="include\EffectParameterResetGesture.h" />
@@ -309,6 +313,7 @@
     <ClCompile Include="ZeroFrameGuidanceProvider.cpp" />
     <ClCompile Include="NvidiaOpticalFlowProvider.cpp" />
     <ClCompile Include="AmdOpticalFlowProvider.cpp" />
+    <ClCompile Include="AmdOpticalFlowRefinement.cpp" />
     <ClCompile Include="FrameGuidanceDiagnostics.cpp" />
     <ClCompile Include="PassThroughFrames.cpp" />
     <ClCompile Include="FrameGuidanceD3D12Interop.cpp" />

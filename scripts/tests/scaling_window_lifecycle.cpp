@@ -170,6 +170,7 @@ public:
     void Destroy() noexcept;
     void ToggleScaling(bool) noexcept;
     bool HasHeldParameterInput() const { return false; }
+    bool IsMonitorCapture() const { return false; }
     void Stop() { Destroy(); }
     static inline bool sessionWindowed;
     static void SessionWindowedMode(bool value) { sessionWindowed=value; }

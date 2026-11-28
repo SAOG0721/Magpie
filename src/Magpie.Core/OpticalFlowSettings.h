@@ -17,7 +17,7 @@ inline MotionVectorRequest ParseOpticalFlowRequest(const EffectOption& effect,
 	};
 	const int method = choice("opticalFlowMethod", 0, 2, static_cast<int>(defaultMethod));
 	if (method == 1) return MotionVectorRequest::Amd(static_cast<AmdOpticalFlowMode>(
-		choice("amdOpticalFlowMode", 0, 1, 1)));
+		choice("amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1)));
 	if (method == 2) return MotionVectorRequest::Nvidia(static_cast<NvidiaOpticalFlowQuality>(
 		choice("nvidiaOpticalFlowQuality", 1, NVIDIA_OPTICAL_FLOW_MAX_QUALITY, 2)));
 	return {};

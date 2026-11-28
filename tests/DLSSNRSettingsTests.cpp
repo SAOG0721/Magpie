@@ -29,11 +29,12 @@ int main() {
 	static_assert(int(DLSSNRProcessingMode::Alternating) == 1);
 	static_assert(int(DLSSNRProcessingMode::Pipeline) == 2);
 	static_assert(int(DLSSNRProcessingMode::SparseEconomy) == 3);
-	static_assert(DLSSNR_MODE_VERSION == 2.f);
+	static_assert(int(DLSSNRProcessingMode::AsyncStacking) == 4);
+	static_assert(DLSSNR_MODE_VERSION == 4.f);
 	assert(ParseDLSSNRSettings({}).sparseUpdateInterval == 2);
 	constexpr std::array legacyModes{0.f,1.f,0.f,0.f,0.f,1.f,0.f};
 	constexpr std::array versionedModes{0.f,1.f,0.f,1.f};
-	for (int version : {0,1,2,3}) for (float mode : {-1.f,0.f,1.f,2.f,3.f,4.f,5.f,6.f,9.f,1.5f,
+	for (int version : {0,1,2,3,4}) for (float mode : {-1.f,0.f,1.f,2.f,3.f,4.f,5.f,6.f,9.f,1.5f,
 		std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()})
 		for (int present : {0,1}) for (float interval : {2.f,3.f,4.f,0.f,2.5f,5.f,
 			std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()}) {
@@ -50,6 +51,7 @@ int main() {
 			mode < float(version ? versionedModes.size() : legacyModes.size());
 		const float expectedMode = !inRange ? 0.f : version ?
 			versionedModes[size_t(mode)] : legacyModes[size_t(mode)];
+		const int expectedPasses = version == 4 && mode == 4.f ? 1 : 3;
 		const float expectedInterval = !version && mode == 1.f ? 2.f :
 			(present && (interval == 2.f || interval == 3.f || interval == 4.f) ? interval : 2.f);
 		assert(NormalizeDLSSNRDetailParameters(saved));
@@ -58,7 +60,7 @@ int main() {
 		for (const auto key : {L"recoveryPolicy",L"bufferedDelayFrames",L"asyncResidualComposition"})
 			assert(!saved.contains(key));
 		assert(saved.at(L"modelPreset") == 2 && saved.at(L"pass2_intensity") == 1.5f && saved.at(L"pass3_style") == 2);
-		assert(saved.at(L"inputResolutionPercent") == 75 && saved.at(L"multiPass") == 3);
+		assert(saved.at(L"inputResolutionPercent") == 75 && saved.at(L"multiPass") == float(expectedPasses));
 		assert(saved.at(L"opticalFlowMethod") == 2 && saved.at(L"nvidiaOpticalFlowQuality") == 5);
 		assert(saved.at(L"antiFlicker") == 4 && saved.at(L"antiFlickerTimeMs") == 95);
 		assert(saved.at(L"residualTransfer") == 1 && saved.at(L"residualChromaProtection") == .75f);
@@ -81,7 +83,7 @@ int main() {
 		assert(DLSSNRPassCount([&](std::string_view name,float fallback) {
 			const auto it=imported.parameters.find(std::string(name));
 			return it==imported.parameters.end()?fallback:it->second;
-		}) == 3);
+		}) == expectedPasses);
 		for (int pass : {1,2,3}) {
 			const auto option = DLSSNRPassOption(imported,pass);
 			const auto parsed = ParseDLSSNRSettings(option);
@@ -91,7 +93,7 @@ int main() {
 			assert(option.parameters.at("__dlssnrModeVersion") == DLSSNR_MODE_VERSION);
 		}
 	}
-	for (float invalidVersion : {-1.f,0.f,.5f,4.f,std::numeric_limits<float>::infinity(),
+	for (float invalidVersion : {-1.f,0.f,.5f,5.f,std::numeric_limits<float>::infinity(),
 		std::numeric_limits<float>::quiet_NaN()}) {
 		std::map<std::wstring,float> saved{{L"__dlssnrModeVersion",invalidVersion},{L"processingMode",2.f}};
 		assert(NormalizeDLSSNRDetailParameters(saved));
@@ -112,6 +114,38 @@ int main() {
 		}) == (mode == 0.f || mode == 1.f));
 		const auto parsed = ParseDLSSNRSettings(raw);
 		assert(int(parsed.processingMode) == expectedMode && parsed.sparseUpdateInterval == 2);
+	}
+	// Exercise the retained stacking backend with explicitly constructed parameters.
+	{
+		std::map<std::string,float> values{{"processingMode",4.f}};
+		auto get = [&](std::string_view name, float fallback) {
+			const auto it=values.find(std::string(name)); return it==values.end()?fallback:it->second;
+		};
+		auto set = [&](std::string_view name, float value) { values[std::string(name)]=value; };
+		assert(!IsDLSSNRPerformanceConfigurationValid(get));
+		assert(NormalizeDLSSNRParameterEdit("processingMode",get,set));
+		assert(values.at("opticalFlowMethod")==1 && values.at("amdOpticalFlowMode")==1 &&
+			values.at("antiFlicker")==2 && values.at("multiPass")==2);
+		assert(!NormalizeDLSSNRParameterEdit("processingMode",get,set));
+		assert(!IsDLSSNRChoiceEnabled("opticalFlowMethod",0,get));
+		assert(!IsDLSSNRChoiceEnabled("antiFlicker",0,get));
+		assert(!SupportsDLSSNRUpdateInterval(DLSSNRMode(get)));
+		for (int layers : {1,2,3,4,5,6}) {
+			values["multiPass"]=float(layers);
+			const bool allowed=layers>=2 && layers<=5;
+			assert(IsDLSSNRChoiceEnabled("multiPass",layers,get)==allowed);
+			assert(IsDLSSNRPerformanceConfigurationValid(get)==allowed);
+			assert(DLSSNRStackLayerCount(get)==(allowed?layers:2));
+			assert(DLSSNRPassCount(get)==1);
+		}
+		values["multiPass"]=5; values["opticalFlowMethod"]=2; values["antiFlicker"]=4;
+		assert(!NormalizeDLSSNRParameterEdit("processingMode",get,set));
+		assert(values.at("opticalFlowMethod")==2 && values.at("antiFlicker")==4);
+		values["processingMode"]=0;
+		assert(NormalizeDLSSNRParameterEdit("processingMode",get,set));
+		assert(DLSSNRPassCount(get)==3 && DLSSNRStackLayerCount(get)==0);
+		assert(IsDLSSNRChoiceEnabled("multiPass",1,get));
+		assert(!IsDLSSNRChoiceEnabled("multiPass",4,get));
 	}
 	// Upgrade, import and save all share the actual migration helper.
 	for (int legacy : {-1, 0, 1}) for (int percent : {-1, 25, 75, 100}) {
@@ -258,5 +292,5 @@ int main() {
 	queue.WaitAfterStop(now);
 	assert(!queue.ReadyToStart(now + std::chrono::milliseconds(499)));
 	assert(queue.ReadyToStart(now + std::chrono::milliseconds(500)));
-	std::cout << "DLSSNR settings: historical/v1/two-mode migration, idempotent boundaries, runtime fallbacks, preserved controls, HDR and restart debounce passed.\n";
+	std::cout << "DLSSNR settings: legacy mode migration, stack defaults and range, idempotent boundaries, runtime fallbacks, preserved controls, HDR and restart debounce passed.\n";
 }
