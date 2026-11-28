@@ -136,10 +136,6 @@ public:
 	void OnCursorVisibilityChanged(bool isVisible, bool onDestory);
 
 	void OnSourceFocusChanged() noexcept;
-	void SetBackgroundSuspended(bool suspended) noexcept;
-	bool IsBackgroundSuspended() const noexcept {
-		return _backgroundSuspended.load(std::memory_order_acquire);
-	}
 
 	bool MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
 	void ClearOverlayStates() noexcept;
@@ -591,9 +587,6 @@ private:
 	std::atomic<uint32_t> _latestSharedTextureSlot = 0;
 	std::atomic<uint32_t> _sharedTextureGeneration = 0;
 	std::atomic<bool> _synchronousFramePresentationEnabled = false;
-	std::atomic<bool> _backgroundSuspended = false;
-	std::atomic<bool> _usingGraphicsCaptureSource = false;
-	wil::unique_event_nothrow _suspendResumeEvent;
 	std::atomic<uint32_t> _pendingDLSSFGFrontendFrames = 0;
 	float _frameRateFilterTarget = 0.0f;
 	std::optional<float> _captureMaxFrameRate;

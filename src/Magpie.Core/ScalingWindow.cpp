@@ -2346,16 +2346,6 @@ bool ScalingWindow::_UpdateSrcState(
 		_isMovingDueToSrcMoved = false;
 	}
 
-	// Pipeline-wide background suspend applies ONLY in fullscreen window scaling.
-	// Windowed mode and monitor capture never suspend so secondary-monitor viewing stays live.
-	if (_renderer && !_options.IsWindowedMode() && !IsMonitorCapture()) {
-		const bool shouldSuspend = !IsSourceForeground() &&
-			!IsSessionForeground(hwndFore) &&
-			!_renderer->IsEditingParameters() &&
-			!_renderer->IsParameterFocusSettling();
-		_renderer->SetBackgroundSuspended(shouldSuspend);
-	}
-
 	return true;
 }
 

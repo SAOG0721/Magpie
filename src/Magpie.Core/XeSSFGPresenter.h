@@ -33,7 +33,6 @@ public:
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept override;
 	bool EndFrame(bool waitForGpu = false) noexcept override;
 	void SetProfilerEnabled(bool enabled) noexcept override;
-	void SetSuspended(bool suspended) noexcept override;
 	PresentationIntervals TakePresentationIntervals() noexcept override;
 	float LastFrameGenGpuMilliseconds() const noexcept override;
 	uint32_t LastFrameGenSubFrames() const noexcept override;

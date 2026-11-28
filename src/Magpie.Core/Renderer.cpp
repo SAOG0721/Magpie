@@ -332,8 +332,6 @@ void Renderer::BeginShutdown() noexcept {
 	// The backend can be waiting for a synchronous DLSSFG presentation while
 	// the frontend thread is destroying this Renderer. Stop issuing new
 	// synchronous sends before waiting for the backend thread to exit.
-	_backgroundSuspended.store(false, std::memory_order_release);
-	if (_suspendResumeEvent) _suspendResumeEvent.SetEvent();
 	_is3DInteractiveOverlay.store(false, std::memory_order_release);
 	_hMouseHook.reset();
 	_overlayDrawer.SetVirtualCursor(std::nullopt);
@@ -747,47 +745,19 @@ void Renderer::OnCursorVisibilityChanged(bool isVisible, bool onDestory) {
 }
 
 void Renderer::OnSourceFocusChanged() noexcept {
-	if (Is3DInteractiveOverlay() && !ScalingWindow::Get().IsSourceForeground()) {
+	const bool sourceForeground = ScalingWindow::Get().IsSourceForeground();
+	if (Is3DInteractiveOverlay() && !sourceForeground) {
 		Set3DInteractiveOverlay(false);
 		Render();
 	}
-	_backendThreadDispatcher.TryEnqueue([this]() {
+	_backendThreadDispatcher.TryEnqueue([this, sourceForeground]() {
 		// Same-capture quality/refresh work still needs this frame's guidance.
 		// Reset providers together with the next accepted input, before BeginFrame.
 		_sourceFocusHistoryResetPending = true;
-	});
-}
-
-void Renderer::SetBackgroundSuspended(bool suspended) noexcept {
-	if (suspended && (ScalingWindow::Get().Options().IsWindowedMode() || ScalingWindow::Get().IsMonitorCapture())) {
-		return;
-	}
-	const bool prev = _backgroundSuspended.exchange(suspended, std::memory_order_acq_rel);
-	if (prev == suspended) return;
-	if (!_suspendResumeEvent) {
-		_suspendResumeEvent.create(wil::EventOptions::ManualReset);
-	}
-	if (suspended) {
-		if (_suspendResumeEvent) _suspendResumeEvent.ResetEvent();
-	} else {
-		if (_suspendResumeEvent) _suspendResumeEvent.SetEvent();
-	}
-	if (_presenter) _presenter->SetSuspended(suspended);
-	if (!suspended) {
-		_frontendMotionReset = true;
-	}
-	_backendThreadDispatcher.TryEnqueue([this, suspended]() {
-		if (_sessionLifetime->IsStopping()) return;
-		if (_frameSource) _frameSource->SetSuspended(suspended);
-		_effectsProfiler.SetSuspended(_backendResources.GetD3DDevice(), suspended);
-		if (!suspended) {
-			_sourceFocusHistoryResetPending = true;
-			_lastCapturedFrameTime = {};
+		if (_frameSource && !_sessionLifetime->IsStopping()) {
+			_frameSource->OnSourceFocusChanged(sourceForeground);
 		}
 	});
-	Logger::Get().Info(suspended
-		? "Fullscreen background suspend: paused capture, effects, and presentation"
-		: "Fullscreen background suspend: resumed capture, effects, and presentation");
 }
 
 bool Renderer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
@@ -1693,7 +1663,6 @@ uint32_t Renderer::_FrontendDiagnosticReasons() noexcept {
 }
 
 bool Renderer::Render(bool force, bool waitForGpu) noexcept {
-	if (IsBackgroundSuspended()) return false;
 	if (_presenter && _presenter->HasFatalError()) { _ReportPresenterFailure(); return false; }
 	if (_pendingFrontendFrame) return _SubmitFrontendFrame();
 	_frontendPacingDeadline.reset();
@@ -1756,7 +1725,6 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 }
 
 bool Renderer::RenderOverlay() noexcept {
-	if (IsBackgroundSuspended()) return false;
 	// For regular/XeSS rendering, consume available content first. An input
 	// message must not insert a replay of the old image ahead of the new one.
 	if (!_HasSoftwareFrameGenerator() ||
@@ -1804,7 +1772,7 @@ bool Renderer::_UsesVrrCaptureRefresh() const noexcept {
 	return _frameSyncCaptureAheadEnabled && !_hasFrameGeneration && _presenter &&
 		ActiveFrameSyncBackend() == FrameSyncBackend::FrontEdge && _presenter->IsVRREligible() &&
 		_presenter->SupportsDeferredPresent() &&
-		_usingGraphicsCaptureSource.load(std::memory_order_acquire);
+		ScalingWindow::Get().Options().captureMethod == CaptureMethod::GraphicsCapture;
 }
 
 bool Renderer::HasPendingOverlayInput() const noexcept {
@@ -2012,7 +1980,6 @@ DLSSFGFrameRenderResult Renderer::RenderDLSSFGFrame(
 	uint32_t sharedTextureGeneration,
 	PresentationJobTiming& jobTiming
 ) noexcept {
-	if (IsBackgroundSuspended()) return DLSSFGFrameRenderResult::Dropped;
 	const auto attemptStart = std::chrono::steady_clock::now();
 	_frontendPacingDeadline.reset();
 	jobTiming.Resume(attemptStart);
@@ -2381,50 +2348,23 @@ const RECT& Renderer::SrcRect() const noexcept {
 }
 
 bool Renderer::_InitFrameSource() noexcept {
-	const auto& scalingWindow = ScalingWindow::Get();
-	const auto& options = scalingWindow.Options();
-	const bool wantsHdrCapture = options.hdrComponents.enabled
-		? options.hdrComponents.captureHdr
-		: options.IsHdrCompatibilityEnabled();
-	const bool autoDwmForVrr = !scalingWindow.IsMonitorCapture() &&
-		!options.IsWindowedMode() &&
-		options.isVRREnabled &&
-		options.captureMethod == CaptureMethod::GraphicsCapture &&
-		!wantsHdrCapture;
-
-	_usingGraphicsCaptureSource.store(false, std::memory_order_release);
-	bool initialized = false;
-	Logger::DiagnosticCapture captureDiagnostic;
-	if (autoDwmForVrr) {
-		auto dwmSource = std::make_unique<DwmSharedSurfaceFrameSource>();
-		if (dwmSource->Initialize(_backendResources, _backendDescriptorStore)) {
-			_frameSource = std::move(dwmSource);
-			initialized = true;
-			Logger::Get().Info("Fullscreen VRR+WGC auto-selected DwmSharedSurfaceFrameSource to avoid DWM VRR capture throttling");
-		} else {
-			Logger::Get().Info("Fullscreen VRR+WGC DwmSharedSurface probe failed; falling back to GraphicsCaptureFrameSource");
-		}
-	}
-
-	if (!initialized) {
-		switch (options.captureMethod) {
-		case CaptureMethod::GraphicsCapture:
-			_frameSource = std::make_unique<GraphicsCaptureFrameSource>();
-			_usingGraphicsCaptureSource.store(true, std::memory_order_release);
-			break;
-		case CaptureMethod::DesktopDuplication:
-			_frameSource = std::make_unique<DesktopDuplicationFrameSource>();
-			break;
-		case CaptureMethod::GDI:
-			_frameSource = std::make_unique<GDIFrameSource>();
-			break;
-		case CaptureMethod::DwmSharedSurface:
-			_frameSource = std::make_unique<DwmSharedSurfaceFrameSource>();
-			break;
-		default:
-			Logger::Get().Error("未知的捕获模式");
-			return false;
-		}
+	const auto& options = ScalingWindow::Get().Options();
+	switch (options.captureMethod) {
+	case CaptureMethod::GraphicsCapture:
+		_frameSource = std::make_unique<GraphicsCaptureFrameSource>();
+		break;
+	case CaptureMethod::DesktopDuplication:
+		_frameSource = std::make_unique<DesktopDuplicationFrameSource>();
+		break;
+	case CaptureMethod::GDI:
+		_frameSource = std::make_unique<GDIFrameSource>();
+		break;
+	case CaptureMethod::DwmSharedSurface:
+		_frameSource = std::make_unique<DwmSharedSurfaceFrameSource>();
+		break;
+	default:
+		Logger::Get().Error("未知的捕获模式");
+		return false;
 	}
 
 	Logger::Get().Info(StrHelper::Concat("当前捕获模式: ", _frameSource->Name()));
@@ -2434,7 +2374,8 @@ bool Renderer::_InitFrameSource() noexcept {
 		static_cast<uint32_t>(options.duplicateFrameDetectionMode),
 		options.Is3DGameMode()));
 
-	if (!initialized && !_frameSource->Initialize(_backendResources, _backendDescriptorStore)) {
+	Logger::DiagnosticCapture captureDiagnostic;
+	if (!_frameSource->Initialize(_backendResources, _backendDescriptorStore)) {
 		Logger::Get().Error("初始化 FrameSource 失败");
 		_backendInitError = ScalingError::CaptureFailed;
 		_backendInitContext = std::string(_frameSource->Name()) + " / Initialize\n" + captureDiagnostic.Details();
@@ -2448,7 +2389,7 @@ bool Renderer::_InitFrameSource() noexcept {
 	// accepted content reaches effects. A duplicate then retains its slept ID.
 	const bool inputValidatedReflex = _frameSyncBackend == FrameSyncBackend::Reflex &&
 		_reflex.CanResume() && !_hasFrameGeneration &&
-		_usingGraphicsCaptureSource.load(std::memory_order_acquire) &&
+		options.captureMethod == CaptureMethod::GraphicsCapture &&
 		std::ranges::any_of(_runtimeEffectOptions, [](const auto& effect) {
 			return effect.name == "DLSSNR\\DLSSNR_AI_Filter";
 		});
@@ -4017,7 +3958,7 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 	const auto& options = ScalingWindow::Get().Options();
 	_publicationUsesGpuOrdering = hasNr && onlyAuditedNative && !_hasFrameGeneration &&
 		!_HasSoftwareFrameGenerator() && !_HasProxyFrameGenerator() &&
-		_usingGraphicsCaptureSource.load(std::memory_order_acquire) &&
+		options.captureMethod == CaptureMethod::GraphicsCapture &&
 		!options.IsHdrCaptureEnabled() && !options.IsHdrCompatibilityEnabled() &&
 		!_runtimeHdrComponents.enabled && !_dlssnrAutoHdr &&
 		desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -4111,19 +4052,6 @@ void Renderer::_BackendThreadProc() noexcept {
 			}
 			DispatchMessage(&msg);
 			continue;
-		}
-		if (_backgroundSuspended.load(std::memory_order_acquire)) {
-			while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
-				if (msg.message == WM_QUIT) return;
-				DispatchMessage(&msg);
-			}
-			if (_sessionLifetime->IsStopping()) continue;
-			if (_backgroundSuspended.load(std::memory_order_acquire)) {
-				HANDLE wakeHandle = _suspendResumeEvent.get();
-				MsgWaitForMultipleObjectsEx(wakeHandle ? 1u : 0u, wakeHandle ? &wakeHandle : nullptr,
-					50, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-				continue;
-			}
 		}
 		_EnsureGpuPriority();
 		std::optional<std::chrono::nanoseconds> qualityDelay;

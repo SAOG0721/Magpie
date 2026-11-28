@@ -282,9 +282,6 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 			}
 		}
 
-		if (_suspended.load(std::memory_order_acquire)) {
-			return FrameSourceState::Waiting;
-		}
 		// Pre-24H2 WGC can silently stop delivering frames after fullscreen Alt-Tab
 		// without reporting an error. Rebuild the session once if no valid frame
 		// arrives within 1.5s of returning to the foreground.
@@ -321,31 +318,18 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 	}
 }
 
-void GraphicsCaptureFrameSource::SetSuspended(bool suspended) noexcept {
-	const bool prev = _suspended.exchange(suspended, std::memory_order_acq_rel);
-	if (prev == suspended) return;
-	if (suspended) {
+void GraphicsCaptureFrameSource::OnSourceFocusChanged(bool sourceForeground) noexcept {
+	if (!sourceForeground) {
 		_resumeSelfHealPending = false;
 		_resumeSelfHealAttempted = false;
-		// Pause recovery timeout while fullscreen scaling is suspended in the background.
-		if (_captureInterrupted) {
-			_recoveryStarted = std::chrono::steady_clock::now();
-		}
-	} else {
+		return;
+	}
+	if (!Win32Helper::GetOSVersion().Is24H2OrNewer() &&
+		_lastFrameTimestamp100ns != 0 &&
+		!ScalingWindow::Get().IsMonitorCapture()) {
 		_resumeStarted = std::chrono::steady_clock::now();
 		_resumeSelfHealPending = true;
 		_resumeSelfHealAttempted = false;
-		if (_captureInterrupted) {
-			_recoveryStarted = _resumeStarted;
-		}
-		if (_pendingCursorVisibleOnResume) {
-			_pendingCursorVisibleOnResume = false;
-			if (!_captureStopping && !_captureFailed && !ScalingWindow::Get().IsMonitorCapture()) {
-				if (_StopCapture() && !_captureFailed) {
-					_StartCapture("cursor visible after resume");
-				}
-			}
-		}
 	}
 }
 
@@ -354,10 +338,6 @@ void GraphicsCaptureFrameSource::OnCursorVisibilityChanged(bool isVisible, bool 
 	if (onDestory) {
 		_captureStopping = true;
 		_FinishRecovery();
-	} else if (_suspended.load(std::memory_order_acquire)) {
-		// Suppress WGC session teardown/recreate storms while background-suspended.
-		if (isVisible) _pendingCursorVisibleOnResume = true;
-		return;
 	}
 	// 显示光标时必须重启捕获
 	if (isVisible) {
