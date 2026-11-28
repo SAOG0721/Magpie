@@ -3184,7 +3184,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="OKLabUI_CurveRawCoords/Content" xml:space="preserve"><value>Show exact node coordinates</value></data>
 
   <data name="Overlay_Toolbar_Pin_Desc" xml:space="preserve"><value>Keep the toolbar pinned instead of auto-hiding.</value></data>
-  <data name="Overlay_Toolbar_Profiler_Desc" xml:space="preserve"><value>Inspect real-time FPS, frame generation metrics, and per-effect GPU timings.</value></data>
+  <data name="Overlay_Toolbar_Profiler_Desc" xml:space="preserve"><value>Left-click to toggle the profiler; right-click for Compact HUD and click-through lock.</value></data>
   <data name="Overlay_Toolbar_Parameters_Desc" xml:space="preserve"><value>Open the overlay parameter panel to fine-tune active effects.</value></data>
   <data name="Overlay_Toolbar_PassThrough_Desc" xml:space="preserve"><value>Temporarily switch to the unscaled original image for visual comparison.</value></data>
   <data name="Overlay_Toolbar_Screenshot_Desc" xml:space="preserve"><value>Left-click to capture the current view; right-click for per-effect outputs.</value></data>

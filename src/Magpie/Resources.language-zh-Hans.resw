@@ -3184,7 +3184,7 @@
   <data name="OKLabUI_CurveRawCoords/Content" xml:space="preserve"><value>显示精确节点坐标</value></data>
 
   <data name="Overlay_Toolbar_Pin_Desc" xml:space="preserve"><value>开启后工具栏始终停靠显示，不会自动隐藏。</value></data>
-  <data name="Overlay_Toolbar_Profiler_Desc" xml:space="preserve"><value>实时查看帧率、帧生成信息及各效果器 GPU 耗时。</value></data>
+  <data name="Overlay_Toolbar_Profiler_Desc" xml:space="preserve"><value>左键开关性能分析器，右键可快速切换精简模式与鼠标穿透锁定。</value></data>
   <data name="Overlay_Toolbar_Parameters_Desc" xml:space="preserve"><value>在缩放画面中打开参数面板以实时微调效果。</value></data>
   <data name="Overlay_Toolbar_PassThrough_Desc" xml:space="preserve"><value>临时切回未缩放的原始画面，便于对比画质与色彩变化。</value></data>
   <data name="Overlay_Toolbar_Screenshot_Desc" xml:space="preserve"><value>左键截取当前画面，右键可选择特定效果或通道输出。</value></data>

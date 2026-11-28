@@ -3123,7 +3123,7 @@
   <data name="OKLabUI_CurveRawCoords/Content" xml:space="preserve"><value>顯示精確節點座標</value></data>
 
   <data name="Overlay_Toolbar_Pin_Desc" xml:space="preserve"><value>開啟後工具列將始終停駐顯示，不會自動隱藏。</value></data>
-  <data name="Overlay_Toolbar_Profiler_Desc" xml:space="preserve"><value>即時檢視幀率、補幀資訊與各效果器 GPU 耗時。</value></data>
+  <data name="Overlay_Toolbar_Profiler_Desc" xml:space="preserve"><value>左鍵開關效能分析器，右鍵可快速切換精簡模式與滑鼠穿透鎖定。</value></data>
   <data name="Overlay_Toolbar_Parameters_Desc" xml:space="preserve"><value>在縮放畫面中開啟參數面板以即時微調效果。</value></data>
   <data name="Overlay_Toolbar_PassThrough_Desc" xml:space="preserve"><value>暫時切回未縮放的原始畫面，便於對比畫質與色彩變化。</value></data>
   <data name="Overlay_Toolbar_Screenshot_Desc" xml:space="preserve"><value>左鍵擷取目前畫面，右鍵可選擇特定效果或通道輸出。</value></data>

@@ -212,7 +212,7 @@ void PlacementTests() {
 	ToolbarPlacement placement;
 	ToolbarGeometry geometry(1920, 1080, 1);
 	const auto original = placement.Layout(false, geometry);
-	Near(original.x, 732); Near(original.y, -6);
+	Near(original.x, 696); Near(original.y, -6);
 	placement.Begin(false, geometry, original.x+10, 0);
 	auto rect = placement.Layout(false, geometry);
 	Near(rect.x,original.x); Near(rect.y,original.y);
@@ -255,7 +255,7 @@ void PlacementTests() {
 	assert(std::isfinite(placement.Layout(false,geometry).x));
 	ToolbarPlacement fresh;
 	fresh.state.docks = placement.state.docks;
-	Near(fresh.Layout(false,geometry).x,732);
+	Near(fresh.Layout(false,geometry).x,696);
 }
 
 void CenterSnapTests() {
@@ -400,11 +400,11 @@ void ImGuiToolbarTests() {
 		assert(cyan.size()==4);
 		assert(cyan[1].x-cyan[0].x==2 && cyan[2].y-cyan[0].y==1080);
 		assert(cyan[0].x==959 && cyan[0].y==0);
-		Near(ImGui::FindWindowByName("##toolbar")->Pos.x,732);
+		Near(ImGui::FindWindowByName("##toolbar")->Pos.x,696);
 		Frame(drawer,{500,700},true); assert(!drawer._toolbarPlacement.Target());
 		Frame(drawer,{500,700}); assert(!drawer._toolbarPlacement.IsDragging() && saved.empty());
 		assert(ImGui::GetBackgroundDrawList()->VtxBuffer.Size == 0);
-		Near(ImGui::FindWindowByName("##toolbar")->Pos.x,732);
+		Near(ImGui::FindWindowByName("##toolbar")->Pos.x,696);
 		Frame(drawer,press); Frame(drawer,press,true);
 		Frame(drawer,{350,1079},true);
 		assert(drawer._toolbarPlacement.Target()==ToolbarDock::Bottom);

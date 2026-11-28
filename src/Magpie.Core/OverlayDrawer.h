@@ -179,6 +179,7 @@ private:
 	void _ShowComparisonStatus(bool original) noexcept;
 
 	void _ClearStatesIfNoVisibleWindow() noexcept;
+	void _SyncGpuTelemetryActive() noexcept;
 
 	OverlayOptions* _overlayOptions = nullptr;
 	float _dpiScale = 1.0f;
@@ -241,6 +242,7 @@ private:
 	uint32_t _lastFPS = std::numeric_limits<uint32_t>::max();
 	std::string _lastFrameRateText;
 	float _lastToolbarAlpha = -1.0f;
+	int _lastToolbarGpuUsage = -1;
 	float _parameterPanelOpacity = 0.92f;
 	std::string _activeParameterTabId;
 	bool _restoreParameterTab = false;

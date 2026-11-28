@@ -290,8 +290,8 @@ void OverlayDrawer::Draw(
 		} else {
 			renderer.StopProfile();
 		}
-		_gpuTelemetry.SetActive(_isProfilerVisible);
 	}
+	_SyncGpuTelemetryActive();
 
 	_ClearStatesIfNoVisibleWindow();
 }
@@ -352,6 +352,7 @@ void OverlayDrawer::ToolbarState(Magpie::ToolbarState value) noexcept {
 		_isToolbarPinned = false;
 	}
 
+	_SyncGpuTelemetryActive();
 	_overlayDirty = true;
 }
 
@@ -413,6 +414,7 @@ void OverlayDrawer::RestoreSessionState(const OverlaySessionState& state) noexce
 	_parameterEditPending = waitForOutput;
 	_parameterEditRunId = waitForOutput ? ScalingWindow::RunId() : 0;
 	if (_isProfilerVisible != state.profilerVisible) InvokeAction(OverlayAction::Profiler);
+	_SyncGpuTelemetryActive();
 	_overlayDirty = true;
 	_ClearStatesIfNoVisibleWindow();
 }
@@ -429,7 +431,6 @@ void OverlayDrawer::InvokeAction(OverlayAction action) noexcept {
         if (!_isProfilerVisible && _overlayOptions) _overlayOptions->profiler.clickThrough = false;
         if (_isProfilerVisible) ScalingWindow::Get().Renderer().StartProfile();
         else ScalingWindow::Get().Renderer().StopProfile();
-        _gpuTelemetry.SetActive(_isProfilerVisible);
         break;
     case OverlayAction::EffectParameters:
         _ToggleParameterPanel();
@@ -448,6 +449,7 @@ void OverlayDrawer::InvokeAction(OverlayAction action) noexcept {
     default:
         return;
     }
+    _SyncGpuTelemetryActive();
     _overlayDirty = true;
     _ClearStatesIfNoVisibleWindow();
 }
@@ -515,6 +517,13 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 	}
 	if (_CalcToolbarAlpha() != _lastToolbarAlpha) {
 		return true;
+	}
+	if (_isToolbarVisible && _lastToolbarAlpha > FLOAT_EPSILON<float>) {
+		const GpuTelemetrySnapshot snap = _gpuTelemetry.Snapshot();
+		const int curGpu = (snap.valid && snap.usagePercent) ? int(std::lround(*snap.usagePercent)) : -1;
+		if (curGpu != _lastToolbarGpuUsage) {
+			return true;
+		}
 	}
 	return _lastFrameRateText != _FormatFrameRate(fps) &&
 		(_lastToolbarAlpha > FLOAT_EPSILON<float> ||
@@ -1072,11 +1081,13 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 
 	_lastToolbarAlpha = _CalcToolbarAlpha();
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, _lastToolbarAlpha);
-	ImGui::PushStyleColor(ImGuiCol_WindowBg, (ImU32)ImColor(15, 15, 15, _isHdrOverlay ? 255 : 180));
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.110f, 0.114f, 0.125f, _isHdrOverlay ? 1.0f : 0.90f));
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, _isHdrOverlay ? 0.06f : 0.12f));
 	const ImVec2 originalWindowPadding = ImGui::GetStyle().WindowPadding;
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 6 * toolbarScale,0.0f });
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 8.0f * toolbarScale, 0.0f });
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, { 1.0f, 1.0f });
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, geometry.rounding);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
 
 	_isToolbarItemActive = false;
 	_isToolbarDragHovered = false;
@@ -1101,81 +1112,115 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 			_stagedToolbarButtons.emplace_back(min.x, min.y, max.x, max.y);
 		};
 
-		ImGui::SetCursorPosY((contentTop + 3) * toolbarScale);
+		const float btnSize = 28.0f * toolbarScale;
+		const float btnTopY = (contentTop + 4.0f) * toolbarScale;
+		const float btnGap = 4.0f * toolbarScale;
+		ImGui::SetCursorPos({ 18.0f * toolbarScale, btnTopY });
 
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, originalWindowPadding);
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 4 * toolbarScale,4 * toolbarScale });
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4 * toolbarScale);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 4 * toolbarScale, 0.0f });
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 0.0f, 0.0f });
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f * toolbarScale);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { btnGap, 0.0f });
 		// 禁用仅为阻止交互，不应有视觉改变
 		ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, { 0.5f, 0.5f });
-		ImGui::PushStyleColor(ImGuiCol_Button, { 0,0,0,0 });
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, { 0.118f, 0.533f, 0.894f, 1.0f });
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, { 0.118f, 0.533f, 0.894f, 0.8f });
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.10f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 1.0f, 1.0f, 0.06f));
+
+		auto* toolbarDraw = ImGui::GetWindowDrawList();
+		const uint8_t alpha255 = uint8_t(std::lround(std::clamp(_lastToolbarAlpha, 0.0f, 1.0f) * 255.0f));
+		const ImU32 dividerCol = IM_COL32(255, 255, 255, uint8_t(std::lround(36.0f * _lastToolbarAlpha)));
+		const ImU32 gripCol = IM_COL32(255, 255, 255, uint8_t(std::lround(72.0f * _lastToolbarAlpha)));
+		const ImU32 iconIdleCol = IM_COL32(236, 240, 246, uint8_t(std::lround(230.0f * _lastToolbarAlpha)));
+		const ImU32 iconActiveCol = IM_COL32(255, 255, 255, alpha255);
+		const float iconFontSize = std::max(11.0f, 15.0f * toolbarScale);
+		ImFont* iconFont = _fontIcons ? _fontIcons : ImGui::GetFont();
+
+		auto drawCenteredIcon = [&](ImWchar icon, bool emphasized) {
+			const ImVec2 bMin = ImGui::GetItemRectMin();
+			const ImVec2 bMax = ImGui::GetItemRectMax();
+			const std::string glyph = IconLabel(icon);
+			const ImVec2 glyphSz = iconFont->CalcTextSizeA(iconFontSize, FLT_MAX, 0.0f, glyph.c_str());
+			const ImVec2 glyphPos{
+				std::floor(bMin.x + (bMax.x - bMin.x - glyphSz.x) * 0.5f),
+				std::floor(bMin.y + (bMax.y - bMin.y - glyphSz.y) * 0.5f)
+			};
+			toolbarDraw->AddText(iconFont, iconFontSize, glyphPos, emphasized ? iconActiveCol : iconIdleCol, glyph.c_str());
+		};
 
 		auto drawToggleButton = [&](bool& value, ImWchar icon, const char* tooltip, const char* description = nullptr, bool amberAccent = false) {
-			ImGui::SetCursorPosY((contentTop + 3) * toolbarScale);
-			bool stylePushed = value;
+			ImGui::SetCursorPosY(btnTopY);
+			const bool stylePushed = value;
 			if (stylePushed) {
-				ImGui::PushStyleColor(ImGuiCol_Button, amberAccent
-					? ImVec4(0.85f, 0.56f, 0.08f, 0.85f)
-					: ImVec4(0.000f, 0.471f, 0.831f, 0.85f));
+				if (amberAccent) {
+					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.850f, 0.560f, 0.080f, 0.88f));
+					ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.930f, 0.650f, 0.140f, 0.96f));
+					ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.750f, 0.480f, 0.060f, 0.96f));
+				} else {
+					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.000f, 0.471f, 0.831f, 0.88f));
+					ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.080f, 0.545f, 0.900f, 0.96f));
+					ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.000f, 0.400f, 0.720f, 0.96f));
+				}
 			}
 
-			ImGui::PushFont(_fontIcons);
-			if (ImGui::Button(IconLabel(icon).c_str(), { 24.0f * toolbarScale, 24.0f * toolbarScale })) {
+			const std::string btnId = fmt::format("##tbToggle_{}", itemId++);
+			if (ImGui::Button(btnId.c_str(), { btnSize, btnSize })) {
 				value = !value;
 				needRedraw = true;
 			}
 			recordButton();
-			if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+			const bool hovered = ImGui::IsItemHovered();
+			const bool active = ImGui::IsItemActive();
+			drawCenteredIcon(icon, stylePushed || hovered || active);
+			if (hovered || active) {
 				_isCursorOnCaptionArea = false;
 				_isToolbarItemActive = true;
 			}
-			ImGui::PopFont();
-			if (ImGui::IsItemHovered() || ImGui::IsItemClicked()) {
+			if (hovered) {
 				_imguiImpl.Tooltip(tooltip, toolbarScale, description);
 			}
 
 			if (stylePushed) {
-				ImGui::PopStyleColor();
+				ImGui::PopStyleColor(3);
 			}
 		};
 
 		auto drawButton = [&](ImWchar icon, const char* tooltip, const char* description = nullptr) {
-			ImGui::SetCursorPosY((contentTop + 3) * toolbarScale);
-			ImGui::PushFont(_fontIcons);
-			const bool clicked = ImGui::Button(IconLabel(icon).c_str(), { 24.0f * toolbarScale, 24.0f * toolbarScale });
+			ImGui::SetCursorPosY(btnTopY);
+			const std::string btnId = fmt::format("##tbBtn_{}", itemId++);
+			const bool clicked = ImGui::Button(btnId.c_str(), { btnSize, btnSize });
 			recordButton();
-			if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+			const bool hovered = ImGui::IsItemHovered();
+			const bool active = ImGui::IsItemActive();
+			drawCenteredIcon(icon, hovered || active);
+			if (hovered || active) {
 				_isCursorOnCaptionArea = false;
 				_isToolbarItemActive = true;
 			}
-			ImGui::PopFont();
-			if (ImGui::IsItemHovered()) {
+			if (hovered) {
 				_imguiImpl.Tooltip(tooltip, toolbarScale, description);
 			}
 			return clicked;
 		};
 
-		auto* toolbarDraw = ImGui::GetWindowDrawList();
-		const ImU32 dividerCol = IM_COL32(255, 255, 255, 36);
-		const ImU32 gripCol = IM_COL32(255, 255, 255, 72);
-		auto drawDividerAfterLastItem = [&]() {
-			const auto hi = ImGui::GetItemRectMax();
-			const float divX = std::round(hi.x + 2.0f * toolbarScale);
-			const float divTop = rect.y + (contentTop + 7.0f) * toolbarScale;
-			const float divBottom = rect.y + (contentTop + 23.0f) * toolbarScale;
+		auto drawGroupDivider = [&]() {
+			const float lastEndLocalX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+			const float divLocalX = lastEndLocalX + 6.0f * toolbarScale;
+			const float divX = std::round(rect.x + divLocalX);
+			const float divTop = rect.y + (contentTop + 9.0f) * toolbarScale;
+			const float divBottom = rect.y + (contentTop + 27.0f) * toolbarScale;
 			toolbarDraw->AddLine({ divX, divTop }, { divX, divBottom }, dividerCol, std::max(1.0f, toolbarScale));
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetCursorPosX(divLocalX + 7.0f * toolbarScale);
 		};
-		// Leading grip indicator (2x3 subtle dots inside leading margin)
+
+		// Leading drag grip indicator (2x3 subtle dots with dedicated breathing room)
 		for (int gy = 0; gy < 3; ++gy) {
 			for (int gx = 0; gx < 2; ++gx) {
-				const float dotX = rect.x + (2.0f + gx * 2.2f) * toolbarScale;
-				const float dotY = rect.y + (contentTop + 10.5f + gy * 3.5f) * toolbarScale;
-				toolbarDraw->AddRectFilled({ dotX, dotY }, { dotX + 1.4f * toolbarScale, dotY + 1.4f * toolbarScale }, gripCol);
+				const float dotX = rect.x + (7.0f + gx * 3.0f) * toolbarScale;
+				const float dotY = rect.y + (contentTop + 13.0f + gy * 4.0f) * toolbarScale;
+				toolbarDraw->AddRectFilled({ dotX, dotY }, { dotX + 1.6f * toolbarScale, dotY + 1.6f * toolbarScale }, gripCol);
 			}
 		}
 
@@ -1189,8 +1234,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		const std::string pinStr = tooltip(L"Overlay_Toolbar_Pin", shortcuts.pin);
 		const std::string pinDesc = _GetResourceString(L"Overlay_Toolbar_Pin_Desc");
 		drawToggleButton(_isToolbarPinned, OverlayHelper::SegoeIcons::Pinned, pinStr.c_str(), pinDesc.empty() ? nullptr : pinDesc.c_str());
-		drawDividerAfterLastItem();
-		ImGui::SameLine();
+		drawGroupDivider();
 		const std::string profilerStr = tooltip(L"Overlay_Toolbar_Profiler", shortcuts.profiler);
 		std::string profilerDesc = _GetResourceString(L"Overlay_Toolbar_Profiler_Desc");
 		const bool profLocked = _isProfilerVisible && _overlayOptions && _overlayOptions->profiler.clickThrough;
@@ -1236,8 +1280,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		bool parametersVisible = _isEffectParametersVisible;
 		drawToggleButton(parametersVisible, OverlayHelper::SegoeIcons::Parameters, parametersStr.c_str(), paramsDesc.empty() ? nullptr : paramsDesc.c_str());
 		if (parametersVisible != _isEffectParametersVisible) InvokeAction(OverlayAction::EffectParameters);
-		drawDividerAfterLastItem();
-		ImGui::SameLine();
+		drawGroupDivider();
 		Renderer& renderer = ScalingWindow::Get().Renderer();
 		bool passThrough = renderer.IsPassThroughActive();
 		const std::string comparisonTip = tooltip(L"Overlay_Toolbar_PassThrough", shortcuts.comparison);
@@ -1329,36 +1372,107 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 			ImGui::EndPopup();
 		}
 
-		// 居中绘制 FPS
-		// Reset the button line's text baseline before positioning FPS explicitly.
+		// Right window-control group geometry & leading divider
+		const HWND hwndSrc = ScalingWindow::Get().SrcTracker().Handle();
+		const bool canSrcMinimized = (GetWindowStyle(hwndSrc) & WS_MINIMIZEBOX) != 0;
+		const int rightBtnCount = canSrcMinimized ? 3 : 2;
+		const float rightControlsW = rightBtnCount * btnSize + (rightBtnCount - 1) * btnGap;
+		const float rightControlsStart = rect.width - 8.0f * toolbarScale - rightControlsW;
+		const float rightDividerLocalX = rightControlsStart - 7.0f * toolbarScale;
+		{
+			const float divX = std::round(rect.x + rightDividerLocalX);
+			const float divTop = rect.y + (contentTop + 9.0f) * toolbarScale;
+			const float divBottom = rect.y + (contentTop + 27.0f) * toolbarScale;
+			toolbarDraw->AddLine({ divX, divTop }, { divX, divBottom }, dividerCol, std::max(1.0f, toolbarScale));
+		}
+
+		// Center Telemetry Pill: FPS + Color-Coded GPU Usage %
 		ImGui::NewLine();
 		const std::string fpsText = _FormatFrameRate(fps);
-		const HWND hwndSrc = ScalingWindow::Get().SrcTracker().Handle();
-		const bool canSrcMinimized = GetWindowStyle(hwndSrc) & WS_MINIMIZEBOX;
-		const float rightControlsStart = ImGui::GetContentRegionMax().x -
-			((canSrcMinimized ? 3 : 2) * 28 - 4) * toolbarScale;
+		const GpuTelemetrySnapshot gpuTel = _gpuTelemetry.Snapshot();
+		const int gpuPct = (gpuTel.valid && gpuTel.usagePercent) ? int(std::lround(*gpuTel.usagePercent)) : -1;
+		_lastToolbarGpuUsage = gpuPct;
+		const std::string sepText = " \xC2\xB7 ";
+		const std::string gpuPrefix = "GPU ";
+		const std::string gpuValText = gpuPct >= 0 ? fmt::format("{}%", gpuPct) : std::string{};
+		const ImVec4 gpuColor = gpuPct >= 95
+			? ImVec4(0.92f, 0.34f, 0.34f, 1.0f)
+			: gpuPct >= 85
+				? ImVec4(0.95f, 0.71f, 0.22f, 1.0f)
+				: ImVec4(0.30f, 0.76f, 1.00f, 1.0f);
+
+		const float slotLeft = leftControlsEnd + 10.0f * toolbarScale;
+		const float slotRight = rightDividerLocalX - 10.0f * toolbarScale;
+		const float slotWidth = std::max(1.0f, slotRight - slotLeft);
+
 		ImGui::PushFont(_fontMonoNumbers);
-		const float textWidth = ImGui::CalcTextSize(fpsText.c_str()).x;
-		const float textMinX = leftControlsEnd + 4.0f * toolbarScale;
-		const float center = rect.width / 2.f;
-		const float textRoom = std::max(1.f, 2.f * std::min(center - textMinX,
-			rightControlsStart - center - 4.f * toolbarScale));
-		const float textScale = textWidth > textRoom ? (textRoom / std::max(1.f, textWidth)) : 1.0f;
+		const float fpsW = ImGui::CalcTextSize(fpsText.c_str()).x;
+		const float sepW = gpuPct >= 0 ? ImGui::CalcTextSize(sepText.c_str()).x : 0.0f;
+		const float gpuPrefixW = gpuPct >= 0 ? ImGui::CalcTextSize(gpuPrefix.c_str()).x : 0.0f;
+		const float gpuValW = gpuPct >= 0 ? ImGui::CalcTextSize(gpuValText.c_str()).x : 0.0f;
+		const float totalTextW = fpsW + sepW + gpuPrefixW + gpuValW;
+		const float pillPadX = 9.0f * toolbarScale;
+		const float maxTextRoom = std::max(1.0f, slotWidth - pillPadX * 2.0f);
+		const float textScale = totalTextW > maxTextRoom ? std::max(0.65f, maxTextRoom / std::max(1.0f, totalTextW)) : 1.0f;
+		const float scaledTextW = totalTextW * textScale;
+		const float pillW = std::min(slotWidth, scaledTextW + pillPadX * 2.0f);
+		const float pillH = 24.0f * toolbarScale;
+		const float pillLocalX = slotLeft + (slotWidth - pillW) * 0.5f;
+		const ImVec2 pillMin{ rect.x + pillLocalX, rect.y + (contentTop + 6.0f) * toolbarScale };
+		const ImVec2 pillMax{ pillMin.x + pillW, pillMin.y + pillH };
+		toolbarDraw->AddRectFilled(pillMin, pillMax,
+			IM_COL32(255, 255, 255, uint8_t(std::lround(14.0f * _lastToolbarAlpha))), pillH * 0.5f);
+		toolbarDraw->AddRect(pillMin, pillMax,
+			IM_COL32(255, 255, 255, uint8_t(std::lround(26.0f * _lastToolbarAlpha))), pillH * 0.5f, 0, 1.0f);
+
 		ImGui::SetWindowFontScale(toolbarScale / _dpiScale * textScale);
-		ImGui::SetCursorPosX((rect.width - textWidth * textScale) / 2.f);
-		ImGui::SetCursorPosY((contentTop + 15) * toolbarScale - ImGui::GetFontSize() / 2);
+		const float textStartLocalX = pillLocalX + (pillW - scaledTextW) * 0.5f;
+		const float textY = (contentTop + 18.0f) * toolbarScale - ImGui::GetFontSize() * 0.5f;
+		ImGui::SetCursorPos({ textStartLocalX, textY });
 		ImGui::TextUnformatted(fpsText.c_str());
+		if (gpuPct >= 0) {
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetCursorPosY(textY);
+			ImGui::TextDisabled("%s%s", sepText.c_str(), gpuPrefix.c_str());
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetCursorPosY(textY);
+			ImGui::TextColored(gpuColor, "%s", gpuValText.c_str());
+		}
 		ImGui::PopFont();
-		if (ScalingWindow::Get().Renderer().HasFrameGeneration() && ImGui::IsItemHovered())
-			_imguiImpl.Tooltip(_GetResourceString(ScalingWindow::Get().Renderer().PresentationRate().source == ContentFrameCountSource::Submitted ?
-				L"Overlay_FG_SubmittedRateHelp" : L"Overlay_FG_FrameRateHelp").c_str(), toolbarScale, nullptr, 360.0f * toolbarScale);
 		ImGui::SetWindowFontScale(toolbarScale / _dpiScale);
 
-		ImGui::SameLine();
-		ImGui::SetCursorPosY((contentTop + 3) * toolbarScale);
+		// Pill hover tooltip (rich GPU telemetry summary + FG rate help if active)
+		if (!_toolbarPlacement.IsDragging() &&
+			mouse.x >= pillMin.x && mouse.x < pillMax.x && mouse.y >= pillMin.y && mouse.y < pillMax.y) {
+			const char* hoveredWin = _imguiImpl.GetHoveredWindowId();
+			if (hoveredWin && std::string_view(hoveredWin) == TOOLBAR_WINDOW_ID) {
+				std::string pillTip;
+				if (gpuTel.valid) {
+					pillTip = "GPU";
+					if (gpuTel.usagePercent) pillTip += fmt::format(" {:.0f}%", *gpuTel.usagePercent);
+					if (gpuTel.temperatureC) pillTip += fmt::format(" \xC2\xB7 {:.0f}\xC2\xB0""C", *gpuTel.temperatureC);
+					if (gpuTel.powerPercent && gpuTel.powerWatts && gpuTel.powerLimitWatts) {
+						pillTip += fmt::format(" \xC2\xB7 {:.0f}% ({:.0f}W/{:.0f}W)", *gpuTel.powerPercent, *gpuTel.powerWatts, *gpuTel.powerLimitWatts);
+					} else if (gpuTel.powerPercent) {
+						pillTip += fmt::format(" \xC2\xB7 {:.0f}%", *gpuTel.powerPercent);
+					} else if (gpuTel.powerWatts) {
+						pillTip += fmt::format(" \xC2\xB7 {:.0f}W", *gpuTel.powerWatts);
+					}
+				}
+				if (ScalingWindow::Get().Renderer().HasFrameGeneration()) {
+					if (!pillTip.empty()) pillTip += "\n";
+					pillTip += _GetResourceString(ScalingWindow::Get().Renderer().PresentationRate().source == ContentFrameCountSource::Submitted ?
+						L"Overlay_FG_SubmittedRateHelp" : L"Overlay_FG_FrameRateHelp");
+				}
+				if (!pillTip.empty()) {
+					_imguiImpl.Tooltip(pillTip.c_str(), toolbarScale, nullptr, 360.0f * toolbarScale);
+				}
+			}
+		}
 
-		// 源窗口支持最小化时才显示最小化按钮
-		ImGui::SetCursorPosX(rightControlsStart);
+		// Right controls: Minimize (if supported), Fullscreen/Windowed, Close
+		ImGui::SameLine(0.0f, 0.0f);
+		ImGui::SetCursorPos({ rightControlsStart, btnTopY });
 
 		if (canSrcMinimized) {
 			const std::string& minimizeStr = _GetResourceString(L"Overlay_Toolbar_Minimize");
@@ -1389,12 +1503,13 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		ImGui::SameLine();
 
 		// 和主窗口保持一致 (#C42B1C)
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, { 0.769f, 0.169f, 0.11f, 1.0f });
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, { 0.769f, 0.169f, 0.11f, 0.8f });
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.769f, 0.169f, 0.110f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.650f, 0.140f, 0.090f, 0.95f));
 
 		const std::string closeStr = tooltip(L"Overlay_Toolbar_Close",
 			ScalingWindow::Get().Options().IsWindowedMode() ? shortcuts.windowed : shortcuts.fullscreen);
-		if (drawButton(OverlayHelper::SegoeIcons::Cancel, closeStr.c_str())) {
+		const std::string& closeDesc = _GetResourceString(L"Overlay_Toolbar_Close_Description");
+		if (drawButton(OverlayHelper::SegoeIcons::Cancel, closeStr.c_str(), closeDesc.empty() ? nullptr : closeDesc.c_str())) {
 			ScalingWindow::Get().RequestStop(ScalingWindow::RunId());
 		}
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
@@ -1405,6 +1520,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 				}
 			});
 		}
+		ImGui::PopStyleColor(2);
 
 		// Register the background only outside successfully presented buttons.
 		// An active background item keeps ownership until release/cancellation.
@@ -1432,25 +1548,25 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		ImGui::EndDisabled();
 		ImGui::SetWindowFontScale(1.0f);
 
-		ImGui::PopStyleColor(5);
-		ImGui::PopStyleVar(7);
+		ImGui::PopStyleColor(3);
+		ImGui::PopStyleVar(6);
 	} else {
 		_isCursorOnCaptionArea = false;
 	}
 	ImGui::End();
 
-	ImGui::PopStyleColor();
-	ImGui::PopStyleVar(4);
+	ImGui::PopStyleColor(2);
+	ImGui::PopStyleVar(5);
 	if (_toolbarPlacement.IsDragging()) {
 		_DrawToolbarDockHints(geometry);
 	} else if (!_isToolbarPinned && _lastToolbarAlpha <= 0.05f) {
-		const float peekW = std::min(rect.width * 0.28f, 72.0f * toolbarScale);
+		const float peekW = std::min(rect.width * 0.14f, 56.0f * toolbarScale);
 		const float peekH = 3.0f * toolbarScale;
 		const float peekX = rect.x + (rect.width - peekW) * 0.5f;
-		const float peekY = bottom ? (viewport.y - peekH) : 0.0f;
+		const float peekY = bottom ? (viewport.y - peekH - 1.0f * toolbarScale) : (1.0f * toolbarScale);
 		ImGui::GetBackgroundDrawList()->AddRectFilled(
 			{ peekX, peekY }, { peekX + peekW, peekY + peekH },
-			IM_COL32(255, 255, 255, 68), peekH * 0.5f);
+			IM_COL32(230, 235, 245, 56), peekH * 0.5f);
 	}
 
 	return needRedraw;
@@ -1999,57 +2115,69 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	}
 	std::map<std::string, int> displayNameSeen;
 
-	// Fixed Tab Bar ABOVE scrolling content region so tabs never collide with headers or scroll away
+	// Fixed Tab Bar ABOVE scrolling content region + right-aligned Settings gear matching Profiler
 	std::optional<size_t> selectedEffectIdx;
 	bool selectedFrameRefresh = false;
 	bool openParamSettings = false;
-	if (ImGui::BeginTabBar("##effectParamTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
-		for (const size_t effectIdx : orderedEffects) {
-			const EffectDesc& description = *descriptions[effectIdx];
-			const std::string fullName(GetEffectDisplayName(description));
-			const int totalOfKind = displayNameCounts[fullName];
-			const int ordinal = ++displayNameSeen[fullName];
-			std::string tabText = ConciseEffectTabName(description.name, fullName);
-			if (totalOfKind > 1) tabText += " #" + std::to_string(ordinal);
-			if (effectHasPendingRestart(effectIdx)) tabText += " \xE2\x97\x8F";
-			const std::string tabId = "fx_" + std::to_string(effectIdx) + "_" + description.name;
-			const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
-			ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
-				? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-			const bool active = ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags);
-			if (ImGui::IsItemHovered() && tabText != fullName) {
-				_imguiImpl.Tooltip(fullName.c_str(), parameterScale);
+	const float gearBtnSize = std::ceil(ImGui::GetFrameHeight());
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(0.0f, 0.0f));
+	if (ImGui::BeginTable("##paramTabHeader", 2,
+		ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_NoPadInnerX | ImGuiTableFlags_SizingFixedFit)) {
+		ImGui::TableSetupColumn("tabs", ImGuiTableColumnFlags_WidthStretch);
+		ImGui::TableSetupColumn("gear", ImGuiTableColumnFlags_WidthFixed, gearBtnSize + style.ItemSpacing.x);
+		ImGui::TableNextRow();
+		ImGui::TableNextColumn();
+		if (ImGui::BeginTabBar("##effectParamTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+			for (const size_t effectIdx : orderedEffects) {
+				const EffectDesc& description = *descriptions[effectIdx];
+				const std::string fullName(GetEffectDisplayName(description));
+				const int totalOfKind = displayNameCounts[fullName];
+				const int ordinal = ++displayNameSeen[fullName];
+				std::string tabText = ConciseEffectTabName(description.name, fullName);
+				if (totalOfKind > 1) tabText += " #" + std::to_string(ordinal);
+				if (effectHasPendingRestart(effectIdx)) tabText += " \xE2\x97\x8F";
+				const std::string tabId = "fx_" + std::to_string(effectIdx) + "_" + description.name;
+				const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
+				ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
+					? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+				const bool active = ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags);
+				if (ImGui::IsItemHovered() && tabText != fullName) {
+					_imguiImpl.Tooltip(fullName.c_str(), parameterScale);
+				}
+				if (active) {
+					_activeParameterTabId = tabId;
+					if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
+					selectedEffectIdx = effectIdx;
+					ImGui::EndTabItem();
+				}
 			}
-			if (active) {
-				_activeParameterTabId = tabId;
-				if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
-				selectedEffectIdx = effectIdx;
-				ImGui::EndTabItem();
+			{
+				std::string tabText = _GetResourceString(L"FrameRefresh/Header");
+				if (frameSyncChangeCount() > 0) tabText += " \xE2\x97\x8F";
+				const std::string tabId = "frame_refresh";
+				const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
+				ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
+					? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+				if (ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags)) {
+					_activeParameterTabId = tabId;
+					if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
+					selectedFrameRefresh = true;
+					ImGui::EndTabItem();
+				}
 			}
+			_restoreParameterTab = false;
+			ImGui::EndTabBar();
 		}
-		{
-			std::string tabText = _GetResourceString(L"FrameRefresh/Header");
-			if (frameSyncChangeCount() > 0) tabText += " \xE2\x97\x8F";
-			const std::string tabId = "frame_refresh";
-			const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
-			ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
-				? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-			if (ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags)) {
-				_activeParameterTabId = tabId;
-				if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
-				selectedFrameRefresh = true;
-				ImGui::EndTabItem();
-			}
+		ImGui::TableNextColumn();
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + style.ItemSpacing.x);
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+		if (ImGui::Button("##paramSettingsBtn", ImVec2(gearBtnSize, gearBtnSize))) {
+			openParamSettings = true;
 		}
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor();
 		{
-			ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-			ImGui::PushStyleColor(ImGuiCol_TabHovered, style.Colors[ImGuiCol_ButtonHovered]);
-			ImGui::PushStyleColor(ImGuiCol_TabActive, style.Colors[ImGuiCol_ButtonActive]);
-			if (ImGui::TabItemButton("   ##paramSettingsBtn",
-				ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoReorder | ImGuiTabItemFlags_NoTooltip)) {
-				openParamSettings = true;
-			}
-			ImGui::PopStyleColor(3);
 			const ImVec2 bMin = ImGui::GetItemRectMin();
 			const ImVec2 bMax = ImGui::GetItemRectMax();
 			const std::string gearIcon = IconLabel(OverlayHelper::SegoeIcons::Settings);
@@ -2067,9 +2195,9 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Profiler_Settings").c_str(), parameterScale);
 			}
 		}
-		_restoreParameterTab = false;
-		ImGui::EndTabBar();
+		ImGui::EndTable();
 	}
+	ImGui::PopStyleVar();
 	if (openParamSettings) {
 		ImGui::OpenPopup("##paramSettingsPopup");
 	}
@@ -4389,11 +4517,16 @@ float OverlayDrawer::_CalcToolbarAlpha() const noexcept {
 }
 
 void OverlayDrawer::_ClearStatesIfNoVisibleWindow() noexcept {
+	_SyncGpuTelemetryActive();
 	if (AnyVisibleWindow()) {
 		return;
 	}
 
 	ClearStates();
+}
+
+void OverlayDrawer::_SyncGpuTelemetryActive() noexcept {
+	_gpuTelemetry.SetActive(_isProfilerVisible || _isToolbarVisible);
 }
 
 }
