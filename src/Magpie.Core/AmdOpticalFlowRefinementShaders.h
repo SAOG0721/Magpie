@@ -43,11 +43,10 @@ void main(uint3 id : SV_DispatchThreadID)
 
 constexpr char PHASE_FFT[] = R"(
 // Separable 128-point FFT over overlap-aligned Hann windows. Each window owns
-// a 128x256 atlas tile, with current and previous spectra stacked vertically.
+// a 128x128 atlas tile; each frame's forward spectrum is cached across frames.
 // The FFT always reads an SRV and writes a separate UAV to avoid typed UAV loads.
 Texture2D<float> currentLuma : register(t0);
-Texture2D<float> previousLuma : register(t1);
-Texture2D<float2> spectrum : register(t2);
+Texture2D<float2> spectrum : register(t1);
 RWTexture2D<float2> transformed : register(u0);
 
 cbuffer Constants : register(b0)
@@ -74,10 +73,10 @@ float hann(uint n)
 [numthreads(64, 1, 1)]
 void main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
 {
-    const uint ln = gid.x, w = gid.y, img = gid.z, t = tid.x;
+    const uint ln = gid.x, w = gid.y, t = tid.x;
     const uint wx = w % winX, wy = w / winX;
     const uint ox = min(wx * 64, imgW - 128), oy = min(wy * 64, imgH - 128);
-    const uint2 tile = uint2(wx * 128, wy * 256);
+    const uint2 tile = uint2(wx * 128, wy * 128);
     // load two elements into bit-reversed positions
     [unroll] for (uint k = 0; k < 2; ++k)
     {
@@ -85,10 +84,10 @@ void main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         float2 v;
         if (mode == 0)
         {
-            const float a = img == 0 ? currentLuma[uint2(ox + i, oy + ln)] : previousLuma[uint2(ox + i, oy + ln)];
+            const float a = currentLuma[uint2(ox + i, oy + ln)];
             v = float2(a * hann(i) * hann(ln), 0);
         }
-        else if (mode == 1) v = spectrum[tile + uint2(ln, img * 128 + i)];
+        else if (mode == 1) v = spectrum[tile + uint2(ln, i)];
         else if (mode == 2) v = spectrum[tile + uint2(i, ln)];
         else v = spectrum[tile + uint2(ln, i)];
         line_[rev7(i)] = v;
@@ -114,8 +113,8 @@ void main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     {
         const uint i = t + k2 * 64;
         const float2 v = line_[i];
-        if (mode == 0) transformed[tile + uint2(i, img * 128 + ln)] = v;
-        else if (mode == 1) transformed[tile + uint2(ln, img * 128 + i)] = v;
+        if (mode == 0) transformed[tile + uint2(i, ln)] = v;
+        else if (mode == 1) transformed[tile + uint2(ln, i)] = v;
         else if (mode == 2) transformed[tile + uint2(i, ln)] = v;
         else transformed[tile + uint2(ln, i)] = v;
     }
@@ -125,7 +124,8 @@ void main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
 constexpr char PHASE_CROSS[] = R"(
 // Remove the mean of each Hann window and normalize Fprevious * conj(Fcurrent).
 // The resulting inverse transform peaks at the current-to-previous displacement.
-Texture2D<float2> spec : register(t0);
+Texture2D<float2> specCurrent : register(t0);
+Texture2D<float2> specPrevious : register(t1);
 RWTexture2D<float2> crossSpec : register(u0);
 
 float h1(uint k)
@@ -137,10 +137,10 @@ float h1(uint k)
 void main(uint3 id : SV_DispatchThreadID)
 {
     const uint u = id.x % 128, v = id.y % 128;
-    const uint2 tile = uint2(id.x - u, (id.y / 128) * 256);
+    const uint2 tile = uint2(id.x - u, id.y - v);
     const float hh = h1(u) * h1(v) / 4096.0;
-    const float2 a = spec[tile + uint2(u, v)] - spec[tile] * hh;
-    const float2 b = spec[tile + uint2(u, 128 + v)] - spec[tile + uint2(0, 128)] * hh;
+    const float2 a = specCurrent[tile + uint2(u, v)] - specCurrent[tile] * hh;
+    const float2 b = specPrevious[tile + uint2(u, v)] - specPrevious[tile] * hh;
     const float2 c = float2(b.x * a.x + b.y * a.y, b.y * a.x - b.x * a.y);
     // Near-Nyquist bins from the decimated luma can pick the wrong period for
     // a half-sample pan. Taper their contribution to the coarse correlation.
@@ -169,7 +169,7 @@ groupshared uint bestI[256];
 void main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
 {
     const uint t = tid.x;
-    const uint2 tile = gid.xy * uint2(128, 256);
+    const uint2 tile = gid.xy * uint2(128, 128);
     float bv = -1e30; uint bi = 0;
     for (uint i = t; i < 16384; i += 256)
     {
@@ -588,7 +588,6 @@ constexpr char PLANE_EXPAND[] = R"(
 Texture2D<float2> planeField : register(t0);   // (dy, dx) full flow px per 8x8 block
 Texture2D<uint> sceneChange : register(t1);
 RWTexture2D<float2> motion : register(u0);
-RWTexture2D<float> confidence : register(u1);
 
 cbuffer Constants : register(b0)
 {
@@ -602,7 +601,6 @@ void main(uint3 id : SV_DispatchThreadID)
     if ((sceneChange[uint2(1, 0)] & 1u) != 0)
     {
         motion[id.xy] = 0;
-        confidence[id.xy] = 0;
         return;
     }
     const float2 p = float2(id.xy) + 0.5;
@@ -621,7 +619,6 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     const float2 v = ws > 1e-4 ? s / ws : vo;                                    // (dy, dx) flow px
     motion[id.xy] = v.yx;
-    confidence[id.xy] = 0.65;
 }
 )";
 

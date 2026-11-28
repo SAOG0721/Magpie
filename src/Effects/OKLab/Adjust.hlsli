@@ -141,16 +141,19 @@ float3 OKLut(float3 rgb) {
     if(lutAmount<=0 || okLutMinimum.w<2) return rgb;
     float3 domain=lutDomain==0 ? OKEncode(rgb) : rgb;
     int edge=int(okLutMinimum.w);
+    uint lutW, lutH;
+    Lut.GetDimensions(lutW, lutH);
     float3 normalized=(domain-okLutMinimum.xyz)/(okLutMaximum.xyz-okLutMinimum.xyz);
-    float3 p=saturate(normalized)*(edge-1), base=floor(p), f=p-base;
-    int3 i=min(int3(base),edge-2);
-    f=p-float3(i);
-    float3 result=0;
-    [unroll] for(int z=0;z<2;++z) [unroll] for(int y=0;y<2;++y) [unroll] for(int x=0;x<2;++x) {
-        int3 q=i+int3(x,y,z);
-        float w=(x!=0?f.x:1-f.x)*(y!=0?f.y:1-f.y)*(z!=0?f.z:1-f.z);
-        result+=Lut.Load(int3(q.x+q.z*edge,q.y,0)).rgb*w;
-    }
+    float3 p=saturate(normalized)*(edge-1);
+    int z0=min(int(floor(p.z)),edge-2);
+    float fz=p.z-float(z0);
+    float v=(p.y+0.5)/float(lutH);
+    float u0=(float(z0*edge)+p.x+0.5)/float(lutW);
+    float u1=(float((z0+1)*edge)+p.x+0.5)/float(lutW);
+    float3 result=lerp(
+        Lut.SampleLevel(linearSampler,float2(u0,v),0).rgb,
+        Lut.SampleLevel(linearSampler,float2(u1,v),0).rgb,
+        fz);
     // A cube LUT operates on its bounded domain. Preserve out-of-range energy
     // as a residual so HDR highlights do not collapse to a cube face.
     result+=domain-clamp(domain,okLutMinimum.xyz,okLutMaximum.xyz);
@@ -169,7 +172,7 @@ float4 OKAdjust(float2 pos) {
     rgb*=exp2(ev);
     float3 balanced=OKToLab(OKBalance(rgb));
     float neutral=neutralProtect*(1-OKGrayGate(length(original.yz)));
-    float3 lab=lerp(balanced,OKToLab(rgb),neutral);
+    float3 lab=neutral>0 ? lerp(balanced,OKToLab(rgb),neutral) : balanced;
     float tone=OKTone(lab.x);
     float protect=1-darkProtect*(1-smoothstep(0,.25,original.x));
     protect*=1-lightProtect*smoothstep(.75,1,original.x);
@@ -188,18 +191,24 @@ float4 OKAdjust(float2 pos) {
     float4 mixed=OKMixer(original);
     lab.yz=OKRotate(lab.yz*max(0,1+mixed.y*(1-skin)),mixed.x*(1-skin));
     lab.x+=mixed.z*(1-skin);
-    float a=OKSelect(original,sel0Enabled,sel0Hue,sel0Width,sel0CLow,sel0CHigh,sel0LLow,sel0LHigh,sel0Feather,sel0Invert);
-    float b=OKSelect(original,sel1Enabled,sel1Hue,sel1Width,sel1CLow,sel1CHigh,sel1LLow,sel1LHigh,sel1Feather,sel1Invert);
-    float normalization=max(1,a+b), wa=a/normalization,wb=b/normalization;
-    float shift=wa*sel0DeltaHue+wb*sel1DeltaHue;
-    lab.yz=OKRotate(lab.yz*max(0,1+wa*(sel0Chroma-1)+wb*(sel1Chroma-1)),shift);
-    lab.x+=wa*sel0Light+wb*sel1Light;
-    // Vector interpolation is continuous even for opposite target hues.
-    float len=length(lab.yz);
-    float ua=wa*sel0Unify*OKGrayGate(c),ub=wb*sel1Unify*OKGrayGate(c);
-    lab.yz=lab.yz*(1-ua-ub)+len*(ua*OKDirection(sel0TargetHue)+ub*OKDirection(sel1TargetHue));
-    if(sel0Enabled!=0 || sel1Enabled!=0) lab.yz*=lerp(backgroundChroma,1,saturate(a+b));
-    float2 tintVector=zone.x*wheel0Chroma*OKDirection(wheel0Hue)+zone.y*wheel1Chroma*OKDirection(wheel1Hue)+zone.z*wheel2Chroma*OKDirection(wheel2Hue);
+    float a=0, b=0;
+    if(sel0Enabled!=0 || sel1Enabled!=0) {
+        a=OKSelect(original,sel0Enabled,sel0Hue,sel0Width,sel0CLow,sel0CHigh,sel0LLow,sel0LHigh,sel0Feather,sel0Invert);
+        b=OKSelect(original,sel1Enabled,sel1Hue,sel1Width,sel1CLow,sel1CHigh,sel1LLow,sel1LHigh,sel1Feather,sel1Invert);
+        float normalization=max(1,a+b), wa=a/normalization,wb=b/normalization;
+        float shift=wa*sel0DeltaHue+wb*sel1DeltaHue;
+        lab.yz=OKRotate(lab.yz*max(0,1+wa*(sel0Chroma-1)+wb*(sel1Chroma-1)),shift);
+        lab.x+=wa*sel0Light+wb*sel1Light;
+        // Vector interpolation is continuous even for opposite target hues.
+        float len=length(lab.yz);
+        float ua=wa*sel0Unify*OKGrayGate(c),ub=wb*sel1Unify*OKGrayGate(c);
+        lab.yz=lab.yz*(1-ua-ub)+len*(ua*OKDirection(sel0TargetHue)+ub*OKDirection(sel1TargetHue));
+        lab.yz*=lerp(backgroundChroma,1,saturate(a+b));
+    }
+    float2 tintVector=0;
+    if(wheel0Chroma!=0) tintVector+=zone.x*wheel0Chroma*OKDirection(wheel0Hue);
+    if(wheel1Chroma!=0) tintVector+=zone.y*wheel1Chroma*OKDirection(wheel1Hue);
+    if(wheel2Chroma!=0) tintVector+=zone.z*wheel2Chroma*OKDirection(wheel2Hue);
     lab.yz+=(tintVector+float2(biasA,biasB))*(1-neutral);
     lab.x+=dot(zone,float3(wheel0Light,wheel1Light,wheel2Light));
     if(lutAmount>0 && okLutMinimum.w>=2) lab=OKToLab(OKLut(OKFromLab(lab)));

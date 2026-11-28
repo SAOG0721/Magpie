@@ -97,12 +97,16 @@ FrameGuidanceMetadata MakeMetadata(
 	};
 }
 
-bool WaitForFence(ID3D12Fence* fence, uint64_t value) noexcept {
+bool WaitForFence(ID3D12Fence* fence, uint64_t value, HANDLE reusableEvent = nullptr) noexcept {
 	if (!value || fence->GetCompletedValue() >= value) return true;
-	wil::unique_event_nothrow event;
-	if (FAILED(event.create()) || FAILED(
-		fence->SetEventOnCompletion(value, event.get()))) return false;
-	return WaitForSingleObject(event.get(), 5000) == WAIT_OBJECT_0;
+	wil::unique_event_nothrow tempEvent;
+	HANDLE waitHandle = reusableEvent;
+	if (!waitHandle) {
+		if (FAILED(tempEvent.create())) return false;
+		waitHandle = tempEvent.get();
+	}
+	if (FAILED(fence->SetEventOnCompletion(value, waitHandle))) return false;
+	return WaitForSingleObject(waitHandle, 5000) == WAIT_OBJECT_0;
 }
 
 }
@@ -112,7 +116,7 @@ struct AmdOpticalFlowProvider::Impl {
 
 	void Destroy() noexcept {
 		if (queue12 && fence12 && lastSubmittedValue) {
-			WaitForFence(fence12.get(), lastSubmittedValue);
+			WaitForFence(fence12.get(), lastSubmittedValue, fenceEvent.get());
 		}
 		if (contextCreated) {
 			ffxOpticalflowContextDestroy(&opticalFlowContext);
@@ -326,6 +330,7 @@ struct AmdOpticalFlowProvider::Impl {
 		wil::unique_handle fenceHandle(rawFence);
 		if (SUCCEEDED(hr)) hr = device12->OpenSharedHandle(
 			fenceHandle.get(), IID_PPV_ARGS(fence12.put()));
+		if (SUCCEEDED(hr) && !fenceEvent) hr = fenceEvent.create();
 		if (FAILED(hr)) {
 			Logger::Get().ComError("Create AMD OF D3D12 queue/fence failed", hr);
 			return false;
@@ -441,6 +446,22 @@ struct AmdOpticalFlowProvider::Impl {
 
 	bool PrepareInput(const FrameGuidanceFrame& frame) noexcept {
 		ID3D11Texture2D* source = frame.color;
+		float hdrLumaScale = 0;
+		if (refinement && frame.colorDescription.transfer == HdrTransferFunction::Linear) {
+			// Use the same bounded luma for FFX and the pyramid, preserving
+			// useful contrast above scRGB reference white.
+			const auto& color = frame.colorDescription;
+			const float peak = color.displayPeakNits / std::max(color.referenceWhiteNits, 1.0f);
+			hdrLumaScale = 1.f / std::log2(1.f + std::clamp(std::isfinite(peak) ? peak : 12.5f, 1.f, 125.f));
+		}
+		if (extent == opticalFlowExtent && hdrLumaScale == 0.0f) {
+			D3D11_TEXTURE2D_DESC sourceDesc{};
+			source->GetDesc(&sourceDesc);
+			if (sourceDesc.Format == DXGI_FORMAT_R8G8B8A8_UNORM) {
+				context11->CopyResource(sharedInput11.get(), source);
+				return true;
+			}
+		}
 		if (inputTexture != source || !inputSrv) {
 			inputTexture = source;
 			inputSrv = nullptr;
@@ -452,14 +473,6 @@ struct AmdOpticalFlowProvider::Impl {
 			float hdrLumaScale;
 			float pad[3];
 		};
-		float hdrLumaScale = 0;
-		if (refinement && frame.colorDescription.transfer == HdrTransferFunction::Linear) {
-			// Use the same bounded luma for FFX and the pyramid, preserving
-			// useful contrast above scRGB reference white.
-			const auto& color = frame.colorDescription;
-			const float peak = color.displayPeakNits / std::max(color.referenceWhiteNits, 1.0f);
-			hdrLumaScale = 1.f / std::log2(1.f + std::clamp(std::isfinite(peak) ? peak : 12.5f, 1.f, 125.f));
-		}
 		D3D11_MAPPED_SUBRESOURCE mapped{};
 		if (FAILED(context11->Map(
 			prepareParams.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
@@ -544,6 +557,7 @@ struct AmdOpticalFlowProvider::Impl {
 	winrt::com_ptr<ID3D12GraphicsCommandList> commandList12;
 	winrt::com_ptr<ID3D11Fence> fence11;
 	winrt::com_ptr<ID3D12Fence> fence12;
+	wil::unique_event_nothrow fenceEvent;
 	winrt::com_ptr<ID3D11Texture2D> sharedInput11;
 	winrt::com_ptr<ID3D12Resource> sharedInput12;
 	winrt::com_ptr<ID3D11Texture2D> sparseFlow11;
@@ -614,7 +628,7 @@ bool AmdOpticalFlowProvider::BeginFrame(
 	const auto prepareStart = std::chrono::steady_clock::now();
 	if (!frame.color || frame.sourceExtent != impl.extent ||
 		!impl.contextCreated || !impl.PrepareInput(frame) ||
-		!WaitForFence(impl.fence12.get(), impl.lastSubmittedValue)) return fail();
+		!WaitForFence(impl.fence12.get(), impl.lastSubmittedValue, impl.fenceEvent.get())) return fail();
 
 	const auto prepareEnd = std::chrono::steady_clock::now();
 	const uint64_t inputReady = ++impl.fenceValue;
@@ -675,7 +689,13 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		impl.context11->ClearUnorderedAccessViewFloat(
 			impl.denseConfidenceUav.get(), ZERO);
 		impl.confidenceIsNormal = false;
-	} else if (!impl.refinement && !impl.Densify()) {
+	} else if (impl.refinement) {
+		if (!impl.confidenceIsNormal) {
+			static constexpr float CONFIDENCE[4]{ 0.65f, 0.65f, 0.65f, 0.65f };
+			impl.context11->ClearUnorderedAccessViewFloat(impl.denseConfidenceUav.get(), CONFIDENCE);
+			impl.confidenceIsNormal = true;
+		}
+	} else if (!impl.Densify()) {
 		return fail();
 	}
 	const auto densifyEnd = std::chrono::steady_clock::now();

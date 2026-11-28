@@ -99,7 +99,7 @@ bool HdrCaptureProcessor::Initialize(
 }
 
 bool HdrCaptureProcessor::_EnsureResources(const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept {
-	if (_canonical) {
+	if (_canonical && !_canonicalAliased) {
 		D3D11_TEXTURE2D_DESC current{};
 		_canonical->GetDesc(&current);
 		if (current.Width == sourceDesc.Width && current.Height == sourceDesc.Height) return true;
@@ -107,6 +107,7 @@ bool HdrCaptureProcessor::_EnsureResources(const D3D11_TEXTURE2D_DESC& sourceDes
 			_descriptorStore->RemoveCache(_canonical.get());
 		}
 	}
+	_canonicalAliased = false;
 	_canonical = DirectXHelper::CreateTexture2D(
 		_deviceResources->GetD3DDevice(), DXGI_FORMAT_R16G16B16A16_FLOAT,
 		sourceDesc.Width, sourceDesc.Height,
@@ -154,6 +155,24 @@ bool HdrCaptureProcessor::Process(ID3D11Texture2D* source, const HdrFrameMetadat
 			normalizedMetadata.width, normalizedMetadata.height));
 		return false;
 	}
+	const HdrTransformParameters parameters = HdrColorTransform::ForFrame(normalizedMetadata.color);
+	const HdrTransformConstants constants = HdrColorTransform::PrepareConstants(
+		parameters, normalizedMetadata.color.transfer, HdrTransferFunction::Linear);
+	if (sourceDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+		(sourceDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0 &&
+		constants.inputTransfer == 1 && constants.outputTransfer == 1 &&
+		std::abs(constants.exposure - 1.0f) < 1e-6f && parameters.preserveAlpha) {
+		if (_canonical && !_canonicalAliased && _descriptorStore) {
+			_descriptorStore->RemoveCache(_canonical.get());
+		}
+		_canonical.copy_from(source);
+		_canonicalUav = nullptr;
+		_canonicalAliased = true;
+		_metadata = normalizedMetadata;
+		_metadata.sourceFormat = sourceDesc.Format;
+		_metadata.stage = HdrFrameStage::CanonicalInput;
+		return true;
+	}
 	if (!_EnsureResources(sourceDesc)) {
 		Logger::Get().Error(fmt::format(
 			"HDR capture processor canonical resource creation failed: format={} size={}x{}",
@@ -165,9 +184,6 @@ bool HdrCaptureProcessor::Process(ID3D11Texture2D* source, const HdrFrameMetadat
 		Logger::Get().Error("HDR capture processor source SRV creation failed");
 		return false;
 	}
-	const HdrTransformParameters parameters = HdrColorTransform::ForFrame(normalizedMetadata.color);
-	const HdrTransformConstants constants = HdrColorTransform::PrepareConstants(
-		parameters, normalizedMetadata.color.transfer, HdrTransferFunction::Linear);
 	struct CaptureConstants {
 		float exposure;
 		float inverseExposure;
@@ -289,11 +305,12 @@ bool HdrCaptureProcessor::Process(
 }
 
 void HdrCaptureProcessor::ResetForResize() noexcept {
-	if (_descriptorStore && _canonical) {
+	if (_descriptorStore && _canonical && !_canonicalAliased) {
 		_descriptorStore->RemoveCache(_canonical.get());
 	}
 	_canonical = nullptr;
 	_canonicalUav = nullptr;
+	_canonicalAliased = false;
 	_sourceSrv = nullptr;
 	_metadata = {};
 	_lastAssumption.clear();

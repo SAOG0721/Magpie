@@ -45,6 +45,7 @@ private:
 	winrt::com_ptr<ID3D11Buffer> _constants;
 	ID3D11ShaderResourceView* _sourceSrv = nullptr;
 	ID3D11UnorderedAccessView* _canonicalUav = nullptr;
+	bool _canonicalAliased = false;
 	HdrFrameMetadata _metadata{};
 	std::string _lastAssumption;
 };

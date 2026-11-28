@@ -76,15 +76,17 @@ bool OKInGamut(float3 rgb,float limit) {
 }
 float3 OKMap(float3 lab,out float compression,out bool outside) {
     float limit=OKLimit(), maxL=pow(abs(limit),1.0/3.0);
-    outside=!OKInGamut(OKFromLab(lab),limit);
+    float3 initialRgb=OKFromLab(lab);
+    outside=!OKInGamut(initialRgb,limit);
     lab.x=clamp(lab.x,0,maxL);
     float c=length(lab.yz);
     compression=0;
     if(c<1e-8) return OKFromLab(float3(lab.x,0,0));
+    if(!outside && (gamutSoft<=0 || c<0.04)) return initialRgb;
     // Reference ray search. Keep signed Rec.709 values for a wide output gamut.
     float lo=0, hi=max(c,1.5*maxL);
     if(outside || gamutSoft>0) {
-        [loop] for(int i=0;i<24;++i) {
+        [loop] for(int i=0;i<14;++i) {
             float mid=(lo+hi)*.5;
             if(OKInGamut(OKFromLab(float3(lab.x,lab.yz*(mid/c))),limit)) lo=mid;
             else hi=mid;

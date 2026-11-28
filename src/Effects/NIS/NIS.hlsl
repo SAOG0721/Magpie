@@ -54,6 +54,12 @@ SamplerState samplerLinearClamp;
 #define NIS_USE_HALF_PRECISION 0
 #endif
 
+#ifdef MP_HDR_COMPATIBILITY
+#define NIS_HDR_MODE NIS_HDR_MODE_LINEAR
+#else
+#define NIS_HDR_MODE NIS_HDR_MODE_NONE
+#endif
+
 static const float kDetectRatio = 2.0f * 1127.f / 1024.f;
 static const float kDetectThres = 64.0f / 1024.0f;
 static const float kEps = 1.0f / 255.0f;

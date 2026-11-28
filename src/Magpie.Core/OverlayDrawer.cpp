@@ -1112,10 +1112,10 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 			_stagedToolbarButtons.emplace_back(min.x, min.y, max.x, max.y);
 		};
 
-		const float btnSize = 28.0f * toolbarScale;
-		const float btnTopY = (contentTop + 4.0f) * toolbarScale;
-		const float btnGap = 4.0f * toolbarScale;
-		ImGui::SetCursorPos({ 18.0f * toolbarScale, btnTopY });
+		const float btnSize = 26.0f * toolbarScale;
+		const float btnTopY = (contentTop + 5.0f) * toolbarScale;
+		const float btnGap = 3.0f * toolbarScale;
+		ImGui::SetCursorPos({ 14.0f * toolbarScale, btnTopY });
 
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, originalWindowPadding);
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 0.0f, 0.0f });
@@ -1206,21 +1206,21 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 
 		auto drawGroupDivider = [&]() {
 			const float lastEndLocalX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
-			const float divLocalX = lastEndLocalX + 6.0f * toolbarScale;
+			const float divLocalX = lastEndLocalX + 4.0f * toolbarScale;
 			const float divX = std::round(rect.x + divLocalX);
 			const float divTop = rect.y + (contentTop + 9.0f) * toolbarScale;
 			const float divBottom = rect.y + (contentTop + 27.0f) * toolbarScale;
 			toolbarDraw->AddLine({ divX, divTop }, { divX, divBottom }, dividerCol, std::max(1.0f, toolbarScale));
 			ImGui::SameLine(0.0f, 0.0f);
-			ImGui::SetCursorPosX(divLocalX + 7.0f * toolbarScale);
+			ImGui::SetCursorPosX(divLocalX + 5.0f * toolbarScale);
 		};
 
-		// Leading drag grip indicator (2x3 subtle dots with dedicated breathing room)
+		// Leading drag grip indicator (2x3 subtle dots with compact breathing room)
 		for (int gy = 0; gy < 3; ++gy) {
 			for (int gx = 0; gx < 2; ++gx) {
-				const float dotX = rect.x + (7.0f + gx * 3.0f) * toolbarScale;
+				const float dotX = rect.x + (5.0f + gx * 2.8f) * toolbarScale;
 				const float dotY = rect.y + (contentTop + 13.0f + gy * 4.0f) * toolbarScale;
-				toolbarDraw->AddRectFilled({ dotX, dotY }, { dotX + 1.6f * toolbarScale, dotY + 1.6f * toolbarScale }, gripCol);
+				toolbarDraw->AddRectFilled({ dotX, dotY }, { dotX + 1.5f * toolbarScale, dotY + 1.5f * toolbarScale }, gripCol);
 			}
 		}
 
@@ -1378,7 +1378,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		const int rightBtnCount = canSrcMinimized ? 3 : 2;
 		const float rightControlsW = rightBtnCount * btnSize + (rightBtnCount - 1) * btnGap;
 		const float rightControlsStart = rect.width - 8.0f * toolbarScale - rightControlsW;
-		const float rightDividerLocalX = rightControlsStart - 7.0f * toolbarScale;
+		const float rightDividerLocalX = rightControlsStart - 5.0f * toolbarScale;
 		{
 			const float divX = std::round(rect.x + rightDividerLocalX);
 			const float divTop = rect.y + (contentTop + 9.0f) * toolbarScale;
@@ -1386,7 +1386,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 			toolbarDraw->AddLine({ divX, divTop }, { divX, divBottom }, dividerCol, std::max(1.0f, toolbarScale));
 		}
 
-		// Center Telemetry Pill: FPS + Color-Coded GPU Usage %
+		// Center Telemetry Pill: FPS + Color-Coded GPU Usage % (strictly geometrically centered)
 		ImGui::NewLine();
 		const std::string fpsText = _FormatFrameRate(fps);
 		const GpuTelemetrySnapshot gpuTel = _gpuTelemetry.Snapshot();
@@ -1401,9 +1401,11 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 				? ImVec4(0.95f, 0.71f, 0.22f, 1.0f)
 				: ImVec4(0.30f, 0.76f, 1.00f, 1.0f);
 
-		const float slotLeft = leftControlsEnd + 10.0f * toolbarScale;
-		const float slotRight = rightDividerLocalX - 10.0f * toolbarScale;
-		const float slotWidth = std::max(1.0f, slotRight - slotLeft);
+		const float leftBound = leftControlsEnd + 8.0f * toolbarScale;
+		const float rightBound = rightDividerLocalX - 8.0f * toolbarScale;
+		const float centerX = rect.width * 0.5f;
+		const float maxHalfW = std::max(1.0f, std::min(centerX - leftBound, rightBound - centerX));
+		const float maxPillW = maxHalfW * 2.0f;
 
 		ImGui::PushFont(_fontMonoNumbers);
 		const float fpsW = ImGui::CalcTextSize(fpsText.c_str()).x;
@@ -1412,12 +1414,12 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		const float gpuValW = gpuPct >= 0 ? ImGui::CalcTextSize(gpuValText.c_str()).x : 0.0f;
 		const float totalTextW = fpsW + sepW + gpuPrefixW + gpuValW;
 		const float pillPadX = 9.0f * toolbarScale;
-		const float maxTextRoom = std::max(1.0f, slotWidth - pillPadX * 2.0f);
+		const float maxTextRoom = std::max(1.0f, maxPillW - pillPadX * 2.0f);
 		const float textScale = totalTextW > maxTextRoom ? std::max(0.65f, maxTextRoom / std::max(1.0f, totalTextW)) : 1.0f;
 		const float scaledTextW = totalTextW * textScale;
-		const float pillW = std::min(slotWidth, scaledTextW + pillPadX * 2.0f);
+		const float pillW = std::min(maxPillW, scaledTextW + pillPadX * 2.0f);
 		const float pillH = 24.0f * toolbarScale;
-		const float pillLocalX = slotLeft + (slotWidth - pillW) * 0.5f;
+		const float pillLocalX = centerX - pillW * 0.5f;
 		const ImVec2 pillMin{ rect.x + pillLocalX, rect.y + (contentTop + 6.0f) * toolbarScale };
 		const ImVec2 pillMax{ pillMin.x + pillW, pillMin.y + pillH };
 		toolbarDraw->AddRectFilled(pillMin, pillMax,

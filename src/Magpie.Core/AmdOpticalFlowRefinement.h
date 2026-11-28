@@ -40,8 +40,10 @@ private:
 	size_t _firstSearch = 0;
 	size_t _nextFrame = 0;
 	bool _previousFieldValid = false;
+	bool _previousSpectrumValid = false;
 	Texture _luma[2][3];
-	Texture _spectra[2];
+	Texture _frameSpectra[2];
+	Texture _fftScratch[2];
 	Texture _phase;
 	Texture _search[5];
 	Texture _blockFlow[2];

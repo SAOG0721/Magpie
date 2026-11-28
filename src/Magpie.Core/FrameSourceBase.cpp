@@ -295,6 +295,18 @@ ColorDescription FrameSourceBase::_GetSourceColorDescription() const noexcept {
 	const HMONITOR monitor = ScalingWindow::Get().CaptureMonitor();
 	if (!monitor) return result;
 
+	D3D11_TEXTURE2D_DESC capturedDesc{};
+	if (_output) {
+		_output->GetDesc(&capturedDesc);
+	}
+	const ULONGLONG nowMs = GetTickCount64();
+	if (_cachedColorValid &&
+		_cachedColorMonitor == monitor &&
+		_cachedColorFormat == capturedDesc.Format &&
+		nowMs - _cachedColorTimestampMs < 1000) {
+		return _cachedColorDescription;
+	}
+
 	IDXGIAdapter4* adapter = _deviceResources->GetGraphicsAdapter();
 	if (!adapter) return result;
 
@@ -330,10 +342,6 @@ ColorDescription FrameSourceBase::_GetSourceColorDescription() const noexcept {
 		result.range = HdrColorRange::Full;
 		result.isInferred = !measuredPeak;
 
-		D3D11_TEXTURE2D_DESC capturedDesc{};
-		if (_output) {
-			_output->GetDesc(&capturedDesc);
-		}
 		if (capturedDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ||
 			capturedDesc.Format == DXGI_FORMAT_R8G8B8A8_UNORM) {
 			// GDI, DWM shared-surface, and Desktop Duplication expose the
@@ -346,6 +354,11 @@ ColorDescription FrameSourceBase::_GetSourceColorDescription() const noexcept {
 			result.isSceneReferred = false;
 			result.displayHdrEnabled = false;
 			result.isInferred = false;
+			_cachedColorMonitor = monitor;
+			_cachedColorFormat = capturedDesc.Format;
+			_cachedColorTimestampMs = nowMs;
+			_cachedColorDescription = result;
+			_cachedColorValid = true;
 			return result;
 		}
 
@@ -367,6 +380,11 @@ ColorDescription FrameSourceBase::_GetSourceColorDescription() const noexcept {
 			result.range = HdrColorRange::Full;
 			break;
 		}
+		_cachedColorMonitor = monitor;
+		_cachedColorFormat = capturedDesc.Format;
+		_cachedColorTimestampMs = nowMs;
+		_cachedColorDescription = result;
+		_cachedColorValid = true;
 		return result;
 	}
 

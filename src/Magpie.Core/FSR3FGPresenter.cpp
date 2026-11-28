@@ -519,7 +519,11 @@ static bool CreateFGContext(FSR3FGPresenter::Impl& impl) noexcept {
 	create.maxRenderSize = create.displaySize;
 	create.backBufferFormat = ffxApiGetSurfaceFormatDX12(COLOR_FORMAT);
 	// Forward finite depth (1 == far plane), no jitter, no async compute, SDR.
+#ifdef _DEBUG
 	create.flags = FFX_FRAMEGENERATION_ENABLE_DEBUG_CHECKING;
+#else
+	create.flags = 0;
+#endif
 	ffxCreateBackendDX12Desc backend{};
 	backend.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
 	backend.device = impl.device12.get();

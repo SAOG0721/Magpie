@@ -273,10 +273,8 @@ void DownsampleColorHorizontal(uint3 tid : SV_DispatchThreadID) {
 constexpr char GUIDANCE_DOWNSAMPLE_HLSL[] = R"(
 Texture2D<float2> InputMotion : register(t0);
 Texture2D<float> InputDepth : register(t1);
-Texture2D<float> InputConfidence : register(t2);
 RWTexture2D<float2> OutputMotion : register(u0);
 RWTexture2D<float> OutputDepth : register(u1);
-RWTexture2D<float> OutputConfidence : register(u2);
 
 cbuffer ResampleParams : register(b0) {
     uint2 SourceExtent;
@@ -311,8 +309,6 @@ void DownsampleGuidance(uint3 tid : SV_DispatchThreadID) {
     int2 first = int2(floor(sourceStart));
     int2 last = int2(ceil(sourceEnd));
     float2 motionTotal = 0.0;
-    float2 weightedMotionTotal = 0.0;
-    float confidenceTotal = 0.0;
     float totalWeight = 0.0;
     float closestDepth = 0.0;
     [loop]
@@ -327,10 +323,7 @@ void DownsampleGuidance(uint3 tid : SV_DispatchThreadID) {
             int2 sourcePixel = clamp(
                 int2(x, y), int2(0, 0), int2(SourceExtent) - 1);
             float2 motion = InputMotion.Load(int3(sourcePixel, 0));
-            float confidence = InputConfidence.Load(int3(sourcePixel, 0));
             motionTotal += motion * weight;
-            weightedMotionTotal += motion * confidence * weight;
-            confidenceTotal += confidence * weight;
             totalWeight += weight;
             // Relative inverse depth is conservative when the nearest
             // (largest) value is retained across the source footprint.
@@ -338,12 +331,9 @@ void DownsampleGuidance(uint3 tid : SV_DispatchThreadID) {
                 closestDepth, InputDepth.Load(int3(sourcePixel, 0)));
         }
     }
-    float2 motion = confidenceTotal > 1e-6 ?
-        weightedMotionTotal / confidenceTotal :
-        motionTotal / max(totalWeight, 1e-6);
+    float2 motion = motionTotal / max(totalWeight, 1e-6);
     OutputMotion[tid.xy] = motion * MotionScale;
     OutputDepth[tid.xy] = closestDepth;
-    OutputConfidence[tid.xy] = confidenceTotal / max(totalWeight, 1e-6);
 }
 )";
 
@@ -1971,6 +1961,8 @@ static bool CreateResolutionScalingResources(
 			Logger::Get().ComError("Create DLSSNR reduced Frame Guidance UAVs failed", hr);
 			return false;
 		}
+		static constexpr float ONE[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
+		impl.context11->ClearUnorderedAccessViewFloat(impl.reducedConfidenceUav11.get(), ONE);
 	}
 
 	D3D11_BUFFER_DESC constantsDesc{};
@@ -2328,24 +2320,17 @@ static bool UpdateGuidanceShaderResources(
 ) noexcept {
 	if (impl.guidanceMotion11 == guidance.motion.texture &&
 		impl.guidanceDepth11 == guidance.depth.texture &&
-		impl.guidanceConfidence11 == guidance.confidence.texture &&
-		impl.guidanceMotionSrv11 && impl.guidanceDepthSrv11 &&
-		impl.guidanceConfidenceSrv11) {
+		impl.guidanceMotionSrv11 && impl.guidanceDepthSrv11) {
 		return true;
 	}
 
 	winrt::com_ptr<ID3D11ShaderResourceView> motionSrv;
 	winrt::com_ptr<ID3D11ShaderResourceView> depthSrv;
-	winrt::com_ptr<ID3D11ShaderResourceView> confidenceSrv;
 	HRESULT hr = impl.device11->CreateShaderResourceView(
 		guidance.motion.texture, nullptr, motionSrv.put());
 	if (SUCCEEDED(hr)) {
 		hr = impl.device11->CreateShaderResourceView(
 			guidance.depth.texture, nullptr, depthSrv.put());
-	}
-	if (SUCCEEDED(hr)) {
-		hr = impl.device11->CreateShaderResourceView(
-			guidance.confidence.texture, nullptr, confidenceSrv.put());
 	}
 	if (FAILED(hr)) {
 		Logger::Get().ComError(
@@ -2354,10 +2339,8 @@ static bool UpdateGuidanceShaderResources(
 	}
 	impl.guidanceMotionSrv11 = std::move(motionSrv);
 	impl.guidanceDepthSrv11 = std::move(depthSrv);
-	impl.guidanceConfidenceSrv11 = std::move(confidenceSrv);
 	impl.guidanceMotion11 = guidance.motion.texture;
 	impl.guidanceDepth11 = guidance.depth.texture;
-	impl.guidanceConfidence11 = guidance.confidence.texture;
 	return true;
 }
 
@@ -2368,13 +2351,11 @@ static bool PrepareReducedGuidance(
 	if (!UpdateGuidanceShaderResources(impl, guidance)) return false;
 	ID3D11ShaderResourceView* srvs[]{
 		impl.guidanceMotionSrv11.get(),
-		impl.guidanceDepthSrv11.get(),
-		impl.guidanceConfidenceSrv11.get()
+		impl.guidanceDepthSrv11.get()
 	};
 	ID3D11UnorderedAccessView* uavs[]{
 		impl.reducedMotionUav11.get(),
-		impl.reducedDepthUav11.get(),
-		impl.reducedConfidenceUav11.get()
+		impl.reducedDepthUav11.get()
 	};
 	ID3D11Buffer* constantBuffer = impl.resampleConstants11.get();
 	impl.context11->CSSetShader(

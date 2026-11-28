@@ -16,53 +16,18 @@ namespace {
 
 constexpr char DENSIFY_FLOW_HLSL[] = R"(
 Texture2D<int2> ForwardFlow : register(t0);
-Texture2D<int2> BackwardFlow : register(t1);
-Texture2D<uint> ForwardCost : register(t2);
-Texture2D<uint> BackwardCost : register(t3);
 RWTexture2D<float2> DenseMotion : register(u0);
-RWTexture2D<float> DenseConfidence : register(u1);
-RWTexture2D<float2> DenseReverseMotion : register(u2);
-RWTexture2D<float> DenseReverseConfidence : register(u3);
 
 cbuffer Params : register(b0) {
     uint2 SourceExtent;
     uint2 FlowExtent;
     uint GridSize;
-    uint HasForwardCost;
-    uint HasBackward;
-    uint HasBackwardCost;
+    uint3 Padding;
 };
 
-float2 LoadFlow(Texture2D<int2> field, int2 p) {
+float2 LoadFlow(int2 p) {
     p = clamp(p, int2(0, 0), int2(FlowExtent) - 1);
-    return float2(field.Load(int3(p, 0))) / 32.0;
-}
-
-float2 SampleFlow(Texture2D<int2> field, float2 sourcePixel) {
-    float2 gridPos = sourcePixel / float(GridSize) - 0.5;
-    int2 p0 = int2(floor(gridPos));
-    float2 f = frac(gridPos);
-    return lerp(
-        lerp(LoadFlow(field, p0), LoadFlow(field, p0 + int2(1, 0)), f.x),
-        lerp(LoadFlow(field, p0 + int2(0, 1)),
-             LoadFlow(field, p0 + int2(1, 1)), f.x),
-        f.y);
-}
-
-float LoadCost(Texture2D<uint> field, int2 p) {
-    p = clamp(p, int2(0, 0), int2(FlowExtent) - 1);
-    return float(field.Load(int3(p, 0))) / 255.0;
-}
-
-float SampleCost(Texture2D<uint> field, float2 sourcePixel) {
-    float2 gridPos = sourcePixel / float(GridSize) - 0.5;
-    int2 p0 = int2(floor(gridPos));
-    float2 f = frac(gridPos);
-    return lerp(
-        lerp(LoadCost(field, p0), LoadCost(field, p0 + int2(1, 0)), f.x),
-        lerp(LoadCost(field, p0 + int2(0, 1)),
-             LoadCost(field, p0 + int2(1, 1)), f.x),
-        f.y);
+    return float2(ForwardFlow.Load(int3(p, 0))) / 32.0;
 }
 
 [numthreads(8, 8, 1)]
@@ -70,43 +35,13 @@ void Densify(uint3 tid : SV_DispatchThreadID) {
     if (any(tid.xy >= SourceExtent)) return;
 
     float2 p = float2(tid.xy) + 0.5;
-    float2 forward = SampleFlow(ForwardFlow, p);
-    // Turing has no hardware cost output. A conservative non-zero baseline
-    // still lets downstream consumers use coherent motion while reset frames
-    // remain explicitly zero-confidence.
-    float confidence = HasForwardCost != 0 ?
-        1.0 - SampleCost(ForwardCost, p) : 0.65;
-
-    if (HasBackward != 0) {
-        float2 referencePixel = p + forward;
-        bool inside = all(referencePixel >= 0.0) &&
-            all(referencePixel < float2(SourceExtent));
-        float2 backward = SampleFlow(BackwardFlow, referencePixel);
-        float fbError = length(forward + backward);
-        float threshold = 0.75 + 0.05 * length(forward);
-        confidence *= inside ? saturate(1.0 - fbError / threshold) : 0.0;
-        if (HasBackwardCost != 0) {
-            confidence *= 1.0 - SampleCost(BackwardCost, referencePixel);
-        }
-    }
-
-    DenseMotion[tid.xy] = forward;
-    DenseConfidence[tid.xy] = saturate(confidence);
-    if ((HasBackward & 2) != 0) {
-        // Bit 0 enables consistency checks; bit 1 exports the optional field.
-        // Backward is sampled in previous-frame coordinates; it is not -forward.
-        float2 reverse = SampleFlow(BackwardFlow, p);
-        float reverseConfidence = HasBackwardCost != 0 ?
-            1.0 - SampleCost(BackwardCost, p) : 0.65;
-        float2 currentPixel = p + reverse;
-        bool inside = all(currentPixel >= 0.0) && all(currentPixel < float2(SourceExtent));
-        float2 pairedForward = SampleFlow(ForwardFlow, currentPixel);
-        float threshold = 0.75 + 0.05 * length(reverse);
-        reverseConfidence *= inside ? saturate(1.0 - length(reverse + pairedForward) / threshold) : 0.0;
-        if (HasForwardCost != 0) reverseConfidence *= 1.0 - SampleCost(ForwardCost, currentPixel);
-        DenseReverseMotion[tid.xy] = reverse;
-        DenseReverseConfidence[tid.xy] = saturate(reverseConfidence);
-    }
+    float2 gridPos = p / float(GridSize) - 0.5;
+    int2 p0 = int2(floor(gridPos));
+    float2 f = frac(gridPos);
+    DenseMotion[tid.xy] = lerp(
+        lerp(LoadFlow(p0), LoadFlow(p0 + int2(1, 0)), f.x),
+        lerp(LoadFlow(p0 + int2(0, 1)), LoadFlow(p0 + int2(1, 1)), f.x),
+        f.y);
 }
 )";
 
@@ -257,18 +192,12 @@ struct NvidiaOpticalFlowProvider::Impl {
 		}
 
 		for (auto& texture : input) texture = nullptr;
-		for (auto& texture : flow) texture = nullptr;
-		for (auto& texture : cost) texture = nullptr;
-		for (auto& srv : flowSrv) srv = nullptr;
-		for (auto& srv : costSrv) srv = nullptr;
+		flow = nullptr;
+		flowSrv = nullptr;
 		motion = nullptr;
 		confidence = nullptr;
 		motionUav = nullptr;
 		confidenceUav = nullptr;
-		reverseMotion = nullptr;
-		reverseConfidence = nullptr;
-		reverseMotionUav = nullptr;
-		reverseConfidenceUav = nullptr;
 		densifyShader = nullptr;
 		paramsBuffer = nullptr;
 		hdrToNvofShader = nullptr;
@@ -288,9 +217,9 @@ struct NvidiaOpticalFlowProvider::Impl {
 		inputDxgiFormat = DXGI_FORMAT_UNKNOWN;
 		inputBufferFormat = NV_OF_BUFFER_FORMAT_ABGR8;
 		gridSize = 0;
-		costEnabled = false;
 		previousSlot = 0;
-		bidirectional = false;
+		confidenceIsNormal = false;
+		paramsInitialized = false;
 		historyValid = false;
 		previousFrame = {};
 		resources = nullptr;
@@ -410,25 +339,12 @@ struct NvidiaOpticalFlowProvider::Impl {
 
 		const uint32_t flowWidth = (extent.width + gridSize - 1) / gridSize;
 		const uint32_t flowHeight = (extent.height + gridSize - 1) / gridSize;
-		for (size_t i = 0; i < flow.size(); ++i) {
-			flow[i] = DirectXHelper::CreateTexture2D(
-				device, DXGI_FORMAT_R16G16_SINT, flowWidth, flowHeight,
-				D3D11_BIND_SHADER_RESOURCE);
-			if (!flow[i] || FAILED(device->CreateShaderResourceView(
-				flow[i].get(), nullptr, flowSrv[i].put()))) {
-				return false;
-			}
-		}
-		if (costEnabled) {
-			for (size_t i = 0; i < cost.size(); ++i) {
-				cost[i] = DirectXHelper::CreateTexture2D(
-					device, DXGI_FORMAT_R8_UINT, flowWidth, flowHeight,
-					D3D11_BIND_SHADER_RESOURCE);
-				if (!cost[i] || FAILED(device->CreateShaderResourceView(
-					cost[i].get(), nullptr, costSrv[i].put()))) {
-					return false;
-				}
-			}
+		flow = DirectXHelper::CreateTexture2D(
+			device, DXGI_FORMAT_R16G16_SINT, flowWidth, flowHeight,
+			D3D11_BIND_SHADER_RESOURCE);
+		if (!flow || FAILED(device->CreateShaderResourceView(
+			flow.get(), nullptr, flowSrv.put()))) {
+			return false;
 		}
 
 		constexpr UINT GUIDE_BIND =
@@ -446,33 +362,11 @@ struct NvidiaOpticalFlowProvider::Impl {
 				confidence.get(), nullptr, confidenceUav.put()))) {
 			return false;
 		}
-		if (bidirectional) {
-			reverseMotion = DirectXHelper::CreateSharedTexture2D(
-				device, DXGI_FORMAT_R16G16_FLOAT, extent.width, extent.height,
-				GUIDE_BIND, "NVOF/ReverseMotion");
-			reverseConfidence = DirectXHelper::CreateSharedTexture2D(
-				device, DXGI_FORMAT_R8_UNORM, extent.width, extent.height,
-				GUIDE_BIND, "NVOF/ReverseConfidence");
-			if (!reverseMotion || !reverseConfidence ||
-				FAILED(device->CreateUnorderedAccessView(reverseMotion.get(), nullptr, reverseMotionUav.put())) ||
-				FAILED(device->CreateUnorderedAccessView(reverseConfidence.get(), nullptr, reverseConfidenceUav.put()))) {
-				reverseMotion = nullptr; reverseConfidence = nullptr;
-				reverseMotionUav = nullptr; reverseConfidenceUav = nullptr;
-				Logger::Get().Warn("NVOF reverse export unavailable; ordinary forward guidance remains enabled");
-			}
-		}
 
 		for (size_t i = 0; i < input.size(); ++i) {
 			if (!Register(input[i].get(), registered[i])) return false;
 		}
-		for (size_t i = 0; i < flow.size(); ++i) {
-			if (!Register(flow[i].get(), registered[2 + i])) return false;
-		}
-		if (costEnabled) {
-			for (size_t i = 0; i < cost.size(); ++i) {
-				if (!Register(cost[i].get(), registered[4 + i])) return false;
-			}
-		}
+		if (!Register(flow.get(), registered[2])) return false;
 		return true;
 	}
 
@@ -564,17 +458,14 @@ struct NvidiaOpticalFlowProvider::Impl {
 
 		std::vector<DXGI_FORMAT> inputFormats;
 		std::vector<DXGI_FORMAT> outputFormats;
-		std::vector<DXGI_FORMAT> costFormats;
-		const bool costFormatAvailable =
-			QueryFormats(NV_OF_BUFFER_USAGE_COST, costFormats) &&
-			HasFormat(costFormats, DXGI_FORMAT_R8_UINT);
 		if (!QueryFormats(NV_OF_BUFFER_USAGE_INPUT, inputFormats) ||
 			!QueryFormats(NV_OF_BUFFER_USAGE_OUTPUT, outputFormats) ||
 			!HasFormat(outputFormats, DXGI_FORMAT_R16G16_SINT)) {
 			Logger::Get().Warn("NVOF required S10.5 output format unavailable");
 			return false;
 		}
-		const bool hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled();
+		const bool hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() ||
+			ScalingWindow::Get().Options().hdrComponents.captureHdr;
 		if (!hdrEnabled) {
 			if (!HasFormat(inputFormats, DXGI_FORMAT_B8G8R8A8_UNORM)) {
 				Logger::Get().Warn("NVOF required ABGR8 input format unavailable");
@@ -622,35 +513,15 @@ struct NvidiaOpticalFlowProvider::Impl {
 			.mode = NV_OF_MODE_OPTICALFLOW,
 			.perfLevel = profile.perfLevel,
 			.enableExternalHints = NV_OF_FALSE,
-			.enableOutputCost = costFormatAvailable ? NV_OF_TRUE : NV_OF_FALSE,
+			.enableOutputCost = NV_OF_FALSE,
 			.hPrivData = nullptr,
 			.disparityRange = NV_OF_STEREO_DISPARITY_RANGE_UNDEFINED,
 			.enableRoi = NV_OF_FALSE,
-			.predDirection = NV_OF_PRED_DIRECTION_BOTH,
+			.predDirection = NV_OF_PRED_DIRECTION_FORWARD,
 			.enableGlobalFlow = NV_OF_FALSE,
 			.inputBufferFormat = inputBufferFormat
 		};
-		NV_OF_STATUS status = api.nvOFInit(session, &init);
-		bidirectional = status == NV_OF_SUCCESS;
-		costEnabled = costFormatAvailable && status == NV_OF_SUCCESS;
-		if (status != NV_OF_SUCCESS && costFormatAvailable) {
-			init.enableOutputCost = NV_OF_FALSE;
-			status = api.nvOFInit(session, &init);
-			bidirectional = status == NV_OF_SUCCESS;
-			costEnabled = false;
-		}
-		if (status != NV_OF_SUCCESS) {
-			init.predDirection = NV_OF_PRED_DIRECTION_FORWARD;
-			init.enableOutputCost = costFormatAvailable ? NV_OF_TRUE : NV_OF_FALSE;
-			status = api.nvOFInit(session, &init);
-			costEnabled = costFormatAvailable && status == NV_OF_SUCCESS;
-			if (status != NV_OF_SUCCESS && costFormatAvailable) {
-				init.enableOutputCost = NV_OF_FALSE;
-				status = api.nvOFInit(session, &init);
-				costEnabled = false;
-			}
-			bidirectional = false;
-		}
+		const NV_OF_STATUS status = api.nvOFInit(session, &init);
 		if (status != NV_OF_SUCCESS || !CreateTextures() || !CreatePostProcess()) {
 			return false;
 		}
@@ -667,11 +538,10 @@ struct NvidiaOpticalFlowProvider::Impl {
 		previousSlot = 0;
 		Logger::Get().Info(fmt::format(
 			"Frame Guidance NVOF initialized: profile={} grid={}x{} perf={} "
-			"driverApi={}.{} cost={} bidirectional={} input={}x{} output={}x{} "
+			"driverApi={}.{} cost=none bidirectional=false input={}x{} output={}x{} "
 			"convention=current-to-previous/source-pixels/S10.5-self-test-passed",
 			profile.label, gridSize, gridSize, profile.perfLabel,
 			driverVersion >> 4, driverVersion & 0xf,
-			costEnabled ? "R8_UINT" : "none", bidirectional,
 			extent.width, extent.height,
 			(extent.width + gridSize - 1) / gridSize,
 			(extent.height + gridSize - 1) / gridSize));
@@ -684,53 +554,52 @@ struct NvidiaOpticalFlowProvider::Impl {
 		static constexpr float ZERO[4]{};
 		context->ClearUnorderedAccessViewFloat(motionUav.get(), ZERO);
 		context->ClearUnorderedAccessViewFloat(confidenceUav.get(), ZERO);
-		if (reverseMotionUav) context->ClearUnorderedAccessViewFloat(reverseMotionUav.get(), ZERO);
-		if (reverseConfidenceUav) context->ClearUnorderedAccessViewFloat(reverseConfidenceUav.get(), ZERO);
+		confidenceIsNormal = false;
 	}
 
 	bool Densify() noexcept {
-		struct alignas(16) Params {
-			uint32_t sourceWidth;
-			uint32_t sourceHeight;
-			uint32_t flowWidth;
-			uint32_t flowHeight;
-			uint32_t gridSize;
-			uint32_t hasForwardCost;
-			uint32_t hasBackward;
-			uint32_t hasBackwardCost;
-		};
-		D3D11_MAPPED_SUBRESOURCE mapped{};
-		if (FAILED(context->Map(
-			paramsBuffer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
-			return false;
+		if (!paramsInitialized) {
+			struct alignas(16) Params {
+				uint32_t sourceWidth;
+				uint32_t sourceHeight;
+				uint32_t flowWidth;
+				uint32_t flowHeight;
+				uint32_t gridSize;
+				uint32_t padding[3];
+			};
+			D3D11_MAPPED_SUBRESOURCE mapped{};
+			if (FAILED(context->Map(
+				paramsBuffer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+				return false;
+			}
+			*static_cast<Params*>(mapped.pData) = {
+				extent.width, extent.height,
+				(extent.width + gridSize - 1) / gridSize,
+				(extent.height + gridSize - 1) / gridSize,
+				gridSize, {}
+			};
+			context->Unmap(paramsBuffer.get(), 0);
+			paramsInitialized = true;
 		}
-		*static_cast<Params*>(mapped.pData) = {
-			extent.width, extent.height,
-			(extent.width + gridSize - 1) / gridSize,
-			(extent.height + gridSize - 1) / gridSize,
-			gridSize, costEnabled ? 1u : 0u,
-			(bidirectional ? 1u : 0u) | (reverseMotionUav && reverseConfidenceUav ? 2u : 0u),
-			bidirectional && costEnabled ? 1u : 0u
-		};
-		context->Unmap(paramsBuffer.get(), 0);
+		if (!confidenceIsNormal) {
+			static constexpr float ONE[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
+			context->ClearUnorderedAccessViewFloat(confidenceUav.get(), ONE);
+			confidenceIsNormal = true;
+		}
 
-		ID3D11ShaderResourceView* srvs[]{
-			flowSrv[0].get(), bidirectional ? flowSrv[1].get() : nullptr,
-			costSrv[0].get(), bidirectional ? costSrv[1].get() : nullptr
-		};
-		ID3D11UnorderedAccessView* uavs[]{ motionUav.get(), confidenceUav.get(),
-			reverseMotionUav.get(), reverseConfidenceUav.get() };
-		ID3D11Buffer* buffers[]{ paramsBuffer.get() };
+		ID3D11ShaderResourceView* srv = flowSrv.get();
+		ID3D11UnorderedAccessView* uav = motionUav.get();
+		ID3D11Buffer* buffer = paramsBuffer.get();
 		context->CSSetShader(densifyShader.get(), nullptr, 0);
-		context->CSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
-		context->CSSetUnorderedAccessViews(0, ARRAYSIZE(uavs), uavs, nullptr);
-		context->CSSetConstantBuffers(0, 1, buffers);
+		context->CSSetShaderResources(0, 1, &srv);
+		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+		context->CSSetConstantBuffers(0, 1, &buffer);
 		context->Dispatch((extent.width + 7) / 8, (extent.height + 7) / 8, 1);
 
-		ID3D11ShaderResourceView* nullSrvs[ARRAYSIZE(srvs)]{};
-		ID3D11UnorderedAccessView* nullUavs[ARRAYSIZE(uavs)]{};
-		context->CSSetShaderResources(0, ARRAYSIZE(nullSrvs), nullSrvs);
-		context->CSSetUnorderedAccessViews(0, ARRAYSIZE(nullUavs), nullUavs, nullptr);
+		ID3D11ShaderResourceView* nullSrv = nullptr;
+		ID3D11UnorderedAccessView* nullUav = nullptr;
+		context->CSSetShaderResources(0, 1, &nullSrv);
+		context->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
 		context->CSSetShader(nullptr, nullptr, 0);
 		return true;
 	}
@@ -741,18 +610,14 @@ struct NvidiaOpticalFlowProvider::Impl {
 	HMODULE module = nullptr;
 	NV_OF_D3D11_API_FUNCTION_LIST api{};
 	NvOFHandle session = nullptr;
-	std::array<NvOFGPUBufferHandle, 8> registered{};
+	std::array<NvOFGPUBufferHandle, 3> registered{};
 	std::array<winrt::com_ptr<ID3D11Texture2D>, 2> input;
-	std::array<winrt::com_ptr<ID3D11Texture2D>, 2> flow;
-	std::array<winrt::com_ptr<ID3D11Texture2D>, 2> cost;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> flowSrv;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> costSrv;
+	winrt::com_ptr<ID3D11Texture2D> flow;
+	winrt::com_ptr<ID3D11ShaderResourceView> flowSrv;
 	winrt::com_ptr<ID3D11Texture2D> motion;
 	winrt::com_ptr<ID3D11Texture2D> confidence;
 	winrt::com_ptr<ID3D11UnorderedAccessView> motionUav;
 	winrt::com_ptr<ID3D11UnorderedAccessView> confidenceUav;
-	winrt::com_ptr<ID3D11Texture2D> reverseMotion, reverseConfidence;
-	winrt::com_ptr<ID3D11UnorderedAccessView> reverseMotionUav, reverseConfidenceUav;
 	winrt::com_ptr<ID3D11ComputeShader> densifyShader;
 	winrt::com_ptr<ID3D11Buffer> paramsBuffer;
 	std::array<GpuQuerySlot, GPU_QUERY_SLOT_COUNT> gpuQuerySlots;
@@ -764,12 +629,12 @@ struct NvidiaOpticalFlowProvider::Impl {
 	uint32_t previousSlot = 0;
 	uint64_t gpuTimingSampleCount = 0;
 	std::string_view profileLabel;
-	bool bidirectional = false;
+	bool confidenceIsNormal = false;
+	bool paramsInitialized = false;
 	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 2> inputUav;
 	winrt::com_ptr<ID3D11ShaderResourceView> hdrSourceSrv;
 	ID3D11Texture2D* hdrSourceTexture = nullptr;
 	winrt::com_ptr<ID3D11ComputeShader> hdrToNvofShader;
-	bool costEnabled = false;
 	bool gpuTimingAvailable = false;
 	bool historyValid = false;
 	FrameGuidanceFrame previousFrame{};
@@ -806,8 +671,7 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 	frame.color->GetDesc(&frameDesc);
 	if (frameDesc.Width != impl.extent.width || frameDesc.Height != impl.extent.height ||
 		(frameDesc.Format != impl.inputDxgiFormat &&
-			!(ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() &&
-			 frameDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT))) {
+			frameDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT)) {
 		Logger::Get().Warn(fmt::format(
 			"NVOF input format mismatch: frame={}x{} dxgi={}, session dxgi={}; "
 			"supported contracts are ABGR8/GRAYSCALE8/NV12",
@@ -859,10 +723,9 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 		};
 		NV_OF_EXECUTE_OUTPUT_PARAMS outputParams{
 			.outputBuffer = impl.registered[2],
-			.outputCostBuffer = impl.costEnabled ? impl.registered[4] : nullptr,
-			.bwdOutputBuffer = impl.bidirectional ? impl.registered[3] : nullptr,
-			.bwdOutputCostBuffer = impl.bidirectional && impl.costEnabled ?
-				impl.registered[5] : nullptr
+			.outputCostBuffer = nullptr,
+			.bwdOutputBuffer = nullptr,
+			.bwdOutputCostBuffer = nullptr
 		};
 		const auto begin = NativeBackendTiming::Now();
 		Impl::GpuQuerySlot* gpuTiming = impl.BeginGpuTiming();
@@ -904,12 +767,6 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 	if (hadPrevious && !isZero) {
 		output.motionPair = {frame.frameId, previousFrame.frameId,
 			frame.captureSequence, previousFrame.captureSequence, true};
-		if (impl.bidirectional && impl.reverseMotion && impl.reverseConfidence) {
-			auto reverseMetadata = metadata;
-			reverseMetadata.validRegion = previousFrame.validRegion;
-			output.reverseMotion = {impl.reverseMotion.get(), DXGI_FORMAT_R16G16_FLOAT, reverseMetadata};
-			output.reverseConfidence = {impl.reverseConfidence.get(), DXGI_FORMAT_R8_UNORM, reverseMetadata};
-		}
 	}
 	impl.previousFrame = frame;
 	impl.resetReason = FrameGuidanceResetReason::None;

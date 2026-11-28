@@ -82,9 +82,12 @@ bool AmdOpticalFlowRefinement::Initialize(ID3D11Device* device, FrameGuidanceExt
 	}
 	const auto phaseGrid = WindowGrid(_extent, PHASE_SIZE * _phaseScale);
 	const FrameGuidanceExtent atlasSize{
-		phaseGrid.width * PHASE_SIZE, phaseGrid.height * PHASE_SIZE * 2 };
-	for (auto& spectrum : _spectra) {
+		phaseGrid.width * PHASE_SIZE, phaseGrid.height * PHASE_SIZE };
+	for (auto& spectrum : _frameSpectra) {
 		if (!spectrum.Create(device, MOTION_FORMAT, atlasSize)) return false;
+	}
+	for (auto& scratch : _fftScratch) {
+		if (!scratch.Create(device, MOTION_FORMAT, atlasSize)) return false;
 	}
 	if (!_phase.Create(device, MOTION_FORMAT, phaseGrid) ||
 		!_planes.Create(device, MOTION_FORMAT, _blocks)) return false;
@@ -188,30 +191,34 @@ bool AmdOpticalFlowRefinement::Evaluate(ID3D11DeviceContext* context,
 			{ luma[level - 1].srv.get() }, { luma[level].uav.get() },
 			{ input.width, input.height, output.width, output.height })) return false;
 	}
-	if (resetHistory) {
-		_nextFrame = previous;
-		_previousFieldValid = false;
-		return true;
-	}
-
 	const auto phaseGrid = _phase.size;
 	const auto phaseLuma = luma[phaseLumaIndex].size;
 	const FrameGuidanceExtent phaseLines{ PHASE_SIZE, phaseGrid.width * phaseGrid.height };
 	const FrameGuidanceExtent crossExtent{ PHASE_SIZE * phaseGrid.width, PHASE_SIZE * phaseGrid.height };
-	const auto fft = [&](uint32_t mode, ID3D11ShaderResourceView* input,
-		ID3D11UnorderedAccessView* output) {
-		return Dispatch(context, Shader::Fft, phaseLines, mode < 2 ? 2 : 1,
-			{ luma[phaseLumaIndex].srv.get(), prevLuma[phaseLumaIndex].srv.get(), input },
-			{ output }, { mode, phaseGrid.width, phaseLuma.width, phaseLuma.height });
+	const auto fft = [&](uint32_t mode, ID3D11ShaderResourceView* lumaInput,
+		ID3D11ShaderResourceView* specInput, ID3D11UnorderedAccessView* output) {
+		return Dispatch(context, Shader::Fft, phaseLines, 1,
+			{ lumaInput, specInput }, { output },
+			{ mode, phaseGrid.width, phaseLuma.width, phaseLuma.height });
 	};
-	if (!fft(0, nullptr, _spectra[0].uav.get()) ||
-		!fft(1, _spectra[0].srv.get(), _spectra[1].uav.get()) ||
-		!Dispatch(context, Shader::Cross, DivideUp(crossExtent, 16), 1,
-			{ _spectra[1].srv.get() }, { _spectra[0].uav.get() }) ||
-		!fft(2, _spectra[0].srv.get(), _spectra[1].uav.get()) ||
-		!fft(3, _spectra[1].srv.get(), _spectra[0].uav.get()) ||
+	if (!fft(0, luma[phaseLumaIndex].srv.get(), nullptr, _fftScratch[0].uav.get()) ||
+		!fft(1, nullptr, _fftScratch[0].srv.get(), _frameSpectra[current].uav.get())) {
+		return false;
+	}
+	if (resetHistory || !_previousSpectrumValid) {
+		_nextFrame = previous;
+		_previousFieldValid = false;
+		_previousSpectrumValid = true;
+		return true;
+	}
+
+	if (!Dispatch(context, Shader::Cross, DivideUp(crossExtent, 16), 1,
+			{ _frameSpectra[current].srv.get(), _frameSpectra[previous].srv.get() },
+			{ _fftScratch[0].uav.get() }) ||
+		!fft(2, nullptr, _fftScratch[0].srv.get(), _fftScratch[1].uav.get()) ||
+		!fft(3, nullptr, _fftScratch[1].srv.get(), _fftScratch[0].uav.get()) ||
 		!Dispatch(context, Shader::Peak, phaseGrid, 1,
-			{ _spectra[0].srv.get() }, { _phase.uav.get() }, { _phaseScale })) return false;
+			{ _fftScratch[0].srv.get() }, { _phase.uav.get() }, { _phaseScale })) return false;
 
 	const Texture* parent = &_phase;
 	uint32_t parentWindow = PHASE_SIZE * _phaseScale;
@@ -231,6 +238,7 @@ bool AmdOpticalFlowRefinement::Evaluate(ID3D11DeviceContext* context,
 		parentWindow = config.window;
 	}
 
+	(void)confidence;
 	if (!Dispatch(context, Shader::Block, DivideUp(_blocks, 8), 1,
 		{ luma[0].srv.get(), prevLuma[0].srv.get(), parent->srv.get(),
 			_blockFlow[previous].srv.get(), fidelityFx, sceneChange }, { _blockFlow[current].uav.get() },
@@ -242,10 +250,11 @@ bool AmdOpticalFlowRefinement::Evaluate(ID3D11DeviceContext* context,
 			{ _blocks.width, _blocks.height, half.width, half.height, _extent.width, _extent.height,
 				parent->size.width, parent->size.height }) ||
 		!Dispatch(context, Shader::Expand, DivideUp(_extent, 16), 1,
-			{ _planes.srv.get(), sceneChange }, { motion, confidence },
+			{ _planes.srv.get(), sceneChange }, { motion },
 			{ _blocks.width, _blocks.height, _extent.width, _extent.height })) return false;
 	_nextFrame = previous;
 	_previousFieldValid = true;
+	_previousSpectrumValid = true;
 	return true;
 }
 

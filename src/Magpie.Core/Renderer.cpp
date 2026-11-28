@@ -2257,7 +2257,8 @@ bool Renderer::_InitFrameSource() noexcept {
 		Logger::Get().Info("Reflex NR/WGC scope: input copy, duplicate validation and HDR canonicalization stay in Simulation; "
 			"Render covers accepted-content effects, not all capture GPU work; duplicate waits retain one slept candidate");
 	}
-	if (ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() &&
+	if ((ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() ||
+		ScalingWindow::Get().Options().hdrComponents.captureHdr) &&
 		!_hdrPresentationAdapter.Initialize(_backendResources, _backendDescriptorStore)) {
 		Logger::Get().Error("初始化 HDR 发布适配器失败");
 		_backendInitError = ScalingError::GraphicsDeviceInitFailed;

@@ -14,21 +14,14 @@ namespace {
 constexpr char ADAPT_GUIDANCE_HLSL[] = R"(
 Texture2D<float2> SourceMotion : register(t0);
 Texture2D<float> SourceDepth : register(t1);
-Texture2D<float> SourceConfidence : register(t2);
-Texture2D<float2> SourceReverseMotion : register(t3);
-Texture2D<float> SourceReverseConfidence : register(t4);
 RWTexture2D<float2> TargetMotion : register(u0);
 RWTexture2D<float> TargetDepth : register(u1);
-RWTexture2D<float> TargetConfidence : register(u2);
-RWTexture2D<float2> TargetReverseMotion : register(u3);
-RWTexture2D<float> TargetReverseConfidence : register(u4);
 
 cbuffer Params : register(b0) {
     uint2 SourceExtent;
     uint2 TargetExtent;
     float2 MotionScale;
-    uint HasReverse;
-    uint Padding;
+    uint2 Padding;
 };
 
 float2 SourcePosition(uint2 targetPixel) {
@@ -40,16 +33,11 @@ int2 ClampSource(int2 pixel) {
     return clamp(pixel, int2(0, 0), int2(SourceExtent) - 1);
 }
 
-float4 LoadGuide(int2 pixel) {
+float3 LoadGuide(int2 pixel) {
     pixel = ClampSource(pixel);
-    return float4(
+    return float3(
         SourceMotion.Load(int3(pixel, 0)),
-        SourceDepth.Load(int3(pixel, 0)),
-        SourceConfidence.Load(int3(pixel, 0)));
-}
-float3 LoadReverse(int2 pixel) {
-    pixel = ClampSource(pixel);
-    return float3(SourceReverseMotion.Load(int3(pixel,0)), SourceReverseConfidence.Load(int3(pixel,0)));
+        SourceDepth.Load(int3(pixel, 0)));
 }
 
 [numthreads(8, 8, 1)]
@@ -58,21 +46,13 @@ void Adapt(uint3 tid : SV_DispatchThreadID) {
     float2 sourcePosition = SourcePosition(tid.xy);
     int2 base = int2(floor(sourcePosition));
     float2 fraction = frac(sourcePosition);
-    float4 top = lerp(LoadGuide(base), LoadGuide(base + int2(1, 0)), fraction.x);
-    float4 bottom = lerp(
+    float3 top = lerp(LoadGuide(base), LoadGuide(base + int2(1, 0)), fraction.x);
+    float3 bottom = lerp(
         LoadGuide(base + int2(0, 1)),
         LoadGuide(base + int2(1, 1)), fraction.x);
-    float4 guide = lerp(top, bottom, fraction.y);
+    float3 guide = lerp(top, bottom, fraction.y);
     TargetMotion[tid.xy] = guide.xy * MotionScale;
     TargetDepth[tid.xy] = guide.z;
-    TargetConfidence[tid.xy] = saturate(guide.w);
-    if (HasReverse != 0) {
-        float3 topReverse = lerp(LoadReverse(base), LoadReverse(base+int2(1,0)), fraction.x);
-        float3 bottomReverse = lerp(LoadReverse(base+int2(0,1)), LoadReverse(base+int2(1,1)), fraction.x);
-        float3 reverse = lerp(topReverse, bottomReverse, fraction.y);
-        TargetReverseMotion[tid.xy] = reverse.xy * MotionScale;
-        TargetReverseConfidence[tid.xy] = saturate(reverse.z);
-    }
 }
 )";
 
@@ -177,12 +157,12 @@ struct FrameGuidanceService::AdapterCache {
 	struct Entry {
 		MotionVectorRequest request{};
 		FrameGuidanceExtent extent{};
-		std::array<winrt::com_ptr<ID3D11Texture2D>, 5> adaptedTextures;
+		std::array<winrt::com_ptr<ID3D11Texture2D>, 3> adaptedTextures;
 		std::array<winrt::com_ptr<ID3D11Texture2D>, 3> zeroTextures;
-		std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 5> adaptedUavs;
+		std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 3> adaptedUavs;
 		std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 3> zeroUavs;
-		std::array<ID3D11Texture2D*, 5> sourceTextures{};
-		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 5> sourceSrvs;
+		std::array<ID3D11Texture2D*, 2> sourceTextures{};
+		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> sourceSrvs;
 		FrameGuidanceView sourceIdentity{}, zeroIdentity{};
 		FrameGuidanceView produced{};
 		FrameGuidanceView zero{};
@@ -274,6 +254,7 @@ struct FrameGuidanceService::AdapterCache {
 			context->ClearUnorderedAccessViewFloat(
 				entry->zeroUavs[i].get(), i == 1 ? depthClear : ZERO);
 		}
+		context->ClearUnorderedAccessViewFloat(entry->adaptedUavs[2].get(), ONE);
 		Entry* result = entry.get();
 		entries.push_back(std::move(entry));
 		Logger::Get().Info(fmt::format(
@@ -304,33 +285,15 @@ struct FrameGuidanceService::AdapterCache {
 		const bool allZero = sourceValid && source.depth.metadata.isZero &&
 			source.motion.metadata.isZero && source.confidence.metadata.isZero;
 		bool converted = sourceValid && sourceZeroValid;
-		bool hasReverse = converted && source.HasReverseMotionForPair(frameId,source.motionPair.previousFrameId,sourceExtent);
-		if (hasReverse) {
-			for (size_t i = 3; i < 5; ++i) {
-				if (entry->adaptedTextures[i] && entry->adaptedUavs[i]) continue;
-				entry->adaptedTextures[i] = nullptr; entry->adaptedUavs[i] = nullptr;
-				entry->adaptedTextures[i] = DirectXHelper::CreateSharedTexture2D(device,
-					i == 3 ? DXGI_FORMAT_R16G16_FLOAT : DXGI_FORMAT_R8_UNORM,
-					targetExtent.width,targetExtent.height,D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
-					i == 3 ? "Adapter/ReverseMotion" : "Adapter/ReverseConfidence");
-				if (!entry->adaptedTextures[i] || FAILED(device->CreateUnorderedAccessView(
-					entry->adaptedTextures[i].get(),nullptr,entry->adaptedUavs[i].put()))) { hasReverse = false; break; }
-			}
-		}
 		if (converted && !allZero) {
-			for (const auto* resource : { &source.motion, &source.depth, &source.confidence }) {
+			for (const auto* resource : { &source.motion, &source.depth }) {
 				const auto sync = resource->metadata.sync;
 				if (sync.fence && sync.value && FAILED(context->Wait(sync.fence, sync.value))) converted = false;
 			}
-			if (converted && hasReverse) for (const auto* resource : {&source.reverseMotion,&source.reverseConfidence}) {
-				const auto sync = resource->metadata.sync;
-				if (sync.fence && sync.value && FAILED(context->Wait(sync.fence,sync.value))) hasReverse = false;
-			}
 		}
 		if (converted && !allZero) {
-			const std::array<ID3D11Texture2D*, 5> sourceTextures{
-				source.motion.texture, source.depth.texture, source.confidence.texture,
-				hasReverse ? source.reverseMotion.texture : nullptr, hasReverse ? source.reverseConfidence.texture : nullptr
+			const std::array<ID3D11Texture2D*, 2> sourceTextures{
+				source.motion.texture, source.depth.texture
 			};
 			for (size_t i = 0; i < sourceTextures.size(); ++i) {
 				if (!sourceTextures[i]) continue;
@@ -339,8 +302,7 @@ struct FrameGuidanceService::AdapterCache {
 				entry->sourceSrvs[i] = nullptr;
 				if (FAILED(device->CreateShaderResourceView(
 					sourceTextures[i], nullptr, entry->sourceSrvs[i].put()))) {
-					if (i >= 3) hasReverse = false;
-					else converted = false;
+					converted = false;
 					break;
 				}
 				entry->sourceTextures[i] = sourceTextures[i];
@@ -350,7 +312,7 @@ struct FrameGuidanceService::AdapterCache {
 		if (converted && !allZero) {
 			struct Params {
 				uint32_t sourceWidth, sourceHeight, targetWidth, targetHeight;
-				float motionScaleX, motionScaleY; uint32_t hasReverse, padding;
+				float motionScaleX, motionScaleY; uint32_t padding[2];
 			};
 			D3D11_MAPPED_SUBRESOURCE mapped{};
 			if (FAILED(context->Map(
@@ -361,18 +323,15 @@ struct FrameGuidanceService::AdapterCache {
 					sourceExtent.width, sourceExtent.height,
 					targetExtent.width, targetExtent.height,
 					float(targetExtent.width) / float(sourceExtent.width),
-					float(targetExtent.height) / float(sourceExtent.height), hasReverse ? 1u : 0u, 0
+					float(targetExtent.height) / float(sourceExtent.height), { 0, 0 }
 				};
 				std::memcpy(mapped.pData, &values, sizeof(values));
 				context->Unmap(params.get(), 0);
 				ID3D11ShaderResourceView* srvs[]{
-					entry->sourceSrvs[0].get(), entry->sourceSrvs[1].get(),
-					entry->sourceSrvs[2].get(), hasReverse ? entry->sourceSrvs[3].get() : nullptr,
-					hasReverse ? entry->sourceSrvs[4].get() : nullptr
+					entry->sourceSrvs[0].get(), entry->sourceSrvs[1].get()
 				};
 				ID3D11UnorderedAccessView* uavs[]{
-					entry->adaptedUavs[0].get(), entry->adaptedUavs[1].get(),
-					entry->adaptedUavs[2].get(), entry->adaptedUavs[3].get(), entry->adaptedUavs[4].get()
+					entry->adaptedUavs[0].get(), entry->adaptedUavs[1].get()
 				};
 				ID3D11Buffer* buffers[]{ params.get() };
 				context->CSSetShader(shader.get(), nullptr, 0);
@@ -383,8 +342,8 @@ struct FrameGuidanceService::AdapterCache {
 				context->Dispatch(
 					(targetExtent.width + 7) / 8,
 					(targetExtent.height + 7) / 8, 1);
-				ID3D11ShaderResourceView* nullSrvs[5]{};
-				ID3D11UnorderedAccessView* nullUavs[5]{};
+				ID3D11ShaderResourceView* nullSrvs[2]{};
+				ID3D11UnorderedAccessView* nullUavs[2]{};
 				context->CSSetShaderResources(0, ARRAYSIZE(nullSrvs), nullSrvs);
 				context->CSSetUnorderedAccessViews(
 					0, ARRAYSIZE(nullUavs), nullUavs, nullptr);
@@ -464,12 +423,6 @@ struct FrameGuidanceService::AdapterCache {
 			entry->produced.motionUnit = source.motionUnit;
 			entry->produced.motionPair = source.motionPair;
 			entry->produced.motionAvailability = Availability(source);
-			if (hasReverse && !recovered) {
-				entry->produced.reverseMotion = {entry->adaptedTextures[3].get(),DXGI_FORMAT_R16G16_FLOAT,
-					AdaptMetadata(source.reverseMotion.metadata,targetExtent,fence.get(),readyValue)};
-				entry->produced.reverseConfidence = {entry->adaptedTextures[4].get(),DXGI_FORMAT_R8_UNORM,
-					AdaptMetadata(source.reverseConfidence.metadata,targetExtent,fence.get(),readyValue)};
-			}
 		}
 		if (!converted) entry->produced.motionAvailability = FrameGuidanceAvailability::SynchronizationFailed;
 		entry->sourceIdentity = source; entry->zeroIdentity = sourceZero;

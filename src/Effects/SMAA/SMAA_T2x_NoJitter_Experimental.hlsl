@@ -56,12 +56,6 @@ Texture2D currentTex;
 Texture2D historyTex;
 
 //!TEXTURE
-//!WIDTH INPUT_WIDTH
-//!HEIGHT INPUT_HEIGHT
-//!FORMAT R8G8B8A8_UNORM
-Texture2D historyNext;
-
-//!TEXTURE
 //!SOURCE AreaTex.dds
 //!FORMAT R8G8B8A8_UNORM
 Texture2D areaTex;
@@ -128,7 +122,7 @@ float4 Pass3(float2 pos) {
 //!DESC Clamped temporal resolve
 //!STYLE PS
 //!IN currentTex, historyTex
-//!OUT historyNext
+//!OUT OUTPUT
 
 float4 Pass4(float2 pos) {
 	const float2 pt = GetInputPt();
@@ -161,19 +155,9 @@ float4 Pass4(float2 pos) {
 //!PASS 5
 //!DESC Store history
 //!STYLE PS
-//!IN historyNext
+//!IN OUTPUT
 //!OUT historyTex
 
 float4 Pass5(float2 pos) {
-	return historyNext.SampleLevel(PointSampler, pos, 0);
-}
-
-//!PASS 6
-//!DESC Output
-//!STYLE PS
-//!IN historyNext
-//!OUT OUTPUT
-
-float4 Pass6(float2 pos) {
-	return historyNext.SampleLevel(PointSampler, pos, 0);
+	return OUTPUT.SampleLevel(PointSampler, pos, 0);
 }

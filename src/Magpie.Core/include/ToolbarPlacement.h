@@ -32,8 +32,8 @@ struct ToolbarGeometry {
 	ToolbarGeometry(float viewportWidth, float viewportHeight, float dpiScale) noexcept
 		: viewportWidth(std::max(1.0f, viewportWidth)), viewportHeight(std::max(1.0f, viewportHeight)),
 		dpiScale(dpiScale > 0.0f ? dpiScale : 1.0f) {
-		scale = std::min({ this->dpiScale, this->viewportWidth / 528.0f, this->viewportHeight / 42.0f });
-		width = 528.0f * scale;
+		scale = std::min({ this->dpiScale, this->viewportWidth / 536.0f, this->viewportHeight / 42.0f });
+		width = 536.0f * scale;
 		height = 42.0f * scale;
 		rounding = 6.0f * scale;
 		zone = std::min(48.0f * scale, this->viewportHeight / 2.0f);

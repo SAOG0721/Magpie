@@ -44,7 +44,7 @@ float3 MapLab(float3 lab, out float scale) {
     scale = 1;
     if (!InSDRGamut(rgb)) {
         float lo = 0, hi = 1;
-        [loop] for (int k=0;k<24;++k) {
+        [loop] for (int k=0;k<12;++k) {
             float mid = (lo+hi)*.5;
             float3 trial = LabToLinear(float3(lab.x,lab.yz*mid));
             if (InSDRGamut(trial)) lo = mid; else hi = mid;

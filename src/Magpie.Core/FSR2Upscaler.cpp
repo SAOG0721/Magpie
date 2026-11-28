@@ -124,6 +124,17 @@ bool FSR2Upscaler::Initialize(
 		if (_exposure) _device->CreateUnorderedAccessView(
 			_exposure.get(), nullptr, _exposureUav.put());
 	}
+	static constexpr float ZERO[4]{};
+	static constexpr float REACTIVE_OF[4]{ 0.5f, 0.5f, 0.5f, 0.5f };
+	static constexpr float REACTIVE_ZEROMV[4]{ 0.9f, 0.9f, 0.9f, 0.9f };
+	_d3dDC->ClearUnorderedAccessViewFloat(_zeroDepthUav.get(), ZERO);
+	_d3dDC->ClearUnorderedAccessViewFloat(_zeroMotionUav.get(), ZERO);
+	_d3dDC->ClearUnorderedAccessViewFloat(_reactiveUav.get(),
+		_enableOpticalFlow ? REACTIVE_OF : REACTIVE_ZEROMV);
+	if (_exposureUav) {
+		const float exposure[4]{ _hdrProtocol.exposure, 0, 0, 0 };
+		_d3dDC->ClearUnorderedAccessViewFloat(_exposureUav.get(), exposure);
+	}
 	Logger::Get().Info(fmt::format("FSR2 D3D11 initialized (opticalFlow={}, hdr={}, transfer={}, exposure={:.3f}): {}x{} -> {}x{}",
 		_enableOpticalFlow, _hdrProtocol.hdrColorInput,
 		static_cast<int>(_hdrProtocol.transfer), _hdrProtocol.exposure,
@@ -143,14 +154,6 @@ bool FSR2Upscaler::Draw(const NativeEffectDrawContext& drawContext) noexcept {
 	const bool guidanceReset = drawContext.frameGuidance.requiresHistoryReset &&
 		_lastGuidanceResetFrameId != drawContext.frameId;
 	_resetHistory |= guidanceReset;
-	static constexpr float ZERO[4]{};
-	static constexpr float REACTIVE_OF[4]{ 0.5f,0.5f,0.5f,0.5f };
-	static constexpr float REACTIVE_ZEROMV[4]{ 0.9f,0.9f,0.9f,0.9f };
-	_d3dDC->ClearUnorderedAccessViewFloat(_zeroDepthUav.get(), ZERO);
-	if (_exposureUav) {
-		const float exposure[4]{ _hdrProtocol.exposure, 0, 0, 0 };
-		_d3dDC->ClearUnorderedAccessViewFloat(_exposureUav.get(), exposure);
-	}
 	ID3D11Texture2D* motionVectors = _zeroMotion.get();
 	if (_enableOpticalFlow) {
 		D3D11_TEXTURE2D_DESC desc{};
@@ -159,10 +162,6 @@ bool FSR2Upscaler::Draw(const NativeEffectDrawContext& drawContext) noexcept {
 		const auto sync = drawContext.frameGuidance.motion.metadata.sync;
 		if (sync.fence && sync.value && FAILED(_d3dDC->Wait(sync.fence, sync.value))) return false;
 		motionVectors = drawContext.frameGuidance.motion.texture;
-		_d3dDC->ClearUnorderedAccessViewFloat(_reactiveUav.get(), REACTIVE_OF);
-	} else {
-		_d3dDC->ClearUnorderedAccessViewFloat(_zeroMotionUav.get(), ZERO);
-		_d3dDC->ClearUnorderedAccessViewFloat(_reactiveUav.get(), REACTIVE_ZEROMV);
 	}
 	D3D11_TEXTURE2D_DESC inDesc{};
 	input->GetDesc(&inDesc);

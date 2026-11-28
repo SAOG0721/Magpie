@@ -148,6 +148,11 @@ private:
 	ID3D11Texture2D* _duplicateSourceTexture = nullptr;
 	ColorDescription _duplicateSourceColor{};
 	bool _duplicateSourceColorValid = false;
+	mutable HMONITOR _cachedColorMonitor = nullptr;
+	mutable DXGI_FORMAT _cachedColorFormat = DXGI_FORMAT_UNKNOWN;
+	mutable ULONGLONG _cachedColorTimestampMs = 0;
+	mutable ColorDescription _cachedColorDescription{};
+	mutable bool _cachedColorValid = false;
 	FrameSourceState _FilterDuplicateFrame(FrameSourceState state, bool forceAccept) noexcept;
 	void _ResetDuplicateDetection() noexcept;
 	uint64_t _duplicateCaptureSequence = 0;

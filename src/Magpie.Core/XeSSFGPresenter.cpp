@@ -791,8 +791,12 @@ void XeSSFGPresenter::SetFrameGuidance(
 		return;
 	}
 
-	static constexpr float ZERO[4]{};
-	impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11.get(), ZERO);
+	if (destinationRect.left != 0 || destinationRect.top != 0 ||
+		static_cast<UINT>(destinationRect.right) != impl.width ||
+		static_cast<UINT>(destinationRect.bottom) != impl.height) {
+		static constexpr float ZERO[4]{};
+		impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11.get(), ZERO);
+	}
 	impl.context11->CopySubresourceRegion(
 		impl.motion11.get(), 0,
 		static_cast<UINT>(destinationRect.left),
@@ -1063,7 +1067,7 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 		std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
 	}
 	impl.commandList12->ResourceBarrier(2, barriers);
-	const bool recordQueueTs = !impl.idlePresentation && impl.frameGenerationEnabled &&
+	const bool recordQueueTs = impl.profilerEnabled && !impl.idlePresentation && impl.frameGenerationEnabled &&
 		impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped &&
 		impl.timestampFrequency > 0 && impl.postCommandList12 && impl.postAllocators12[bufferIndex];
 	if (recordQueueTs) {

@@ -72,19 +72,25 @@ bool EffectDrawer::Initialize(
 	}
 	_hdrEnabled = ScalingWindow::Get().Options().hdrComponents.enabled
 		? _hdrBoundary.hdrEnabled : ScalingWindow::Get().Options().IsHdrCompatibilityEnabled();
-	if ((_hdrEnabled || _component.kind == HdrComponentKind::HdrToSdr ||
+	D3D11_TEXTURE2D_DESC sourceDesc{};
+	(*inOutTexture)->GetDesc(&sourceDesc);
+	const DXGI_FORMAT effectInputFormat = _GetHdrInputFormat(desc);
+	const DXGI_FORMAT effectOutputFormat = _GetHdrOutputFormat(desc);
+	const bool directHdrAlias = _hdrEnabled && _hdrBoundary.prepared &&
+		(_hdrBoundary.plan.profile == HdrAdapterProfile::DirectFP16 ||
+			_hdrBoundary.plan.profile == HdrAdapterProfile::ConditionalFP16 ||
+			_hdrBoundary.plan.profile == HdrAdapterProfile::PresentationTerminal) &&
+		sourceDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+		effectInputFormat == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+		effectOutputFormat == DXGI_FORMAT_R16G16B16A16_FLOAT;
+	if (((_hdrEnabled && !directHdrAlias) || _component.kind == HdrComponentKind::HdrToSdr ||
 		_component.kind == HdrComponentKind::SdrToHdr) &&
 		!_hdrSurfaceAdapter.Initialize(deviceResources, descriptorStore)) {
 		Logger::Get().Error("初始化 HDR 效果边界适配器失败");
 		return false;
 	}
 
-	SIZE inputSize{};
-	{
-		D3D11_TEXTURE2D_DESC inputDesc;
-		(*inOutTexture)->GetDesc(&inputDesc);
-		inputSize = { (LONG)inputDesc.Width, (LONG)inputDesc.Height };
-	}
+	const SIZE inputSize = { (LONG)sourceDesc.Width, (LONG)sourceDesc.Height };
 
 	const SIZE outputSize = _CalcOutputSize(desc, option, inputSize);
 	if (outputSize.cx <= 0 || outputSize.cy <= 0) {
@@ -110,11 +116,7 @@ bool EffectDrawer::Initialize(
 	// 第一个为 INPUT，第二个为 OUTPUT
 	_textures.resize(desc.textures.size());
 	_hdrInputSource = *inOutTexture;
-	D3D11_TEXTURE2D_DESC sourceDesc{};
-	(*inOutTexture)->GetDesc(&sourceDesc);
-	const DXGI_FORMAT effectInputFormat =
-		_GetHdrInputFormat(desc);
-	if (!_hdrEnabled) {
+	if (!_hdrEnabled || directHdrAlias) {
 		_textures[0].copy_from(*inOutTexture);
 	} else {
 		_textures[0] = DirectXHelper::CreateTexture2D(
@@ -130,7 +132,7 @@ bool EffectDrawer::Initialize(
 	// 创建效果内部输出纹理；HDR 模式另建 canonical FP16 输出。
 	_textures[1] = DirectXHelper::CreateTexture2D(
 		deviceResources.GetD3DDevice(),
-		_GetHdrOutputFormat(desc),
+		effectOutputFormat,
 		outputSize.cx,
 		outputSize.cy,
 		D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
@@ -145,19 +147,23 @@ bool EffectDrawer::Initialize(
 		return false;
 	}
 	if (_hdrEnabled) {
-		const D3D11_TEXTURE2D_DESC outputDesc = [&]() {
-			D3D11_TEXTURE2D_DESC result{};
-			_textures[1]->GetDesc(&result);
-			return result;
-		}();
-		_hdrOutput = DirectXHelper::CreateTexture2D(
-			deviceResources.GetD3DDevice(),
-			DXGI_FORMAT_R16G16B16A16_FLOAT,
-			outputDesc.Width, outputDesc.Height,
-			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		if (!_hdrOutput || !ClearEffectTexture(_d3dDC, descriptorStore, _hdrOutput.get())) {
-			Logger::Get().Error("创建 HDR 效果输出纹理失败");
-			return false;
+		if (directHdrAlias) {
+			_hdrOutput = _textures[1];
+		} else {
+			const D3D11_TEXTURE2D_DESC outputDesc = [&]() {
+				D3D11_TEXTURE2D_DESC result{};
+				_textures[1]->GetDesc(&result);
+				return result;
+			}();
+			_hdrOutput = DirectXHelper::CreateTexture2D(
+				deviceResources.GetD3DDevice(),
+				DXGI_FORMAT_R16G16B16A16_FLOAT,
+				outputDesc.Width, outputDesc.Height,
+				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
+			if (!_hdrOutput || !ClearEffectTexture(_d3dDC, descriptorStore, _hdrOutput.get())) {
+				Logger::Get().Error("创建 HDR 效果输出纹理失败");
+				return false;
+			}
 		}
 		*inOutTexture = _hdrOutput.get();
 	}
@@ -354,14 +360,21 @@ bool EffectDrawer::ResizeTextures(
 	D3D11_TEXTURE2D_DESC inputDesc{};
 	(*inOutTexture)->GetDesc(&inputDesc);
 	_hdrInputSource = *inOutTexture;
-	if (!_hdrEnabled) {
+	const DXGI_FORMAT effectInputFormat = _GetHdrInputFormat(desc);
+	const DXGI_FORMAT effectOutputFormat = _GetHdrOutputFormat(desc);
+	const bool directHdrAlias = _hdrEnabled && _hdrBoundary.prepared &&
+		(_hdrBoundary.plan.profile == HdrAdapterProfile::DirectFP16 ||
+			_hdrBoundary.plan.profile == HdrAdapterProfile::ConditionalFP16 ||
+			_hdrBoundary.plan.profile == HdrAdapterProfile::PresentationTerminal) &&
+		inputDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+		effectInputFormat == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+		effectOutputFormat == DXGI_FORMAT_R16G16B16A16_FLOAT;
+	if (!_hdrEnabled || directHdrAlias) {
 		if (*inOutTexture != _textures[0].get()) {
 			_textures[0].copy_from(*inOutTexture);
 			anyChange = true;
 		}
 	} else {
-		const DXGI_FORMAT effectInputFormat =
-			_GetHdrInputFormat(desc);
 		D3D11_TEXTURE2D_DESC currentInput{};
 		if (_textures[0]) _textures[0]->GetDesc(&currentInput);
 		if (!_textures[0] || currentInput.Format != effectInputFormat ||
@@ -416,7 +429,12 @@ bool EffectDrawer::ResizeTextures(
 	}
 
 	if (_hdrEnabled) {
-		if (!_hdrOutput) {
+		if (directHdrAlias) {
+			if (_hdrOutput && _hdrOutput.get() != _textures[1].get()) {
+				_descriptorStore->RemoveCache(_hdrOutput.get());
+			}
+			_hdrOutput = _textures[1];
+		} else if (!_hdrOutput || _hdrOutput.get() == _textures[1].get()) {
 			_hdrOutput = DirectXHelper::CreateTexture2D(
 				deviceResources.GetD3DDevice(),
 				DXGI_FORMAT_R16G16B16A16_FLOAT,
@@ -599,7 +617,9 @@ bool EffectDrawer::PrepareHdrInput() const noexcept {
 		}
 	}
 	if (_UsesDirectHdrPath()) {
-		_d3dDC->CopyResource(_textures[0].get(), _hdrInputSource);
+		if (_textures[0].get() != _hdrInputSource) {
+			_d3dDC->CopyResource(_textures[0].get(), _hdrInputSource);
+		}
 		return true;
 	}
 	const HdrFormatRoute* route = _hdrBoundary.SelectedRoute();
@@ -637,7 +657,9 @@ bool EffectDrawer::CompleteHdrOutput() const noexcept {
 		return false;
 	}
 	if (_UsesDirectHdrPath()) {
-		_d3dDC->CopyResource(_hdrOutput.get(), _textures[1].get());
+		if (_hdrOutput.get() != _textures[1].get()) {
+			_d3dDC->CopyResource(_hdrOutput.get(), _textures[1].get());
+		}
 		return true;
 	}
 	const HdrFormatRoute* route = _hdrBoundary.SelectedRoute();

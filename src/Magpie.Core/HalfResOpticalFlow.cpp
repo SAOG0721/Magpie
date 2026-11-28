@@ -25,6 +25,10 @@ void EstimateHalf(uint3 tid : SV_DispatchThreadID) {
     static const int2 taps[5] = {
         int2(0,0), int2(-2,0), int2(2,0), int2(0,-2), int2(0,2)
     };
+    float curLuma[5];
+    [unroll] for (int i = 0; i < 5; ++i) {
+        curLuma[i] = SampleLuma(CurrentColor, p + taps[i]);
+    }
     float bestError = 3.402823e+38;
     int2 bestOffset = int2(0, 0);
     [unroll] for (int y = -2; y <= 2; ++y) {
@@ -32,9 +36,8 @@ void EstimateHalf(uint3 tid : SV_DispatchThreadID) {
             int2 candidate = int2(x, y) * 2;
             float error = 0.0;
             [unroll] for (int i = 0; i < 5; ++i) {
-                float a = SampleLuma(CurrentColor, p + taps[i]);
                 float b = SampleLuma(PreviousColor, p + candidate + taps[i]);
-                float d = a - b;
+                float d = curLuma[i] - b;
                 error += d * d;
             }
             // Prefer smaller motion when candidates are nearly equivalent.

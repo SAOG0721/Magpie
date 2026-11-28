@@ -150,6 +150,11 @@ bool DLSSSRUpscaler::Initialize(
 		_Reset();
 		return false;
 	}
+	static constexpr float ZERO[4]{};
+	static constexpr float BIAS_CURRENT_COLOR[4]{ 0.5f, 0.5f, 0.5f, 0.5f };
+	_d3dDC->ClearUnorderedAccessViewFloat(_zeroMotionVectorsUav.get(), ZERO);
+	_d3dDC->ClearUnorderedAccessViewFloat(_zeroDepthUav.get(), ZERO);
+	_d3dDC->ClearUnorderedAccessViewFloat(_biasCurrentColorMaskUav.get(), BIAS_CURRENT_COLOR);
 
 	// A stable custom project identifier is permitted by NGX when an NVIDIA
 	// application ID has not been assigned to an integration.
@@ -261,8 +266,6 @@ bool DLSSSRUpscaler::Draw(const NativeEffectDrawContext& context) noexcept {
 		return false;
 	}
 
-	static constexpr float ZERO[4]{};
-	static constexpr float BIAS_CURRENT_COLOR[4]{ 0.5f,0.5f,0.5f,0.5f };
 	ID3D11Texture2D* motionVectors = _zeroMotionVectors.get();
 	ID3D11Texture2D* depth = _zeroDepth.get();
 	bool guidanceReset = false;
@@ -313,14 +316,6 @@ bool DLSSSRUpscaler::Draw(const NativeEffectDrawContext& context) noexcept {
 	}
 	guidanceReset = bindingChanged ||
 		(guidanceReset && _lastGuidanceResetFrameId != context.frameId);
-
-	if (motionVectors == _zeroMotionVectors.get()) {
-		_d3dDC->ClearUnorderedAccessViewFloat(_zeroMotionVectorsUav.get(), ZERO);
-	}
-	if (depth == _zeroDepth.get()) {
-		_d3dDC->ClearUnorderedAccessViewFloat(_zeroDepthUav.get(), ZERO);
-	}
-	_d3dDC->ClearUnorderedAccessViewFloat(_biasCurrentColorMaskUav.get(), BIAS_CURRENT_COLOR);
 
 	NVSDK_NGX_D3D11_DLSS_Eval_Params evalParams{};
 	evalParams.Feature.InSharpness = 0.3f;

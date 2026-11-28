@@ -146,7 +146,9 @@ bool LoadNvidiaVfxRuntime(const wchar_t* featureLibrary, bool requireVersion13) 
 }
 
 template<class Fn> static Fn CudaFunction(const char* name) noexcept {
-	return reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"nvcuda.dll"), name));
+	static HMODULE nvcuda = GetModuleHandleW(L"nvcuda.dll");
+	if (!nvcuda) nvcuda = GetModuleHandleW(L"nvcuda.dll");
+	return nvcuda ? reinterpret_cast<Fn>(GetProcAddress(nvcuda, name)) : nullptr;
 }
 using CudaInitFn = int(WINAPI*)(unsigned);
 using CudaD3DDeviceFn = int(WINAPI*)(int*, IDXGIAdapter*);
@@ -161,6 +163,20 @@ using CudaEventRecordFn = int(WINAPI*)(void*, void*);
 using CudaEventQueryFn = int(WINAPI*)(void*);
 using CudaEventElapsedFn = int(WINAPI*)(float*, void*, void*);
 using CudaStreamWaitEventFn = int(WINAPI*)(void*, void*, unsigned);
+
+struct CudaHotProcs {
+	CudaPushFn push = CudaFunction<CudaPushFn>("cuCtxPushCurrent_v2");
+	CudaPopFn pop = CudaFunction<CudaPopFn>("cuCtxPopCurrent_v2");
+	CudaEventCreateFn eventCreate = CudaFunction<CudaEventCreateFn>("cuEventCreate");
+	CudaEventDestroyFn eventDestroy = CudaFunction<CudaEventDestroyFn>("cuEventDestroy_v2");
+	CudaEventRecordFn eventRecord = CudaFunction<CudaEventRecordFn>("cuEventRecord");
+	CudaEventQueryFn eventQuery = CudaFunction<CudaEventQueryFn>("cuEventQuery");
+	CudaStreamWaitEventFn streamWaitEvent = CudaFunction<CudaStreamWaitEventFn>("cuStreamWaitEvent");
+};
+static const CudaHotProcs& GetCudaHotProcs() noexcept {
+	static const CudaHotProcs procs;
+	return procs;
+}
 
 #ifdef MP_ENABLE_NVIDIA_VFX_ASYNC
 static constexpr bool VfxAsyncEnabled = true;
@@ -255,12 +271,12 @@ NvidiaVfxCudaContext::~NvidiaVfxCudaContext() {
 	}
 }
 bool NvidiaVfxCudaContext::Push() const noexcept {
-	const auto push = CudaFunction<CudaPushFn>("cuCtxPushCurrent_v2");
+	const auto push = GetCudaHotProcs().push;
 	return _context && push && push(_context) == 0;
 }
 void NvidiaVfxCudaContext::Pop() noexcept {
 	void* context = nullptr;
-	const auto pop = CudaFunction<CudaPopFn>("cuCtxPopCurrent_v2");
+	const auto pop = GetCudaHotProcs().pop;
 	if (!pop || pop(&context)) Logger::Get().Error("Nvidia VFX CUDA context pop failed");
 }
 bool NvidiaVfxSession::Initialize(DeviceResources& resources, const wchar_t* library) noexcept {
@@ -305,7 +321,7 @@ bool NvidiaVfxSession::Synchronize() noexcept {
 }
 bool NvidiaVfxSession::Run(std::string_view operation) noexcept {
 	if constexpr (VfxAsyncEnabled) {
-		const auto query = CudaFunction<CudaEventQueryFn>("cuEventQuery");
+		const auto query = GetCudaHotProcs().eventQuery;
 		if (_readyEvent && query) {
 			const int status = query(_readyEvent);
 			if (status != 0 && status != 600) {
@@ -322,9 +338,8 @@ bool NvidiaVfxSession::Run(std::string_view operation) noexcept {
 	}
 	bool success = NvidiaVfxSucceeded(Call("Run", [&] { return NvVFX_Run(effect, VfxAsyncEnabled ? 1 : 0); }, first), operation);
 	if constexpr (VfxAsyncEnabled) {
-		const auto create = CudaFunction<CudaEventCreateFn>("cuEventCreate");
-		const auto record = CudaFunction<CudaEventRecordFn>("cuEventRecord");
-		if (!create || !record || (!_readyEvent && create(&_readyEvent, 2)) || record(_readyEvent, stream)) {
+		const auto& procs = GetCudaHotProcs();
+		if (!procs.eventCreate || !procs.eventRecord || (!_readyEvent && procs.eventCreate(&_readyEvent, 2)) || procs.eventRecord(_readyEvent, stream)) {
 			Logger::Get().Error("Nvidia VFX asynchronous completion event failed"); success = false;
 		}
 	}
@@ -339,12 +354,10 @@ bool NvidiaVfxSession::Run(std::string_view operation) noexcept {
 bool NvidiaVfxSession::WaitFor(NvidiaVfxSession& producer) noexcept {
 	if (&producer == this) return true;
 	if (_context.Handle() != producer._context.Handle()) return false;
-	const auto create = CudaFunction<CudaEventCreateFn>("cuEventCreate");
-	const auto record = CudaFunction<CudaEventRecordFn>("cuEventRecord");
-	const auto wait = CudaFunction<CudaStreamWaitEventFn>("cuStreamWaitEvent");
-	if (!create || !record || !wait ||
-		(!producer._readyEvent && create(&producer._readyEvent, 2)) ||
-		record(producer._readyEvent, producer.stream) || wait(stream, producer._readyEvent, 0)) {
+	const auto& procs = GetCudaHotProcs();
+	if (!procs.eventCreate || !procs.eventRecord || !procs.streamWaitEvent ||
+		(!producer._readyEvent && procs.eventCreate(&producer._readyEvent, 2)) ||
+		procs.eventRecord(producer._readyEvent, producer.stream) || procs.streamWaitEvent(stream, producer._readyEvent, 0)) {
 		Logger::Get().Error("Nvidia VFX cross-stream input/output dependency failed"); return false;
 	}
 	return true;

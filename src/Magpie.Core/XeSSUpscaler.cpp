@@ -190,7 +190,9 @@ bool XeSSUpscaler::Initialize(
 	D3D11_TEXTURE2D_DESC outputDesc{};
 	input->GetDesc(&inputDesc);
 	output->GetDesc(&outputDesc);
-	const bool hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled();
+	const bool hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() ||
+		inputDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
+		outputDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
 	if (inputDesc.Width > outputDesc.Width || inputDesc.Height > outputDesc.Height) {
 		Logger::Get().Error(fmt::format(
 			"XeSS Zero-MV only supports upscaling: {}x{} -> {}x{}",

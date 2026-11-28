@@ -503,14 +503,11 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 		step.valid = !p.state.reset && previousFrame == context.previousCaptureFrameId &&
 			!guidance.motion.metadata.isZero && !guidance.requiresHistoryReset &&
 			guidance.motion.metadata.validRegion == FrameGuidanceRegion::Full(extent);
-		step.confidenceAvailable = !guidance.confidence.metadata.isZero;
+		step.confidenceAvailable = false;
 		if (step.valid) {
-			for (const auto* channel : {&guidance.motion, &guidance.confidence}) {
-				const auto& sync = channel->metadata.sync;
-				if (sync.fence && sync.value && FAILED(dc->Wait(sync.fence, sync.value))) return fail("DLSSNR motion snapshot wait");
-			}
+			const auto& sync = guidance.motion.metadata.sync;
+			if (sync.fence && sync.value && FAILED(dc->Wait(sync.fence, sync.value))) return fail("DLSSNR motion snapshot wait");
 			dc->CopyResource(step.motion.texture.get(), guidance.motion.texture);
-			if (step.confidenceAvailable) dc->CopyResource(step.confidence.texture.get(), guidance.confidence.texture);
 		}
 	}
 	if (!changed && !p.state.reset && !p.compositeDirty && !HasReadyOutput()) return true;
