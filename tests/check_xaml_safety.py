@@ -69,8 +69,67 @@ def check_resw_parity_and_timer_keys() -> None:
         )
 
 
+def check_no_xbind_in_resources() -> None:
+    """WinUI lazily instantiates ResourceDictionary items, so {x:Bind} inside *.Resources causes null derefs."""
+    def walk(elem: ET.Element, in_resources: bool, in_template: bool, filename: str) -> None:
+        tag = elem.tag.split("}")[-1]
+        now_res = in_resources or tag.endswith(".Resources") or tag == "ResourceDictionary"
+        now_tpl = in_template or tag in ("DataTemplate", "ControlTemplate", "ItemsPanelTemplate")
+        if now_res and not now_tpl:
+            for attr, val in elem.attrib.items():
+                assert "{x:Bind" not in val, (
+                    f"{filename}: {{x:Bind}} found inside ResourceDictionary on <{tag} {attr.split('}')[-1]}=\"{val}\">"
+                )
+        for child in elem:
+            walk(child, now_res, now_tpl, filename)
+
+    for xaml_path in sorted((REPO / "src/Magpie").glob("*.xaml")):
+        root = ET.fromstring(xaml_path.read_text(encoding="utf-8-sig"))
+        walk(root, False, False, xaml_path.name)
+
+
+def check_xuid_property_types() -> None:
+    """x:Uid resource property suffixes must match the target XAML element type."""
+    root = ET.fromstring((REPO / "src/Magpie/Resources.language-en-US.resw").read_text(encoding="utf-8-sig"))
+    uid_props: dict[str, set[str]] = {}
+    for data in root.findall("data"):
+        name = data.get("name", "")
+        if "." in name:
+            uid, prop = name.split(".", 1)
+        elif "/" in name:
+            uid, prop = name.split("/", 1)
+        else:
+            continue
+        uid_props.setdefault(uid, set()).add(prop)
+
+    bad_prop_for_tag = {
+        "Button": {"Text"},
+        "ToggleButton": {"Text"},
+        "CheckBox": {"Text"},
+        "HyperlinkButton": {"Text"},
+        "ComboBoxItem": {"Text"},
+        "TextBlock": {"Content", "Header"},
+        "MenuFlyoutItem": {"Content", "Header"},
+        "NavigationViewItem": {"Text"},
+    }
+    for xaml_path in sorted((REPO / "src/Magpie").glob("*.xaml")):
+        xroot = ET.fromstring(xaml_path.read_text(encoding="utf-8-sig"))
+        for elem in xroot.iter():
+            uid = elem.get(f"{X_NS}Uid")
+            if not uid:
+                continue
+            tag = elem.tag.split("}")[-1]
+            props = uid_props.get(uid, set())
+            bad = props & bad_prop_for_tag.get(tag, set())
+            assert not bad, (
+                f"{xaml_path.name}: <{tag} x:Uid=\"{uid}\"> references invalid resource property {sorted(bad)}"
+            )
+
+
 if __name__ == "__main__":
     check_header_action_xload()
     check_unsafe_resource_lookups()
+    check_no_xbind_in_resources()
+    check_xuid_property_types()
     check_resw_parity_and_timer_keys()
     print("OK: check_xaml_safety.py passed")

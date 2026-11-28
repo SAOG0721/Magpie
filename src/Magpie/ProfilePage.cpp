@@ -24,15 +24,18 @@ void ProfilePage::ComboBox_DropDownOpened(IInspectable const& sender, IInspectab
 }
 
 void ProfilePage::_UpdatePairEditor(Grid const& grid) {
-	if (grid.ActualWidth() <= 0) return;
-	auto mode = grid.Children().GetAt(0).as<FrameworkElement>();
-	auto number = grid.Children().GetAt(1).as<FrameworkElement>();
+	if (grid.ActualWidth() <= 0 || grid.Children().Size() < 2) return;
+	auto mode = grid.Children().GetAt(0).try_as<FrameworkElement>();
+	auto number = grid.Children().GetAt(1).try_as<FrameworkElement>();
+	if (!mode || !number) return;
 	const bool visible = number.Visibility() == Visibility::Visible;
-	const double column = Resources().Lookup(box_value(L"ProfileControlColumnWidth")).as<double>();
-	const double numberWidth = Resources().Lookup(box_value(L"ProfileNumberColumnWidth")).as<double>();
-	const double gap = Resources().Lookup(box_value(L"ProfileControlGap")).as<double>();
+	const double column = Resources().TryLookup(box_value(L"ProfileControlColumnWidth")).try_as<double>().value_or(280.0);
+	const double numberWidth = Resources().TryLookup(box_value(L"ProfileNumberColumnWidth")).try_as<double>().value_or(116.0);
+	const double gap = Resources().TryLookup(box_value(L"ProfileControlGap")).try_as<double>().value_or(8.0);
 	const bool stacked = visible && grid.ActualWidth() + 0.5 < column;
-	grid.ColumnDefinitions().GetAt(1).Width(GridLengthHelper::FromPixels(visible && !stacked ? gap : 0));
+	if (grid.ColumnDefinitions().Size() >= 2) {
+		grid.ColumnDefinitions().GetAt(1).Width(GridLengthHelper::FromPixels(visible && !stacked ? gap : 0));
+	}
 	Grid::SetColumnSpan(mode, stacked ? 3 : 1);
 	Grid::SetRow(number, stacked ? 1 : 0);
 	Grid::SetColumn(number, stacked ? 0 : 2);
@@ -61,23 +64,28 @@ void ProfilePage::PairEditor_SizeChanged(IInspectable const& sender, SizeChanged
 
 void ProfilePage::NumberBox_Loaded(IInspectable const& sender, RoutedEventArgs const&) {
 	ControlHelper::NumberBox_Loaded(sender);
-	auto input = sender.as<IControlProtected>().GetTemplateChild(L"InputBox").as<TextBox>();
+	auto control = sender.try_as<IControlProtected>();
+	auto input = control ? control.GetTemplateChild(L"InputBox").try_as<TextBox>() : nullptr;
+	if (!input) return;
 	input.MinWidth(0);
 	input.ApplyTemplate();
-	if (auto clear = input.as<IControlProtected>().GetTemplateChild(L"DeleteButton").try_as<Button>()) {
-		clear.MinWidth(24);
-		clear.Width(24);
-		clear.Padding(Thickness{ 0 });
-		if (auto grid = VisualTreeHelper::GetParent(clear).try_as<Grid>()) {
-			const auto column = Grid::GetColumn(clear);
-			if (uint32_t(column) < grid.ColumnDefinitions().Size()) {
-				grid.ColumnDefinitions().GetAt(column).MinWidth(24);
+	if (auto inputControl = input.try_as<IControlProtected>()) {
+		if (auto clear = inputControl.GetTemplateChild(L"DeleteButton").try_as<Button>()) {
+			clear.MinWidth(24);
+			clear.Width(24);
+			clear.Padding(Thickness{ 0 });
+			if (auto grid = VisualTreeHelper::GetParent(clear).try_as<Grid>()) {
+				const auto column = Grid::GetColumn(clear);
+				if (uint32_t(column) < grid.ColumnDefinitions().Size()) {
+					grid.ColumnDefinitions().GetAt(column).MinWidth(24);
+				}
 			}
 		}
 	}
 }
 
 void ProfilePage::InitialWindowedScaleFactorComboBox_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&) {
+	if (!_viewModel) return;
 	if (InitialWindowedScaleFactorFromSelectedIndex(_viewModel->InitialWindowedScaleFactor()) ==
 		InitialWindowedScaleFactor::Custom)
 	{
@@ -88,6 +96,7 @@ void ProfilePage::InitialWindowedScaleFactorComboBox_SelectionChanged(IInspectab
 }
 
 void ProfilePage::CursorScalingComboBox_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&) {
+	if (!_viewModel) return;
 	if ((CursorScaling)_viewModel->CursorScaling() == CursorScaling::Custom) {
 		CustomCursorScalingEditor().Visibility(Visibility::Visible);
 	} else {
@@ -101,25 +110,35 @@ void ProfilePage::LaunchParametersTextBox_KeyDown(IInspectable const&, Input::Ke
 	}
 }
 
-static void ShowMoreFlyoutDeferred(const com_ptr<ProfilePage>& page, const wchar_t* key) {
-	if (!page) return;
-	auto moreButton = page->ProfileMoreButton();
-	if (!moreButton || !moreButton.IsLoaded()) return;
-	if (auto flyout = moreButton.Resources().TryLookup(box_value(key)).try_as<Flyout>()) {
-		flyout.ShowAt(moreButton);
-	}
+static void QueueShowProfileAttachedFlyout(
+	IInspectable const& sender,
+	com_ptr<ProfilePage> page) {
+	FrameworkElement menuItem = sender.try_as<FrameworkElement>();
+	if (!menuItem || !page) return;
+	FlyoutBase flyout = FlyoutBase::GetAttachedFlyout(menuItem);
+	if (!flyout) return;
+	App::Get().Dispatcher().TryEnqueue(
+		Windows::System::DispatcherQueuePriority::Low,
+		[flyout, weakPage = page->get_weak()]() {
+			try {
+				auto self = weakPage.get();
+				if (!self) return;
+				auto target = self->ProfileMoreButton();
+				if (target && target.IsLoaded()) {
+					flyout.ShowAt(target);
+				}
+			} catch (...) {
+				// Page or target button may have unloaded before the queued callback ran.
+			}
+		});
 }
 
-void ProfilePage::ProfileRenameMenuItem_Click(IInspectable const&, RoutedEventArgs const&) {
-	App::Get().Dispatcher().TryEnqueue([weak = get_weak()] {
-		ShowMoreFlyoutDeferred(weak.get(), L"ProfileRenameFlyout");
-	});
+void ProfilePage::ProfileRenameMenuItem_Click(IInspectable const& sender, RoutedEventArgs const&) {
+	QueueShowProfileAttachedFlyout(sender, get_strong());
 }
 
-void ProfilePage::ProfileDeleteMenuItem_Click(IInspectable const&, RoutedEventArgs const&) {
-	App::Get().Dispatcher().TryEnqueue([weak = get_weak()] {
-		ShowMoreFlyoutDeferred(weak.get(), L"ProfileDeleteFlyout");
-	});
+void ProfilePage::ProfileDeleteMenuItem_Click(IInspectable const& sender, RoutedEventArgs const&) {
+	QueueShowProfileAttachedFlyout(sender, get_strong());
 }
 
 void ProfilePage::ProfileRenameTextBox_Loaded(IInspectable const& sender, RoutedEventArgs const&) {

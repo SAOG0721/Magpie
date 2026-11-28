@@ -50,44 +50,6 @@
 					Height="34"
 					Padding="0">
 					<FontIcon FontSize="14" Glyph="&#xE712;"/>
-					<Button.Resources>
-						<Flyout x:Key="ProfileRenameFlyout" Opening="{x:Bind ViewModel.RenameFlyout_Opening}">
-							<local:SimpleStackPanel Spacing="12">
-								<TextBlock x:Uid="Profile_MoreOptions_RenameFlyout_Title" Style="{ThemeResource BaseTextBlockStyle}"/>
-								<TextBox Width="240"
-									KeyDown="{x:Bind ViewModel.RenameTextBox_KeyDown}"
-									Loaded="ProfileRenameTextBox_Loaded"
-									SelectionStart="{x:Bind ViewModel.RenameTextBoxSelectionStart, Mode=OneWay}"
-									Text="{x:Bind ViewModel.RenameText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
-									<TextBox.ContextFlyout>
-										<local:TextMenuFlyout/>
-									</TextBox.ContextFlyout>
-								</TextBox>
-								<Button x:Uid="Profile_MoreOptions_RenameFlyout_OK"
-									HorizontalAlignment="Right"
-									Click="{x:Bind ViewModel.RenameButton_Click}"
-									IsEnabled="{x:Bind ViewModel.IsRenameConfirmButtonEnabled, Mode=OneWay}"
-									Style="{StaticResource AccentButtonStyle}"/>
-							</local:SimpleStackPanel>
-						</Flyout>
-						<Flyout x:Key="ProfileDeleteFlyout">
-							<local:SimpleStackPanel Spacing="12">
-								<TextBlock x:Uid="Profile_MoreOptions_DeleteFlyout_Title" Style="{ThemeResource BaseTextBlockStyle}"/>
-								<Button x:Uid="Profile_MoreOptions_DeleteFlyout_Delete"
-									HorizontalAlignment="Right"
-									Click="{x:Bind ViewModel.Delete}">
-									<Button.Resources>
-										<StaticResource x:Key="ButtonBackground" ResourceKey="DeleteButtonBackgroundBrush"/>
-										<StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="DeleteButtonBackgroundPointerOverBrush"/>
-										<StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="DeleteButtonBackgroundPressedBrush"/>
-										<StaticResource x:Key="ButtonForeground" ResourceKey="DeleteButtonForegroundBrush"/>
-										<StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="DeleteButtonForegroundBrush"/>
-										<StaticResource x:Key="ButtonForegroundPressed" ResourceKey="DeleteButtonForegroundPressedBrush"/>
-									</Button.Resources>
-								</Button>
-							</local:SimpleStackPanel>
-						</Flyout>
-					</Button.Resources>
 					<Button.Flyout>
 						<MenuFlyout Placement="BottomEdgeAlignedRight">
 							<MenuFlyoutItem x:Uid="Profile_MoreOptions_OpenProgramLocation"
@@ -132,11 +94,62 @@
 								<MenuFlyoutItem.Icon>
 									<FontIcon Glyph="&#xE8AC;"/>
 								</MenuFlyoutItem.Icon>
+								<FlyoutBase.AttachedFlyout>
+									<Flyout Opening="{x:Bind ViewModel.RenameFlyout_Opening}" Placement="Bottom">
+										<local:SimpleStackPanel Spacing="12">
+											<TextBlock x:Uid="Profile_MoreOptions_RenameFlyout_Title" Style="{ThemeResource BaseTextBlockStyle}"/>
+											<TextBox Width="240"
+												KeyDown="{x:Bind ViewModel.RenameTextBox_KeyDown}"
+												Loaded="ProfileRenameTextBox_Loaded"
+												SelectionStart="{x:Bind ViewModel.RenameTextBoxSelectionStart, Mode=OneWay}"
+												Text="{x:Bind ViewModel.RenameText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+												<TextBox.ContextFlyout>
+													<local:TextMenuFlyout/>
+												</TextBox.ContextFlyout>
+											</TextBox>
+											<Button x:Uid="Profile_MoreOptions_RenameFlyout_OK"
+												MinWidth="80"
+												HorizontalAlignment="Right"
+												Click="{x:Bind ViewModel.RenameButton_Click}"
+												IsEnabled="{x:Bind ViewModel.IsRenameConfirmButtonEnabled, Mode=OneWay}"
+												Style="{StaticResource AccentButtonStyle}"/>
+										</local:SimpleStackPanel>
+									</Flyout>
+								</FlyoutBase.AttachedFlyout>
 							</MenuFlyoutItem>
 							<MenuFlyoutItem x:Uid="Profile_MoreOptions_Delete" Click="ProfileDeleteMenuItem_Click">
 								<MenuFlyoutItem.Icon>
 									<FontIcon Glyph="&#xE74D;"/>
 								</MenuFlyoutItem.Icon>
+								<FlyoutBase.AttachedFlyout>
+									<Flyout Placement="Bottom">
+										<local:SimpleStackPanel Spacing="12">
+											<TextBlock x:Uid="Profile_MoreOptions_DeleteFlyout_Title" Style="{ThemeResource BaseTextBlockStyle}"/>
+											<Button HorizontalAlignment="Right"
+												Click="{x:Bind ViewModel.Delete}">
+												<Button.Resources>
+													<ResourceDictionary>
+														<StaticResource x:Key="ButtonBackground" ResourceKey="DeleteButtonBackgroundBrush"/>
+														<StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="DeleteButtonBackgroundPointerOverBrush"/>
+														<StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="DeleteButtonBackgroundPressedBrush"/>
+														<StaticResource x:Key="ButtonForeground" ResourceKey="DeleteButtonForegroundBrush"/>
+														<StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="DeleteButtonForegroundBrush"/>
+														<StaticResource x:Key="ButtonForegroundPressed" ResourceKey="DeleteButtonForegroundPressedBrush"/>
+													</ResourceDictionary>
+												</Button.Resources>
+												<Button.Content>
+													<local:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+														<FontIcon VerticalAlignment="Center"
+															FontSize="{StaticResource StandardIconSize}"
+															Glyph="&#xE74D;"/>
+														<TextBlock x:Uid="Profile_MoreOptions_DeleteFlyout_Delete"
+															VerticalAlignment="Center"/>
+													</local:SimpleStackPanel>
+												</Button.Content>
+											</Button>
+										</local:SimpleStackPanel>
+									</Flyout>
+								</FlyoutBase.AttachedFlyout>
 							</MenuFlyoutItem>
 						</MenuFlyout>
 					</Button.Flyout>
