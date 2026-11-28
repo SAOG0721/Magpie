@@ -203,6 +203,11 @@ private:
 	// (总计时间, 帧数)
 	SmallVector<std::pair<float, uint32_t>, 0> _effectTimingsStatistics;
 	SmallVector<float> _lastestAvgEffectTimings;
+	std::chrono::steady_clock::time_point _lastExternalTimingsUpdateTime{};
+	SmallVector<std::pair<float, uint32_t>, 0> _externalTimingsStatistics;
+	SmallVector<float> _latestAvgExternalTimings;
+	std::pair<float, uint32_t> _opticalFlowTimingStatistics{};
+	float _latestAvgOpticalFlowTiming = 0.0f;
 
 	SmallVector<uint32_t> _timelineColors;
 	std::vector<std::vector<EffectParameterDesc>> _localizedEffectParameters;

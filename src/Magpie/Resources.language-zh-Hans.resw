@@ -3782,4 +3782,7 @@
   <data name="Overlay_Profiler_TotalEffects" xml:space="preserve">
     <value>效果总耗时</value>
   </data>
+  <data name="Overlay_Profiler_FGGeneratedShort" xml:space="preserve">
+    <value>补帧 {}</value>
+  </data>
 </root>

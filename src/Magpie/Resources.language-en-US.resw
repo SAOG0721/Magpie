@@ -3782,4 +3782,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Overlay_Profiler_TotalEffects" xml:space="preserve">
     <value>Effects GPU</value>
   </data>
+  <data name="Overlay_Profiler_FGGeneratedShort" xml:space="preserve">
+    <value>Generated {}</value>
+  </data>
 </root>

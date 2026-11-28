@@ -139,11 +139,11 @@
 			<Setter Property="Background" Value="Transparent" />
 			<Setter Property="BorderThickness" Value="0" />
 			<Setter Property="Padding" Value="0" />
-			<Setter Property="MinHeight" Value="36" />
-			<Setter Property="Height" Value="36" />
+			<Setter Property="MinHeight" Value="40" />
+			<Setter Property="Height" Value="40" />
 			<Setter Property="HorizontalAlignment" Value="Stretch" />
 			<Setter Property="HorizontalContentAlignment" Value="Stretch" />
-			<Setter Property="VerticalContentAlignment" Value="Center" />
+			<Setter Property="VerticalContentAlignment" Value="Stretch" />
 			<Setter Property="CornerRadius" Value="4" />
 		</Style>
 		<Style x:Key="SegmentedTabItemStyle" TargetType="ListViewItem">
@@ -947,18 +947,18 @@
                                         <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Items, Mode=OneTime}">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate>
-                                                    <local:SimpleStackPanel Spacing="2" />
+                                                    <local:SimpleStackPanel Spacing="4" />
                                                 </ItemsPanelTemplate>
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="local:OKLabSectionItem">
                                                     <Button Style="{StaticResource OKLabNavItemButtonStyle}"
                                                             Click="OKLabNavItem_Click">
-                                                        <Grid CornerRadius="4">
+                                                        <Grid CornerRadius="4" VerticalAlignment="Stretch">
                                                             <Border CornerRadius="4"
                                                                     Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                                                     Visibility="{x:Bind IsSelected, Mode=OneWay}" />
-                                                            <Border Width="3" Height="16" CornerRadius="1.5"
+                                                            <Border Width="3" Height="18" CornerRadius="1.5"
                                                                     HorizontalAlignment="Left" VerticalAlignment="Center"
                                                                     Margin="2,0,0,0"
                                                                     Background="{ThemeResource AccentFillColorDefaultBrush}"
@@ -969,10 +969,10 @@
                                                                     <ColumnDefinition Width="*" />
                                                                     <ColumnDefinition Width="Auto" />
                                                                 </Grid.ColumnDefinitions>
-                                                                <FontIcon Grid.Column="0" FontSize="14" VerticalAlignment="Center"
+                                                                <FontIcon Grid.Column="0" FontSize="15" VerticalAlignment="Center"
                                                                           Glyph="{x:Bind IconGlyph, Mode=OneTime}" />
                                                                 <TextBlock Grid.Column="1" Text="{x:Bind Name, Mode=OneTime}"
-                                                                           FontSize="13" VerticalAlignment="Center"
+                                                                           FontSize="14" VerticalAlignment="Center"
                                                                            TextTrimming="CharacterEllipsis" />
                                                                 <Ellipse Grid.Column="2" Width="6" Height="6" VerticalAlignment="Center"
                                                                          Fill="{ThemeResource AccentFillColorDefaultBrush}"

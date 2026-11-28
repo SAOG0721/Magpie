@@ -1958,17 +1958,19 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
 			(editingActive ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs));
 		const std::string& previewBtnText = _GetResourceString(L"Overlay_Parameters_PreviewButton");
+		const float bannerStartX = ImGui::GetCursorPosX();
+		const float bannerAvailW = ImGui::GetContentRegionAvail().x;
 		const float previewBtnW = editingActive
 			? (ImGui::CalcTextSize(previewBtnText.c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x)
 			: 0.0f;
-		const float textWrapW = std::max(40.0f * parameterScale, ImGui::GetContentRegionAvail().x - previewBtnW);
-		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + textWrapW);
+		const float textWrapW = std::max(40.0f * parameterScale, bannerAvailW - previewBtnW);
+		ImGui::PushTextWrapPos(bannerStartX + textWrapW);
 		ImGui::TextColored(editingActive ? ImVec4(0.30f, 0.76f, 1.0f, 1.0f) : ImVec4(0.76f, 0.78f, 0.82f, 1.0f),
 			"%s", _GetResourceString(editingActive ? L"Overlay_Parameters_EditBanner" : L"Overlay_Parameters_PreviewBanner").c_str());
 		ImGui::PopTextWrapPos();
 		if (editingActive) {
-			ImGui::SameLine(std::max(ImGui::GetCursorPosX(),
-				ImGui::GetWindowContentRegionMin().x + ImGui::GetContentRegionAvail().x - previewBtnW + style.ItemSpacing.x));
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), bannerStartX + bannerAvailW - previewBtnW + style.ItemSpacing.x));
 			if (ImGui::SmallButton((previewBtnText + "##switchPreview").c_str())) {
 				_SetParameterPanelState(ParameterPanelState::Preview, true, "banner button");
 				needRedraw = true;
@@ -1976,51 +1978,6 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		}
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
-	}
-
-	// Quick Opacity + Zoom bar
-	{
-		const std::string zoomText = fmt::format("{}%", int(std::lround(windowOption.zoom * 100.0f)));
-		const float pmBtnW = 24.0f * parameterScale;
-		ImGui::PushFont(_fontMonoNumbers);
-		const float zoomBtnW = ImGui::CalcTextSize(zoomText.c_str()).x + style.FramePadding.x * 2.0f;
-		ImGui::PopFont();
-		const float controlsW = pmBtnW * 2.0f + zoomBtnW + style.ItemSpacing.x * 3.0f;
-		ImGui::BeginDisabled(_isHdrOverlay);
-		ImGui::SetNextItemWidth(std::max(60.0f * parameterScale, ImGui::GetContentRegionAvail().x - controlsW));
-		int opPct = int(std::lround(_parameterPanelOpacity * 100.0f));
-		if (ImGui::SliderInt("##paramOpacity", &opPct, 40, 100,
-			(_GetResourceString(L"Overlay_Panel_Opacity") + ": %d%%").c_str(),
-			ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) {
-			_parameterPanelOpacity = opPct / 100.0f;
-			_overlayOptions->parameterPanelOpacity = _parameterPanelOpacity;
-			_effectParametersWindowLayoutDirty = true;
-			needRedraw = true;
-		}
-		ImGui::EndDisabled();
-		if (_isHdrOverlay && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Panel_OpacityHdrHint").c_str(), parameterScale);
-		}
-		ImGui::SameLine();
-		if (ImGui::Button("-##zoomOut", ImVec2(pmBtnW, 0.0f))) {
-			windowOption.zoom = StepOverlayZoom(windowOption.zoom, -0.1f);
-			_effectParametersWindowLayoutDirty = true;
-			needRedraw = true;
-		}
-		ImGui::SameLine();
-		ImGui::PushFont(_fontMonoNumbers);
-		if (ImGui::Button((zoomText + "##zoomReset").c_str(), ImVec2(zoomBtnW, 0.0f))) {
-			windowOption.zoom = 1.0f;
-			_effectParametersWindowLayoutDirty = true;
-			needRedraw = true;
-		}
-		ImGui::PopFont();
-		ImGui::SameLine();
-		if (ImGui::Button("+##zoomIn", ImVec2(pmBtnW, 0.0f))) {
-			windowOption.zoom = StepOverlayZoom(windowOption.zoom, 0.1f);
-			_effectParametersWindowLayoutDirty = true;
-			needRedraw = true;
-		}
 	}
 
 	if (_parameterFocusFailed) ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_Parameters_FocusFailed").c_str());
@@ -2045,7 +2002,8 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	// Fixed Tab Bar ABOVE scrolling content region so tabs never collide with headers or scroll away
 	std::optional<size_t> selectedEffectIdx;
 	bool selectedFrameRefresh = false;
-	if (ImGui::BeginTabBar("##effectParamTabs", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_TabListPopupButton)) {
+	bool openParamSettings = false;
+	if (ImGui::BeginTabBar("##effectParamTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
 		for (const size_t effectIdx : orderedEffects) {
 			const EffectDesc& description = *descriptions[effectIdx];
 			const std::string fullName(GetEffectDisplayName(description));
@@ -2083,8 +2041,78 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				ImGui::EndTabItem();
 			}
 		}
+		{
+			ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+			ImGui::PushStyleColor(ImGuiCol_TabHovered, style.Colors[ImGuiCol_ButtonHovered]);
+			ImGui::PushStyleColor(ImGuiCol_TabActive, style.Colors[ImGuiCol_ButtonActive]);
+			if (ImGui::TabItemButton("   ##paramSettingsBtn",
+				ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoReorder | ImGuiTabItemFlags_NoTooltip)) {
+				openParamSettings = true;
+			}
+			ImGui::PopStyleColor(3);
+			const ImVec2 bMin = ImGui::GetItemRectMin();
+			const ImVec2 bMax = ImGui::GetItemRectMax();
+			const std::string gearIcon = IconLabel(OverlayHelper::SegoeIcons::Settings);
+			const float iconSize = std::max(10.0f, ImGui::GetFontSize() * 0.85f);
+			ImFont* iconFont = _fontIcons ? _fontIcons : ImGui::GetFont();
+			const ImVec2 glyphSz = iconFont->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, gearIcon.c_str());
+			const ImVec2 glyphPos{
+				std::floor(bMin.x + (bMax.x - bMin.x - glyphSz.x) * 0.5f),
+				std::floor(bMin.y + (bMax.y - bMin.y - glyphSz.y) * 0.5f)
+			};
+			const bool hovered = ImGui::IsItemHovered();
+			ImGui::GetWindowDrawList()->AddText(iconFont, iconSize, glyphPos,
+				ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), gearIcon.c_str());
+			if (hovered) {
+				_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Profiler_Settings").c_str(), parameterScale);
+			}
+		}
 		_restoreParameterTab = false;
 		ImGui::EndTabBar();
+	}
+	if (openParamSettings) {
+		ImGui::OpenPopup("##paramSettingsPopup");
+	}
+	if (ImGui::BeginPopup("##paramSettingsPopup")) {
+		ImGui::TextDisabled("%s", _GetResourceString(L"Overlay_Profiler_Zoom").c_str());
+		ImGui::SameLine();
+		const std::string zoomText = fmt::format("{}%", int(std::lround(windowOption.zoom * 100.0f)));
+		const float pmBtnW = 24.0f * parameterScale;
+		if (ImGui::Button("-##zoomOut", ImVec2(pmBtnW, 0.0f))) {
+			windowOption.zoom = StepOverlayZoom(windowOption.zoom, -0.1f);
+			_effectParametersWindowLayoutDirty = true;
+			needRedraw = true;
+		}
+		ImGui::SameLine();
+		ImGui::PushFont(_fontMonoNumbers);
+		if (ImGui::Button((zoomText + "##zoomReset").c_str())) {
+			windowOption.zoom = 1.0f;
+			_effectParametersWindowLayoutDirty = true;
+			needRedraw = true;
+		}
+		ImGui::PopFont();
+		ImGui::SameLine();
+		if (ImGui::Button("+##zoomIn", ImVec2(pmBtnW, 0.0f))) {
+			windowOption.zoom = StepOverlayZoom(windowOption.zoom, 0.1f);
+			_effectParametersWindowLayoutDirty = true;
+			needRedraw = true;
+		}
+		ImGui::BeginDisabled(_isHdrOverlay);
+		ImGui::SetNextItemWidth(190.0f * parameterScale);
+		int opStep = std::clamp(int(std::lround(_parameterPanelOpacity * 20.0f)), 8, 20);
+		const std::string opFmt = fmt::format("{}: {}%%", _GetResourceString(L"Overlay_Panel_Opacity"), opStep * 5);
+		if (ImGui::SliderInt("##paramOpacity", &opStep, 8, 20, opFmt.c_str(),
+			ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) {
+			_parameterPanelOpacity = float(opStep * 5) / 100.0f;
+			_overlayOptions->parameterPanelOpacity = _parameterPanelOpacity;
+			_effectParametersWindowLayoutDirty = true;
+			needRedraw = true;
+		}
+		ImGui::EndDisabled();
+		if (_isHdrOverlay && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Panel_OpacityHdrHint").c_str(), parameterScale);
+		}
+		ImGui::EndPopup();
 	}
 
 	bool hasInvalidDlssNrConfig = false;
@@ -3169,12 +3197,17 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	const std::string status = buildFooterStatus(restartChangeCount, statusAmber, statusError);
 
 	ImGui::Separator();
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 	ImGui::BeginChild(
 		"##effectParametersStatus",
 		ImVec2(-ImGui::GetFrameHeight(), statusHeight),
 		ImGuiChildFlags_None,
 		ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
 		(_parameterFocusSwitchingEnabled && !IsEditingParameters() ? ImGuiWindowFlags_NoInputs : ImGuiWindowFlags_None));
+	const float statusYOff = std::floor(std::max(0.0f, (statusHeight - ImGui::GetTextLineHeight()) * 0.5f));
+	if (statusYOff > 0.0f) {
+		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + statusYOff);
+	}
 	const ImVec4 statusColor = statusError
 		? ImVec4(0.98f, 0.42f, 0.42f, 1.0f)
 		: statusAmber
@@ -3190,6 +3223,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			status.c_str(), parameterScale, nullptr, 480.0f * parameterScale);
 	}
 	ImGui::EndChild();
+	ImGui::PopStyleColor();
 	if (footer.scrollWithContent) ImGui::EndChild();
 
 	ImGui::End();
@@ -3472,18 +3506,18 @@ bool OverlayDrawer::_BeginProfilerWindow() noexcept {
 
 bool OverlayDrawer::_DrawProfilerGraphs(const EffectsProfilerSnapshot& profile) noexcept {
 	ImGui::Spacing();
-	ImGui::SetNextItemOpen(_overlayOptions->profiler.graphsExpanded, ImGuiCond_Always);
-	const bool expanded = ImGui::TreeNodeEx("profilerGraphs", ImGuiTreeNodeFlags_SpanAvailWidth,
-		"%s", _GetResourceString(L"Overlay_Profiler_Graphs").c_str());
-	const bool toggled = ImGui::IsItemToggledOpen();
-	if (toggled) {
-		_overlayOptions->profiler.graphsExpanded = expanded;
-		_profilerSettingsDirty = true;
-	}
+	const bool wasExpanded = _overlayOptions->profiler.graphsExpanded;
+	const bool expanded = _DrawProfilerHeader(
+		_GetResourceString(L"Overlay_Profiler_Graphs").c_str(),
+		_overlayOptions->profiler.graphsExpanded);
+	const bool toggled = expanded != wasExpanded;
 	if (expanded) {
+		const float rowStartX = ImGui::GetCursorPosX();
+		const float rowAvailW = ImGui::GetContentRegionAvail().x;
 		ImGui::TextDisabled("-10 s");
-		const float endX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-		ImGui::SameLine(std::max(ImGui::GetCursorPosX(), endX - ImGui::CalcTextSize("0 s").x));
+		const float zeroW = ImGui::CalcTextSize("0 s").x;
+		ImGui::SameLine(0.0f, 0.0f);
+		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), rowStartX + rowAvailW - zeroW));
 		ImGui::TextDisabled("0 s");
 		const auto now = steady_clock::now();
 		const auto plot = profile.history.Read(now);
@@ -3492,7 +3526,6 @@ bool OverlayDrawer::_DrawProfilerGraphs(const EffectsProfilerSnapshot& profile) 
 		_DrawProfilerGraph(plot, 0, profile.history.Active());
 		_DrawProfilerGraph(plot, 1, profile.history.Active());
 		_DrawProfilerGraph(plot, 2, profile.gpuAvailable);
-		ImGui::TreePop();
 	}
 	return toggled;
 }
@@ -3505,8 +3538,13 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	if (_profilerGeneration != profile.generation) {
 		_profilerGeneration = profile.generation;
 		_lastUpdateTime = {};
+		_lastExternalTimingsUpdateTime = {};
 		for (auto& value : _effectTimingsStatistics) value = {};
 		for (auto& value : _lastestAvgEffectTimings) value = 0;
+		for (auto& value : _externalTimingsStatistics) value = {};
+		for (auto& value : _latestAvgExternalTimings) value = 0.0f;
+		_opticalFlowTimingStatistics = {};
+		_latestAvgOpticalFlowTiming = 0.0f;
 		_profilerGraphMax = {};
 		_profilerOutputProfile = {};
 	}
@@ -3573,6 +3611,8 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 
 	// Single-row compact top control bar: [Compact] [Lock] ... [Settings Gear Popup]
 	if (!_overlayOptions->profiler.clickThrough) {
+		const float topRowStartX = ImGui::GetCursorPosX();
+		const float topRowAvailW = ImGui::GetContentRegionAvail().x;
 		bool compact = _overlayOptions->profiler.compactHud;
 		if (ImGui::Checkbox(_GetResourceString(L"Overlay_Profiler_CompactHud").c_str(), &compact)) {
 			_overlayOptions->profiler.compactHud = compact;
@@ -3588,9 +3628,11 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Profiler_LockHelp").c_str(), profilerScale);
 		}
 		const float gearBtnSize = std::ceil(ImGui::GetFrameHeight());
-		const float rightEdge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-		if (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + style.ItemSpacing.x + gearBtnSize <= rightEdge) {
-			ImGui::SameLine(rightEdge - gearBtnSize);
+		const float rightEdge = topRowStartX + topRowAvailW;
+		const float lastItemEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetScrollX();
+		if (lastItemEndX + style.ItemSpacing.x + gearBtnSize <= rightEdge) {
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetCursorPosX(rightEdge - gearBtnSize);
 		}
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
@@ -3643,11 +3685,11 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			}
 			ImGui::BeginDisabled(_isHdrOverlay);
 			ImGui::SetNextItemWidth(190.0f * profilerScale);
-			int opPct = int(std::lround(_overlayOptions->profiler.opacity * 100.0f));
-			if (ImGui::SliderInt("##profOpacity", &opPct, 35, 100,
-				(_GetResourceString(L"Overlay_Panel_Opacity") + ": %d%%").c_str(),
+			int opStep = std::clamp(int(std::lround(_overlayOptions->profiler.opacity * 20.0f)), 7, 20);
+			const std::string opFmt = fmt::format("{}: {}%%", _GetResourceString(L"Overlay_Panel_Opacity"), opStep * 5);
+			if (ImGui::SliderInt("##profOpacity", &opStep, 7, 20, opFmt.c_str(),
 				ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) {
-				_overlayOptions->profiler.opacity = opPct / 100.0f;
+				_overlayOptions->profiler.opacity = float(opStep * 5) / 100.0f;
 				_profilerSettingsDirty = true;
 			}
 			ImGui::EndDisabled();
@@ -3664,13 +3706,65 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		ImGui::Separator();
 	}
 
-	if (!_profilerTimingKnown) {
-		for (auto& value : _lastestAvgEffectTimings) value = 0.0f;
-	}
-
-	// Build effect draw infos (including external FG GPU timings & optical flow)
 	const std::vector<const EffectDesc*>& effectDescs = renderer.ActiveEffectDescs();
 	const uint32_t nEffect = (uint32_t)effectDescs.size();
+
+	if (!_profilerTimingKnown) {
+		for (auto& value : _lastestAvgEffectTimings) value = 0.0f;
+		for (auto& value : _externalTimingsStatistics) value = {};
+		for (auto& value : _latestAvgExternalTimings) value = 0.0f;
+		_opticalFlowTimingStatistics = {};
+		_latestAvgOpticalFlowTiming = 0.0f;
+		_lastExternalTimingsUpdateTime = {};
+	} else {
+		if (_externalTimingsStatistics.size() != nEffect) {
+			_externalTimingsStatistics.assign(nEffect, {});
+			_latestAvgExternalTimings.assign(nEffect, 0.0f);
+			_lastExternalTimingsUpdateTime = {};
+		}
+		const steady_clock::time_point now = _lastProfilerDrawTime;
+		if (_lastExternalTimingsUpdateTime == steady_clock::time_point{}) {
+			_lastExternalTimingsUpdateTime = now;
+		}
+		for (uint32_t i = 0; i < nEffect; ++i) {
+			const float rawExt = i < profile.externalEffectTimings.size() ? profile.externalEffectTimings[i] : 0.0f;
+			if (rawExt > 1e-3f) {
+				_externalTimingsStatistics[i].first += rawExt;
+				++_externalTimingsStatistics[i].second;
+				if (_latestAvgExternalTimings[i] <= 1e-3f) {
+					_latestAvgExternalTimings[i] = rawExt;
+				}
+			}
+		}
+		if (profile.opticalFlowTimeMs > 1e-3f) {
+			_opticalFlowTimingStatistics.first += profile.opticalFlowTimeMs;
+			++_opticalFlowTimingStatistics.second;
+			if (_latestAvgOpticalFlowTiming <= 1e-3f) {
+				_latestAvgOpticalFlowTiming = profile.opticalFlowTimeMs;
+			}
+		}
+		if (now - _lastExternalTimingsUpdateTime >= 500ms) {
+			_lastExternalTimingsUpdateTime = now;
+			for (uint32_t i = 0; i < nEffect; ++i) {
+				auto& [total, count] = _externalTimingsStatistics[i];
+				if (count > 0) {
+					_latestAvgExternalTimings[i] = total / float(count);
+				} else if ((i < profile.externalEffectTimings.size() ? profile.externalEffectTimings[i] : 0.0f) <= 1e-3f) {
+					_latestAvgExternalTimings[i] = 0.0f;
+				}
+				total = 0.0f;
+				count = 0;
+			}
+			if (_opticalFlowTimingStatistics.second > 0) {
+				_latestAvgOpticalFlowTiming = _opticalFlowTimingStatistics.first / float(_opticalFlowTimingStatistics.second);
+			} else if (profile.opticalFlowTimeMs <= 1e-3f) {
+				_latestAvgOpticalFlowTiming = 0.0f;
+			}
+			_opticalFlowTimingStatistics = {};
+		}
+	}
+
+	// Build effect draw infos (including 500ms-averaged external FG GPU timings & optical flow)
 	SmallVector<_EffectDrawInfo, 4> effectDrawInfos(effectDescs.size());
 	bool hasUnmeasuredFG = false;
 	{
@@ -3688,7 +3782,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			for (float t : drawInfo.passTimings) {
 				drawInfo.totalTime += t;
 			}
-			const float extMs = i < profile.externalEffectTimings.size() ? profile.externalEffectTimings[i] : 0.0f;
+			const float extMs = i < _latestAvgExternalTimings.size() ? _latestAvgExternalTimings[i] : 0.0f;
 			if (extMs > 1e-3f) {
 				drawInfo.totalTime = extMs;
 				drawInfo.isExternal = true;
@@ -3701,14 +3795,14 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			}
 		}
 	}
-	const bool hasOpticalFlowTiming = _profilerTimingKnown && profile.opticalFlowTimeMs > 1e-3f &&
+	const bool hasOpticalFlowTiming = _profilerTimingKnown && _latestAvgOpticalFlowTiming > 1e-3f &&
 		profile.opticalFlowMethod != OpticalFlowMethod::None;
 	float effectsTotalTime = 0.0f;
 	for (const _EffectDrawInfo& drawInfo : effectDrawInfos) {
 		effectsTotalTime += drawInfo.totalTime;
 	}
 	if (hasOpticalFlowTiming) {
-		effectsTotalTime += profile.opticalFlowTimeMs;
+		effectsTotalTime += _latestAvgOpticalFlowTiming;
 	}
 
 	if (_overlayOptions->profiler.compactHud) {
@@ -3750,18 +3844,33 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		ImGui::SetWindowFontScale(windowOption.zoom);
 		ImGui::PopFont();
 		if (renderer.HasFrameGeneration()) {
-			const std::string genVal = rate.totalKnown ? fmt::format("+{}", rate.generated) : std::string("--");
-			ImGui::TextDisabled("%s %s \xC2\xB7 %s %u",
-				_GetResourceString(submittedRate ? L"Overlay_FG_SubmittedGeneratedRate" : L"Overlay_FG_GeneratedRate").c_str(),
-				genVal.c_str(), _GetResourceString(L"Overlay_FG_IdleSubmissions").c_str(), rate.idleSubmissions);
+			const std::string genText = rate.totalKnown ? fmt::format("+{} FPS", rate.generated) : std::string("--");
+			ImGui::TextDisabled("%s", fmt::format(fmt::runtime(_GetResourceString(L"Overlay_Profiler_FGGeneratedShort")), genText).c_str());
 		} else if (options.IsStatisticsForDynamicDetectionEnabled() &&
 			options.duplicateFrameDetectionMode == DuplicateFrameDetectionMode::Dynamic) {
 			const auto statistics = renderer.FrameSource().GetStatisticsForDynamicDetection();
 			ImGui::TextDisabled("%u/%u (%.0f%%)", statistics.first, statistics.second,
 				statistics.second == 0 ? 0.0f : statistics.first * 100.0f / statistics.second);
+		} else {
+			ImGui::PushFont(_fontMonoNumbers);
+			ImGui::TextDisabled("%s", fps > 0 ? fmt::format("{:.1f} ms", 1000.0f / float(fps)).c_str() : "-- ms");
+			ImGui::PopFont();
 		}
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
+		if (renderer.HasFrameGeneration() && ImGui::IsItemHovered()) {
+			std::string tip;
+			if (submittedRate) {
+				tip = _GetResourceString(L"Overlay_FG_SubmittedRateHelp");
+			}
+			if (rate.idleSubmissions > 0) {
+				if (!tip.empty()) tip += "\n";
+				tip += fmt::format("{}: {}", _GetResourceString(L"Overlay_FG_IdleSubmissions"), rate.idleSubmissions);
+			}
+			if (!tip.empty()) {
+				_imguiImpl.Tooltip(tip.c_str(), profilerScale);
+			}
+		}
 
 		ImGui::TableNextColumn();
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.16f, 0.185f, 0.85f));
@@ -3787,43 +3896,53 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.145f, 0.153f, 0.175f, 0.78f));
 	ImGui::BeginChild("##gpuTelemetryCard", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
 	{
+		const float headerStartX = ImGui::GetCursorPosX();
 		const char* capName = renderer.FrameSource().Name();
 		const float capW = ImGui::CalcTextSize(capName).x;
 		const float availW = ImGui::GetContentRegionAvail().x;
 		const float gpuMaxW = std::max(40.0f * profilerScale, availW - capW - style.ItemSpacing.x * 1.5f);
-		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + gpuMaxW);
+		ImGui::PushTextWrapPos(headerStartX + gpuMaxW);
 		ImGui::TextUnformatted(_hardwareInfo.gpuName.c_str());
 		ImGui::PopTextWrapPos();
 		if (ImGui::IsItemHovered() && ImGui::CalcTextSize(_hardwareInfo.gpuName.c_str()).x > gpuMaxW) {
 			_imguiImpl.Tooltip(_hardwareInfo.gpuName.c_str(), profilerScale);
 		}
-		if (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + style.ItemSpacing.x + capW <= ImGui::GetCursorPosX() + availW) {
-			ImGui::SameLine(ImGui::GetCursorPosX() + availW - capW);
+		const float gpuEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetScrollX();
+		if (gpuEndX + style.ItemSpacing.x + capW <= headerStartX + availW) {
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetCursorPosX(headerStartX + availW - capW);
 		}
 		ImGui::TextDisabled("%s", capName);
 	}
 	if (ImGui::BeginTable("##gpuTelBars", 3, ImGuiTableFlags_SizingStretchSame)) {
 		auto drawMiniMetric = [&](const char* label, const std::string& valueStr, float ratio, ImU32 barCol, const std::string& tip) {
 			ImGui::TableNextColumn();
+			const float colStartX = ImGui::GetCursorPosX();
+			const float colAvailW = ImGui::GetContentRegionAvail().x;
 			ImGui::TextDisabled("%s", label);
+			bool cellHovered = ImGui::IsItemHovered();
+			const float labelEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetScrollX();
 			ImGui::PushFont(_fontMonoNumbers);
 			const float vw = ImGui::CalcTextSize(valueStr.c_str()).x;
-			const float colRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-			if (colRight - vw > ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 2.0f * profilerScale) {
-				ImGui::SameLine(colRight - vw);
+			const float valueX = colStartX + colAvailW - vw;
+			if (valueX > labelEndX + 2.0f * profilerScale) {
+				ImGui::SameLine(0.0f, 0.0f);
+				ImGui::SetCursorPosX(valueX);
 			}
 			ImGui::TextUnformatted(valueStr.c_str());
+			cellHovered |= ImGui::IsItemHovered();
 			ImGui::PopFont();
 			const ImVec2 p0 = ImGui::GetCursorScreenPos();
 			const float barW = std::max(10.0f, ImGui::GetContentRegionAvail().x);
 			const float barH = std::max(3.0f, 3.5f * profilerScale);
 			ImGui::Dummy(ImVec2(barW, barH));
+			cellHovered |= ImGui::IsItemHovered();
 			ImDrawList* dl = ImGui::GetWindowDrawList();
 			dl->AddRectFilled(p0, { p0.x + barW, p0.y + barH }, IM_COL32(255, 255, 255, 24), barH * 0.5f);
 			if (ratio > 0.0f) {
 				dl->AddRectFilled(p0, { p0.x + barW * std::clamp(ratio, 0.0f, 1.0f), p0.y + barH }, barCol, barH * 0.5f);
 			}
-			if (!tip.empty() && ImGui::IsItemHovered()) {
+			if (!tip.empty() && cellHovered) {
 				_imguiImpl.Tooltip(tip.c_str(), profilerScale);
 			}
 		};
@@ -4005,7 +4124,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 						if (hasOpticalFlowTiming) {
 							ImGui::TableSetupColumn("flow",
 								ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoResize | ImGuiTableColumnFlags_NoReorder,
-								profile.opticalFlowTimeMs / effectsTotalTime);
+								_latestAvgOpticalFlowTiming / effectsTotalTime);
 						}
 
 						ImGui::TableNextRow();
@@ -4038,7 +4157,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 						if (hasOpticalFlowTiming) {
 							ImGui::TableNextColumn();
 							if (_DrawTimelineItem(itemId, flowColor, profilerScale, flowLabel,
-								profile.opticalFlowTimeMs, effectsTotalTime, false)) {
+								_latestAvgOpticalFlowTiming, effectsTotalTime, false)) {
 								needRedraw = true;
 							}
 						}
@@ -4065,7 +4184,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 						if (hasOpticalFlowTiming) {
 							ImGui::TableSetupColumn("flow",
 								ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoResize | ImGuiTableColumnFlags_NoReorder,
-								profile.opticalFlowTimeMs / effectsTotalTime);
+								_latestAvgOpticalFlowTiming / effectsTotalTime);
 						}
 
 						ImGui::TableNextRow();
@@ -4092,7 +4211,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 						if (hasOpticalFlowTiming) {
 							ImGui::TableNextColumn();
 							if (_DrawTimelineItem(itemId, flowColor, profilerScale, flowLabel,
-								profile.opticalFlowTimeMs, effectsTotalTime, false)) {
+								_latestAvgOpticalFlowTiming, effectsTotalTime, false)) {
 								needRedraw = true;
 							}
 						}
@@ -4178,7 +4297,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 				}
 			}
 			if (hasOpticalFlowTiming) {
-				_DrawTimingItem(itemId, flowLabel.c_str(), &flowColor, profile.opticalFlowTimeMs, false, profilerScale);
+				_DrawTimingItem(itemId, flowLabel.c_str(), &flowColor, _latestAvgOpticalFlowTiming, false, profilerScale);
 			}
 
 			ImGui::EndTable();

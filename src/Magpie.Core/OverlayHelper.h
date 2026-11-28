@@ -43,7 +43,13 @@ struct OverlayHelper {
 	/////////////////////////////////////////////////////
 	
 	static constexpr ImWchar NUMBER_RANGES[] = { L'0', L'9', 0 };
-	static constexpr ImWchar NOT_NUMBER_RANGES[] = { BASIC_LATIN_RANGES[0], L'0' - 1, L'9' + 1, BASIC_LATIN_RANGES[1], 0};
+	static constexpr ImWchar NOT_NUMBER_RANGES[] = {
+		BASIC_LATIN_RANGES[0], L'0' - 1,
+		L'9' + 1, BASIC_LATIN_RANGES[1],
+		0x00B0, 0x00B0, // °
+		0x00B7, 0x00B7, // ·
+		0
+	};
 
 	/////////////////////////////////////////////////////
 	// 
