@@ -27,6 +27,7 @@ struct DisplayTargetInfo {
 	std::wstring gdiDeviceName;
 	std::wstring deviceId;
 	std::wstring friendlyName;
+	double refreshRateHz = 0.0;
 };
 
 std::vector<DisplayTargetInfo> GetActiveDisplayTargets() noexcept {
@@ -86,6 +87,17 @@ std::vector<DisplayTargetInfo> GetActiveDisplayTargets() noexcept {
 			target.gdiDeviceName = sourceName.viewGdiDeviceName;
 			target.deviceId = targetName.monitorDevicePath;
 			target.friendlyName = targetName.monitorFriendlyDeviceName;
+
+			DISPLAYCONFIG_RATIONAL freq = path.targetInfo.refreshRate;
+			const UINT32 modeIdx = path.targetInfo.modeInfoIdx;
+			if (modeIdx != DISPLAYCONFIG_PATH_MODE_IDX_INVALID && modeIdx < modeCount &&
+				modes[modeIdx].infoType == DISPLAYCONFIG_MODE_INFO_TYPE_TARGET &&
+				modes[modeIdx].targetMode.targetVideoSignalInfo.vSyncFreq.Denominator > 0) {
+				freq = modes[modeIdx].targetMode.targetVideoSignalInfo.vSyncFreq;
+			}
+			if (freq.Denominator > 0 && freq.Numerator > 0) {
+				target.refreshRateHz = double(freq.Numerator) / double(freq.Denominator);
+			}
 		}
 
 		return result;
@@ -178,7 +190,17 @@ std::vector<Win32Helper::DisplayMonitorInfo> Win32Helper::GetDisplayMonitors() n
 			if (EqualDeviceName(target.gdiDeviceName, info.gdiDeviceName)) {
 				info.deviceId = target.deviceId;
 				info.friendlyName = target.friendlyName;
+				info.refreshRateHz = target.refreshRateHz;
 				break;
+			}
+		}
+
+		if (info.refreshRateHz <= 0.5) {
+			DEVMODEW dm{};
+			dm.dmSize = sizeof(dm);
+			if (EnumDisplaySettingsExW(monitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &dm, 0) &&
+				dm.dmDisplayFrequency > 1) {
+				info.refreshRateHz = double(dm.dmDisplayFrequency);
 			}
 		}
 

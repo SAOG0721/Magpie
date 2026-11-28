@@ -13,7 +13,7 @@ assert card.get('IsWrapEnabled') == 'True'
 items = [e.get(uid) for e in card.iter() if e.tag.endswith('ComboBoxItem')]
 assert items == [f'Home_Toolbar_ScreenshotContent_{s}' for s in ['InputAndOutput','OutputOnly','InputOnly']]
 assert any(e.get('SelectedIndex') == '{x:Bind ViewModel.ScreenshotContent, Mode=TwoWay}' for e in card.iter())
-keys = ['Home_Toolbar_ScreenshotContent.Header','Home_Toolbar_ScreenshotContent.Description',*[i+'.Content' for i in items], 'Message_ScreenshotBusy','Message_ScreenshotPairSaved','Message_ScreenshotPartialSaved']
+keys = ['Home_Toolbar_ScreenshotContent.Header',*[i+'.Content' for i in items], 'Message_ScreenshotBusy','Message_ScreenshotPairSaved','Message_ScreenshotPartialSaved']
 locales = list((repo/'src/Magpie').glob('Resources.language-*.resw'))
 for path in locales:
     entries = list(ET.parse(path).getroot().findall('data'))

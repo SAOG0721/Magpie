@@ -3,6 +3,12 @@
 #if __has_include("EffectParameterGroupViewModel.g.cpp")
 #include "EffectParameterGroupViewModel.g.cpp"
 #endif
+#if __has_include("OKLabSectionItem.g.cpp")
+#include "OKLabSectionItem.g.cpp"
+#endif
+#if __has_include("OKLabSwatchItem.g.cpp")
+#include "OKLabSwatchItem.g.cpp"
+#endif
 #if __has_include("ScalingModeParameter.g.cpp")
 #include "ScalingModeParameter.g.cpp"
 #endif
@@ -35,8 +41,9 @@ namespace winrt::Magpie::implementation {
 
 EffectParameterGroupViewModel::EffectParameterGroupViewModel(
 	hstring label,
-	std::vector<IInspectable>&& params
-) : _label(std::move(label)) {
+	std::vector<IInspectable>&& params,
+	bool isCard
+) : _label(std::move(label)), _isCard(isCard) {
 	_params = single_threaded_observable_vector(std::move(params));
 	RefreshVisibility();
 }
@@ -107,13 +114,28 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 		return it->params;
 	};
 	auto displayParams = _effectInfo->params;
-	EffectParameterLocalization::Localize(StrHelper::UTF16ToUTF8(_effectInfo->name), displayParams);
+	const std::string effectNameUtf8 = StrHelper::UTF16ToUTF8(_effectInfo->name);
+	const bool isOklab = scalingMode.effects[_effectIdx].name == L"OKLabImageAdjustment";
+	EffectParameterLocalization::Localize(effectNameUtf8, displayParams);
+	if (isOklab) {
+		_cachedTooltips.reserve(displayParams.size());
+		for (const auto& dp : displayParams) {
+			_cachedTooltips.push_back(to_hstring(EffectParameterLocalization::Tooltip(effectNameUtf8, dp, true)));
+		}
+	}
+	auto isWideOklabParam = [&](std::string_view name) noexcept {
+		return isOklab && (name == "exposure" || name == "contrast" || name == "gamma" ||
+			name == "hue" || name == "skinHue" || name == "wheel0Hue" || name == "wheel1Hue" ||
+			name == "wheel2Hue" || name == "sourceKelvin" || name == "targetKelvin" ||
+			name == "referenceWhite" || name == "peakNits" || name.starts_with("gain") ||
+			name.starts_with("matrix"));
+	};
 	com_ptr<ScalingModeParameter> residualToggle;
 	std::array<com_ptr<ScalingModeParameter>, 3> passMaskToggles;
 	for (uint32_t i = 0, size = (uint32_t)displayParams.size(); i < size; ++i) {
 		EffectParameterDesc param = displayParams[i];
 		const auto category = params.find(L"category");
-		FilterNvidiaVfxVsrChoices(StrHelper::UTF16ToUTF8(_effectInfo->name), param,
+		FilterNvidiaVfxVsrChoices(effectNameUtf8, param,
 			NvidiaVfxCategory(category == params.end() ? 0.f : category->second));
 
 		std::optional<float> paramValue;
@@ -162,6 +184,7 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 				defaultValue
 			);
 			paramItem->ConfigureDescriptor(param);
+			if (isWideOklabParam(param.name)) paramItem->AllowNumericTextInput(true);
 			paramItem->PropertyChanged({
 				this, &EffectParametersViewModel::_ScalingModeParameter_PropertyChanged });
 
@@ -201,6 +224,7 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 					defaultValue
 				);
 				paramItem->ConfigureDescriptor(param);
+				if (isWideOklabParam(param.name)) paramItem->AllowNumericTextInput(true);
 				paramItem->PropertyChanged({
 					this, &EffectParametersViewModel::_ScalingModeParameter_PropertyChanged });
 
@@ -209,34 +233,44 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 			}
 		}
 	}
-	std::vector<IInspectable> groups;
-	groups.reserve(groupBuilders.size());
-	_sourceGroups.reserve(groupBuilders.size());
-	for (GroupBuilder& builder : groupBuilders) {
-		if (!isDlssnr && ClassifyFrameGenerationEffect(std::wstring_view(_effectInfo->name)) ==
-			FrameGenerationEffectKind::None) {
-			std::stable_partition(
-				builder.params.begin(), builder.params.end(),
-				[](const IInspectable& item) {
-					return get_self<ScalingModeParameter>(
-						item.as<Magpie::ScalingModeParameter>())->IsBoolean();
-				});
+	_headerParams = single_threaded_vector<IInspectable>();
+	if (isDlssnr) {
+		_RebuildDLSSNRGroups();
+	} else {
+		std::vector<IInspectable> groups;
+		groups.reserve(groupBuilders.size());
+		_sourceGroups.reserve(groupBuilders.size());
+		for (GroupBuilder& builder : groupBuilders) {
+			if (ClassifyFrameGenerationEffect(std::wstring_view(_effectInfo->name)) ==
+				FrameGenerationEffectKind::None) {
+				std::stable_partition(
+					builder.params.begin(), builder.params.end(),
+					[](const IInspectable& item) {
+						return get_self<ScalingModeParameter>(
+							item.as<Magpie::ScalingModeParameter>())->IsBoolean();
+					});
+			}
+			auto group = make_self<EffectParameterGroupViewModel>(
+				hstring(StrHelper::UTF8ToUTF16(builder.name)),
+				std::move(builder.params));
+			groups.push_back(*group);
+			_sourceGroups.push_back(std::move(group));
 		}
-		auto group = make_self<EffectParameterGroupViewModel>(
-			hstring(StrHelper::UTF8ToUTF16(builder.name)),
-			std::move(builder.params));
-		groups.push_back(*group);
-		_sourceGroups.push_back(std::move(group));
+		if (!groups.empty()) {
+			_groups = single_threaded_vector(std::move(groups));
+		}
 	}
-	if (!groups.empty()) {
-		_groups = single_threaded_vector(std::move(groups));
+	if (isOklab) {
+		_OKInitNavItems();
+		_OKInitSwatches();
+		_OKRefreshLutStatus();
 	}
 	_SynchronizeParameters();
 	if (isDlssnr) {
 		_runtimeStatusChangedRevoker = ErrorService::Get().Changed(auto_revoke,
 			[this] { _RefreshRuntimeResolution(); });
 	}
-	if (IsOKLab()) { _OKRefreshSourceGroup(); _RefreshVisibleGroups(); }
+	if (IsOKLab()) { _OKRefreshSourceGroup(); _RefreshVisibleGroups(); _OKUpdateNavItems(); _OKUpdateSwatches(); }
 	_parameterChangedRevoker = ScalingModesService::Get().EffectParametersChanged(
 		auto_revoke, [this](uint32_t mode, uint32_t effect) {
 			if (_IsRemoved() || mode != _scalingModeIdx) return;
@@ -246,9 +280,9 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 }
 
 void EffectParametersViewModel::UpdateLayoutSize(double availableWidth, double availableHeight) {
-	_contentWidth = std::max(availableWidth, 1.0);
+	_contentWidth = IsDLSSNR() ? 10000.0 : std::max(availableWidth, 1.0);
 	RaisePropertyChanged(L"ContentWidth");
-	_contentMaxHeight = GetEffectParameterContentHeight(availableHeight, IsOKLab());
+	_contentMaxHeight = IsDLSSNR() ? 10000.0 : GetEffectParameterContentHeight(availableHeight, IsOKLab());
 	RaisePropertyChanged(L"ContentMaxHeight");
 	_RefreshVisibleGroups();
 }
@@ -263,10 +297,11 @@ bool EffectParametersViewModel::IsComplexEffect() const noexcept {
 
 void EffectParametersViewModel::DLSSNRTab(int32_t value) {
 	if (!IsDLSSNR() || value < 0) return;
-	value = std::clamp(value, 0, 3);
+	value = std::clamp(value, 0, 2);
 	if (_dlssnrTab == value) return;
 	_dlssnrTab = value;
 	RaisePropertyChanged(L"DLSSNRTab");
+	_RebuildDLSSNRGroups();
 	_RefreshConditionalVisibility();
 	_RefreshVisibleGroups();
 }
@@ -274,11 +309,70 @@ void EffectParametersViewModel::DLSSNRTab(int32_t value) {
 IVector<hstring> EffectParametersViewModel::DLSSNRTabs() const {
 	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
 	return ::Magpie::MakeEffectChoiceItems({
-		loader.GetString(L"EffectParam_DLSSNR_Tab_Basic"),
-		loader.GetString(L"EffectParam_DLSSNR_Tab_Performance"),
+		loader.GetString(L"EffectParam_DLSSNR_Tab_ModelPasses"),
 		loader.GetString(L"EffectParam_DLSSNR_Tab_Detail"),
-		loader.GetString(L"EffectParam_DLSSNR_Tab_Passes")
+		loader.GetString(L"EffectParam_DLSSNR_Tab_Performance")
 	});
+}
+
+void EffectParametersViewModel::_RebuildDLSSNRGroups() {
+	if (!IsDLSSNR() || !_effectInfo) return;
+	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	auto findParam = [&](std::string_view name) -> com_ptr<ScalingModeParameter> {
+		for (const auto& p : _parameterImpls) {
+			if (_effectInfo->params[p->Index()].name == name) return p;
+		}
+		return nullptr;
+	};
+	for (const auto& p : _parameterImpls) {
+		p->Subheader({});
+	}
+
+	std::vector<IInspectable> headerList;
+	if (_dlssnrTab == 0) {
+		if (auto p = findParam("modelPreset")) headerList.push_back(*p);
+		if (auto p = findParam("multiPass")) headerList.push_back(*p);
+	}
+	const bool hadHeader = HasHeaderParams();
+	SynchronizeParameterItems(_headerParams, headerList);
+	if (hadHeader != HasHeaderParams()) {
+		RaisePropertyChanged(L"HasHeaderParams");
+	}
+
+	_sourceGroups.clear();
+	auto addCard = [&](std::wstring_view titleKey, std::initializer_list<std::string_view> names) {
+		std::vector<IInspectable> items;
+		for (auto name : names) {
+			if (auto p = findParam(name)) items.push_back(*p);
+		}
+		hstring label = titleKey.empty() ? hstring() : loader.GetString(hstring(titleKey));
+		_sourceGroups.push_back(make_self<EffectParameterGroupViewModel>(std::move(label), std::move(items), true));
+	};
+
+	if (_dlssnrTab == 0) {
+		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_1",
+			{ "style", "intensity", "localToneStrength", "localStructureStrength", "skinStructureStrength", "useAutoMask" });
+		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_2",
+			{ "pass2_style", "pass2_intensity", "pass2_localToneStrength", "pass2_localStructureStrength", "pass2_skinStructureStrength", "pass2_useAutoMask" });
+		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_3",
+			{ "pass3_style", "pass3_intensity", "pass3_localToneStrength", "pass3_localStructureStrength", "pass3_skinStructureStrength", "pass3_useAutoMask" });
+	} else if (_dlssnrTab == 1) {
+		addCard(L"EffectParam_DLSSNR_Section_DetailStrength",
+			{ "residualMultiplier", "residualSaturation", "residualLightness", "shadowStructureMultiplier", "residualMidtoneStrength", "reflectionGlowMultiplier" });
+		addCard(L"EffectParam_DLSSNR_Section_Protection",
+			{ "residualHueProtection", "residualChromaProtection", "residualDarkProtection", "residualHighlightProtection", "residualLocalCompression" });
+		if (auto p = findParam("residualDebugView")) {
+			p->Subheader(loader.GetString(L"EffectParam_DLSSNR_Section_Diagnostics"));
+		}
+		addCard(L"EffectParam_DLSSNR_Section_FreqBands",
+			{ "residualLowFrequencyGain", "residualDetailGain", "residualDebugView" });
+	} else {
+		addCard(L"EffectParam_DLSSNR_Section_ResolutionCadence",
+			{ "resolutionControl", "inputResolutionPercent", "processingMode", "sparseUpdateInterval", "residualTransfer" });
+		addCard(L"EffectParam_DLSSNR_Section_FlowStability",
+			{ "opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality", "antiFlicker", "antiFlickerTimeMs" });
+	}
+	_visibleParameters.clear();
 }
 
 bool EffectParametersViewModel::HasModifiedParameters() const noexcept {
@@ -326,11 +420,11 @@ void EffectParametersViewModel::_RefreshVisibleGroups() {
 			if (get_self<ScalingModeParameter>(item.as<Magpie::ScalingModeParameter>())->IsVisible()) visible.push_back(item);
 		}
 		auto& group = _groupImpls[index];
-		if (!group || group->Label() != source->Label()) {
-			group = make_self<EffectParameterGroupViewModel>(source->Label(), std::move(visible));
+		if (!group || group->Label() != source->Label() || group->IsCard() != source->IsCard()) {
+			group = make_self<EffectParameterGroupViewModel>(source->Label(), std::move(visible), source->IsCard());
 		} else group->UpdateParameters(visible);
 		if (group->Params().Size() == 0) continue;
-		group->ShowLeadingSeparator(!groups.empty());
+		group->ShowLeadingSeparator(!source->IsCard() && !IsOKLab() && !groups.empty());
 		groups.push_back(*group);
 	}
 	if (initialize) {
@@ -400,6 +494,8 @@ void EffectParametersViewModel::_ScalingModeParameter_PropertyChanged(
 	RaisePropertyChanged(L"HasModifiedParameters");
 	if (IsOKLab()) {
 		_OKRebuildSectionLabels();
+		_OKUpdateNavItems();
+		_OKUpdateSwatches();
 		_OKNotifyVisuals();
 	}
 }
@@ -461,17 +557,16 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 	}
 	auto isDlssnrTabMatch = [&](std::string_view paramName) -> bool {
 		if (_dlssnrTab == 0) {
-			return paramName == "modelPreset" || paramName == "style" || paramName == "intensity" ||
+			return paramName == "modelPreset" || paramName == "multiPass" ||
+				paramName == "style" || paramName == "intensity" ||
 				paramName == "localToneStrength" || paramName == "localStructureStrength" ||
-				paramName == "skinStructureStrength" || paramName == "useAutoMask" || paramName == "uiCorrection";
+				paramName == "skinStructureStrength" || paramName == "useAutoMask" || paramName == "uiCorrection" ||
+				DLSSNRParameterPass(paramName) > 1;
 		}
 		if (_dlssnrTab == 1) {
-			return IsDLSSNRPerformanceParameter(paramName) || paramName == "antiFlicker" || paramName == "antiFlickerTimeMs";
-		}
-		if (_dlssnrTab == 2) {
 			return IsDLSSNRResidualParameter(paramName);
 		}
-		return paramName == "multiPass" || DLSSNRParameterPass(paramName) > 1;
+		return IsDLSSNRPerformanceParameter(paramName) || paramName == "antiFlicker" || paramName == "antiFlickerTimeMs";
 	};
 	for (const auto& parameter : _parameterImpls) {
 		const auto& name = _effectInfo->params[parameter->Index()].name;
@@ -491,11 +586,35 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 				getValue(name, 0.0f)) ? 0.0f : 1.0f);
 		}
 		bool visible = false;
+		bool enabledOverride = true;
 		if (IsOKLab()) {
 			visible = OKLab::Visible(name, _okSection, _okColor, _okSlot, _okCurve, _okWheel);
 			if (visible && _okSection == 8 && !_okShowRawCurveCoords &&
 				std::string_view(name).starts_with("curve") && !std::string_view(name).ends_with("Enabled")) {
 				visible = false;
+			}
+			if (visible && _okSection == 6) {
+				const int mode = int(std::lround(getValue("styleMode", 0.f)));
+				const std::string_view sv(name);
+				if (mode == 0 && name != "styleMode") visible = false;
+				else if (mode == 1 && (sv.starts_with("style0") || sv.starts_with("style1") || sv.starts_with("style2") || name == "styleBalance")) visible = false;
+				else if (mode == 2 && (sv.starts_with("bw") || sv.starts_with("style1"))) visible = false;
+				else if (mode == 3 && sv.starts_with("bw")) visible = false;
+			}
+			if (visible && _okSection == 5) {
+				const std::string prefix = "sel" + std::to_string(_okSlot);
+				if (name.starts_with(prefix) && name != prefix + "Enabled") {
+					enabledOverride = getValue(prefix + "Enabled", 0.f) != 0.f;
+				}
+			} else if (visible && _okSection == 9 && name != "maskMode") {
+				enabledOverride = getValue("maskMode", 0.f) != 0.f;
+			} else if (visible && _okSection == 11 && (name == "sourceKelvin" || name == "targetKelvin" || name == "whiteTint")) {
+				enabledOverride = getValue("temperatureEnabled", 0.f) != 0.f;
+			} else if (visible && _okSection == 12) {
+				if (name == "ditherBits") enabledOverride = getValue("dither", 0.f) > 0.f;
+				else if (name == "splitPosition") enabledOverride = getValue("split", 0.f) != 0.f;
+			} else if (visible && _okSection == 13) {
+				enabledOverride = _okHasLut;
 			}
 		} else if (dlssnr) {
 			if (name == "residualShowAdvanced" || name == "performanceShowAdvanced" ||
@@ -520,7 +639,7 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 			visible = IsEffectParameterVisible(effect, name, getValue);
 		}
 		parameter->IsVisible(visible);
-		parameter->IsEnabled(visible && IsEffectParameterEnabled(effect, name, frontEdgeSyncEnabled, getValue));
+		parameter->IsEnabled(visible && enabledOverride && IsEffectParameterEnabled(effect, name, frontEdgeSyncEnabled, getValue));
 		if (dlssnr && name == "multiPass") {
 			std::vector<std::pair<int, hstring>> choices;
 			for (const auto& choice : _effectInfo->params[parameter->Index()].choices) {
@@ -537,7 +656,12 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 			parameter->ChoiceAvailability(std::move(allowed), to_hstring(
 				EffectParameterLocalization::DLSSNRChoiceReason(name, getValue)));
 		}
-		if (IsOKLab() && !visible) continue;
+		if (IsOKLab()) {
+			if (parameter->Tooltip().empty() && parameter->Index() < _cachedTooltips.size()) {
+				parameter->Tooltip(_cachedTooltips[parameter->Index()]);
+			}
+			continue;
+		}
 		auto display = _effectInfo->params[parameter->Index()];
 		std::vector<EffectParameterDesc> localized{ std::move(display) };
 		EffectParameterLocalization::Localize(effect, localized);
@@ -620,7 +744,10 @@ void EffectParametersViewModel::_SynchronizeParameters() {
 	_RefreshVisibleGroups();
 	RaisePropertyChanged(L"HasModifiedParameters");
 	if (IsOKLab()) {
+		_OKRefreshLutStatus();
 		_OKRebuildSectionLabels();
+		_OKUpdateNavItems();
+		_OKUpdateSwatches();
 		_OKNotifyVisuals();
 	}
 }
@@ -637,12 +764,13 @@ hstring ScalingModeParameter::ValueText() const noexcept {
 void ScalingModeParameter::EditableValue(hstring const& text) {
 	if (!IsFloat() || !_isEnabled || !IsPreciseInput() || text == ValueText()) return;
 	const auto parsed = App::DoubleFormatter().as<Windows::Globalization::NumberFormatting::INumberParser>().ParseDouble(text);
-	const double minimum = std::max(_minimum, double(_descriptor->editMinimum));
+	const double minimum = (_descriptor && _descriptor->inputStep > 0)
+		? std::max(_minimum, double(_descriptor->editMinimum)) : _minimum;
 	const float candidate = parsed ? float(parsed.Value()) : std::numeric_limits<float>::quiet_NaN();
 	// Compare in the stored float domain: a typed decimal 0.1 must match the
 	// float minimum, which is slightly greater than the parsed double 0.1.
 	if (!parsed || !std::isfinite(candidate) || candidate < float(minimum) || candidate > float(_maximum) ||
-		(_descriptor->constant.index() == 1 && parsed.Value() != std::floor(parsed.Value()))) {
+		(_descriptor && _descriptor->constant.index() == 1 && parsed.Value() != std::floor(parsed.Value()))) {
 		_inputError = to_hstring(::Magpie::EffectParameterLocalization::Resource(L"HdrParameter_InvalidInput",
 			"Enter a number in the shown range; integer parameters require whole numbers."));
 	} else {

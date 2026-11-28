@@ -270,7 +270,7 @@
     <value>Cancel</value>
   </data>
   <data name="Settings_Launch_AlwaysRunAsAdmin.Description" xml:space="preserve">
-    <value>You need to run as administrator to use this setting</value>
+    <value>Allows enabling effect groups on games running as administrator (requires running as administrator to change)</value>
   </data>
   <data name="Settings_Launch_AlwaysRunAsAdmin.Header" xml:space="preserve">
     <value>Always run as administrator</value>
@@ -637,9 +637,6 @@
   </data>
   <data name="AppSettings_Dialog_Error" xml:space="preserve">
     <value>Error</value>
-  </data>
-  <data name="Home_Advanced_DeveloperOptions.Description" xml:space="preserve">
-    <value>These settings are for development use only</value>
   </data>
   <data name="Home_Advanced_DeveloperOptions.Header" xml:space="preserve">
     <value>Developer options</value>
@@ -1128,7 +1125,7 @@ Saved to: {}</value>
 2. Or keep Desktop Duplication and use the fullscreen shortcut.</value>
   </data>
   <data name="Profile_General_DesktopDuplicationWarning.Title" xml:space="preserve">
-    <value>For windowed mode, select Graphics Capture above. Use fullscreen mode to keep Desktop Duplication.</value>
+    <value>Desktop Duplication supports fullscreen mode only; switch to Graphics Capture for windowed mode</value>
   </data>
   <data name="Settings_Launch_RunAtStartup.Description" xml:space="preserve">
     <value>The main window will not appear if "Display the app on the system tray" is enabled</value>
@@ -1876,9 +1873,9 @@ Saved to: {}</value>
   <data name="Overlay_Parameters_InputHint" xml:space="preserve"><value>Ctrl+click a slider to enter its value. Esc: Edit → Preview → Closed. Click the preview panel to edit. Open / close shortcut:</value></data>
   <data name="Overlay_Parameters_FocusFailed" xml:space="preserve"><value>Click the game window to restore control</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>Switch focus for parameter adjustment</value></data>
-  <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>Temporarily switches window focus when typing into numeric parameter boxes in the live overlay. Disable if the game misbehaves on focus changes (sliders still work).</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>Disable active effects when switching tasks</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>Automatically stop active effects when switching to another window. Useful if you do not want effects kept running or alt-tabbing causes glitches.</value></data>
+  <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>Temporarily switch window focus when typing numbers in the live parameter panel; turn off if the game reacts poorly (sliders still work)</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>Disable effect group on task switch</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>Automatically stop the active effect group when switching windows; useful for apps that dislike background scaling</value></data>
   <data name="EffectPicker_CustomSummary" xml:space="preserve"><value>An installed custom effect; see its author’s description for its purpose.</value></data>
   <data name="EffectPicker_CustomDetails" xml:space="preserve"><value>Processes images using an author-provided effect. Start with the author’s suggested parameters and size, then follow their guidance on chain position, HDR input, and runtime requirements.</value></data>
   <data name="EffectPicker_All" xml:space="preserve"><value>All</value></data>
@@ -1956,7 +1953,7 @@ Saved to: {}</value>
   <data name="Profile_Cursor_Refresh_Minimum.Description" xml:space="preserve"><value>Refresh a changing cursor when content updates slowly.</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Header" xml:space="preserve"><value>Minimum refresh rate</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Description" xml:space="preserve"><value>Target minimum cursor refresh rate.</value></data>
-  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>Skip frames identical to the previous one to reduce overhead. Applies to the current profile.</value></data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>Skip processing identical frames to save GPU work (applies per profile)</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_enableInputResolutionScaling_Description" xml:space="preserve"><value>Set the image size used by NR.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_inputResolutionPercent_Description" xml:space="preserve"><value>Set the image size percentage sent to NR.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMultiplier_Description" xml:space="preserve"><value>Adjust the total NR correction across all passes.</value></data>
@@ -2016,14 +2013,14 @@ Saved to: {}</value>
   <data name="FrameRefresh_Reset.Header" xml:space="preserve"><value>Restore refresh defaults</value></data>
   <data name="Home_FrameRefresh.Header" xml:space="preserve"><value>Default frame rate and refresh</value></data>
   <data name="FrameRefresh.Description" xml:space="preserve"><value>Saved per profile. Re-enable scaling to apply.</value></data>
-  <data name="FrameRefresh_Content.Description" xml:space="preserve"><value>Set the content processing frame rate.</value></data>
-  <data name="FrameRefresh_Pacing.Description" xml:space="preserve"><value>Selects how content frames are paced.</value></data>
+  <data name="FrameRefresh_Content.Description" xml:space="preserve"><value>Controls how fast the effect group processes frames; follows the source window by default, or set a fixed rate for frame generation or limiting</value></data>
+  <data name="FrameRefresh_Pacing.Description" xml:space="preserve"><value>Frame pacing method for a fixed target rate (Front Edge for lower latency, Async for smoother delivery, Reflex for supported games)</value></data>
   <data name="FrameRefresh_ContentRate.Description" xml:space="preserve"><value>Sets the target rate for base content processing.</value></data>
   <data name="FrameRefresh_Cursor.Description" xml:space="preserve"><value>Choose how the cursor refreshes.</value></data>
-  <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>Selects automatic or custom supplemental cursor refresh.</value></data>
+  <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>Choose automatic or custom cursor refresh rate (used in independent or supplemental modes)</value></data>
   <data name="FrameRefresh_CursorRate.Description" xml:space="preserve"><value>Sets the target minimum rate for supplemental cursor refresh.</value></data>
-  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>Variable refresh rate, duplicate detection and idle redraw.</value></data>
-  <data name="FrameRefresh_Idle.Description" xml:space="preserve"><value>Redraw unchanged content at the selected rate. FG reuses cached output after about 0.5 seconds without new content, without generating frames.</value></data>
+  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>Pacing method, duplicate frame detection, idle redraw, and cursor refresh strategy</value></data>
+  <data name="FrameRefresh_Idle.Description" xml:space="preserve"><value>Minimum redraw rate while the image is static; with frame generation, cached output is reused after ~0.5 s without generating extra frames</value></data>
   <data name="FrameRefresh_IdleRate.Description" xml:space="preserve"><value>Sets the target rate for idle redraw.</value></data>
   <data name="FrameRefresh_Reset.Description" xml:space="preserve"><value>Restores content 60, supplemental cursor 60, idle redraw 30 FPS, and Front Edge.</value></data>
   <data name="FrameRefresh_Content_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Content frame rate</value></data>
@@ -2086,7 +2083,7 @@ Saved to: {}</value>
   <data name="HdrParameter_PairSource" xml:space="preserve"><value>Restores settings from HDR -&gt; SDR at effect #{}.</value></data>
 
   <data name="Rtss_TargetLimit.Header" xml:space="preserve"><value>Target application frame rate limit</value></data>
-  <data name="Rtss_Takeover.Description" xml:space="preserve"><value>Limit application frame rate using RTSS.</value></data>
+  <data name="Rtss_Takeover.Description" xml:space="preserve"><value>Manage RTSS status and Magpie's own uncapped profile; configure per-app frame limits in Profiles</value></data>
   <data name="Rtss_Scope_None.Content" xml:space="preserve"><value>Do not manage RTSS profiles</value></data>
   <data name="Rtss_Scope_Global.Content" xml:space="preserve"><value>Modify global profile</value></data>
   <data name="Rtss_Scope_Target.Content" xml:space="preserve"><value>Modify target application profile</value></data>
@@ -2185,7 +2182,6 @@ Saved to: {}</value>
   <data name="Rtss_RateUnknown" xml:space="preserve"><value>Profile limit could not be read.</value></data>
   <data name="Rtss_Reloaded" xml:space="preserve"><value>Profile reload requested.</value></data>
   <data name="Rtss_ProfileSaved" xml:space="preserve"><value>Profile saved.</value></data>
-  <data name="Home_Toolbar_ScreenshotContent.Description" xml:space="preserve"><value>Choose what the toolbar button and screenshot shortcut save.</value></data>
   <data name="Home_Toolbar_ScreenshotContent.Header" xml:space="preserve"><value>Screenshot content</value></data>
   <data name="Home_Toolbar_ScreenshotContent_InputAndOutput.Content" xml:space="preserve"><value>Capture original input and final output</value></data>
   <data name="Home_Toolbar_ScreenshotContent_InputOnly.Content" xml:space="preserve"><value>Capture original input only</value></data>
@@ -2259,7 +2255,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Applies to</value>
   </data>
   <data name="Rtss_ExitLabel.Text" xml:space="preserve">
-    <value>When scaling stops</value>
+    <value>When effect group stops</value>
   </data>
   <data name="Rtss_Download.Content" xml:space="preserve">
     <value>Get RTSS</value>
@@ -2301,11 +2297,11 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>Highest Quality (Very High Cost)</value></data>
-  <data name="FrameRefresh_CursorStrategy.Header" xml:space="preserve"><value>Refresh strategy</value></data>
+  <data name="FrameRefresh_CursorStrategy.Header" xml:space="preserve"><value>Cursor refresh strategy</value></data>
   <data name="Rtss_Management.Header" xml:space="preserve"><value>Manage</value></data>
   <data name="Rtss_Recheck.Content" xml:space="preserve"><value>Check again</value></data>
   <data name="Rtss_ProgramLabel.Text" xml:space="preserve"><value>RTSS</value></data>
-  <data name="Rtss_SelfLabel.Text" xml:space="preserve"><value>Magpie configuration</value></data>
+  <data name="Rtss_SelfLabel.Text" xml:space="preserve"><value>Magpie uncapped profile</value></data>
   <data name="Rtss_Title_WaitingContent" xml:space="preserve"><value>Waiting for a fixed content rate</value></data>
   <data name="Rtss_Detail_Disabled" xml:space="preserve"><value>Target frame rate is not managed.</value></data>
   <data name="Rtss_Detail_WaitingContent" xml:space="preserve"><value>Content follows the source; synchronized limiting is paused.</value></data>
@@ -2333,7 +2329,6 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Rtss_ManageText.Text" xml:space="preserve"><value>Manage</value></data>
   <data name="Rtss_ManagementToggle.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Manage</value></data>
   <data name="Rtss_OptionalAfterburner.Header" xml:space="preserve"><value>MSI Afterburner</value></data>
-  <data name="Rtss_OptionalAfterburner.Description" xml:space="preserve"><value>Optional tool</value></data>
   <data name="Rtss_LaunchOptional.Content" xml:space="preserve"><value>Launch</value></data>
   <data name="Rtss_LaunchOptional.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Launch MSI Afterburner</value></data>
   <data name="Profile_CropLeftLabel.Text" xml:space="preserve"><value>Left</value></data>
@@ -3148,7 +3143,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>e.g. -windowed -noborder</value></data>
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>Idle {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>All defaults</value></data>
-  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS sync requires a fixed target content frame rate instead of Source.</value></data>
+  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS is set to sync with the content frame rate, which currently follows the source window. Choose a fixed content frame rate above.</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>s</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>Stopping...</value></data>
   <data name="Home_CaptureSource_StoppingDesc" xml:space="preserve"><value>Stopping the active effect group...</value></data>
@@ -3179,7 +3174,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="ScalingModes_Parameters_ResetAllBtn/Text" xml:space="preserve"><value>Reset all</value></data>
   <data name="ScalingModes_Parameters_Close" xml:space="preserve"><value>Close</value></data>
   <data name="EffectParam_DLSSNR_Tab_Basic" xml:space="preserve"><value>Basic &amp; Style</value></data>
-  <data name="EffectParam_DLSSNR_Tab_Performance" xml:space="preserve"><value>Performance &amp; Flow</value></data>
+  <data name="EffectParam_DLSSNR_Tab_Performance" xml:space="preserve"><value>Performance &amp; Stability</value></data>
   <data name="EffectParam_DLSSNR_Tab_Detail" xml:space="preserve"><value>Detail &amp; Protection</value></data>
   <data name="EffectParam_DLSSNR_Tab_Passes" xml:space="preserve"><value>Multi-Pass</value></data>
   <data name="OKLabUI_SectionTitle/Text" xml:space="preserve"><value>Sections</value></data>
@@ -3543,5 +3538,167 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="EffectParam_CRT_GTU_v050_contrast_Description" xml:space="preserve">
     <value>Overall image contrast.</value>
+  </data>
+  <data name="FrameRefresh_CursorStrategy.Description" xml:space="preserve">
+    <value>Controls when the cursor refreshes: synced with content frames by default, or independently / supplemented at a set rate</value>
+  </data>
+  <data name="Profile_WindowedScaling_InitialScaleFactor.Description" xml:space="preserve">
+    <value>Windowed mode only: sets the initial size multiplier of the output window</value>
+  </data>
+  <data name="Profile_General_CaptureMethod.Description" xml:space="preserve">
+    <value>Graphics Capture is recommended by default; try another method if you see a black screen or capture glitches</value>
+  </data>
+  <data name="Rtss_TargetLimit.Description" xml:space="preserve">
+    <value>Limit the target app's frame rate through RTSS to pair cleanly with content rate or frame generation</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
+    <value>Sampling filter when scaling the cursor: nearest-neighbor keeps sharp edges, bilinear looks smoother</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_AdjustCursorSpeed.Description" xml:space="preserve">
+    <value>Scale mouse movement speed proportionally with the image so cursor feel stays consistent</value>
+  </data>
+  <data name="Profile_Advanced_LaunchParameters.Description" xml:space="preserve">
+    <value>Applied only when launching the app via Magpie's Launch button at the top</value>
+  </data>
+  <data name="Home_CaptureSource_Identify" xml:space="preserve">
+    <value>Identify displays</value>
+  </data>
+  <data name="Home_CaptureSource_SearchDisplaysPlaceholder" xml:space="preserve">
+    <value>Filter by display name, ID, or refresh rate</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Tab_ModelPasses" xml:space="preserve">
+    <value>Model &amp; Passes</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_DetailStrength" xml:space="preserve">
+    <value>Detail strength</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_Protection" xml:space="preserve">
+    <value>Protection &amp; clamping</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_FreqBands" xml:space="preserve">
+    <value>Frequency bands</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_Diagnostics" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_ResolutionCadence" xml:space="preserve">
+    <value>Resolution &amp; cadence</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_FlowStability" xml:space="preserve">
+    <value>Optical flow &amp; stability</value>
+  </data>
+  <data name="ScalingModes_Parameters_ResetItemTip/Text" xml:space="preserve">
+    <value>Reset to default</value>
+  </data>
+  <data name="OKLabUI_Cat_Tone" xml:space="preserve">
+    <value>EXPOSURE &amp; TONE</value>
+  </data>
+  <data name="OKLabUI_Cat_Color" xml:space="preserve">
+    <value>COLOR &amp; STYLE</value>
+  </data>
+  <data name="OKLabUI_Cat_Local" xml:space="preserve">
+    <value>LOCAL &amp; SELECTION</value>
+  </data>
+  <data name="OKLabUI_Cat_Output" xml:space="preserve">
+    <value>AUTO &amp; OUTPUT</value>
+  </data>
+  <data name="OKLabUI_PresetMenu/Content" xml:space="preserve">
+    <value>Presets</value>
+  </data>
+  <data name="OKLabUI_PresetItem_0.Text" xml:space="preserve">
+    <value>Neutral (default)</value>
+  </data>
+  <data name="OKLabUI_PresetItem_1.Text" xml:space="preserve">
+    <value>Natural boost</value>
+  </data>
+  <data name="OKLabUI_PresetItem_2.Text" xml:space="preserve">
+    <value>Soft highlights</value>
+  </data>
+  <data name="OKLabUI_PresetItem_3.Text" xml:space="preserve">
+    <value>Cool shadows / warm highlights</value>
+  </data>
+  <data name="OKLabUI_PresetItem_4.Text" xml:space="preserve">
+    <value>Black &amp; white</value>
+  </data>
+  <data name="OKLabUI_PresetItem_5.Text" xml:space="preserve">
+    <value>Vintage duotone</value>
+  </data>
+  <data name="OKLabUI_ColorRange/Text" xml:space="preserve">
+    <value>Color channel</value>
+  </data>
+  <data name="OKLabUI_UndoShort" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="OKLabUI_ResetCurve/Content" xml:space="preserve">
+    <value>Reset curve</value>
+  </data>
+  <data name="OKLab_ActiveSlot_ViewingA" xml:space="preserve">
+    <value>Viewing A (swap for B)</value>
+  </data>
+  <data name="OKLab_ActiveSlot_ViewingB" xml:space="preserve">
+    <value>Viewing B (A stored)</value>
+  </data>
+  <data name="OKLab_LutNone" xml:space="preserve">
+    <value>No external 3D LUT loaded</value>
+  </data>
+  <data name="OKLab_LutLoadedSize" xml:space="preserve">
+    <value>Loaded {0} × {0} × {0} 3D LUT</value>
+  </data>
+  <data name="OKLab_LutErrTooLarge" xml:space="preserve">
+    <value>LUT file must be at most 16 MiB.</value>
+  </data>
+  <data name="OKLab_LutErrRead" xml:space="preserve">
+    <value>Could not read the selected LUT file.</value>
+  </data>
+  <data name="OKLab_LutErrExport" xml:space="preserve">
+    <value>Could not write the exported LUT file.</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_BasicTone" xml:space="preserve">
+    <value>Exposure &amp; tone</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_BasicColor" xml:space="preserve">
+    <value>Color &amp; balance</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ToneLevels" xml:space="preserve">
+    <value>Levels &amp; pivot</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ToneZones" xml:space="preserve">
+    <value>Zones &amp; roll-off</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ColorGlobal" xml:space="preserve">
+    <value>Global hue &amp; chroma</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ColorSkin" xml:space="preserve">
+    <value>Skin protection</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Clarity" xml:space="preserve">
+    <value>Clarity</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Texture" xml:space="preserve">
+    <value>Texture</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ChromaSmooth" xml:space="preserve">
+    <value>Chroma smooth</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Deband" xml:space="preserve">
+    <value>Deband</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Bloom" xml:space="preserve">
+    <value>Bloom</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Dehaze" xml:space="preserve">
+    <value>Dehaze</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_WhiteBalance" xml:space="preserve">
+    <value>White balance</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_RgbMatrix" xml:space="preserve">
+    <value>RGB gains &amp; matrix</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_GamutHdr" xml:space="preserve">
+    <value>Gamut &amp; HDR target</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_DitherSplitView" xml:space="preserve">
+    <value>Dither &amp; split view</value>
   </data>
 </root>

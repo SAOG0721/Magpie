@@ -20,6 +20,9 @@
 #include "WindowHelper.h"
 #include "XamlHelper.h"
 #include <dwmapi.h>
+#include <shellscalingapi.h>
+#include <unordered_map>
+#include <winrt/Windows.UI.h>
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
@@ -39,6 +42,245 @@ struct CaptureSourceRow {
 	bool isPrimary = false;
 	HWND hwnd = nullptr;
 	std::wstring displayId;
+	std::wstring displayBadgeNumber;
+};
+
+static std::wstring FormatRefreshRate(double hz) {
+	if (!std::isfinite(hz) || hz <= 0.5) return {};
+	if (std::abs(hz - std::round(hz)) < 0.15) {
+		return fmt::format(L"{:.0f} Hz", std::round(hz));
+	}
+	return fmt::format(L"{:.2f} Hz", hz);
+}
+
+static std::wstring ExtractDisplayNumberLabel(std::wstring_view gdiDeviceName, size_t fallbackIndex) {
+	constexpr std::wstring_view gdiPrefix = LR"(\\.\DISPLAY)";
+	if (gdiDeviceName.starts_with(gdiPrefix)) {
+		std::wstring suffix(gdiDeviceName.substr(gdiPrefix.size()));
+		if (!suffix.empty()) return suffix;
+	}
+	return std::to_wstring(fallbackIndex + 1);
+}
+
+class DisplayIdentifyOverlay {
+public:
+	~DisplayIdentifyOverlay() noexcept {
+		Dismiss();
+	}
+
+	void Show(const std::vector<Win32Helper::DisplayMonitorInfo>& monitors) {
+		Dismiss();
+		if (monitors.empty()) return;
+
+		_EnsureClass();
+
+		for (size_t i = 0; i < monitors.size(); ++i) {
+			const auto& monitor = monitors[i];
+			MONITORINFO mi{ sizeof(mi) };
+			if (!GetMonitorInfoW(monitor.handle, &mi)) continue;
+
+			UINT dpiX = USER_DEFAULT_SCREEN_DPI, dpiY = USER_DEFAULT_SCREEN_DPI;
+			if (FAILED(GetDpiForMonitor(monitor.handle, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) || dpiX == 0) {
+				dpiX = USER_DEFAULT_SCREEN_DPI;
+			}
+			const double scale = dpiX / double(USER_DEFAULT_SCREEN_DPI);
+
+			const int pxW = int(std::lround(268.0 * scale));
+			const int pxH = int(std::lround(112.0 * scale));
+			const int margin = int(std::lround(32.0 * scale));
+			const int x = mi.rcWork.left + margin;
+			const int y = std::max<int>(mi.rcWork.top + margin, mi.rcWork.bottom - pxH - margin);
+
+			const SIZE size = Win32Helper::GetSizeOfRect(monitor.rect);
+			std::wstring subtitle = fmt::format(L"{} × {}", size.cx, size.cy);
+			const std::wstring hzText = FormatRefreshRate(monitor.refreshRateHz);
+			if (!hzText.empty()) {
+				subtitle += L"  ·  " + hzText;
+			}
+
+			BadgeInfo info;
+			info.number = ExtractDisplayNumberLabel(monitor.gdiDeviceName, i);
+			info.title = monitor.friendlyName;
+			info.subtitle = std::move(subtitle);
+			info.scale = scale;
+
+			HWND hwnd = CreateWindowExW(
+				WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+				CLASS_NAME,
+				L"",
+				WS_POPUP,
+				x, y, pxW, pxH,
+				nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+			if (!hwnd) continue;
+
+			constexpr DWM_WINDOW_CORNER_PREFERENCE cornerPref = DWMWCP_ROUND;
+			if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(cornerPref)))) {
+				const int r = int(std::lround(16.0 * scale));
+				if (HRGN rgn = CreateRoundRectRgn(0, 0, pxW + 1, pxH + 1, r, r)) {
+					SetWindowRgn(hwnd, rgn, FALSE);
+				}
+			}
+			SetLayeredWindowAttributes(hwnd, 0, 240, LWA_ALPHA);
+
+			_badges().emplace(hwnd, std::move(info));
+			_windows.push_back(hwnd);
+			ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+			UpdateWindow(hwnd);
+		}
+
+		if (!_timer) {
+			_timer = App::Get().Dispatcher().CreateTimer();
+			_timer.Interval(std::chrono::milliseconds(2500));
+			_timer.IsRepeating(false);
+			_timer.Tick([this](auto const&, auto const&) {
+				Dismiss();
+			});
+		} else {
+			_timer.Stop();
+		}
+		_timer.Start();
+	}
+
+	void Dismiss() noexcept {
+		if (_timer) {
+			_timer.Stop();
+		}
+		for (HWND hwnd : _windows) {
+			_badges().erase(hwnd);
+			if (IsWindow(hwnd)) {
+				DestroyWindow(hwnd);
+			}
+		}
+		_windows.clear();
+	}
+
+private:
+	struct BadgeInfo {
+		std::wstring number;
+		std::wstring title;
+		std::wstring subtitle;
+		double scale = 1.0;
+	};
+
+	static constexpr const wchar_t* CLASS_NAME = L"Magpie_DisplayIdentifyBadge";
+
+	static std::unordered_map<HWND, BadgeInfo>& _badges() noexcept {
+		static std::unordered_map<HWND, BadgeInfo> map;
+		return map;
+	}
+
+	static void _EnsureClass() noexcept {
+		static const ATOM atom = []() -> ATOM {
+			WNDCLASSEXW wc{};
+			wc.cbSize = sizeof(wc);
+			wc.lpfnWndProc = &_WndProc;
+			wc.hInstance = GetModuleHandleW(nullptr);
+			wc.lpszClassName = CLASS_NAME;
+			return RegisterClassExW(&wc);
+		}();
+		(void)atom;
+	}
+
+	static LRESULT CALLBACK _WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
+		if (msg == WM_PAINT) {
+			PAINTSTRUCT ps{};
+			HDC hdc = BeginPaint(hwnd, &ps);
+			if (hdc) {
+				RECT rc{};
+				GetClientRect(hwnd, &rc);
+				const auto it = _badges().find(hwnd);
+				const double scale = it != _badges().end() ? it->second.scale : 1.0;
+
+				// Dark acrylic-inspired Win11 card background & border
+				if (HBRUSH bgBrush = CreateSolidBrush(RGB(28, 28, 34))) {
+					FillRect(hdc, &rc, bgBrush);
+					DeleteObject(bgBrush);
+				}
+				if (HPEN borderPen = CreatePen(PS_SOLID, std::max(1, int(std::lround(scale))), RGB(86, 92, 108))) {
+					HGDIOBJ oldPen = SelectObject(hdc, borderPen);
+					HGDIOBJ oldBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+					Rectangle(hdc, 0, 0, rc.right, rc.bottom);
+					SelectObject(hdc, oldBrush);
+					SelectObject(hdc, oldPen);
+					DeleteObject(borderPen);
+				}
+
+				if (it != _badges().end()) {
+					const auto& info = it->second;
+					SetBkMode(hdc, TRANSPARENT);
+					const int padX = int(std::lround(18.0 * scale));
+					const int badgeW = int(std::lround(68.0 * scale));
+					const int accentBarW = int(std::lround(4.0 * scale));
+
+					// Left accent bar
+					RECT accentRect{
+						int(std::lround(10.0 * scale)),
+						int(std::lround(18.0 * scale)),
+						int(std::lround(10.0 * scale)) + accentBarW,
+						rc.bottom - int(std::lround(18.0 * scale))
+					};
+					if (HBRUSH accentBrush = CreateSolidBrush(RGB(96, 205, 255))) {
+						FillRect(hdc, &accentRect, accentBrush);
+						DeleteObject(accentBrush);
+					}
+
+					// Large bold number (1, 2, 3...)
+					if (HFONT numFont = CreateFontW(
+						-int(std::lround(46.0 * scale)), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+						DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+						DEFAULT_PITCH | FF_SWISS, L"Segoe UI Variable Display")) {
+						HGDIOBJ oldFont = SelectObject(hdc, numFont);
+						SetTextColor(hdc, RGB(255, 255, 255));
+						RECT numRect{ padX, 0, padX + badgeW, rc.bottom };
+						DrawTextW(hdc, info.number.c_str(), int(info.number.size()), &numRect,
+							DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+						SelectObject(hdc, oldFont);
+						DeleteObject(numFont);
+					}
+
+					const int textLeft = padX + badgeW + int(std::lround(10.0 * scale));
+					const int textRight = rc.right - int(std::lround(16.0 * scale));
+					const int midY = rc.bottom / 2;
+
+					if (HFONT titleFont = CreateFontW(
+						-int(std::lround(16.0 * scale)), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+						DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+						DEFAULT_PITCH | FF_SWISS, L"Segoe UI")) {
+						HGDIOBJ oldFont = SelectObject(hdc, titleFont);
+						SetTextColor(hdc, RGB(245, 247, 250));
+						RECT titleRect{ textLeft, int(std::lround(22.0 * scale)), textRight, midY + int(std::lround(2.0 * scale)) };
+						DrawTextW(hdc, info.title.c_str(), int(info.title.size()), &titleRect,
+							DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+						SelectObject(hdc, oldFont);
+						DeleteObject(titleFont);
+					}
+
+					if (HFONT subFont = CreateFontW(
+						-int(std::lround(13.0 * scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+						DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+						DEFAULT_PITCH | FF_SWISS, L"Segoe UI")) {
+						HGDIOBJ oldFont = SelectObject(hdc, subFont);
+						SetTextColor(hdc, RGB(180, 188, 204));
+						RECT subRect{ textLeft, midY + int(std::lround(6.0 * scale)), textRight, rc.bottom - int(std::lround(18.0 * scale)) };
+						DrawTextW(hdc, info.subtitle.c_str(), int(info.subtitle.size()), &subRect,
+							DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+						SelectObject(hdc, oldFont);
+						DeleteObject(subFont);
+					}
+				}
+				EndPaint(hwnd, &ps);
+				return 0;
+			}
+		} else if (msg == WM_ERASEBKGND) {
+			return 1;
+		} else if (msg == WM_NCDESTROY) {
+			_badges().erase(hwnd);
+		}
+		return DefWindowProcW(hwnd, msg, wParam, lParam);
+	}
+
+	std::vector<HWND> _windows;
+	DispatcherQueueTimer _timer{ nullptr };
 };
 
 static std::wstring BuildLowerSearch(std::wstring_view a, std::wstring_view b) {
@@ -103,13 +345,17 @@ std::vector<CaptureSourceRow> GetCaptureDisplays() {
 	const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
 	const hstring primaryBadge = loader.GetString(L"Home_CaptureSource_PrimaryBadge");
 	std::vector<CaptureSourceRow> rows;
-	for (const auto& monitor : Win32Helper::GetDisplayMonitors()) {
-		constexpr std::wstring_view gdiPrefix = LR"(\\.\DISPLAY)";
-		const std::wstring_view device = monitor.gdiDeviceName;
-		const std::wstring label = device.starts_with(gdiPrefix)
-			? L"#" + std::wstring(device.substr(gdiPrefix.size())) : std::wstring(device);
+	const auto monitors = Win32Helper::GetDisplayMonitors();
+	for (size_t i = 0; i < monitors.size(); ++i) {
+		const auto& monitor = monitors[i];
+		const std::wstring badgeNum = ExtractDisplayNumberLabel(monitor.gdiDeviceName, i);
+		const std::wstring label = L"#" + badgeNum;
 		const SIZE size = Win32Helper::GetSizeOfRect(monitor.rect);
 		std::wstring detail = fmt::format(L"{}  ·  {} × {}", label, size.cx, size.cy);
+		const std::wstring hzText = FormatRefreshRate(monitor.refreshRateHz);
+		if (!hzText.empty()) {
+			detail += L"  ·  " + hzText;
+		}
 		if (monitor.isPrimary) {
 			detail += L"  ·  ";
 			detail += primaryBadge;
@@ -121,7 +367,8 @@ std::vector<CaptureSourceRow> GetCaptureDisplays() {
 			hstring(BuildLowerSearch(monitor.friendlyName, detail)),
 			monitor.isPrimary,
 			nullptr,
-			monitor.deviceId
+			monitor.deviceId,
+			badgeNum
 		});
 	}
 	return rows;
@@ -246,25 +493,74 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		bool suppressModeToggle = false;
 		bool activatedByDoubleClick = false;
 		auto generation = std::make_shared<uint32_t>(0);
+		DisplayIdentifyOverlay identifyOverlay;
+		auto dismissIdentify = wil::scope_exit([&identifyOverlay] { identifyOverlay.Dismiss(); });
 
-		Primitives::ToggleButton windowsTab, displaysTab;
-		windowsTab.Content(box_value(hstring(fmt::format(L"{} ({})",
-			std::wstring_view(loader.GetString(L"Home_CaptureSource_Windows")), allWindows.size()))));
-		displaysTab.Content(box_value(hstring(fmt::format(L"{} ({})",
-			std::wstring_view(loader.GetString(L"Home_CaptureSource_Displays")), allDisplays.size()))));
-		windowsTab.IsChecked(!isDisplayTab);
-		displaysTab.IsChecked(isDisplayTab);
+		auto lookupAppBrush = [](std::wstring_view key, Media::Brush fallback = nullptr) -> Media::Brush {
+			if (const auto app = Application::Current()) {
+				if (const auto res = app.Resources().TryLookup(box_value(hstring(key))).try_as<Media::Brush>()) {
+					return res;
+				}
+			}
+			return fallback;
+		};
+		const Media::Brush transparentBrush = Media::SolidColorBrush(Windows::UI::Colors::Transparent());
+		const Media::Brush controlFillDefault = lookupAppBrush(L"ControlFillColorDefaultBrush",
+			lookupAppBrush(L"SubtleFillColorSecondaryBrush", transparentBrush));
+		const Media::Brush controlFillSecondary = lookupAppBrush(L"ControlFillColorSecondaryBrush", transparentBrush);
+		const Media::Brush controlStrokeDefault = lookupAppBrush(L"ControlStrokeColorDefaultBrush", transparentBrush);
+		const Media::Brush badgeBgBrush = lookupAppBrush(L"SubtleFillColorSecondaryBrush", transparentBrush);
+
+		Button windowsTab, displaysTab;
+		auto styleSegmentedTab = [&](Button const& tab, bool selected) {
+			tab.BorderThickness(Thickness{ selected ? 1.0 : 0.0 });
+			tab.BorderBrush(selected ? controlStrokeDefault : transparentBrush);
+			tab.Background(selected ? controlFillDefault : transparentBrush);
+			tab.CornerRadius(CornerRadiusHelper::FromUniformRadius(4));
+			tab.Padding(Thickness{ 12, 5, 12, 5 });
+			tab.MinWidth(0);
+			tab.MinHeight(30);
+			tab.FontWeight(selected ? Windows::UI::Text::FontWeights::SemiBold() : Windows::UI::Text::FontWeights::Normal());
+			tab.Opacity(selected ? 1.0 : 0.78);
+		};
+		auto updateTabTexts = [&]() {
+			windowsTab.Content(box_value(hstring(fmt::format(L"{} ({})",
+				std::wstring_view(loader.GetString(L"Home_CaptureSource_Windows")), allWindows.size()))));
+			displaysTab.Content(box_value(hstring(fmt::format(L"{} ({})",
+				std::wstring_view(loader.GetString(L"Home_CaptureSource_Displays")), allDisplays.size()))));
+		};
+		updateTabTexts();
 
 		StackPanel tabStrip;
 		tabStrip.Orientation(Orientation::Horizontal);
-		tabStrip.Spacing(4);
+		tabStrip.Spacing(2);
 		tabStrip.Children().Append(windowsTab);
 		tabStrip.Children().Append(displaysTab);
 
-		TextBox searchBox;
-		searchBox.PlaceholderText(loader.GetString(L"Home_CaptureSource_SearchPlaceholder"));
-		searchBox.MinWidth(160);
-		searchBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+		Border segmentedPillBorder;
+		segmentedPillBorder.CornerRadius(CornerRadiusHelper::FromUniformRadius(6));
+		segmentedPillBorder.Padding(Thickness{ 3, 3, 3, 3 });
+		segmentedPillBorder.BorderThickness(Thickness{ 1 });
+		segmentedPillBorder.Background(controlFillSecondary);
+		segmentedPillBorder.BorderBrush(controlStrokeDefault);
+		segmentedPillBorder.HorizontalAlignment(HorizontalAlignment::Left);
+		segmentedPillBorder.Child(tabStrip);
+
+		Button identifyButton;
+		StackPanel identifyContent;
+		identifyContent.Orientation(Orientation::Horizontal);
+		identifyContent.Spacing(6);
+		FontIcon identifyIcon;
+		identifyIcon.Glyph(L"\uE7F4");
+		identifyIcon.FontSize(14);
+		TextBlock identifyText;
+		identifyText.Text(loader.GetString(L"Home_CaptureSource_Identify"));
+		identifyContent.Children().Append(identifyIcon);
+		identifyContent.Children().Append(identifyText);
+		identifyButton.Content(identifyContent);
+		identifyButton.Height(34);
+		identifyButton.Padding(Thickness{ 10, 4, 10, 4 });
+		ToolTipService::SetToolTip(identifyButton, box_value(loader.GetString(L"Home_CaptureSource_Identify")));
 
 		Button refreshButton;
 		FontIcon refreshIcon;
@@ -272,26 +568,48 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		refreshIcon.FontSize(14);
 		refreshButton.Content(refreshIcon);
 		refreshButton.Width(34);
-		refreshButton.Height(32);
+		refreshButton.Height(34);
 		refreshButton.Padding(Thickness{ 0 });
 		ToolTipService::SetToolTip(refreshButton, box_value(loader.GetString(L"Home_CaptureSource_Refresh")));
 		Automation::AutomationProperties::SetName(refreshButton, loader.GetString(L"Home_CaptureSource_Refresh"));
 
-		Grid headerGrid;
-		headerGrid.ColumnSpacing(8);
-		ColumnDefinition col0, col1, col2;
-		col0.Width(GridLengthHelper::Auto());
-		col1.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
-		col2.Width(GridLengthHelper::Auto());
-		headerGrid.ColumnDefinitions().Append(col0);
-		headerGrid.ColumnDefinitions().Append(col1);
-		headerGrid.ColumnDefinitions().Append(col2);
-		Grid::SetColumn(tabStrip, 0);
-		Grid::SetColumn(searchBox, 1);
-		Grid::SetColumn(refreshButton, 2);
-		headerGrid.Children().Append(tabStrip);
-		headerGrid.Children().Append(searchBox);
-		headerGrid.Children().Append(refreshButton);
+		StackPanel actionBar;
+		actionBar.Orientation(Orientation::Horizontal);
+		actionBar.Spacing(6);
+		actionBar.VerticalAlignment(VerticalAlignment::Center);
+		actionBar.Children().Append(identifyButton);
+		actionBar.Children().Append(refreshButton);
+
+		Grid topRowGrid;
+		topRowGrid.ColumnSpacing(12);
+		ColumnDefinition tcol0, tcol1;
+		tcol0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+		tcol1.Width(GridLengthHelper::Auto());
+		topRowGrid.ColumnDefinitions().Append(tcol0);
+		topRowGrid.ColumnDefinitions().Append(tcol1);
+		Grid::SetColumn(segmentedPillBorder, 0);
+		Grid::SetColumn(actionBar, 1);
+		topRowGrid.Children().Append(segmentedPillBorder);
+		topRowGrid.Children().Append(actionBar);
+
+		TextBox searchBox;
+		searchBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+
+		auto updateTabHeaderState = [&]() {
+			styleSegmentedTab(windowsTab, !isDisplayTab);
+			styleSegmentedTab(displaysTab, isDisplayTab);
+			identifyButton.Visibility(isDisplayTab ? Visibility::Visible : Visibility::Collapsed);
+			identifyButton.IsEnabled(!allDisplays.empty());
+			searchBox.PlaceholderText(loader.GetString(isDisplayTab
+				? L"Home_CaptureSource_SearchDisplaysPlaceholder"
+				: L"Home_CaptureSource_SearchPlaceholder"));
+		};
+		updateTabHeaderState();
+
+		StackPanel headerPanel;
+		headerPanel.Spacing(8);
+		headerPanel.Children().Append(topRowGrid);
+		headerPanel.Children().Append(searchBox);
 
 		ListView listView;
 		listView.SelectionMode(ListViewSelectionMode::Single);
@@ -386,7 +704,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 
 		StackPanel content;
 		content.Spacing(12);
-		content.Children().Append(headerGrid);
+		content.Children().Append(headerPanel);
 		content.Children().Append(listContainer);
 		content.Children().Append(windowModePanel);
 		content.Children().Append(displayOptionsGrid);
@@ -402,6 +720,8 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		dialog.CloseButtonText(loader.GetString(L"ShortcutDialog_Cancel"));
 		dialog.PrimaryButtonText(loader.GetString(L"Home_CaptureSource_Enable"));
 		dialog.DefaultButton(ContentDialogButton::Primary);
+		dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(720.0));
+		dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(740.0));
 
 		auto currentSource = [&]() -> const ManualCaptureSource* {
 			const int idx = listView.SelectedIndex();
@@ -489,24 +809,40 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				}
 
 				Grid rowGrid;
-				rowGrid.ColumnSpacing(10);
-				rowGrid.Padding(Thickness{ 0, 4, 0, 4 });
+				rowGrid.ColumnSpacing(12);
+				rowGrid.Padding(Thickness{ 4, 6, 4, 6 });
 				ColumnDefinition rc0, rc1;
-				rc0.Width(GridLengthHelper::FromPixels(24));
+				rc0.Width(GridLengthHelper::FromPixels(isDisplayTab ? 28.0 : 24.0));
 				rc1.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
 				rowGrid.ColumnDefinitions().Append(rc0);
 				rowGrid.ColumnDefinitions().Append(rc1);
 
 				Border iconHost;
-				iconHost.Width(20);
-				iconHost.Height(20);
 				iconHost.VerticalAlignment(VerticalAlignment::Center);
-				FontIcon fallbackIcon;
-				fallbackIcon.Glyph(isDisplayTab ? L"\uE7F4" : L"\uE737");
-				fallbackIcon.FontSize(16);
-				iconHost.Child(fallbackIcon);
-				if (!isDisplayTab && row.hwnd) {
-					LoadWindowIconAsync(row.hwnd, iconHost, gen, generation, isLight, dpi);
+				if (isDisplayTab) {
+					iconHost.Width(26);
+					iconHost.Height(26);
+					iconHost.CornerRadius(CornerRadiusHelper::FromUniformRadius(4));
+					iconHost.Background(badgeBgBrush);
+					iconHost.BorderThickness(Thickness{ 1 });
+					iconHost.BorderBrush(controlStrokeDefault);
+					TextBlock numBlock;
+					numBlock.Text(hstring(row.displayBadgeNumber));
+					numBlock.FontSize(13);
+					numBlock.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+					numBlock.HorizontalAlignment(HorizontalAlignment::Center);
+					numBlock.VerticalAlignment(VerticalAlignment::Center);
+					iconHost.Child(numBlock);
+				} else {
+					iconHost.Width(20);
+					iconHost.Height(20);
+					FontIcon fallbackIcon;
+					fallbackIcon.Glyph(L"\uE737");
+					fallbackIcon.FontSize(16);
+					iconHost.Child(fallbackIcon);
+					if (row.hwnd) {
+						LoadWindowIconAsync(row.hwnd, iconHost, gen, generation, isLight, dpi);
+					}
 				}
 
 				StackPanel textPanel;
@@ -555,25 +891,27 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		const auto sizeDialog = [&](const auto&, const auto&) {
 			const double height = xamlRoot.Size().Height;
 			const double width = xamlRoot.Size().Width;
-			content.Width(std::clamp(width - 96.0, 360.0, 520.0));
-			listContainer.Height(std::clamp(height - 320.0, 180.0, 280.0));
+			content.Width(std::clamp(width - 96.0, 480.0, 660.0));
+			listContainer.Height(std::clamp(height - 310.0, 220.0, 380.0));
 		};
 
 		const auto winTabRevoker = windowsTab.Click(auto_revoke, [&](const auto&, const auto&) {
-			if (!isDisplayTab) { windowsTab.IsChecked(true); return; }
+			if (!isDisplayTab) return;
 			isDisplayTab = false;
-			windowsTab.IsChecked(true);
-			displaysTab.IsChecked(false);
+			identifyOverlay.Dismiss();
+			updateTabHeaderState();
 			windowedOverride.reset();
 			rebuildList();
 		});
 		const auto dispTabRevoker = displaysTab.Click(auto_revoke, [&](const auto&, const auto&) {
-			if (isDisplayTab) { displaysTab.IsChecked(true); return; }
+			if (isDisplayTab) return;
 			isDisplayTab = true;
-			windowsTab.IsChecked(false);
-			displaysTab.IsChecked(true);
+			updateTabHeaderState();
 			outputCombo.SelectedIndex(0);
 			rebuildList();
+		});
+		const auto identifyRevoker = identifyButton.Click(auto_revoke, [&](const auto&, const auto&) {
+			identifyOverlay.Show(Win32Helper::GetDisplayMonitors());
 		});
 		const auto searchRevoker = searchBox.TextChanged(auto_revoke, [&](const auto&, const auto&) {
 			rebuildList();
@@ -581,10 +919,8 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		const auto refreshRevoker = refreshButton.Click(auto_revoke, [&](const auto&, const auto&) {
 			allWindows = GetCaptureWindows();
 			allDisplays = GetCaptureDisplays();
-			windowsTab.Content(box_value(hstring(fmt::format(L"{} ({})",
-				std::wstring_view(loader.GetString(L"Home_CaptureSource_Windows")), allWindows.size()))));
-			displaysTab.Content(box_value(hstring(fmt::format(L"{} ({})",
-				std::wstring_view(loader.GetString(L"Home_CaptureSource_Displays")), allDisplays.size()))));
+			updateTabTexts();
+			updateTabHeaderState();
 			suppressSelection = true;
 			populateOutputCombo();
 			suppressSelection = false;

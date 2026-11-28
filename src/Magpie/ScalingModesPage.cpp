@@ -37,36 +37,41 @@ ScalingModesPage::ScalingModesPage() {
 void ScalingModesPage::ParameterCheckboxRow_SizeChanged(IInspectable const& sender, SizeChangedEventArgs const&) {
 	const auto row = sender.as<Grid>();
 	// x:Load can leave the optional companion uncreated. Inspect realized
-	// children instead of assuming the second entry is a live CheckBox.
+	// children in column 1 instead of assuming the second entry is a live CheckBox.
 	bool paired = false;
 	for (const auto& child : row.Children()) {
-		const auto checkbox = child ? child.try_as<CheckBox>() : nullptr;
-		if (checkbox && Grid::GetColumn(checkbox) == 1) {
-			paired = checkbox.Visibility() != Visibility::Collapsed;
+		const auto element = child ? child.try_as<FrameworkElement>() : nullptr;
+		if (element && Grid::GetColumn(element) == 1 && element.Visibility() != Visibility::Collapsed) {
+			paired = true;
 			break;
 		}
 	}
-	const auto column = row.ColumnDefinitions().GetAt(0);
-	column.Width({ 1.0, paired ? GridUnitType::Auto : GridUnitType::Star });
-	// Auto measures the full left checkbox. Its minimum reserves half the
-	// current parameter column, with ColumnSpacing supplying the fixed gap.
-	column.MinWidth(paired ? std::max(0.0,
+	row.ColumnSpacing(paired ? 8.0 : 0.0);
+	const auto col0 = row.ColumnDefinitions().GetAt(0);
+	const auto col1 = row.ColumnDefinitions().GetAt(1);
+	col0.Width({ 1.0, paired ? GridUnitType::Auto : GridUnitType::Star });
+	col1.Width(paired ? GridLength{ 1.0, GridUnitType::Star } : GridLengthHelper::Auto());
+	col0.MinWidth(paired ? std::max(0.0,
 		GetPairedCheckboxOffset(row.ActualWidth(), 0.0, row.ColumnSpacing()) - row.ColumnSpacing()) : 0.0);
 }
 
-void ScalingModesPage::ParameterColumns_SizeChanged(IInspectable const& sender, SizeChangedEventArgs const&) {
-	const auto canvas = sender.as<Canvas>();
-	canvas.Children().Clear();
-	// The OKLab template keeps 260 DIP controls and a 24 DIP column gap.
-	// Draw in an overlay so separators never affect measuring or hit-testing.
-	for (double x = 272.0; x < canvas.ActualWidth(); x += 284.0) {
-		Border separator;
-		separator.Width(1);
-		separator.Height(canvas.ActualHeight());
-		separator.Background(canvas.Tag().as<Brush>());
-		separator.Opacity(.45);
-		Canvas::SetLeft(separator, x);
-		canvas.Children().Append(separator);
+void ScalingModesPage::OKLabPresetMenuItem_Click(IInspectable const& sender, RoutedEventArgs const&) {
+	const auto item = sender.try_as<MenuFlyoutItem>();
+	if (!item) return;
+	auto params = item.DataContext().try_as<winrt::Magpie::EffectParametersViewModel>();
+	if (!params) params = _activeComplexParameters.get();
+	if (!params) return;
+	if (const auto tagStr = item.Tag().try_as<hstring>()) {
+		params.OKApplyPresetAt(std::stoi(std::wstring(*tagStr)));
+	}
+}
+
+void ScalingModesPage::OKLabSwatch_Click(IInspectable const& sender, RoutedEventArgs const&) {
+	const auto button = sender.try_as<Button>();
+	const auto params = _activeComplexParameters.get();
+	if (!button || !params) return;
+	if (const auto item = button.DataContext().try_as<winrt::Magpie::OKLabSwatchItem>()) {
+		params.OKSelectColor(item.Index());
 	}
 }
 
@@ -517,46 +522,71 @@ fire_and_forget _ShowComplexParametersDialog(
 		const auto& window = App::Get().MainWindow();
 		const auto monitor = MonitorFromPoint(window.XamlRootPointToScreen({ 0, 0 }), MONITOR_DEFAULTTONEAREST);
 		MONITORINFO info{ sizeof(info) };
-		double availW = 900.0;
-		double availH = 620.0;
+		const bool isOklab = parameters.IsOKLab();
+		const bool isDlssnr = parameters.IsDLSSNR();
+		double availW = isOklab ? 960.0 : 920.0;
+		double availH = isOklab ? 640.0 : 640.0;
 		if (GetMonitorInfo(monitor, &info)) {
 			UINT dpiX = window.CurrentDpi(), dpiY = dpiX;
 			GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
 			const double scale = std::max(dpiX / 96.0, xamlRoot.RasterizationScale());
-			availW = std::clamp((info.rcWork.right - info.rcWork.left) / scale - 120.0, 560.0, 960.0);
-			availH = std::clamp((info.rcWork.bottom - info.rcWork.top) / scale - 180.0, 420.0, 720.0);
+			const double workW = (info.rcWork.right - info.rcWork.left) / scale;
+			const double workH = (info.rcWork.bottom - info.rcWork.top) / scale;
+			if (isOklab) {
+				availW = std::clamp(workW - 96.0, 820.0, 1080.0);
+				availH = std::clamp(workH - 140.0, 500.0, 720.0);
+			} else if (isDlssnr) {
+				availW = std::clamp(workW - 80.0, 620.0, 960.0);
+				availH = std::clamp(workH - 160.0, 440.0, 740.0);
+			} else {
+				availW = std::clamp(workW - 120.0, 560.0, 960.0);
+				availH = std::clamp(workH - 180.0, 420.0, 720.0);
+			}
 		}
 		get_self<EffectParametersViewModel>(parameters)->UpdateLayoutSize(availW, availH);
 
-		const auto flyoutTemplate = page->Resources().TryLookup(box_value(L"EffectParametersFlyout")).try_as<DataTemplate>();
-		if (!flyoutTemplate) {
+		const wchar_t* templateKey = isOklab ? L"OKLabParametersDialogTemplate" : L"EffectParametersFlyout";
+		const auto dialogTemplate = page->Resources().TryLookup(box_value(templateKey)).try_as<DataTemplate>();
+		if (!dialogTemplate) {
 			co_return;
 		}
 
 		ContentControl host;
 		host.Content(parameters);
-		host.ContentTemplate(flyoutTemplate);
+		host.ContentTemplate(dialogTemplate);
 		host.IsTabStop(false);
-
-		ScrollViewer scroll;
-		scroll.Content(host);
-		scroll.HorizontalScrollMode(ScrollMode::Auto);
-		scroll.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
-		scroll.VerticalScrollMode(ScrollMode::Auto);
-		scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
-		scroll.ZoomMode(ZoomMode::Disabled);
-		scroll.MaxHeight(availH);
-		scroll.IsTabStop(false);
 
 		ContentDialog dialog;
 		dialog.XamlRoot(xamlRoot);
 		dialog.RequestedTheme(page->ActualTheme());
 		dialog.Title(box_value(effectItem.Name()));
-		dialog.Content(scroll);
 		dialog.CloseButtonText(loader.GetString(L"ScalingModes_Parameters_Close"));
 		dialog.DefaultButton(ContentDialogButton::Close);
-		dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(std::max(720.0, availW + 64.0)));
 
+		if (isOklab) {
+			host.Width(availW);
+			host.Height(availH);
+			dialog.Content(host);
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(availW + 64.0));
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(availH + 160.0));
+		} else {
+			ScrollViewer scroll;
+			scroll.Content(host);
+			scroll.HorizontalScrollMode(ScrollMode::Auto);
+			scroll.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
+			scroll.VerticalScrollMode(ScrollMode::Auto);
+			scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+			scroll.ZoomMode(ZoomMode::Disabled);
+			scroll.MaxWidth(availW);
+			scroll.MaxHeight(availH);
+			scroll.IsTabStop(false);
+			dialog.Content(scroll);
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(std::max(720.0, availW + 64.0)));
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(availH + 160.0));
+		}
+
+		page->SetActiveComplexParameters(parameters);
+		auto clearActive = wil::scope_exit([page] { page->ClearActiveComplexParameters(); });
 		co_await ContentDialogHelper::ShowAsync(dialog);
 		host.ContentTemplate(nullptr);
 	} catch (...) {

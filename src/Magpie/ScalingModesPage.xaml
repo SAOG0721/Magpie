@@ -131,41 +131,166 @@
 			<Border Width="3" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center"
 			        Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="1.5" />
 		</DataTemplate>
+		<Style x:Key="SegmentedTabItemStyle" TargetType="ListViewItem">
+			<Setter Property="MinWidth" Value="0" />
+			<Setter Property="MinHeight" Value="30" />
+			<Setter Property="Padding" Value="0" />
+			<Setter Property="HorizontalContentAlignment" Value="Stretch" />
+			<Setter Property="VerticalContentAlignment" Value="Center" />
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="ListViewItem">
+						<Grid x:Name="PillRoot" CornerRadius="4" BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
+							<VisualStateManager.VisualStateGroups>
+								<VisualStateGroup x:Name="CommonStates">
+									<VisualState x:Name="Normal" />
+									<VisualState x:Name="PointerOver">
+										<VisualState.Setters>
+											<Setter Target="PillRoot.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+											<Setter Target="PillContent.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+										</VisualState.Setters>
+									</VisualState>
+									<VisualState x:Name="Pressed">
+										<VisualState.Setters>
+											<Setter Target="PillRoot.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+										</VisualState.Setters>
+									</VisualState>
+									<VisualState x:Name="Selected">
+										<VisualState.Setters>
+											<Setter Target="PillRoot.Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+											<Setter Target="PillRoot.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+											<Setter Target="SelectionPill.Opacity" Value="1" />
+											<Setter Target="PillContent.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+											<Setter Target="PillContent.FontWeight" Value="SemiBold" />
+										</VisualState.Setters>
+									</VisualState>
+									<VisualState x:Name="PointerOverSelected">
+										<VisualState.Setters>
+											<Setter Target="PillRoot.Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+											<Setter Target="PillRoot.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+											<Setter Target="SelectionPill.Opacity" Value="1" />
+											<Setter Target="PillContent.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+											<Setter Target="PillContent.FontWeight" Value="SemiBold" />
+										</VisualState.Setters>
+									</VisualState>
+									<VisualState x:Name="PressedSelected">
+										<VisualState.Setters>
+											<Setter Target="PillRoot.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+											<Setter Target="PillRoot.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+											<Setter Target="SelectionPill.Opacity" Value="1" />
+											<Setter Target="PillContent.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+											<Setter Target="PillContent.FontWeight" Value="SemiBold" />
+										</VisualState.Setters>
+									</VisualState>
+								</VisualStateGroup>
+							</VisualStateManager.VisualStateGroups>
+							<ContentPresenter x:Name="PillContent"
+							                  Content="{TemplateBinding Content}"
+							                  ContentTemplate="{TemplateBinding ContentTemplate}"
+							                  ContentTransitions="{TemplateBinding ContentTransitions}"
+							                  Padding="14,5"
+							                  FontSize="13"
+							                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+							                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+							                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+							<Border x:Name="SelectionPill" Width="18" Height="3" CornerRadius="1.5"
+							        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+							        Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0" />
+						</Grid>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+		<DataTemplate x:Key="EffectHeaderChoiceTemplate" x:DataType="local:ScalingModeParameter">
+			<StackPanel Width="250" Spacing="4" Visibility="{x:Bind IsVisible, Mode=OneWay}">
+				<Grid HorizontalAlignment="Left" ColumnSpacing="4">
+					<Grid.ColumnDefinitions>
+						<ColumnDefinition Width="*" />
+						<ColumnDefinition Width="Auto" />
+					</Grid.ColumnDefinitions>
+					<Grid ColumnSpacing="4" VerticalAlignment="Center"
+					      AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="*" />
+							<ColumnDefinition Width="Auto" />
+						</Grid.ColumnDefinitions>
+						<ToolTipService.ToolTip>
+							<ToolTip MaxWidth="360" Placement="Top">
+								<TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+							</ToolTip>
+						</ToolTipService.ToolTip>
+						<TextBlock Grid.Column="0" Text="{x:Bind Label, Mode=OneTime}" TextWrapping="Wrap" VerticalAlignment="Center" />
+						<FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+						          VerticalAlignment="Center" Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
+					</Grid>
+					<Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+					        VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+					        Click="{x:Bind ResetToDefault}"
+					        Visibility="{x:Bind IsModified, Mode=OneWay}">
+						<ToolTipService.ToolTip>
+							<ToolTip MaxWidth="360" Placement="Top">
+								<TextBlock x:Uid="ScalingModes_Parameters_ResetItemTip" TextWrapping="Wrap" />
+							</ToolTip>
+						</ToolTipService.ToolTip>
+						<FontIcon FontSize="11" Glyph="&#xE777;" />
+					</Button>
+				</Grid>
+				<ComboBox HorizontalAlignment="Stretch"
+				          PlaceholderText="—"
+				          DropDownOpened="ParameterChoice_DropDownOpened"
+				          DropDownClosed="ParameterChoice_DropDownClosed"
+				          SelectionChanged="ParameterChoice_SelectionChanged"
+				          IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+				          AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}"
+				          ItemsSource="{x:Bind Choices, Mode=OneWay}"
+				          SelectedIndex="{x:Bind ChoiceIndex, Mode=TwoWay}">
+					<ToolTipService.ToolTip>
+						<ToolTip MaxWidth="360" Placement="Top">
+							<TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+						</ToolTip>
+					</ToolTipService.ToolTip>
+				</ComboBox>
+			</StackPanel>
+		</DataTemplate>
 		<DataTemplate x:Key="EffectParametersFlyout"
                       x:DataType="local:EffectParametersViewModel">
             <Grid MaxHeight="{x:Bind ContentMaxHeight, Mode=OneWay}" MaxWidth="{x:Bind ContentWidth, Mode=OneWay}"
-                  HorizontalAlignment="Left" VerticalAlignment="Top" RowSpacing="8">
+                  HorizontalAlignment="Left" VerticalAlignment="Top">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <muxc:InfoBar Severity="Warning" IsClosable="False"
+                <muxc:InfoBar Grid.Row="0" Margin="0,0,0,8" Severity="Warning" IsClosable="False"
                               IsOpen="{x:Bind HasValidationMessage, Mode=OneWay}"
+                              Visibility="{x:Bind HasValidationMessage, Mode=OneWay}"
                               Message="{x:Bind ValidationMessage, Mode=OneWay}" />
-                <Grid Grid.Row="1" ColumnSpacing="12" Visibility="{x:Bind IsNotOKLab, Mode=OneTime}">
+                <Grid Grid.Row="1" Margin="0,0,0,10" ColumnSpacing="12"
+                      Visibility="{x:Bind ShowTopHeaderRow, Mode=OneTime}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ListView Grid.Column="0" SelectionMode="Single" IsTabStop="False"
-                              Visibility="{x:Bind IsDLSSNR, Mode=OneTime}"
-                              ItemsSource="{x:Bind DLSSNRTabs, Mode=OneTime}"
-                              SelectedIndex="{x:Bind DLSSNRTab, Mode=TwoWay}">
-                        <ListView.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" Spacing="4" />
-                            </ItemsPanelTemplate>
-                        </ListView.ItemsPanel>
-                        <ListView.ItemContainerStyle>
-                            <Style TargetType="ListViewItem">
-                                <Setter Property="MinWidth" Value="0" />
-                                <Setter Property="MinHeight" Value="32" />
-                                <Setter Property="Padding" Value="10,4" />
-                            </Style>
-                        </ListView.ItemContainerStyle>
-                    </ListView>
+                    <Border Grid.Column="0" CornerRadius="6" Padding="3" HorizontalAlignment="Left"
+                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            Visibility="{x:Bind IsDLSSNR, Mode=OneTime}">
+                        <ListView SelectionMode="Single" IsTabStop="False"
+                                  ItemsSource="{x:Bind DLSSNRTabs, Mode=OneTime}"
+                                  SelectedIndex="{x:Bind DLSSNRTab, Mode=TwoWay}"
+                                  ItemContainerStyle="{StaticResource SegmentedTabItemStyle}">
+                            <ListView.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="2" />
+                                </ItemsPanelTemplate>
+                            </ListView.ItemsPanel>
+                        </ListView>
+                    </Border>
                     <Button Grid.Column="1" HorizontalAlignment="Right" Padding="10,5"
+                            Visibility="{x:Bind ShowTopResetAll, Mode=OneTime}"
                             Click="{x:Bind ResetAllParameters}"
                             IsEnabled="{x:Bind HasModifiedParameters, Mode=OneWay}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -174,336 +299,856 @@
                         </StackPanel>
                     </Button>
                 </Grid>
-                <Grid Grid.Row="2">
-                <local:SimpleStackPanel Orientation="Horizontal" Spacing="24" VerticalAlignment="Top" HorizontalAlignment="Left">
-                    <local:SimpleStackPanel Width="230" Spacing="8" VerticalAlignment="Top" Visibility="{x:Bind IsOKLab}">
-                        <TextBlock x:Uid="OKLabUI_SectionTitle" FontWeight="SemiBold" FontSize="12" />
-                        <ListView MaxHeight="250" SelectionMode="Single"
-                                  ItemsSource="{x:Bind OKSectionLabels, Mode=OneWay}"
-                                  SelectedIndex="{x:Bind OKSection, Mode=TwoWay}">
-                            <ListView.ItemContainerStyle>
-                                <Style TargetType="ListViewItem">
-                                    <Setter Property="MinHeight" Value="28" />
-                                    <Setter Property="Padding" Value="8,3" />
+                <Border Grid.Row="2" Margin="0,0,0,10" Padding="14,10" CornerRadius="6"
+                        HorizontalAlignment="Left"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        Visibility="{x:Bind HasHeaderParams, Mode=OneWay}">
+                    <ItemsControl IsTabStop="False"
+                                  ItemsSource="{x:Bind HeaderParams, Mode=OneWay}"
+                                  ItemTemplate="{StaticResource EffectHeaderChoiceTemplate}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="24" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </Border>
+                <ItemsControl Grid.Row="3" IsTabStop="False" VerticalAlignment="Top" HorizontalAlignment="Left"
+                              ItemsSource="{x:Bind Groups, Mode=OneWay}">
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="VerticalAlignment" Value="Top" />
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <local:SimpleStackPanel Orientation="Horizontal" Spacing="{x:Bind GroupSpacing, Mode=OneTime}" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:EffectParameterGroupViewModel">
+                            <Grid HorizontalAlignment="Left" VerticalAlignment="Top"
+                                  Visibility="{x:Bind IsVisible, Mode=OneWay}">
+                                <Border Width="1"
+                                        Margin="-12,0,0,0"
+                                        HorizontalAlignment="Left"
+                                        Background="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                        IsHitTestVisible="False"
+                                        Opacity="0.45"
+                                        Visibility="{x:Bind ShowLeadingSeparator, Mode=OneWay}" />
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="{x:Bind GroupBorderThickness, Mode=OneTime}"
+                                        CornerRadius="6"
+                                        Visibility="{x:Bind IsCard, Mode=OneTime}" />
+                                <Grid Padding="{x:Bind GroupPadding, Mode=OneTime}">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Margin="0,0,0,10" TextWrapping="Wrap"
+                                               FontWeight="SemiBold"
+                                               Text="{x:Bind Label, Mode=OneTime}"
+                                               Visibility="{x:Bind HasLabel, Mode=OneTime}" />
+                                    <ItemsControl Grid.Row="1" IsTabStop="False"
+                                                  ItemsSource="{x:Bind Params, Mode=OneTime}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <local:WrapPanel Orientation="Vertical" HorizontalSpacing="24" VerticalSpacing="10" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:ScalingModeParameter">
+                                                <StackPanel Width="260" Spacing="4" Visibility="{x:Bind IsVisible, Mode=OneWay}">
+                                                    <StackPanel Spacing="4" Margin="0,4,0,2" Visibility="{x:Bind HasSubheader, Mode=OneWay}">
+                                                        <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Opacity="0.6" />
+                                                        <TextBlock FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                   Text="{x:Bind Subheader, Mode=OneWay}"
+                                                                   TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                    <Grid>
+                                                        <ToggleButton x:Name="ParameterDisclosure" x:Load="{x:Bind IsDisclosure, Mode=OneTime}"
+                                                                      IsChecked="{x:Bind BooleanValue, Mode=TwoWay}"
+                                                                      IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+                                                                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                                      Background="Transparent" BorderThickness="0" Padding="0,8"
+                                                                      AutomationProperties.Name="{x:Bind Label, Mode=OneTime}">
+                                                            <ToolTipService.ToolTip>
+                                                                <ToolTip MaxWidth="360" Placement="Top">
+                                                                    <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                                                </ToolTip>
+                                                            </ToolTipService.ToolTip>
+                                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                                <FontIcon FontFamily="Segoe MDL2 Assets" FontSize="12" Glyph="{x:Bind DisclosureGlyph, Mode=OneWay}" />
+                                                                <TextBlock Text="{x:Bind Label, Mode=OneTime}" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </ToggleButton>
+                                                        <Grid x:Name="ParameterCheckBoxRow" ColumnSpacing="8" SizeChanged="ParameterCheckboxRow_SizeChanged" x:Load="{x:Bind IsCheckBox, Mode=OneTime}">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Grid Grid.Column="0" HorizontalAlignment="Left" ColumnSpacing="4">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <CheckBox MinWidth="0"
+                                                                          IsChecked="{x:Bind BooleanValue, Mode=TwoWay}"
+                                                                          IsEnabled="{x:Bind IsEnabled, Mode=OneWay}">
+                                                                    <Grid ColumnSpacing="4" AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <ToolTipService.ToolTip>
+                                                                            <ToolTip MaxWidth="360" Placement="Top">
+                                                                                <StackPanel>
+                                                                                    <TextBlock MaxWidth="328" Text="{x:Bind Label, Mode=OneTime}" TextWrapping="Wrap" />
+                                                                                    <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                                                                </StackPanel>
+                                                                            </ToolTip>
+                                                                        </ToolTipService.ToolTip>
+                                                                        <TextBlock Grid.Column="0" Text="{x:Bind Label, Mode=OneTime}" TextWrapping="Wrap" />
+                                                                        <FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+                                                                                  VerticalAlignment="Center" Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
+                                                                    </Grid>
+                                                                </CheckBox>
+                                                                <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                                                        VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                                                        Click="{x:Bind ResetToDefault}"
+                                                                        Visibility="{x:Bind IsModified, Mode=OneWay}">
+                                                                    <ToolTipService.ToolTip>
+                                                                        <ToolTip MaxWidth="360" Placement="Top">
+                                                                            <TextBlock x:Uid="ScalingModes_Parameters_ResetItemTip" TextWrapping="Wrap" />
+                                                                        </ToolTip>
+                                                                    </ToolTipService.ToolTip>
+                                                                    <FontIcon FontSize="11" Glyph="&#xE777;" />
+                                                                </Button>
+                                                            </Grid>
+                                                            <Grid x:Name="ParameterCompanion" Grid.Column="1" x:Load="{x:Bind HasCompanion, Mode=OneTime}"
+                                                                  HorizontalAlignment="Left" ColumnSpacing="4">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <CheckBox MinWidth="0"
+                                                                          IsEnabled="{x:Bind Companion.IsEnabled, Mode=OneWay}"
+                                                                          IsChecked="{x:Bind Companion.BooleanValue, Mode=TwoWay}"
+                                                                          AutomationProperties.HelpText="{x:Bind Companion.Tooltip, Mode=OneWay}">
+                                                                    <Grid ColumnSpacing="4">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <ToolTipService.ToolTip>
+                                                                            <ToolTip MaxWidth="360" Placement="Top">
+                                                                                <TextBlock MaxWidth="328" Text="{x:Bind Companion.Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                                                            </ToolTip>
+                                                                        </ToolTipService.ToolTip>
+                                                                        <TextBlock Grid.Column="0" Text="{x:Bind Companion.Label, Mode=OneTime}" TextWrapping="Wrap" />
+                                                                        <FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+                                                                                  VerticalAlignment="Center" Visibility="{x:Bind Companion.HasTooltip, Mode=OneWay}" />
+                                                                    </Grid>
+                                                                </CheckBox>
+                                                                <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                                                        VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                                                        Click="{x:Bind Companion.ResetToDefault}"
+                                                                        Visibility="{x:Bind Companion.IsModified, Mode=OneWay}">
+                                                                    <ToolTipService.ToolTip>
+                                                                        <ToolTip MaxWidth="360" Placement="Top">
+                                                                            <TextBlock x:Uid="ScalingModes_Parameters_ResetItemTip" TextWrapping="Wrap" />
+                                                                        </ToolTip>
+                                                                    </ToolTipService.ToolTip>
+                                                                    <FontIcon FontSize="11" Glyph="&#xE777;" />
+                                                                </Button>
+                                                            </Grid>
+                                                        </Grid>
+                                                        <local:SimpleStackPanel x:Name="ParameterNumericRow" x:Load="{x:Bind IsFloat, Mode=OneTime}">
+                                                            <Grid ColumnSpacing="4"
+                                                                  Visibility="{x:Bind HasNoDescriptionLine, Mode=OneTime}">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="76" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Grid Grid.Column="0" HorizontalAlignment="Left" ColumnSpacing="4">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <Grid Grid.Column="0" ColumnSpacing="4" VerticalAlignment="Center"
+                                                                          AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <ToolTipService.ToolTip>
+                                                                            <ToolTip MaxWidth="360" Placement="Top">
+                                                                                <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                                                            </ToolTip>
+                                                                        </ToolTipService.ToolTip>
+                                                                        <TextBlock Grid.Column="0" VerticalAlignment="Center"
+                                                                                   Text="{x:Bind Label, Mode=OneTime}"
+                                                                                   TextWrapping="Wrap" />
+                                                                        <FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+                                                                                  VerticalAlignment="Center" Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
+                                                                    </Grid>
+                                                                    <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                                                            VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                                                            Click="{x:Bind ResetToDefault}"
+                                                                            Visibility="{x:Bind IsModified, Mode=OneWay}">
+                                                                        <ToolTipService.ToolTip>
+                                                                            <ToolTip MaxWidth="360" Placement="Top">
+                                                                                <TextBlock x:Uid="ScalingModes_Parameters_ResetItemTip" TextWrapping="Wrap" />
+                                                                            </ToolTip>
+                                                                        </ToolTipService.ToolTip>
+                                                                        <FontIcon FontSize="11" Glyph="&#xE777;" />
+                                                                    </Button>
+                                                                </Grid>
+                                                                <TextBlock Grid.Column="1"
+                                                                           HorizontalAlignment="Right"
+                                                                           VerticalAlignment="Center"
+                                                                           Visibility="{x:Bind IsLegacyNumeric, Mode=OneTime}"
+                                                                           Text="{x:Bind ValueText, Mode=OneWay}" />
+                                                                <TextBox Grid.Column="1" MinWidth="0" Padding="6,2"
+                                                                         TextAlignment="Right" IsSpellCheckEnabled="False"
+                                                                         IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+                                                                         Visibility="{x:Bind IsPreciseInput, Mode=OneTime}"
+                                                                         KeyDown="ParameterValue_KeyDown"
+                                                                         Text="{x:Bind EditableValue, Mode=TwoWay}">
+                                                                    <TextBox.Resources>
+                                                                        <Style TargetType="Button">
+                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                        </Style>
+                                                                    </TextBox.Resources>
+                                                                </TextBox>
+                                                            </Grid>
+                                                            <Grid Visibility="{x:Bind HasDescriptionLine, Mode=OneTime}" ColumnSpacing="4">
+                                                                <Grid.RowDefinitions>
+                                                                    <RowDefinition Height="Auto" />
+                                                                    <RowDefinition Height="Auto" />
+                                                                </Grid.RowDefinitions>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="76" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Grid Grid.Row="0" Grid.Column="0" HorizontalAlignment="Left" ColumnSpacing="4">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <Grid Grid.Column="0" ColumnSpacing="4" VerticalAlignment="Center"
+                                                                          AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <ToolTipService.ToolTip>
+                                                                            <ToolTip MaxWidth="360" Placement="Top">
+                                                                                <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                                                            </ToolTip>
+                                                                        </ToolTipService.ToolTip>
+                                                                        <TextBlock Grid.Column="0" VerticalAlignment="Center"
+                                                                                   Text="{x:Bind PrimaryLabel, Mode=OneTime}"
+                                                                                   TextWrapping="Wrap" />
+                                                                        <FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+                                                                                  VerticalAlignment="Center" Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
+                                                                    </Grid>
+                                                                    <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                                                            VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                                                            Click="{x:Bind ResetToDefault}"
+                                                                            Visibility="{x:Bind IsModified, Mode=OneWay}">
+                                                                        <ToolTipService.ToolTip>
+                                                                            <ToolTip MaxWidth="360" Placement="Top">
+                                                                                <TextBlock x:Uid="ScalingModes_Parameters_ResetItemTip" TextWrapping="Wrap" />
+                                                                            </ToolTip>
+                                                                        </ToolTipService.ToolTip>
+                                                                        <FontIcon FontSize="11" Glyph="&#xE777;" />
+                                                                    </Button>
+                                                                </Grid>
+                                                                <TextBlock Grid.Row="0" Grid.Column="1"
+                                                                           HorizontalAlignment="Right"
+                                                                           VerticalAlignment="Center"
+                                                                           Visibility="{x:Bind IsLegacyNumeric, Mode=OneTime}"
+                                                                           Text="{x:Bind ValueText, Mode=OneWay}" />
+                                                                <TextBox Grid.Row="0" Grid.Column="1" MinWidth="0" Padding="6,2"
+                                                                         TextAlignment="Right" IsSpellCheckEnabled="False"
+                                                                         IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+                                                                         Visibility="{x:Bind IsPreciseInput, Mode=OneTime}"
+                                                                         KeyDown="ParameterValue_KeyDown"
+                                                                         Text="{x:Bind EditableValue, Mode=TwoWay}">
+                                                                    <TextBox.Resources>
+                                                                        <Style TargetType="Button">
+                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                        </Style>
+                                                                    </TextBox.Resources>
+                                                                </TextBox>
+                                                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2"
+                                                                           Text="{x:Bind DescriptionLabel, Mode=OneTime}"
+                                                                           TextWrapping="Wrap" />
+                                                            </Grid>
+                                                            <TextBlock Text="{x:Bind InputError, Mode=OneWay}" TextWrapping="Wrap"
+                                                                       Visibility="{x:Bind HasInputError, Mode=OneWay}" />
+                                                            <Slider HorizontalAlignment="Stretch"
+                                                                    Loaded="ParameterSlider_Loaded"
+                                                                    Unloaded="ParameterSlider_Unloaded"
+                                                                    LostFocus="ParameterSlider_LostFocus"
+                                                                    DataContextChanged="ParameterSlider_DataContextChanged"
+                                                                    ValueChanged="ParameterSlider_ValueChanged"
+                                                                    KeyDown="ParameterSlider_KeyDown"
+                                                                    PointerWheelChanged="ParameterSlider_WheelChanged"
+                                                                    IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+                                                                    IsThumbToolTipEnabled="False"
+                                                                    Maximum="{x:Bind SliderMaximum, Mode=OneTime}"
+                                                                    Minimum="{x:Bind SliderMinimum, Mode=OneTime}"
+                                                                    StepFrequency="{x:Bind SliderStep, Mode=OneTime}"
+                                                                    Value="{x:Bind SliderValue, Mode=TwoWay}" />
+                                                        </local:SimpleStackPanel>
+                                                        <local:SimpleStackPanel x:Name="ParameterChoiceRow" Spacing="4"
+                                                                                x:Load="{x:Bind IsChoice, Mode=OneTime}">
+                                                            <Grid HorizontalAlignment="Left" ColumnSpacing="4">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Grid Grid.Column="0" ColumnSpacing="4" VerticalAlignment="Center"
+                                                                      AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <ToolTipService.ToolTip>
+                                                                        <ToolTip MaxWidth="360" Placement="Top">
+                                                                            <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                                                        </ToolTip>
+                                                                    </ToolTipService.ToolTip>
+                                                                    <TextBlock Grid.Column="0" Text="{x:Bind Label, Mode=OneTime}"
+                                                                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                                    <FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+                                                                              VerticalAlignment="Center" Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
+                                                                </Grid>
+                                                                <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                                                        VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                                                        Click="{x:Bind ResetToDefault}"
+                                                                        Visibility="{x:Bind IsModified, Mode=OneWay}">
+                                                                    <ToolTipService.ToolTip>
+                                                                        <ToolTip MaxWidth="360" Placement="Top">
+                                                                            <TextBlock x:Uid="ScalingModes_Parameters_ResetItemTip" TextWrapping="Wrap" />
+                                                                        </ToolTip>
+                                                                    </ToolTipService.ToolTip>
+                                                                    <FontIcon FontSize="11" Glyph="&#xE777;" />
+                                                                </Button>
+                                                            </Grid>
+                                                            <ComboBox HorizontalAlignment="Stretch"
+                                                                      PlaceholderText="—"
+                                                                      DropDownOpened="ParameterChoice_DropDownOpened"
+                                                                      DropDownClosed="ParameterChoice_DropDownClosed"
+                                                                      SelectionChanged="ParameterChoice_SelectionChanged"
+                                                                      IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+                                                                      AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}"
+                                                                      ItemsSource="{x:Bind Choices, Mode=OneWay}"
+                                                                      SelectedIndex="{x:Bind ChoiceIndex, Mode=TwoWay}">
+                                                                <ToolTipService.ToolTip>
+                                                                    <ToolTip MaxWidth="360" Placement="Top">
+                                                                        <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                                                    </ToolTip>
+                                                                </ToolTipService.ToolTip>
+                                                            </ComboBox>
+                                                        </local:SimpleStackPanel>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Grid>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Grid.Row="4" Margin="0,8,0,0" Spacing="8"
+                            Visibility="{x:Bind ShowBottomResetAll, Mode=OneTime}">
+                    <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Opacity="0.6" />
+                    <Button HorizontalAlignment="Right" Padding="10,4"
+                            Click="{x:Bind ResetAllParameters}"
+                            IsEnabled="{x:Bind HasModifiedParameters, Mode=OneWay}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE777;" />
+                            <TextBlock x:Uid="ScalingModes_Parameters_ResetAllBtn" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+		<DataTemplate x:Key="OKLabParameterRowTemplate"
+                      x:DataType="local:ScalingModeParameter">
+            <Grid Width="285" Visibility="{x:Bind IsVisible, Mode=OneWay}">
+                <Grid x:Name="OKLabCheckBoxRow" ColumnSpacing="8" SizeChanged="ParameterCheckboxRow_SizeChanged" x:Load="{x:Bind IsCheckBox, Mode=OneTime}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.Column="0" HorizontalAlignment="Left" ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <CheckBox MinWidth="0"
+                                  IsChecked="{x:Bind BooleanValue, Mode=TwoWay}"
+                                  IsEnabled="{x:Bind IsEnabled, Mode=OneWay}">
+                            <Grid ColumnSpacing="4" AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ToolTipService.ToolTip>
+                                    <ToolTip MaxWidth="360" Placement="Top">
+                                        <StackPanel>
+                                            <TextBlock MaxWidth="328" Text="{x:Bind Label, Mode=OneTime}" TextWrapping="Wrap" />
+                                            <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </ToolTip>
+                                </ToolTipService.ToolTip>
+                                <TextBlock Grid.Column="0" Text="{x:Bind Label, Mode=OneTime}" TextWrapping="Wrap" />
+                                <FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+                                          VerticalAlignment="Center" Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
+                            </Grid>
+                        </CheckBox>
+                        <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                Click="{x:Bind ResetToDefault}"
+                                Visibility="{x:Bind IsModified, Mode=OneWay}">
+                            <FontIcon FontSize="11" Glyph="&#xE777;" />
+                        </Button>
+                    </Grid>
+                </Grid>
+                <local:SimpleStackPanel x:Name="OKLabNumericRow" x:Load="{x:Bind IsFloat, Mode=OneTime}">
+                    <Grid ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="76" />
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0" HorizontalAlignment="Left" ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0" ColumnSpacing="4" VerticalAlignment="Center"
+                                  AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ToolTipService.ToolTip>
+                                    <ToolTip MaxWidth="360" Placement="Top">
+                                        <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                    </ToolTip>
+                                </ToolTipService.ToolTip>
+                                <TextBlock Grid.Column="0" VerticalAlignment="Center"
+                                           Text="{x:Bind Label, Mode=OneTime}"
+                                           TextWrapping="Wrap" />
+                                <FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+                                          VerticalAlignment="Center" Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
+                            </Grid>
+                            <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                    VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                    Click="{x:Bind ResetToDefault}"
+                                    Visibility="{x:Bind IsModified, Mode=OneWay}">
+                                <FontIcon FontSize="11" Glyph="&#xE777;" />
+                            </Button>
+                        </Grid>
+                        <TextBlock Grid.Column="1"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"
+                                   Visibility="{x:Bind IsLegacyNumeric, Mode=OneTime}"
+                                   Text="{x:Bind ValueText, Mode=OneWay}" />
+                        <TextBox Grid.Column="1" MinWidth="0" Padding="6,2"
+                                 TextAlignment="Right" IsSpellCheckEnabled="False"
+                                 IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+                                 Visibility="{x:Bind IsPreciseInput, Mode=OneTime}"
+                                 KeyDown="ParameterValue_KeyDown"
+                                 Text="{x:Bind EditableValue, Mode=TwoWay}">
+                            <TextBox.Resources>
+                                <Style TargetType="Button">
+                                    <Setter Property="Visibility" Value="Collapsed" />
                                 </Style>
-                            </ListView.ItemContainerStyle>
-                        </ListView>
-                        <Border Height="1" Margin="0,4" Background="{ThemeResource CardStrokeColorDefaultBrush}" Opacity="0.45" />
-                        <ComboBox x:Uid="OKLabUI_Preset" ItemsSource="{x:Bind OKPresets}" SelectedIndex="{x:Bind OKPreset, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-                        <Button HorizontalAlignment="Stretch" x:Uid="OKLabUI_ApplyPreset" Click="{x:Bind OKApplyPreset}" />
-                        <Border Height="1" Margin="0,4" Background="{ThemeResource CardStrokeColorDefaultBrush}" Opacity="0.45" />
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <Button HorizontalAlignment="Stretch" x:Uid="OKLabUI_ResetGroup" Click="{x:Bind OKResetGroup}" />
-                            <Button Grid.Column="1" HorizontalAlignment="Stretch" x:Uid="OKLabUI_ResetAll">
+                            </TextBox.Resources>
+                        </TextBox>
+                    </Grid>
+                    <TextBlock Text="{x:Bind InputError, Mode=OneWay}" TextWrapping="Wrap"
+                               Visibility="{x:Bind HasInputError, Mode=OneWay}" />
+                    <Slider HorizontalAlignment="Stretch"
+                            Loaded="ParameterSlider_Loaded"
+                            Unloaded="ParameterSlider_Unloaded"
+                            LostFocus="ParameterSlider_LostFocus"
+                            DataContextChanged="ParameterSlider_DataContextChanged"
+                            ValueChanged="ParameterSlider_ValueChanged"
+                            KeyDown="ParameterSlider_KeyDown"
+                            PointerWheelChanged="ParameterSlider_WheelChanged"
+                            IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+                            IsThumbToolTipEnabled="False"
+                            Maximum="{x:Bind SliderMaximum, Mode=OneTime}"
+                            Minimum="{x:Bind SliderMinimum, Mode=OneTime}"
+                            StepFrequency="{x:Bind SliderStep, Mode=OneTime}"
+                            Value="{x:Bind SliderValue, Mode=TwoWay}" />
+                </local:SimpleStackPanel>
+                <local:SimpleStackPanel x:Name="OKLabChoiceRow" Spacing="4"
+                                        x:Load="{x:Bind IsChoice, Mode=OneTime}">
+                    <Grid HorizontalAlignment="Left" ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0" ColumnSpacing="4" VerticalAlignment="Center"
+                              AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ToolTipService.ToolTip>
+                                <ToolTip MaxWidth="360" Placement="Top">
+                                    <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                                </ToolTip>
+                            </ToolTipService.ToolTip>
+                            <TextBlock Grid.Column="0" Text="{x:Bind Label, Mode=OneTime}"
+                                       TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <FontIcon Grid.Column="1" FontSize="11" Opacity="0.55" Glyph="&#xE946;"
+                                      VerticalAlignment="Center" Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
+                        </Grid>
+                        <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                Click="{x:Bind ResetToDefault}"
+                                Visibility="{x:Bind IsModified, Mode=OneWay}">
+                            <FontIcon FontSize="11" Glyph="&#xE777;" />
+                        </Button>
+                    </Grid>
+                    <ComboBox HorizontalAlignment="Stretch"
+                              PlaceholderText="—"
+                              DropDownOpened="ParameterChoice_DropDownOpened"
+                              DropDownClosed="ParameterChoice_DropDownClosed"
+                              SelectionChanged="ParameterChoice_SelectionChanged"
+                              IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
+                              AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}"
+                              ItemsSource="{x:Bind Choices, Mode=OneWay}"
+                              SelectedIndex="{x:Bind ChoiceIndex, Mode=TwoWay}">
+                        <ToolTipService.ToolTip>
+                            <ToolTip MaxWidth="360" Placement="Top">
+                                <TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
+                            </ToolTip>
+                        </ToolTipService.ToolTip>
+                    </ComboBox>
+                </local:SimpleStackPanel>
+            </Grid>
+        </DataTemplate>
+		<DataTemplate x:Key="OKLabParametersDialogTemplate"
+                      x:DataType="local:EffectParametersViewModel">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <!-- Top Command Bar -->
+                <Border Grid.Row="0" Padding="0,0,0,10" BorderThickness="0,0,0,1"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                            <Button x:Uid="OKLabUI_PresetMenu" Padding="10,5">
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem x:Uid="OKLabUI_PresetItem_0" Tag="0" Click="OKLabPresetMenuItem_Click" />
+                                        <MenuFlyoutItem x:Uid="OKLabUI_PresetItem_1" Tag="1" Click="OKLabPresetMenuItem_Click" />
+                                        <MenuFlyoutItem x:Uid="OKLabUI_PresetItem_2" Tag="2" Click="OKLabPresetMenuItem_Click" />
+                                        <MenuFlyoutItem x:Uid="OKLabUI_PresetItem_3" Tag="3" Click="OKLabPresetMenuItem_Click" />
+                                        <MenuFlyoutItem x:Uid="OKLabUI_PresetItem_4" Tag="4" Click="OKLabPresetMenuItem_Click" />
+                                        <MenuFlyoutItem x:Uid="OKLabUI_PresetItem_5" Tag="5" Click="OKLabPresetMenuItem_Click" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                            <Button Padding="10,5" Click="{x:Bind OKUndo}" IsEnabled="{x:Bind OKCanUndo, Mode=OneWay}">
+                                <Button.KeyboardAccelerators>
+                                    <KeyboardAccelerator Key="Z" Modifiers="Control" />
+                                </Button.KeyboardAccelerators>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontSize="12" Glyph="&#xE7A7;" />
+                                    <TextBlock Text="{x:Bind OKUndoLabel, Mode=OneWay}" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                            <Button x:Uid="OKLabUI_StoreA" Padding="10,5" Click="{x:Bind OKStoreA}" />
+                            <Button x:Uid="OKLabUI_SwapAB" Padding="10,5" Click="{x:Bind OKSwapAB}"
+                                    IsEnabled="{x:Bind OKCanSwapAB, Mode=OneWay}" />
+                            <Border CornerRadius="4" Padding="8,4" VerticalAlignment="Center"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <TextBlock Text="{x:Bind OKActiveSlotLabel, Mode=OneWay}" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                            <Button x:Uid="OKLabUI_ResetGroup" Padding="10,5" Click="{x:Bind OKResetGroup}"
+                                    IsEnabled="{x:Bind OKCurrentSectionModified, Mode=OneWay}" />
+                            <Button x:Uid="OKLabUI_ResetAll" Padding="10,5"
+                                    IsEnabled="{x:Bind HasModifiedParameters, Mode=OneWay}">
                                 <Button.Flyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem x:Uid="OKLab_ResetAllConfirm" Click="{x:Bind OKResetAll}" />
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
-                        </Grid>
-                        <Grid ColumnSpacing="8" Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <Button HorizontalAlignment="Stretch" x:Uid="OKLabUI_StoreA" Click="{x:Bind OKStoreA}" />
-                            <Button Grid.Column="1" HorizontalAlignment="Stretch" x:Uid="OKLabUI_SwapAB" Click="{x:Bind OKSwapAB}" />
-                        </Grid>
-                        <TextBlock Text="{x:Bind OKActiveSlotLabel, Mode=OneWay}" Opacity="0.75" FontSize="11" TextWrapping="Wrap" />
-                        <Button HorizontalAlignment="Stretch" x:Uid="OKLabUI_Undo" Click="{x:Bind OKUndo}" IsEnabled="{x:Bind OKCanUndo, Mode=OneWay}" />
-                    </local:SimpleStackPanel>
-                    <local:SimpleStackPanel Width="260" Spacing="8" VerticalAlignment="Top"
-                                            Visibility="{x:Bind HasOKContextTools, Mode=OneWay}">
-					<ComboBox x:Uid="OKLabUI_Color" Visibility="{x:Bind OKMixerVisible, Mode=OneWay}" ItemsSource="{x:Bind OKColors}" SelectedIndex="{x:Bind OKColor, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-					<ComboBox x:Uid="OKLabUI_Slot" Visibility="{x:Bind OKSelectionVisible, Mode=OneWay}" ItemsSource="{x:Bind OKSlots}" SelectedIndex="{x:Bind OKSlot, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-					<TextBlock x:Uid="OKLabUI_PickSettingsHelp" Visibility="{x:Bind OKSelectionVisible, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.8" />
-					<ComboBox x:Uid="OKLabUI_Curve" Visibility="{x:Bind OKCurveVisible, Mode=OneWay}" ItemsSource="{x:Bind OKCurves}" SelectedIndex="{x:Bind OKCurve, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-					<ComboBox x:Uid="OKLabUI_Wheel" Visibility="{x:Bind OKWheelVisible, Mode=OneWay}" ItemsSource="{x:Bind OKWheels}" SelectedIndex="{x:Bind OKWheel, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-					<Canvas Width="160" Height="160" HorizontalAlignment="Center" Background="Transparent" Visibility="{x:Bind OKWheelVisible, Mode=OneWay}"
-					        PointerPressed="{x:Bind OKWheelPressed}" PointerMoved="{x:Bind OKWheelMoved}" PointerReleased="{x:Bind OKWheelReleased}" PointerCanceled="{x:Bind OKWheelReleased}" PointerCaptureLost="{x:Bind OKWheelReleased}">
-						<Image Source="{x:Bind OKWheelImage}" Width="160" Height="160" IsHitTestVisible="False" />
-						<Ellipse Width="160" Height="160" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" IsHitTestVisible="False" />
-						<Line X1="72" Y1="80" X2="88" Y2="80" Stroke="White" StrokeThickness="1" Opacity="0.75" IsHitTestVisible="False" />
-						<Line X1="80" Y1="72" X2="80" Y2="88" Stroke="White" StrokeThickness="1" Opacity="0.75" IsHitTestVisible="False" />
-						<Ellipse Width="10" Height="10" Stroke="White" StrokeThickness="2" Fill="Black" Canvas.Left="{x:Bind OKWheelX, Mode=OneWay}" Canvas.Top="{x:Bind OKWheelY, Mode=OneWay}" IsHitTestVisible="False" />
-					</Canvas>
-					<TextBlock x:Uid="OKLabUI_WheelHelp" Visibility="{x:Bind OKWheelVisible, Mode=OneWay}" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center" Opacity="0.8" />
-					<Canvas Width="240" Height="140" Background="{ThemeResource ControlFillColorDefaultBrush}" Visibility="{x:Bind OKCurveVisible, Mode=OneWay}"
-					        PointerPressed="{x:Bind OKCurvePressed}" PointerMoved="{x:Bind OKCurveMoved}" PointerReleased="{x:Bind OKCurveReleased}" PointerCanceled="{x:Bind OKCurveReleased}" PointerCaptureLost="{x:Bind OKCurveReleased}">
-						<Line X1="60" Y1="0" X2="60" Y2="140" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.35" IsHitTestVisible="False" />
-						<Line X1="120" Y1="0" X2="120" Y2="140" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.5" IsHitTestVisible="False" />
-						<Line X1="180" Y1="0" X2="180" Y2="140" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.35" IsHitTestVisible="False" />
-						<Line X1="0" Y1="35" X2="240" Y2="35" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.35" IsHitTestVisible="False" />
-						<Line X1="0" Y1="70" X2="240" Y2="70" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.55" IsHitTestVisible="False" />
-						<Line X1="0" Y1="105" X2="240" Y2="105" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.35" IsHitTestVisible="False" />
-						<Path Data="{x:Bind OKCurveGeometry, Mode=OneWay}" Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="2" IsHitTestVisible="False" />
-					</Canvas>
-					<TextBlock x:Uid="OKLabUI_CurveHelp" Visibility="{x:Bind OKCurveVisible, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.8" />
-					<CheckBox x:Uid="OKLabUI_CurveRawCoords" Visibility="{x:Bind OKCurveVisible, Mode=OneWay}" IsChecked="{x:Bind OKShowRawCurveCoords, Mode=TwoWay}" />
-					<StackPanel Spacing="6" Visibility="{x:Bind OKLutVisible, Mode=OneWay}">
-						<Button x:Uid="OKLabUI_ImportLut" Click="{x:Bind OKImportLut}" />
-						<Button x:Uid="OKLabUI_ExportLut" Click="{x:Bind OKExportLut}" />
-						<TextBlock x:Uid="OKLabUI_LutExportHelp" TextWrapping="Wrap" Opacity="0.8" />
-						<Button x:Uid="OKLabUI_ClearLut" Click="{x:Bind OKClearLut}" />
-						<TextBlock x:Uid="OKLabUI_LutRestart" TextWrapping="Wrap" Opacity="0.8" />
-						<TextBlock Text="{x:Bind OKStatus, Mode=OneWay}" TextWrapping="Wrap" />
-					</StackPanel>
-
-                    </local:SimpleStackPanel>
-				<ItemsControl IsTabStop="False" VerticalAlignment="Top" HorizontalAlignment="Left"
-				              ItemsSource="{x:Bind Groups, Mode=OneWay}">
-					<ItemsControl.ItemContainerStyle>
-						<Style TargetType="ContentPresenter">
-							<Setter Property="VerticalAlignment" Value="Top" />
-						</Style>
-					</ItemsControl.ItemContainerStyle>
-					<ItemsControl.ItemsPanel>
-						<ItemsPanelTemplate>
-							<local:SimpleStackPanel Orientation="Horizontal" Spacing="24" />
-						</ItemsPanelTemplate>
-					</ItemsControl.ItemsPanel>
-					<ItemsControl.ItemTemplate>
-						<DataTemplate x:DataType="local:EffectParameterGroupViewModel">
-							<Grid HorizontalAlignment="Left" VerticalAlignment="Top"
-							      Visibility="{x:Bind IsVisible, Mode=OneWay}">
-								<Border Width="1"
-								        Margin="-12,0,0,0"
-								        HorizontalAlignment="Left"
-								        Background="{ThemeResource ControlStrokeColorDefaultBrush}"
-								        IsHitTestVisible="False"
-								        Opacity="0.45"
-								        Visibility="{x:Bind ShowLeadingSeparator, Mode=OneWay}" />
-								<Grid>
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-								<TextBlock Margin="0,0,0,8" TextWrapping="WrapWholeWords"
-								           FontWeight="SemiBold"
-								           Text="{x:Bind Label, Mode=OneTime}"
-								           Visibility="{x:Bind HasLabel, Mode=OneTime}" />
-								<ItemsControl Grid.Row="1" IsTabStop="False"
-								              ItemsSource="{x:Bind Params, Mode=OneTime}">
-									<ItemsControl.ItemsPanel>
-										<ItemsPanelTemplate>
-											<local:WrapPanel Orientation="Vertical" HorizontalSpacing="24" VerticalSpacing="8" />
-										</ItemsPanelTemplate>
-									</ItemsControl.ItemsPanel>
-									<ItemsControl.ItemTemplate>
-										<DataTemplate x:DataType="local:ScalingModeParameter">
-											<Grid Width="260" Visibility="{x:Bind IsVisible, Mode=OneWay}">
-												<ToggleButton x:Name="ParameterDisclosure" x:Load="{x:Bind IsDisclosure, Mode=OneTime}"
-												              IsChecked="{x:Bind BooleanValue, Mode=TwoWay}"
-												              IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
-												              HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-												              Background="Transparent" BorderThickness="0" Padding="0,8"
-												              AutomationProperties.Name="{x:Bind Label, Mode=OneTime}">
-													<ToolTipService.ToolTip>
-														<ToolTip MaxWidth="360" Placement="Top">
-															<TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
-														</ToolTip>
-													</ToolTipService.ToolTip>
-													<StackPanel Orientation="Horizontal" Spacing="8">
-														<FontIcon FontFamily="Segoe MDL2 Assets" FontSize="12" Glyph="{x:Bind DisclosureGlyph, Mode=OneWay}" />
-														<TextBlock Text="{x:Bind Label, Mode=OneTime}" />
-													</StackPanel>
-												</ToggleButton>
-												<Grid x:Name="ParameterCheckBoxRow" ColumnSpacing="8" SizeChanged="ParameterCheckboxRow_SizeChanged" x:Load="{x:Bind IsCheckBox, Mode=OneTime}">
-													<Grid.ColumnDefinitions>
-														<ColumnDefinition Width="Auto" />
-														<ColumnDefinition Width="*" />
-													</Grid.ColumnDefinitions>
-													<CheckBox MinWidth="0"
-												          IsChecked="{x:Bind BooleanValue, Mode=TwoWay}"
-												          IsEnabled="{x:Bind IsEnabled, Mode=OneWay}">
-													<TextBlock Text="{x:Bind Label, Mode=OneTime}"
-													           TextWrapping="WrapWholeWords" AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
-														<ToolTipService.ToolTip>
-															<ToolTip MaxWidth="360" Placement="Top">
-																<StackPanel>
-																<TextBlock MaxWidth="328" Text="{x:Bind Label, Mode=OneTime}" TextWrapping="Wrap" />
-																<TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
-																</StackPanel>
-															</ToolTip>
-														</ToolTipService.ToolTip>
-													</TextBlock>
-												</CheckBox>
-													<CheckBox x:Name="ParameterCompanion" Grid.Column="1" MinWidth="0" x:Load="{x:Bind HasCompanion, Mode=OneTime}"
-													          IsEnabled="{x:Bind Companion.IsEnabled, Mode=OneWay}"
-													          IsChecked="{x:Bind Companion.BooleanValue, Mode=TwoWay}"
-													          AutomationProperties.HelpText="{x:Bind Companion.Tooltip, Mode=OneWay}">
-														<ToolTipService.ToolTip>
-															<ToolTip MaxWidth="360" Placement="Top">
-																<TextBlock MaxWidth="328" Text="{x:Bind Companion.Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
-															</ToolTip>
-														</ToolTipService.ToolTip>
-														<TextBlock Text="{x:Bind Companion.Label, Mode=OneTime}" TextWrapping="WrapWholeWords" />
-													</CheckBox>
-												</Grid>
-												<local:SimpleStackPanel x:Name="ParameterNumericRow" x:Load="{x:Bind IsFloat, Mode=OneTime}">
-													<Grid ColumnSpacing="4"
-													      Visibility="{x:Bind HasNoDescriptionLine, Mode=OneTime}">
-														<Grid.ColumnDefinitions>
-															<ColumnDefinition Width="*" />
-															<ColumnDefinition Width="Auto" />
-															<ColumnDefinition Width="76" />
-														</Grid.ColumnDefinitions>
-														<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
-														            AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
-															<ToolTipService.ToolTip>
-																<ToolTip MaxWidth="360" Placement="Top">
-																	<TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
-																</ToolTip>
-															</ToolTipService.ToolTip>
-															<TextBlock MaxWidth="156" VerticalAlignment="Center"
-															           Text="{x:Bind Label, Mode=OneTime}"
-															           TextWrapping="WrapWholeWords" />
-															<FontIcon FontSize="11" Opacity="0.55" Glyph="&#xE946;"
-															          Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
-														</StackPanel>
-														<Button Grid.Column="1" Padding="4" MinWidth="24" MinHeight="24"
-														        Background="Transparent" BorderThickness="0"
-														        Click="{x:Bind ResetToDefault}"
-														        Visibility="{x:Bind IsModified, Mode=OneWay}">
-															<FontIcon FontSize="11" Glyph="&#xE777;" />
-														</Button>
-														<TextBlock Grid.Column="2"
-														           HorizontalAlignment="Right"
-														           VerticalAlignment="Center"
-														           Visibility="{x:Bind IsLegacyNumeric, Mode=OneTime}"
-														           Text="{x:Bind ValueText, Mode=OneWay}" />
-														<TextBox Grid.Column="2" MinWidth="0" Padding="6,2"
-														         TextAlignment="Right" IsSpellCheckEnabled="False"
-														         IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
-														         Visibility="{x:Bind IsPreciseInput, Mode=OneTime}"
-														         KeyDown="ParameterValue_KeyDown"
-														         Text="{x:Bind EditableValue, Mode=TwoWay}">
-															<TextBox.Resources>
-																<Style TargetType="Button">
-																	<Setter Property="Visibility" Value="Collapsed" />
-																</Style>
-															</TextBox.Resources>
-														</TextBox>
-													</Grid>
-													<Grid Visibility="{x:Bind HasDescriptionLine, Mode=OneTime}" ColumnSpacing="4">
-														<Grid.RowDefinitions>
-															<RowDefinition Height="Auto" />
-															<RowDefinition Height="Auto" />
-														</Grid.RowDefinitions>
-														<Grid.ColumnDefinitions>
-															<ColumnDefinition Width="*" />
-															<ColumnDefinition Width="Auto" />
-															<ColumnDefinition Width="76" />
-														</Grid.ColumnDefinitions>
-														<StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
-														            AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
-															<ToolTipService.ToolTip>
-																<ToolTip MaxWidth="360" Placement="Top">
-																	<TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
-																</ToolTip>
-															</ToolTipService.ToolTip>
-															<TextBlock MaxWidth="156" VerticalAlignment="Center"
-															           Text="{x:Bind PrimaryLabel, Mode=OneTime}"
-															           TextWrapping="WrapWholeWords" />
-															<FontIcon FontSize="11" Opacity="0.55" Glyph="&#xE946;"
-															          Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
-														</StackPanel>
-														<Button Grid.Row="0" Grid.Column="1" Padding="4" MinWidth="24" MinHeight="24"
-														        Background="Transparent" BorderThickness="0"
-														        Click="{x:Bind ResetToDefault}"
-														        Visibility="{x:Bind IsModified, Mode=OneWay}">
-															<FontIcon FontSize="11" Glyph="&#xE777;" />
-														</Button>
-														<TextBlock Grid.Row="0"
-														           Grid.Column="2"
-														           HorizontalAlignment="Right"
-														           VerticalAlignment="Center"
-														           Visibility="{x:Bind IsLegacyNumeric, Mode=OneTime}"
-														           Text="{x:Bind ValueText, Mode=OneWay}" />
-														<TextBox Grid.Row="0" Grid.Column="2" MinWidth="0" Padding="6,2"
-														         TextAlignment="Right" IsSpellCheckEnabled="False"
-														         IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
-														         Visibility="{x:Bind IsPreciseInput, Mode=OneTime}"
-														         KeyDown="ParameterValue_KeyDown"
-														         Text="{x:Bind EditableValue, Mode=TwoWay}">
-															<TextBox.Resources>
-																<Style TargetType="Button">
-																	<Setter Property="Visibility" Value="Collapsed" />
-																</Style>
-															</TextBox.Resources>
-														</TextBox>
-														<TextBlock Grid.Row="1"
-														           Grid.ColumnSpan="3"
-														           Text="{x:Bind DescriptionLabel, Mode=OneTime}"
-														           TextWrapping="WrapWholeWords" />
-													</Grid>
-									<TextBlock Text="{x:Bind InputError, Mode=OneWay}" TextWrapping="Wrap"
-									           Visibility="{x:Bind HasInputError, Mode=OneWay}" />
-									<Slider HorizontalAlignment="Stretch"
-									        Loaded="ParameterSlider_Loaded"
-									        Unloaded="ParameterSlider_Unloaded"
-									        LostFocus="ParameterSlider_LostFocus"
-									        DataContextChanged="ParameterSlider_DataContextChanged"
-									        ValueChanged="ParameterSlider_ValueChanged"
-									        KeyDown="ParameterSlider_KeyDown"
-									        PointerWheelChanged="ParameterSlider_WheelChanged"
-									        IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
-									        IsThumbToolTipEnabled="False"
-									        Maximum="{x:Bind SliderMaximum, Mode=OneTime}"
-									        Minimum="{x:Bind SliderMinimum, Mode=OneTime}"
-									        StepFrequency="{x:Bind SliderStep, Mode=OneTime}"
-									        Value="{x:Bind SliderValue, Mode=TwoWay}" />
-								</local:SimpleStackPanel>
-								<local:SimpleStackPanel x:Name="ParameterChoiceRow" Spacing="4"
-								                        x:Load="{x:Bind IsChoice, Mode=OneTime}">
-									<Grid ColumnSpacing="4">
-										<Grid.ColumnDefinitions>
-											<ColumnDefinition Width="*" />
-											<ColumnDefinition Width="Auto" />
-										</Grid.ColumnDefinitions>
-										<StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
-										            AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}">
-											<ToolTipService.ToolTip>
-												<ToolTip MaxWidth="360" Placement="Top">
-													<TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
-												</ToolTip>
-											</ToolTipService.ToolTip>
-											<TextBlock MaxWidth="208" Text="{x:Bind Label, Mode=OneTime}"
-											           TextWrapping="WrapWholeWords" />
-											<FontIcon FontSize="11" Opacity="0.55" Glyph="&#xE946;"
-											          Visibility="{x:Bind HasTooltip, Mode=OneWay}" />
-										</StackPanel>
-										<Button Grid.Column="1" Padding="4" MinWidth="24" MinHeight="24"
-										        Background="Transparent" BorderThickness="0"
-										        Click="{x:Bind ResetToDefault}"
-										        Visibility="{x:Bind IsModified, Mode=OneWay}">
-											<FontIcon FontSize="11" Glyph="&#xE777;" />
-										</Button>
-									</Grid>
-									<ComboBox HorizontalAlignment="Stretch"
-									          PlaceholderText="—"
-									          DropDownOpened="ParameterChoice_DropDownOpened"
-									          DropDownClosed="ParameterChoice_DropDownClosed"
-									          SelectionChanged="ParameterChoice_SelectionChanged"
-									          IsEnabled="{x:Bind IsEnabled, Mode=OneWay}"
-									          AutomationProperties.HelpText="{x:Bind Tooltip, Mode=OneWay}"
-									          ItemsSource="{x:Bind Choices, Mode=OneWay}"
-									          SelectedIndex="{x:Bind ChoiceIndex, Mode=TwoWay}">
-										<ToolTipService.ToolTip>
-											<ToolTip MaxWidth="360" Placement="Top">
-												<TextBlock MaxWidth="328" Text="{x:Bind Tooltip, Mode=OneWay}" TextWrapping="Wrap" />
-											</ToolTip>
-										</ToolTipService.ToolTip>
-									</ComboBox>
-								</local:SimpleStackPanel>
-							</Grid>
-										</DataTemplate>
-									</ItemsControl.ItemTemplate>
-								</ItemsControl>
-								</Grid>
-							</Grid>
-						</DataTemplate>
-					</ItemsControl.ItemTemplate>
-				</ItemsControl>
-                </local:SimpleStackPanel>
-                    <Canvas IsHitTestVisible="False" Visibility="{x:Bind IsOKLab}"
-                            Tag="{ThemeResource ControlStrokeColorDefaultBrush}" SizeChanged="ParameterColumns_SizeChanged" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <!-- 2-Pane Split -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="196" />
+                        <ColumnDefinition Width="1" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="0,8,8,8">
+                        <ListView SelectionMode="Single"
+                                  ItemsSource="{x:Bind OKNavItems, Mode=OneTime}"
+                                  SelectedIndex="{x:Bind OKNavSelectedIndex, Mode=TwoWay}">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="MinHeight" Value="0" />
+                                    <Setter Property="Padding" Value="8,4" />
+                                    <Setter Property="Margin" Value="0,1" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="local:OKLabSectionItem">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="{x:Bind CategoryHeader, Mode=OneTime}"
+                                                   Visibility="{x:Bind HasCategoryHeader, Mode=OneTime}"
+                                                   Margin="0,6,0,2" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{x:Bind Name, Mode=OneTime}" VerticalAlignment="Center" />
+                                            <Ellipse Grid.Column="1" Width="6" Height="6" VerticalAlignment="Center"
+                                                     Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                                     Visibility="{x:Bind IsModified, Mode=OneWay}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </ScrollViewer>
+                    <Border Grid.Column="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+                    <ScrollViewer Grid.Column="2" Padding="20,12,12,16"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="14">
+                            <TextBlock Text="{x:Bind OKCurrentSectionTitle, Mode=OneWay}"
+                                       FontSize="18" FontWeight="SemiBold" />
+                            <!-- Mixer Swatch Strip -->
+                            <Border Padding="12,10" CornerRadius="6"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    Visibility="{x:Bind OKMixerVisible, Mode=OneWay}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock x:Uid="OKLabUI_ColorRange" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <ItemsControl IsTabStop="False" ItemsSource="{x:Bind OKColorSwatches, Mode=OneTime}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <local:WrapPanel Orientation="Horizontal" HorizontalSpacing="6" VerticalSpacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:OKLabSwatchItem">
+                                                <Button Padding="10,5" CornerRadius="4" Click="OKLabSwatch_Click">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <Ellipse Width="10" Height="10" Fill="{x:Bind SwatchBrush, Mode=OneTime}" />
+                                                        <TextBlock Text="{x:Bind Name, Mode=OneTime}" />
+                                                        <Ellipse Width="5" Height="5" VerticalAlignment="Center"
+                                                                 Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                                                 Visibility="{x:Bind IsModified, Mode=OneWay}" />
+                                                        <Border Width="3" Height="12" CornerRadius="1.5"
+                                                                Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                                Visibility="{x:Bind IsSelected, Mode=OneWay}" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                            <!-- Color Wheel Card -->
+                            <Border Padding="14,12" CornerRadius="6"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    Visibility="{x:Bind OKWheelVisible, Mode=OneWay}">
+                                <StackPanel Spacing="12">
+                                    <Border CornerRadius="6" Padding="3" HorizontalAlignment="Left"
+                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                            BorderThickness="1">
+                                        <ListView SelectionMode="Single" IsTabStop="False"
+                                                  ItemsSource="{x:Bind OKWheels, Mode=OneTime}"
+                                                  SelectedIndex="{x:Bind OKWheel, Mode=TwoWay}"
+                                                  ItemContainerStyle="{StaticResource SegmentedTabItemStyle}">
+                                            <ListView.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" Spacing="2" />
+                                                </ItemsPanelTemplate>
+                                            </ListView.ItemsPanel>
+                                        </ListView>
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal" Spacing="20">
+                                        <Canvas Width="200" Height="200" Background="Transparent"
+                                                PointerPressed="{x:Bind OKWheelPressed}" PointerMoved="{x:Bind OKWheelMoved}"
+                                                PointerReleased="{x:Bind OKWheelReleased}" PointerCanceled="{x:Bind OKWheelReleased}"
+                                                PointerCaptureLost="{x:Bind OKWheelReleased}" DoubleTapped="{x:Bind OKWheelDoubleTapped}">
+                                            <Image Source="{x:Bind OKWheelImage, Mode=OneTime}" Width="200" Height="200" IsHitTestVisible="False" />
+                                            <Ellipse Width="200" Height="200" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" IsHitTestVisible="False" />
+                                            <Line X1="92" Y1="100" X2="108" Y2="100" Stroke="White" StrokeThickness="1" Opacity="0.7" IsHitTestVisible="False" />
+                                            <Line X1="100" Y1="92" X2="100" Y2="108" Stroke="White" StrokeThickness="1" Opacity="0.7" IsHitTestVisible="False" />
+                                            <Line X1="100" Y1="100" X2="{x:Bind OKWheelThumbCenterX, Mode=OneWay}" Y2="{x:Bind OKWheelThumbCenterY, Mode=OneWay}"
+                                                  Stroke="White" StrokeThickness="1.5" Opacity="0.8" IsHitTestVisible="False" />
+                                            <Ellipse Width="12" Height="12" Stroke="White" StrokeThickness="2" Fill="Black"
+                                                     Canvas.Left="{x:Bind OKWheelX, Mode=OneWay}" Canvas.Top="{x:Bind OKWheelY, Mode=OneWay}" IsHitTestVisible="False" />
+                                        </Canvas>
+                                        <TextBlock x:Uid="OKLabUI_WheelHelp" MaxWidth="260" VerticalAlignment="Center"
+                                                   TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <!-- Selection Slot Card -->
+                            <Border Padding="12,10" CornerRadius="6"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    Visibility="{x:Bind OKSelectionVisible, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="16">
+                                    <Border CornerRadius="6" Padding="3" HorizontalAlignment="Left"
+                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                            BorderThickness="1">
+                                        <ListView SelectionMode="Single" IsTabStop="False"
+                                                  ItemsSource="{x:Bind OKSlots, Mode=OneTime}"
+                                                  SelectedIndex="{x:Bind OKSlot, Mode=TwoWay}"
+                                                  ItemContainerStyle="{StaticResource SegmentedTabItemStyle}">
+                                            <ListView.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" Spacing="2" />
+                                                </ItemsPanelTemplate>
+                                            </ListView.ItemsPanel>
+                                        </ListView>
+                                    </Border>
+                                    <TextBlock x:Uid="OKLabUI_PickSettingsHelp" VerticalAlignment="Center" FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <!-- Curves Card -->
+                            <Border Padding="14,12" CornerRadius="6"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    Visibility="{x:Bind OKCurveVisible, Mode=OneWay}">
+                                <StackPanel Spacing="10">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <ComboBox Width="180" ItemsSource="{x:Bind OKCurves, Mode=OneTime}" SelectedIndex="{x:Bind OKCurve, Mode=TwoWay}" />
+                                        <Button x:Uid="OKLabUI_ResetCurve" Click="{x:Bind OKResetCurrentCurve}" />
+                                        <CheckBox x:Uid="OKLabUI_CurveRawCoords" VerticalAlignment="Center" IsChecked="{x:Bind OKShowRawCurveCoords, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <Border Width="382" Height="192" HorizontalAlignment="Left" CornerRadius="6"
+                                            BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                            Background="{ThemeResource ControlFillColorDefaultBrush}">
+                                        <Canvas Width="380" Height="190" Background="Transparent"
+                                                PointerPressed="{x:Bind OKCurvePressed}" PointerMoved="{x:Bind OKCurveMoved}"
+                                                PointerReleased="{x:Bind OKCurveReleased}" PointerCanceled="{x:Bind OKCurveReleased}"
+                                                PointerCaptureLost="{x:Bind OKCurveReleased}">
+                                            <Line X1="95" Y1="0" X2="95" Y2="190" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.35" IsHitTestVisible="False" />
+                                            <Line X1="190" Y1="0" X2="190" Y2="190" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.5" IsHitTestVisible="False" />
+                                            <Line X1="285" Y1="0" X2="285" Y2="190" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.35" IsHitTestVisible="False" />
+                                            <Line X1="0" Y1="47.5" X2="380" Y2="47.5" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.35" IsHitTestVisible="False" />
+                                            <Line X1="0" Y1="95" X2="380" Y2="95" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.55" IsHitTestVisible="False" />
+                                            <Line X1="0" Y1="142.5" X2="380" Y2="142.5" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.35" IsHitTestVisible="False" />
+                                            <Line X1="0" Y1="190" X2="380" Y2="0" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" Opacity="0.45"
+                                                  Visibility="{x:Bind OKCurveIsLightness, Mode=OneWay}" IsHitTestVisible="False" />
+                                            <Rectangle Canvas.Top="186" Width="380" Height="4" Opacity="0.7"
+                                                       Visibility="{x:Bind OKCurveIsHueX, Mode=OneWay}" IsHitTestVisible="False">
+                                                <Rectangle.Fill>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                        <GradientStop Color="#FFE05252" Offset="0.0" />
+                                                        <GradientStop Color="#FFDFC43D" Offset="0.2" />
+                                                        <GradientStop Color="#FF52B864" Offset="0.4" />
+                                                        <GradientStop Color="#FF3BB6C4" Offset="0.6" />
+                                                        <GradientStop Color="#FF6A7BE8" Offset="0.8" />
+                                                        <GradientStop Color="#FFE05252" Offset="1.0" />
+                                                    </LinearGradientBrush>
+                                                </Rectangle.Fill>
+                                            </Rectangle>
+                                            <Path Data="{x:Bind OKCurveLineGeometry, Mode=OneWay}" Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="2" IsHitTestVisible="False" />
+                                            <Path Data="{x:Bind OKCurveNodeGeometry, Mode=OneWay}" Fill="{ThemeResource AccentFillColorDefaultBrush}" Stroke="White" StrokeThickness="1.5" IsHitTestVisible="False" />
+                                        </Canvas>
+                                    </Border>
+                                    <TextBlock x:Uid="OKLabUI_CurveHelp" FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </Border>
+                            <!-- LUT Card -->
+                            <Border Padding="14,12" CornerRadius="6"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    Visibility="{x:Bind OKLutVisible, Mode=OneWay}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{x:Bind OKLutSummary, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Uid="OKLabUI_ImportLut" Click="{x:Bind OKImportLut}" />
+                                        <Button x:Uid="OKLabUI_ExportLut" Click="{x:Bind OKExportLut}" />
+                                        <Button x:Uid="OKLabUI_ClearLut" Click="{x:Bind OKClearLut}" IsEnabled="{x:Bind OKHasLut, Mode=OneWay}" />
+                                    </StackPanel>
+                                    <TextBlock x:Uid="OKLabUI_LutExportHelp" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock x:Uid="OKLabUI_LutRestart" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="{x:Bind OKStatus, Mode=OneWay}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <!-- Sub-grouped 2-Column Parameter Grid -->
+                            <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Groups, Mode=OneWay}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="16" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="local:EffectParameterGroupViewModel">
+                                        <StackPanel Spacing="8" Visibility="{x:Bind IsVisible, Mode=OneWay}">
+                                            <TextBlock FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       Text="{x:Bind Label, Mode=OneTime}"
+                                                       Visibility="{x:Bind HasLabel, Mode=OneTime}" />
+                                            <ItemsControl IsTabStop="False"
+                                                          ItemsSource="{x:Bind Params, Mode=OneTime}"
+                                                          ItemTemplate="{StaticResource OKLabParameterRowTemplate}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <local:WrapPanel Orientation="Horizontal" HorizontalSpacing="20" VerticalSpacing="12" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </Grid>
         </DataTemplate>

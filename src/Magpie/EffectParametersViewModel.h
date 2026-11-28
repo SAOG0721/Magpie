@@ -1,6 +1,8 @@
 #pragma once
 #include "EffectParameterGroupViewModel.g.h"
 #include "EffectParametersViewModel.g.h"
+#include "OKLabSectionItem.g.h"
+#include "OKLabSwatchItem.g.h"
 #include "ScalingModeParameter.g.h"
 #include <parallel_hashmap/phmap.h>
 #include "Event.h"
@@ -187,8 +189,11 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 
 	void Value(double value) {
 		if (!IsFloat() || !_isEnabled) return;
-		if (_descriptor && _descriptor->inputStep > 0)
-			value = ::Magpie::NormalizeEffectParameterInput(*_descriptor, float(value));
+		if (_descriptor) {
+			value = _descriptor->inputStep > 0
+				? ::Magpie::NormalizeEffectParameterInput(*_descriptor, float(value))
+				: ::Magpie::NormalizeEffectParameterValue(*_descriptor, float(value));
+		}
 		if (!_isEnabled || _value == value) return;
 		_value = value;
 		RaisePropertyChanged(L"Value");
@@ -198,7 +203,8 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		RaisePropertyChanged(L"IsModified");
 	}
 	void ConfigureDescriptor(const ::Magpie::EffectParameterDesc& value) { _descriptor = value; }
-	bool IsPreciseInput() const noexcept { return _descriptor && _descriptor->inputStep > 0; }
+	void AllowNumericTextInput(bool value) noexcept { _allowNumericTextInput = value; }
+	bool IsPreciseInput() const noexcept { return (_descriptor && _descriptor->inputStep > 0) || _allowNumericTextInput; }
 	bool IsLegacyNumeric() const noexcept { return !IsPreciseInput(); }
 	hstring EditableValue() const noexcept { return ValueText(); }
 	void EditableValue(hstring const& value);
@@ -238,13 +244,19 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		Value(value);
 	}
 	void StepValue(bool up, bool coarse = false) {
-		if (IsPreciseInput()) Value(::Magpie::StepEffectParameter(*_descriptor, float(_value), up, coarse));
+		if (!IsPreciseInput()) return;
+		if (_descriptor && _descriptor->inputStep > 0) {
+			Value(::Magpie::StepEffectParameter(*_descriptor, float(_value), up, coarse));
+		} else {
+			const double delta = (up ? 1.0 : -1.0) * std::max(_step, 1e-6) * (coarse ? 10.0 : 1.0);
+			Value(std::clamp(_value + delta, _minimum, _maximum));
+		}
 	}
 
 	double DefaultValue() const noexcept { return _defaultValue; }
 	bool IsModified() const noexcept {
 		if (_isBoolean) return BooleanValue() != (_defaultValue != 0.0);
-		return std::abs(_value - _defaultValue) > 1e-4;
+		return std::abs(_value - _defaultValue) > 1e-5;
 	}
 	void ResetToDefault() {
 		if (!_isEnabled || !_isVisible) return;
@@ -285,6 +297,15 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		_tooltip = std::move(value);
 		RaisePropertyChanged(L"Tooltip");
 		if (hadTooltip != !_tooltip.empty()) RaisePropertyChanged(L"HasTooltip");
+	}
+	hstring Subheader() const noexcept { return _subheader; }
+	bool HasSubheader() const noexcept { return !_subheader.empty(); }
+	void Subheader(hstring value) {
+		if (_subheader == value) return;
+		const bool hadSubheader = !_subheader.empty();
+		_subheader = std::move(value);
+		RaisePropertyChanged(L"Subheader");
+		if (hadSubheader != !_subheader.empty()) RaisePropertyChanged(L"HasSubheader");
 	}
 
 	bool HasDescriptionLine() const noexcept {
@@ -379,17 +400,32 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 	bool IsNotOKLab() const noexcept { return !IsOKLab(); }
 	bool IsDLSSNR() const noexcept;
 	bool IsComplexEffect() const noexcept;
+	bool ShowTopHeaderRow() const noexcept { return IsDLSSNR() || ShowTopResetAll(); }
+	bool ShowTopResetAll() const noexcept { return !IsOKLab() && IsComplexEffect(); }
+	bool ShowBottomResetAll() const noexcept { return !IsOKLab() && !IsComplexEffect() && _parameterImpls.size() >= 2; }
+	double GroupSpacing() const noexcept { return IsDLSSNR() ? 12.0 : 24.0; }
 	int32_t DLSSNRTab() const noexcept { return _dlssnrTab; }
 	void DLSSNRTab(int32_t value);
 	IVector<hstring> DLSSNRTabs() const;
+	IVector<IInspectable> HeaderParams() const noexcept { return _headerParams; }
+	bool HasHeaderParams() const noexcept { return _headerParams && _headerParams.Size() > 0; }
 	bool HasModifiedParameters() const noexcept;
 	void ResetAllParameters();
 	bool OKCanUndo() const noexcept { return !_okUndoStack.empty(); }
+	hstring OKUndoLabel() const;
 	bool OKCanSwapAB() const noexcept { return !_okA.empty(); }
 	hstring OKActiveSlotLabel() const;
 	bool OKShowRawCurveCoords() const noexcept { return _okShowRawCurveCoords; }
 	void OKShowRawCurveCoords(bool value);
 	IVector<hstring> OKSectionLabels() const;
+	IVector<IInspectable> OKNavItems();
+	int32_t OKNavSelectedIndex() const noexcept;
+	void OKNavSelectedIndex(int32_t value);
+	IVector<IInspectable> OKColorSwatches();
+	hstring OKCurrentSectionTitle() const;
+	bool OKCurrentSectionModified() const noexcept { return _okCurrentSectionModified; }
+	bool OKHasLut() const noexcept { return _okHasLut; }
+	hstring OKLutSummary() const noexcept { return _okLutSummary; }
 	int32_t OKSection() const noexcept { return _okSection; }
 	int32_t OKColor() const noexcept { return _okColor; }
 	int32_t OKSlot() const noexcept { return _okSlot; }
@@ -407,12 +443,17 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 	Media::ImageSource OKWheelImage();
 	double OKWheelX() const;
 	double OKWheelY() const;
+	double OKWheelThumbCenterX() const;
+	double OKWheelThumbCenterY() const;
 	void OKWheelPressed(IInspectable const&, Input::PointerRoutedEventArgs const&);
 	void OKWheelMoved(IInspectable const&, Input::PointerRoutedEventArgs const&);
 	void OKWheelReleased(IInspectable const&, Input::PointerRoutedEventArgs const&);
+	void OKWheelDoubleTapped(IInspectable const&, Input::DoubleTappedRoutedEventArgs const&);
 	bool OKMixerVisible() const noexcept { return IsOKLab() && _okSection==3; }
 	bool OKSelectionVisible() const noexcept { return IsOKLab() && _okSection==5; }
 	bool OKCurveVisible() const noexcept { return IsOKLab() && _okSection==8; }
+	bool OKCurveIsLightness() const noexcept { return IsOKLab() && _okSection==8 && _okCurve==0; }
+	bool OKCurveIsHueX() const noexcept { return IsOKLab() && _okSection==8 && _okCurve>=1 && _okCurve<=3; }
 	bool OKLutVisible() const noexcept { return IsOKLab() && _okSection==13; }
 	IVector<hstring> OKSections() const;
 	IVector<hstring> OKColors() const;
@@ -422,9 +463,14 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 	hstring OKStatus() const noexcept { return _okStatus; }
 	Media::PointCollection OKCurvePoints() const;
 	Media::Geometry OKCurveGeometry() const;
+	Media::Geometry OKCurveLineGeometry() const;
+	Media::Geometry OKCurveNodeGeometry() const;
 	void OKApplyPreset();
+	void OKApplyPresetAt(int32_t index);
+	void OKSelectColor(int32_t index);
 	void OKResetGroup();
 	void OKResetAll();
+	void OKResetCurrentCurve();
 	void OKStoreA();
 	void OKSwapAB();
 	void OKUndo();
@@ -477,10 +523,13 @@ private:
 	void _RefreshConditionalVisibility();
 
 	IVector<IInspectable> _groups{ nullptr };
+	IVector<IInspectable> _headerParams{ nullptr };
 	std::vector<com_ptr<EffectParameterGroupViewModel>> _groupImpls;
 	std::vector<com_ptr<EffectParameterGroupViewModel>> _sourceGroups;
 	std::vector<uint32_t> _visibleParameters;
 	std::vector<com_ptr<ScalingModeParameter>> _parameterImpls;
+	std::vector<hstring> _cachedTooltips;
+	void _RebuildDLSSNRGroups();
 	::Magpie::Event<uint32_t, uint32_t>::EventRevoker _parameterChangedRevoker;
 	::Magpie::Event<>::EventRevoker _runtimeStatusChangedRevoker;
 	bool _synchronizing = false;
@@ -499,7 +548,12 @@ private:
 	int32_t _dlssnrTab=0;
 	bool _okWheelDragging=false;
 	bool _okShowRawCurveCoords=false;
+	bool _okViewingA=false;
+	bool _okCurrentSectionModified=false;
+	bool _okHasLut=false;
+	hstring _okLutSummary;
 	Media::ImageSource _okWheelImage{nullptr};
+	double _okWheelImageScale = 1.0;
 	void _OKNotifyVisuals();
 	hstring _okStatus;
 	std::vector<float> _okA;
@@ -507,6 +561,15 @@ private:
 	std::chrono::steady_clock::time_point _okLastUndoPush{};
 	uint32_t _okLastUndoParam = UINT32_MAX;
 	IObservableVector<hstring> _okSectionLabels{ nullptr };
+	IVector<IInspectable> _okNavItems{ nullptr };
+	std::vector<com_ptr<OKLabSectionItem>> _okNavItemImpls;
+	IVector<IInspectable> _okColorSwatches{ nullptr };
+	std::vector<com_ptr<OKLabSwatchItem>> _okSwatchImpls;
+	void _OKInitNavItems();
+	void _OKUpdateNavItems();
+	void _OKInitSwatches();
+	void _OKUpdateSwatches();
+	void _OKRefreshLutStatus();
 	void _OKPushUndo(bool force = true, uint32_t paramIdx = UINT32_MAX);
 	void _OKRebuildSectionLabels() const;
 	std::vector<float> _OKSnapshot() const;

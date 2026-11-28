@@ -15,6 +15,7 @@ struct Win32Helper {
 		std::wstring gdiDeviceName;
 		std::wstring deviceId;
 		std::wstring friendlyName;
+		double refreshRateHz = 0.0;
 		bool isPrimary = false;
 	};
 

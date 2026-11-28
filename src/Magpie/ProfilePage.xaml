@@ -398,8 +398,8 @@
 					</ComboBox>
 				</local:SettingsCard>
 			</local:SettingsGroup>
-			<StackPanel x:Name="FrameRefreshGroup" Spacing="8">
-				<Grid Margin="1,0,0,0" ColumnSpacing="16">
+			<StackPanel x:Name="FrameRefreshGroup" Spacing="{StaticResource SettingsCardSpacing}">
+				<Grid Margin="1,0,0,6" ColumnSpacing="16">
 					<Grid.ColumnDefinitions>
 						<ColumnDefinition Width="*"/>
 						<ColumnDefinition Width="Auto"/>
@@ -696,6 +696,7 @@
 					</local:SettingsExpander.Items>
 				</local:SettingsExpander>
 				<muxc:InfoBar x:Name="FrameRefreshNoticeBar"
+					Margin="0,4,0,0"
 					IsClosable="False"
 					IsOpen="{x:Bind ViewModel.ShowFrameRefreshNotice, Mode=OneWay}"
 					Message="{x:Bind ViewModel.FrameRefreshNotice, Mode=OneWay}"

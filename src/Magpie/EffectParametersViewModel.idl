@@ -10,6 +10,8 @@ namespace Magpie {
 		Boolean IsEnabled { get; };
 		Boolean IsModified { get; };
 		Boolean HasTooltip { get; };
+		String Subheader { get; };
+		Boolean HasSubheader { get; };
 		void ResetToDefault();
 		Boolean BooleanValue;
 		Int32 ChoiceValue;
@@ -44,7 +46,27 @@ namespace Magpie {
 		Boolean HasLabel { get; };
 		Boolean IsVisible { get; };
 		Boolean ShowLeadingSeparator { get; };
+		Boolean IsCard { get; };
+		Windows.UI.Xaml.Thickness GroupPadding { get; };
+		Windows.UI.Xaml.Thickness GroupBorderThickness { get; };
 		IVector<IInspectable> Params { get; };
+	}
+
+	runtimeclass OKLabSectionItem : Windows.UI.Xaml.Data.INotifyPropertyChanged {
+		Int32 SectionIndex { get; };
+		String Name { get; };
+		String CategoryHeader { get; };
+		Boolean HasCategoryHeader { get; };
+		Boolean IsModified { get; };
+		Boolean IsSelected { get; };
+	}
+
+	runtimeclass OKLabSwatchItem : Windows.UI.Xaml.Data.INotifyPropertyChanged {
+		Int32 Index { get; };
+		String Name { get; };
+		Windows.UI.Xaml.Media.SolidColorBrush SwatchBrush { get; };
+		Boolean IsSelected { get; };
+		Boolean IsModified { get; };
 	}
 
 	runtimeclass EffectParametersViewModel : Windows.UI.Xaml.Data.INotifyPropertyChanged {
@@ -52,15 +74,29 @@ namespace Magpie {
 		Boolean IsNotOKLab { get; };
 		Boolean IsDLSSNR { get; };
 		Boolean IsComplexEffect { get; };
+		Boolean ShowTopHeaderRow { get; };
+		Boolean ShowTopResetAll { get; };
+		Boolean ShowBottomResetAll { get; };
+		Double GroupSpacing { get; };
 		Int32 DLSSNRTab;
 		IVector<String> DLSSNRTabs { get; };
+		IVector<IInspectable> HeaderParams { get; };
+		Boolean HasHeaderParams { get; };
 		Boolean HasModifiedParameters { get; };
 		void ResetAllParameters();
 		Boolean OKCanUndo { get; };
+		String OKUndoLabel { get; };
 		Boolean OKCanSwapAB { get; };
 		String OKActiveSlotLabel { get; };
 		Boolean OKShowRawCurveCoords;
 		IVector<String> OKSectionLabels { get; };
+		IVector<IInspectable> OKNavItems { get; };
+		Int32 OKNavSelectedIndex;
+		IVector<IInspectable> OKColorSwatches { get; };
+		String OKCurrentSectionTitle { get; };
+		Boolean OKCurrentSectionModified { get; };
+		Boolean OKHasLut { get; };
+		String OKLutSummary { get; };
 		Int32 OKSection;
 		Int32 OKColor;
 		Int32 OKSlot;
@@ -72,12 +108,17 @@ namespace Magpie {
 		Windows.UI.Xaml.Media.ImageSource OKWheelImage { get; };
 		Double OKWheelX { get; };
 		Double OKWheelY { get; };
+		Double OKWheelThumbCenterX { get; };
+		Double OKWheelThumbCenterY { get; };
 		void OKWheelPressed(Object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs args);
 		void OKWheelMoved(Object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs args);
 		void OKWheelReleased(Object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs args);
+		void OKWheelDoubleTapped(Object sender, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs args);
 		Boolean OKMixerVisible { get; };
 		Boolean OKSelectionVisible { get; };
 		Boolean OKCurveVisible { get; };
+		Boolean OKCurveIsLightness { get; };
+		Boolean OKCurveIsHueX { get; };
 		Boolean OKLutVisible { get; };
 		IVector<String> OKSections { get; };
 		IVector<String> OKColors { get; };
@@ -87,9 +128,14 @@ namespace Magpie {
 		String OKStatus { get; };
 		Windows.UI.Xaml.Media.PointCollection OKCurvePoints { get; };
 		Windows.UI.Xaml.Media.Geometry OKCurveGeometry { get; };
+		Windows.UI.Xaml.Media.Geometry OKCurveLineGeometry { get; };
+		Windows.UI.Xaml.Media.Geometry OKCurveNodeGeometry { get; };
 		void OKApplyPreset();
+		void OKApplyPresetAt(Int32 index);
+		void OKSelectColor(Int32 index);
 		void OKResetGroup();
 		void OKResetAll();
+		void OKResetCurrentCurve();
 		void OKStoreA();
 		void OKSwapAB();
 		void OKUndo();

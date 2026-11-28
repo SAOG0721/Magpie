@@ -23,7 +23,10 @@ struct ScalingModesPage : ScalingModesPageT<ScalingModesPage> {
 
 	void NumberBox_Loaded(IInspectable const& sender, RoutedEventArgs const&);
 	void ParameterCheckboxRow_SizeChanged(IInspectable const& sender, SizeChangedEventArgs const&);
-	void ParameterColumns_SizeChanged(IInspectable const& sender, SizeChangedEventArgs const&);
+	void OKLabPresetMenuItem_Click(IInspectable const& sender, RoutedEventArgs const&);
+	void OKLabSwatch_Click(IInspectable const& sender, RoutedEventArgs const&);
+	void SetActiveComplexParameters(winrt::Magpie::EffectParametersViewModel const& value) noexcept { _activeComplexParameters = value; }
+	void ClearActiveComplexParameters() noexcept { _activeComplexParameters = {}; }
 	void ParameterSlider_Loaded(IInspectable const& sender, RoutedEventArgs const&);
 	void ParameterSlider_Unloaded(IInspectable const& sender, RoutedEventArgs const&);
 	void ParameterSlider_LostFocus(IInspectable const& sender, RoutedEventArgs const&);
@@ -115,6 +118,7 @@ private:
 	IInspectable _flyoutContentPressed{ nullptr };
 	weak_ref<Slider> _resetHeldSlider;
 	weak_ref<Slider> _draggingSlider;
+	weak_ref<winrt::Magpie::EffectParametersViewModel> _activeComplexParameters;
 	DispatcherQueueTimer _sliderDragWatchTimer{ nullptr };
 	bool _capturingResetPointer = false;
 	void _StartFlyoutPointerWatch(Slider const& slider = nullptr);

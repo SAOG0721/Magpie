@@ -270,7 +270,7 @@
     <value>取消</value>
   </data>
   <data name="Settings_Launch_AlwaysRunAsAdmin.Description" xml:space="preserve">
-    <value>以管理员身份运行时才能使用此选项</value>
+    <value>支持为管理员权限运行的游戏启用效果组（需以管理员身份运行才能更改）</value>
   </data>
   <data name="Settings_Launch_AlwaysRunAsAdmin.Header" xml:space="preserve">
     <value>始终以管理员身份运行</value>
@@ -637,9 +637,6 @@
   </data>
   <data name="AppSettings_Dialog_Error" xml:space="preserve">
     <value>错误</value>
-  </data>
-  <data name="Home_Advanced_DeveloperOptions.Description" xml:space="preserve">
-    <value>这些设置仅供开发使用</value>
   </data>
   <data name="Home_Advanced_DeveloperOptions.Header" xml:space="preserve">
     <value>开发者选项</value>
@@ -1128,7 +1125,7 @@
 2. 如需保留 Desktop Duplication，请使用全屏模式快捷键。</value>
   </data>
   <data name="Profile_General_DesktopDuplicationWarning.Title" xml:space="preserve">
-    <value>要使用窗口模式，请在上方“捕获方式”中选择 Graphics Capture；保留 Desktop Duplication 时，请使用全屏模式。</value>
+    <value>Desktop Duplication 仅支持全屏模式；如需窗口模式，请改用 Graphics Capture</value>
   </data>
   <data name="Settings_Launch_RunAtStartup.Description" xml:space="preserve">
     <value>启用了“在系统托盘上显示应用程序”时将不会显示主窗口</value>
@@ -1265,7 +1262,7 @@
   <data name="Home_Toolbar_Profiler_ShortcutControl.Title" xml:space="preserve"><value>性能监测</value></data>
   <data name="Home_Toolbar_EffectParameters.Header" xml:space="preserve"><value>打开／关闭实时参数面板</value></data>
   <data name="Home_Toolbar_EffectParameters_ShortcutControl.Title" xml:space="preserve"><value>打开／关闭实时参数面板</value></data>
-  <data name="Home_Toolbar_Screenshot.Header" xml:space="preserve"><value>截屏</value></data>
+  <data name="Home_Toolbar_Screenshot.Header" xml:space="preserve"><value>截图</value></data>
   <data name="Home_Toolbar_Screenshot_ShortcutControl.Title" xml:space="preserve"><value>截屏</value></data>
   <data name="Home_Toolbar_ToolbarPin.Header" xml:space="preserve"><value>固定工具栏</value></data>
   <data name="Home_Toolbar_ToolbarPin_ShortcutControl.Title" xml:space="preserve"><value>固定工具栏</value></data>
@@ -1876,9 +1873,9 @@
   <data name="Overlay_Parameters_InputHint" xml:space="preserve"><value>Ctrl+单击滑条输入数值。Esc：编辑→预览→关闭；点击预览面板继续编辑。面板开关快捷键：</value></data>
   <data name="Overlay_Parameters_FocusFailed" xml:space="preserve"><value>请点击游戏窗口恢复控制</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>参数调整焦点切换</value></data>
-  <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>在实时参数面板中点击输入框键入数字时，临时切换窗口焦点以便输入；部分游戏对切焦点敏感，如遇异常请关闭（仍可拖动滑块调节）。</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>切屏时自动停用生效效果组</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>切换到其他窗口时自动停用当前效果组。适合不希望后台保留效果，或切屏后容易画面异常的应用。</value></data>
+  <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>在实时参数面板中手动输入数字时临时切焦点；若游戏对切焦点敏感请关闭（不影响滑块）</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>切屏时自动停用效果组</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>切换到其他窗口时自动停用当前效果组；适合切屏易异常或无需后台保持的应用</value></data>
   <data name="EffectPicker_CustomSummary" xml:space="preserve"><value>已安装的自定义效果器，用途见作者说明。</value></data>
   <data name="EffectPicker_CustomDetails" xml:space="preserve"><value>使用作者提供的效果处理画面。请从作者建议的参数与尺寸开始，并按其说明配置组合位置、HDR 输入及运行环境。</value></data>
   <data name="EffectPicker_All" xml:space="preserve"><value>全部</value></data>
@@ -1956,7 +1953,7 @@
   <data name="Profile_Cursor_Refresh_Minimum.Description" xml:space="preserve"><value>内容更新较慢时，刷新变化的光标。</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Header" xml:space="preserve"><value>最低刷新率</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Description" xml:space="preserve"><value>光标的目标最低刷新率。</value></data>
-  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>跳过与上一帧完全相同的画面以节省开销，按当前配置生效。</value></data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>画面无变化时跳过重复处理以节省性能（按当前配置生效）</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_enableInputResolutionScaling_Description" xml:space="preserve"><value>设置 NR 使用的图像尺寸。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_inputResolutionPercent_Description" xml:space="preserve"><value>设置送入 NR 模型的图像尺寸比例。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMultiplier_Description" xml:space="preserve"><value>调节全部处理层合成后的总体修正强度。</value></data>
@@ -2016,14 +2013,14 @@
   <data name="FrameRefresh_Reset.Header" xml:space="preserve"><value>恢复刷新默认设置</value></data>
   <data name="Home_FrameRefresh.Header" xml:space="preserve"><value>默认帧率与刷新</value></data>
   <data name="FrameRefresh.Description" xml:space="preserve"><value>按配置保存，重新启用缩放后生效。</value></data>
-  <data name="FrameRefresh_Content.Description" xml:space="preserve"><value>设置内容画面的处理帧率。</value></data>
-  <data name="FrameRefresh_Pacing.Description" xml:space="preserve"><value>选择内容帧的处理节奏。</value></data>
+  <data name="FrameRefresh_Content.Description" xml:space="preserve"><value>控制效果组处理画面的帧率；默认跟随源窗口，插帧或限帧时可指定固定帧率</value></data>
+  <data name="FrameRefresh_Pacing.Description" xml:space="preserve"><value>选择固定目标帧率时的帧同步节奏（Front Edge 延迟更低，异步更平稳，Reflex 适合支持低延迟的游戏）</value></data>
   <data name="FrameRefresh_ContentRate.Description" xml:space="preserve"><value>设置基础内容处理的目标帧率。</value></data>
   <data name="FrameRefresh_Cursor.Description" xml:space="preserve"><value>设置光标的刷新策略。</value></data>
-  <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>选择自动或自定义的光标补充刷新率。</value></data>
+  <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>选择自动或自定义光标刷新率（仅在独立刷新或补充模式下生效）</value></data>
   <data name="FrameRefresh_CursorRate.Description" xml:space="preserve"><value>设置光标补充刷新的目标最低帧率。</value></data>
-  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>可变刷新率、重复帧检测与空闲重绘。</value></data>
-  <data name="FrameRefresh_Idle.Description" xml:space="preserve"><value>画面不变时按指定帧率重绘。FG 约 0.5 秒没有新内容后复用缓存重绘，不额外插帧。</value></data>
+  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>节奏控制方式、重复帧检测、空闲重绘与光标刷新策略</value></data>
+  <data name="FrameRefresh_Idle.Description" xml:space="preserve"><value>画面静止时的最低重绘帧率；启用插帧约 0.5 秒无新画面后仅复用缓存，不额外插帧</value></data>
   <data name="FrameRefresh_IdleRate.Description" xml:space="preserve"><value>设置空闲重绘的目标帧率。</value></data>
   <data name="FrameRefresh_Reset.Description" xml:space="preserve"><value>恢复内容 60、光标补充 60、空闲重绘 30 FPS，节奏方式为 Front Edge。</value></data>
   <data name="FrameRefresh_Content_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>内容帧率</value></data>
@@ -2086,7 +2083,7 @@
   <data name="HdrParameter_PairSource" xml:space="preserve"><value>使用第 {} 个效果器（HDR → SDR）的配对参数恢复。</value></data>
 
   <data name="Rtss_TargetLimit.Header" xml:space="preserve"><value>目标窗口帧率限制</value></data>
-  <data name="Rtss_Takeover.Description" xml:space="preserve"><value>通过 RTSS 限制程序帧率。</value></data>
+  <data name="Rtss_Takeover.Description" xml:space="preserve"><value>管理 RTSS 状态与 Magpie 不限帧配置；各程序的限帧规则请在对应配置页设置</value></data>
   <data name="Rtss_Scope_None.Content" xml:space="preserve"><value>不管理 RTSS 配置</value></data>
   <data name="Rtss_Scope_Global.Content" xml:space="preserve"><value>修改全局配置</value></data>
   <data name="Rtss_Scope_Target.Content" xml:space="preserve"><value>修改目标窗口配置</value></data>
@@ -2185,7 +2182,6 @@
   <data name="Rtss_RateUnknown" xml:space="preserve"><value>配置限帧值未读取。</value></data>
   <data name="Rtss_Reloaded" xml:space="preserve"><value>已请求重载配置。</value></data>
   <data name="Rtss_ProfileSaved" xml:space="preserve"><value>配置已保存。</value></data>
-  <data name="Home_Toolbar_ScreenshotContent.Description" xml:space="preserve"><value>选择工具栏按钮和截图快捷键保存的内容。</value></data>
   <data name="Home_Toolbar_ScreenshotContent.Header" xml:space="preserve"><value>截图内容</value></data>
   <data name="Home_Toolbar_ScreenshotContent_InputAndOutput.Content" xml:space="preserve"><value>同时截图原始输入和最终效果</value></data>
   <data name="Home_Toolbar_ScreenshotContent_InputOnly.Content" xml:space="preserve"><value>只截图原始输入</value></data>
@@ -2259,7 +2255,7 @@
     <value>作用范围</value>
   </data>
   <data name="Rtss_ExitLabel.Text" xml:space="preserve">
-    <value>停止缩放后</value>
+    <value>停用效果组后</value>
   </data>
   <data name="Rtss_Download.Content" xml:space="preserve">
     <value>获取 RTSS</value>
@@ -2301,11 +2297,11 @@
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高质量（极高开销）</value></data>
-  <data name="FrameRefresh_CursorStrategy.Header" xml:space="preserve"><value>刷新策略</value></data>
+  <data name="FrameRefresh_CursorStrategy.Header" xml:space="preserve"><value>光标刷新策略</value></data>
   <data name="Rtss_Management.Header" xml:space="preserve"><value>管理</value></data>
   <data name="Rtss_Recheck.Content" xml:space="preserve"><value>重新检测</value></data>
   <data name="Rtss_ProgramLabel.Text" xml:space="preserve"><value>RTSS</value></data>
-  <data name="Rtss_SelfLabel.Text" xml:space="preserve"><value>Magpie 配置</value></data>
+  <data name="Rtss_SelfLabel.Text" xml:space="preserve"><value>Magpie 自身不限帧配置</value></data>
   <data name="Rtss_Title_WaitingContent" xml:space="preserve"><value>等待固定内容帧率</value></data>
   <data name="Rtss_Detail_Disabled" xml:space="preserve"><value>不接管目标程序帧率。</value></data>
   <data name="Rtss_Detail_WaitingContent" xml:space="preserve"><value>内容跟随源，同步限帧暂停。</value></data>
@@ -2333,7 +2329,6 @@
   <data name="Rtss_ManageText.Text" xml:space="preserve"><value>管理</value></data>
   <data name="Rtss_ManagementToggle.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>管理</value></data>
   <data name="Rtss_OptionalAfterburner.Header" xml:space="preserve"><value>MSI Afterburner</value></data>
-  <data name="Rtss_OptionalAfterburner.Description" xml:space="preserve"><value>可选工具</value></data>
   <data name="Rtss_LaunchOptional.Content" xml:space="preserve"><value>启动</value></data>
   <data name="Rtss_LaunchOptional.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>启动 MSI Afterburner</value></data>
   <data name="Profile_CropLeftLabel.Text" xml:space="preserve"><value>左</value></data>
@@ -3148,7 +3143,7 @@
   <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>例如 -windowed -noborder</value></data>
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>空闲 {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部为默认设置</value></data>
-  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 已设为同步内容帧率，但当前内容帧率为“按源窗口”；请在上方指定目标基础帧率后生效。</value></data>
+  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 已设为同步内容帧率，但当前内容帧率为“跟随源窗口”，请在上方改用固定目标帧率</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>秒</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>正在停止...</value></data>
   <data name="Home_CaptureSource_StoppingDesc" xml:space="preserve"><value>正在停用当前效果组，请稍候。</value></data>
@@ -3179,7 +3174,7 @@
   <data name="ScalingModes_Parameters_ResetAllBtn/Text" xml:space="preserve"><value>全部恢复默认</value></data>
   <data name="ScalingModes_Parameters_Close" xml:space="preserve"><value>关闭</value></data>
   <data name="EffectParam_DLSSNR_Tab_Basic" xml:space="preserve"><value>基础与风格</value></data>
-  <data name="EffectParam_DLSSNR_Tab_Performance" xml:space="preserve"><value>性能与光流</value></data>
+  <data name="EffectParam_DLSSNR_Tab_Performance" xml:space="preserve"><value>性能与稳定</value></data>
   <data name="EffectParam_DLSSNR_Tab_Detail" xml:space="preserve"><value>细节与保护</value></data>
   <data name="EffectParam_DLSSNR_Tab_Passes" xml:space="preserve"><value>多遍通道</value></data>
   <data name="OKLabUI_SectionTitle/Text" xml:space="preserve"><value>编辑区域</value></data>
@@ -3543,5 +3538,167 @@
   </data>
   <data name="EffectParam_CRT_GTU_v050_contrast_Description" xml:space="preserve">
     <value>画面总体对比度。</value>
+  </data>
+  <data name="FrameRefresh_CursorStrategy.Description" xml:space="preserve">
+    <value>控制鼠标光标的刷新时机：默认随内容帧同步，可改为低延迟独立刷新或按指定帧率补充</value>
+  </data>
+  <data name="Profile_WindowedScaling_InitialScaleFactor.Description" xml:space="preserve">
+    <value>仅适用于窗口模式，指定启用效果组时输出窗口的初始大小倍数</value>
+  </data>
+  <data name="Profile_General_CaptureMethod.Description" xml:space="preserve">
+    <value>默认推荐 Graphics Capture；如遇黑屏或画面异常可尝试其他方式</value>
+  </data>
+  <data name="Rtss_TargetLimit.Description" xml:space="preserve">
+    <value>通过 RTSS 限制目标程序自身帧率，便于与内容帧率或插帧配合</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
+    <value>缩放光标时的采样方式：最近邻边缘锐利，双线性更平滑</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_AdjustCursorSpeed.Description" xml:space="preserve">
+    <value>按画面缩放比例同步调整移速，使鼠标手感与未缩放时一致</value>
+  </data>
+  <data name="Profile_Advanced_LaunchParameters.Description" xml:space="preserve">
+    <value>仅在通过 Magpie 顶部“启动”按钮启动程序时生效</value>
+  </data>
+  <data name="Home_CaptureSource_Identify" xml:space="preserve">
+    <value>标识显示器</value>
+  </data>
+  <data name="Home_CaptureSource_SearchDisplaysPlaceholder" xml:space="preserve">
+    <value>搜索显示器名称、编号或刷新率</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Tab_ModelPasses" xml:space="preserve">
+    <value>模型与通道</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_DetailStrength" xml:space="preserve">
+    <value>细节强度</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_Protection" xml:space="preserve">
+    <value>保护与抑制</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_FreqBands" xml:space="preserve">
+    <value>高低频调整</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_Diagnostics" xml:space="preserve">
+    <value>诊断视图</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_ResolutionCadence" xml:space="preserve">
+    <value>分辨率与处理节奏</value>
+  </data>
+  <data name="EffectParam_DLSSNR_Section_FlowStability" xml:space="preserve">
+    <value>光流与防闪烁</value>
+  </data>
+  <data name="ScalingModes_Parameters_ResetItemTip/Text" xml:space="preserve">
+    <value>恢复默认值</value>
+  </data>
+  <data name="OKLabUI_Cat_Tone" xml:space="preserve">
+    <value>曝光与色调</value>
+  </data>
+  <data name="OKLabUI_Cat_Color" xml:space="preserve">
+    <value>色彩与风格</value>
+  </data>
+  <data name="OKLabUI_Cat_Local" xml:space="preserve">
+    <value>局部与选色</value>
+  </data>
+  <data name="OKLabUI_Cat_Output" xml:space="preserve">
+    <value>自动与输出</value>
+  </data>
+  <data name="OKLabUI_PresetMenu/Content" xml:space="preserve">
+    <value>预设</value>
+  </data>
+  <data name="OKLabUI_PresetItem_0.Text" xml:space="preserve">
+    <value>中性（默认）</value>
+  </data>
+  <data name="OKLabUI_PresetItem_1.Text" xml:space="preserve">
+    <value>自然增强</value>
+  </data>
+  <data name="OKLabUI_PresetItem_2.Text" xml:space="preserve">
+    <value>柔和高光</value>
+  </data>
+  <data name="OKLabUI_PresetItem_3.Text" xml:space="preserve">
+    <value>冷影暖光</value>
+  </data>
+  <data name="OKLabUI_PresetItem_4.Text" xml:space="preserve">
+    <value>黑白</value>
+  </data>
+  <data name="OKLabUI_PresetItem_5.Text" xml:space="preserve">
+    <value>复古双色</value>
+  </data>
+  <data name="OKLabUI_ColorRange/Text" xml:space="preserve">
+    <value>选择颜色通道</value>
+  </data>
+  <data name="OKLabUI_UndoShort" xml:space="preserve">
+    <value>撤销</value>
+  </data>
+  <data name="OKLabUI_ResetCurve/Content" xml:space="preserve">
+    <value>重置当前曲线</value>
+  </data>
+  <data name="OKLab_ActiveSlot_ViewingA" xml:space="preserve">
+    <value>当前：A（点击可切回 B）</value>
+  </data>
+  <data name="OKLab_ActiveSlot_ViewingB" xml:space="preserve">
+    <value>当前：B（已存 A）</value>
+  </data>
+  <data name="OKLab_LutNone" xml:space="preserve">
+    <value>未加载外部 3D LUT</value>
+  </data>
+  <data name="OKLab_LutLoadedSize" xml:space="preserve">
+    <value>已加载 {0} × {0} × {0} 3D LUT</value>
+  </data>
+  <data name="OKLab_LutErrTooLarge" xml:space="preserve">
+    <value>LUT 文件大小不能超过 16 MiB。</value>
+  </data>
+  <data name="OKLab_LutErrRead" xml:space="preserve">
+    <value>无法读取所选 LUT 文件。</value>
+  </data>
+  <data name="OKLab_LutErrExport" xml:space="preserve">
+    <value>无法写入导出 LUT 文件。</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_BasicTone" xml:space="preserve">
+    <value>曝光与明暗</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_BasicColor" xml:space="preserve">
+    <value>色彩与白平衡</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ToneLevels" xml:space="preserve">
+    <value>黑白场与中心点</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ToneZones" xml:space="preserve">
+    <value>分区平衡与压缩</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ColorGlobal" xml:space="preserve">
+    <value>全局色相与色度</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ColorSkin" xml:space="preserve">
+    <value>肤色保护</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Clarity" xml:space="preserve">
+    <value>清晰度</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Texture" xml:space="preserve">
+    <value>纹理质感</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_ChromaSmooth" xml:space="preserve">
+    <value>色度平滑</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Deband" xml:space="preserve">
+    <value>去色带</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Bloom" xml:space="preserve">
+    <value>高光泛光</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_Dehaze" xml:space="preserve">
+    <value>去雾通透</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_WhiteBalance" xml:space="preserve">
+    <value>色温校准</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_RgbMatrix" xml:space="preserve">
+    <value>RGB 增益与矩阵</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_GamutHdr" xml:space="preserve">
+    <value>色域与 HDR 目标</value>
+  </data>
+  <data name="EffectParam_OKLabImageAdjustment_Sub_DitherSplitView" xml:space="preserve">
+    <value>抖动与对比视图</value>
   </data>
 </root>
