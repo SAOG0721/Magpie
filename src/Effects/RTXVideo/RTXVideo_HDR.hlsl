@@ -4,7 +4,7 @@
 //!SORT_NAME Nvidia VFX TrueHDR
 
 //!PARAMETER
-//!LABEL Contrast
+//!LABEL Contrast (%)
 //!DEFAULT 100
 //!MIN 0
 //!MAX 200
@@ -12,7 +12,7 @@
 int contrast;
 
 //!PARAMETER
-//!LABEL Saturation
+//!LABEL Saturation (%)
 //!DEFAULT 100
 //!MIN 0
 //!MAX 200
@@ -20,7 +20,7 @@ int contrast;
 int saturation;
 
 //!PARAMETER
-//!LABEL Middle gray
+//!LABEL Middle gray (%)
 //!DEFAULT 50
 //!MIN 10
 //!MAX 100

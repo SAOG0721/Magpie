@@ -4,14 +4,14 @@
 //!SORT_NAME HDR to SDR
 
 //!PARAMETER
-//!LABEL Mapping
+//!LABEL Mode
 //!DEFAULT 0
-//!OPTION 0 Compatibility pair
-//!OPTION 1 SDR display tone map
+//!OPTION 0 Compatibility bridge (pair with SDR → HDR)
+//!OPTION 1 Display tone map (view on SDR display)
 int mode;
 
 //!PARAMETER
-//!LABEL SDR white (nits)
+//!LABEL Source SDR white reference (nits)
 //!DEFAULT 203
 //!MIN 80
 //!MAX 400
@@ -19,7 +19,7 @@ int mode;
 float whiteNits;
 
 //!PARAMETER
-//!LABEL HDR peak (nits)
+//!LABEL Source HDR peak (nits)
 //!DEFAULT 1000
 //!MIN 400
 //!MAX 4000
@@ -27,7 +27,7 @@ float whiteNits;
 float peakNits;
 
 //!PARAMETER
-//!LABEL Exposure
+//!LABEL Brightness (exposure)
 //!DEFAULT 1
 //!MIN 0.1
 //!MAX 4
@@ -35,7 +35,7 @@ float peakNits;
 float exposure;
 
 //!PARAMETER
-//!LABEL Shoulder
+//!LABEL Highlight compression
 //!DEFAULT 1
 //!MIN 0.1
 //!MAX 4

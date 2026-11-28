@@ -163,5 +163,13 @@ namespace Magpie {
 		IVector<IInspectable> Groups { get; };
 		Boolean HasValidationMessage { get; };
 		String ValidationMessage { get; };
+		Boolean HasInfoMessage { get; };
+		String InfoMessage { get; };
+		Boolean ShowHdrAdvancedToggle { get; };
+		Boolean HdrAdvancedExpanded;
+		String HdrAdvancedGlyph { get; };
+		Boolean ShowMatchDisplayWhite { get; };
+		String MatchDisplayWhiteLabel { get; };
+		void MatchDisplayWhite();
 	}
 }

@@ -1778,22 +1778,20 @@ Saved to: {}</value>
   <data name="Message_RtxHdrUnavailable" xml:space="preserve"><value>Nvidia VFX TrueHDR failed to process frames
 1. Expand Technical details below to check for missing DLLs or GPU/driver mismatches.
 2. Restart Magpie after restoring files, then retry.</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_mode_Label" xml:space="preserve"><value>Mapping</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_mode_Option_0" xml:space="preserve"><value>Compatibility pair</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_mode_Option_1" xml:space="preserve"><value>SDR display tone map</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_whiteNits_Label" xml:space="preserve"><value>SDR white (nits)</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_peakNits_Label" xml:space="preserve"><value>HDR peak (nits)</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_exposure_Label" xml:space="preserve"><value>Exposure</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_shoulder_Label" xml:space="preserve"><value>Shoulder</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Label" xml:space="preserve"><value>Mapping</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_0" xml:space="preserve"><value>Auto: restore pair or map SDR white</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_1" xml:space="preserve"><value>Native SDR white mapping</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_2" xml:space="preserve"><value>Restore compatibility pair</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_whiteNits_Label" xml:space="preserve"><value>Native SDR white (nits)</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_exposure_Label" xml:space="preserve"><value>Native SDR exposure</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_contrast_Label" xml:space="preserve"><value>Contrast</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_saturation_Label" xml:space="preserve"><value>Saturation</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Label" xml:space="preserve"><value>Middle gray</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_mode_Label" xml:space="preserve"><value>Mode</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_mode_Option_0" xml:space="preserve"><value>Compatibility bridge (pair with SDR → HDR)</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_mode_Option_1" xml:space="preserve"><value>Display tone map (view on SDR display)</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_whiteNits_Label" xml:space="preserve"><value>Source SDR white reference (nits)</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_peakNits_Label" xml:space="preserve"><value>Source HDR peak (nits)</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_exposure_Label" xml:space="preserve"><value>Brightness (exposure)</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_shoulder_Label" xml:space="preserve"><value>Highlight compression</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Label" xml:space="preserve"><value>Mode</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_0" xml:space="preserve"><value>Auto (restore bridge if paired, else map SDR)</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_1" xml:space="preserve"><value>Standalone SDR → HDR (manual white)</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_2" xml:space="preserve"><value>Restore upstream HDR → SDR bridge</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_contrast_Label" xml:space="preserve"><value>Contrast (%)</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_saturation_Label" xml:space="preserve"><value>Saturation (%)</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Label" xml:space="preserve"><value>Middle gray (%)</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Label" xml:space="preserve"><value>Peak brightness (nits)</value></data>
   <data name="FrameSync_Mode_FrontEdge.Content" xml:space="preserve"><value>Front Edge</value></data>
   <data name="FrameSync_Mode_Async.Content" xml:space="preserve"><value>Async</value></data>
@@ -2078,9 +2076,16 @@ Saved to: {}</value>
   <data name="HdrParameter_InvalidInput" xml:space="preserve"><value>Enter a number in the shown range; integer parameters require whole numbers.</value></data>
   <data name="HdrParameter_PreciseInputHelp" xml:space="preserve"><value>Type an exact value; Shift + arrow or wheel uses the coarse step.</value></data>
   <data name="EffectParam_Color_SDR_to_HDR_nativeWhiteNits_Label" xml:space="preserve"><value>SDR white brightness (nits)</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_nativeWhiteNits_Description" xml:space="preserve"><value>Sets the HDR brightness corresponding to SDR white; higher values brighten the overall image. Paired restoration uses upstream settings. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_nativeWhiteNits_Description" xml:space="preserve"><value>Sets the HDR brightness of SDR white (default 203 nits). Higher values brighten the whole image; match your Windows SDR content brightness for consistent look. Applies live.</value></data>
   <data name="ScalingModes_HdrMigrationInvalid_Description" xml:space="preserve"><value>The saved HDR configuration could not be safely restored. Its original data is retained. Restore the original group or fix its saved configuration before starting.</value></data>
-  <data name="HdrParameter_PairSource" xml:space="preserve"><value>Restores settings from HDR -&gt; SDR at effect #{}.</value></data>
+  <data name="HdrParameter_PairSource" xml:space="preserve"><value>Paired with HDR → SDR at effect #{}. Original HDR brightness and color will be restored automatically.</value></data>
+  <data name="HdrParameter_HdrToSdrBridgePaired" xml:space="preserve"><value>Compatibility mode: paired with SDR → HDR at effect #{}. Defaults preserve and restore HDR accurately; no tuning needed.</value></data>
+  <data name="HdrParameter_HdrToSdrBridgeUnpaired" xml:space="preserve"><value>Compatibility mode: place SDR → HDR after your SDR-only effects to restore HDR. To view on an SDR monitor, switch to Display tone map.</value></data>
+  <data name="HdrParameter_HdrToSdrDisplayHint" xml:space="preserve"><value>Display tone map: adapts HDR for an SDR display. Adjust Brightness (exposure) and Highlight compression first (all apply live).</value></data>
+  <data name="HdrParameter_SdrToHdrHint" xml:space="preserve"><value>Maps SDR content for an HDR display. Default 203 nits suits most monitors; higher values brighten the image (applies live).</value></data>
+  <data name="HdrParameter_BridgeAdvancedToggle" xml:space="preserve"><value>Advanced compatibility parameters (optional)</value></data>
+  <data name="HdrParameter_BridgeAdvancedToggleText.Text" xml:space="preserve"><value>Advanced compatibility parameters (optional)</value></data>
+  <data name="HdrParameter_MatchDisplayWhite" xml:space="preserve"><value>Match display SDR white ({} nits)</value></data>
 
   <data name="Rtss_TargetLimit.Header" xml:space="preserve"><value>Target application frame rate limit</value></data>
   <data name="Rtss_Takeover.Description" xml:space="preserve"><value>Manage RTSS status and Magpie's own uncapped profile; configure per-app frame limits in Profiles</value></data>
@@ -2494,12 +2499,12 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>Sets the target output multiplier relative to the base frame rate. Higher multipliers cost more processing; actual output depends on hardware and display pacing. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>Sets the target output multiplier relative to the base frame rate. Higher multipliers cost more processing; actual output depends on hardware and display pacing. Restart scaling to apply changes.</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_mode_Description" xml:space="preserve"><value>Compatibility pair keeps restoration settings for a later SDR → HDR step; SDR display maps the image for direct SDR viewing. Restart scaling to apply changes.</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_whiteNits_Description" xml:space="preserve"><value>Sets the mapping reference white; together with the source HDR peak, it determines how the brightness range is distributed. Restart scaling to apply changes.</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_peakNits_Description" xml:space="preserve"><value>Sets the reference range for mapping source HDR highlights. Restart scaling to apply changes.</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_exposure_Description" xml:space="preserve"><value>Adjusts overall image brightness during conversion. Restart scaling to apply changes.</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_shoulder_Description" xml:space="preserve"><value>Adjusts highlight compression to change bright-area gradation and overall contrast. Restart scaling to apply changes.</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Description" xml:space="preserve"><value>Auto restores an upstream compatibility pair when present; otherwise it maps SDR using the white-point brightness. Paired restoration uses upstream settings. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_mode_Description" xml:space="preserve"><value>Compatibility bridge lets SDR-only effects run before a later SDR → HDR restores HDR. Display tone map converts HDR for direct viewing on an SDR monitor. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_whiteNits_Description" xml:space="preserve"><value>Matches the source's Windows "SDR content brightness" reference (default 203 nits). Higher values treat brighter nits as normal white (making the image darker); use Brightness (exposure) for quick adjustment. Applies live.</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_peakNits_Description" xml:space="preserve"><value>Reference peak brightness of the source HDR signal (compatibility mode only; defaults restore accurately). Applies live.</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_exposure_Description" xml:space="preserve"><value>Adjusts overall output brightness; higher values make the image brighter (1.0 is neutral). Applies live.</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_shoulder_Description" xml:space="preserve"><value>Controls how strongly bright HDR highlights are compressed into SDR. Higher values preserve more highlight detail; lower values look punchier and brighter (default 1.0 keeps midtones untouched). Applies live.</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Description" xml:space="preserve"><value>Auto restores an upstream HDR → SDR compatibility bridge when present, otherwise maps native SDR into HDR. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_xBR_xBR_2x_paramXbrYWeight_Description" xml:space="preserve"><value>Adjusts the luminance weight used by small-detail protection; active when that option is enabled. Applies live.</value></data>
   <data name="EffectParam_xBR_xBR_2x_paramXbrEqThreshold_Description" xml:space="preserve"><value>Sets the color-similarity threshold; higher values treat more color differences as similar. Applies live.</value></data>
   <data name="EffectParam_xBR_xBR_2x_paramXbrLv2Coefficient_Description" xml:space="preserve"><value>Adjusts diagonal-edge detection criteria to change how diagonal outlines are reconstructed. Applies live.</value></data>

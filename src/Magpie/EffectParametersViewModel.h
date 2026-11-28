@@ -604,6 +604,15 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 	}
 	hstring ValidationMessage() const noexcept { return _validationMessage; }
 	bool HasValidationMessage() const noexcept { return !_validationMessage.empty(); }
+	hstring InfoMessage() const noexcept { return _infoMessage; }
+	bool HasInfoMessage() const noexcept { return !_infoMessage.empty(); }
+	bool ShowHdrAdvancedToggle() const noexcept { return _showHdrAdvancedToggle; }
+	bool HdrAdvancedExpanded() const noexcept { return _hdrAdvancedExpanded; }
+	void HdrAdvancedExpanded(bool value);
+	hstring HdrAdvancedGlyph() const { return _hdrAdvancedExpanded ? L"\uE70D" : L"\uE76C"; }
+	bool ShowMatchDisplayWhite() const noexcept { return _showMatchDisplayWhite; }
+	hstring MatchDisplayWhiteLabel() const noexcept { return _matchDisplayWhiteLabel; }
+	void MatchDisplayWhite();
 
 	void UpdateLayoutSize(double availableWidth, double availableHeight);
 
@@ -631,8 +640,16 @@ private:
 	::Magpie::Event<>::EventRevoker _runtimeStatusChangedRevoker;
 	bool _synchronizing = false;
 	hstring _validationMessage;
+	hstring _infoMessage;
+	bool _hdrAdvancedExpanded = false;
+	bool _hdrAdvancedInitialized = false;
+	bool _showHdrAdvancedToggle = false;
+	float _detectedMonitorWhiteNits = 0.0f;
+	bool _showMatchDisplayWhite = false;
+	hstring _matchDisplayWhiteLabel;
 	void _SynchronizeParameters();
 	void _RefreshRuntimeResolution();
+	void _RefreshDetectedMonitorWhite();
 
 	double _contentWidth = 260.0;
 	double _contentMaxHeight = 600.0;

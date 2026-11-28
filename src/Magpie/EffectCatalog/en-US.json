@@ -3294,11 +3294,11 @@
       "purposes": [
         "hdr-components"
       ],
-      "summary": "Maps HDR brightness into SDR for processing or viewing.",
-      "details": "Compresses the HDR brightness range while keeping the input size. Choose SDR display mode for viewing. To process an SDR section and then restore HDR, use compatibility-pair mode and place SDR → HDR after that section. Requires Windows HDR on the source display and Graphics Capture.",
+      "summary": "Adapts HDR for an SDR display, or bridges SDR-only effects inside an HDR chain.",
+      "details": "Maps HDR brightness into SDR while keeping the input size. Choose Display tone map to view HDR directly on an SDR monitor (brightness and highlight compression apply live). To wrap SDR-only effects and restore HDR afterward, keep the default Compatibility bridge mode and place SDR → HDR after those effects. Requires Windows HDR on the source display and Graphics Capture.",
       "level": "advanced",
       "recommendation": "Advanced / experimental",
-      "search": "Color\\HDR_to_SDR HDR → SDR HDR components Color\\HDR_to_SDR Mapping SDR white (nits) HDR peak (nits) Exposure Shoulder Maps HDR brightness into SDR for processing or viewing. Compresses the HDR brightness range while keeping the input size. Choose SDR display mode for viewing. To process an SDR section and then restore HDR, use compatibility-pair mode and place SDR → HDR after that section. Requires Windows HDR on the source display and Graphics Capture.",
+      "search": "Color\\HDR_to_SDR HDR → SDR HDR components Color\\HDR_to_SDR Mode Mapping SDR white (nits) HDR peak (nits) Exposure Shoulder Compatibility bridge Display tone map Adapts HDR for an SDR display, or bridges SDR-only effects inside an HDR chain. Maps HDR brightness into SDR while keeping the input size. Choose Display tone map to view HDR directly on an SDR monitor (brightness and highlight compression apply live). To wrap SDR-only effects and restore HDR afterward, keep the default Compatibility bridge mode and place SDR → HDR after those effects. Requires Windows HDR on the source display and Graphics Capture.",
       "family": null,
       "subfamily": null
     },
@@ -3310,11 +3310,11 @@
       "purposes": [
         "hdr-components"
       ],
-      "summary": "Maps SDR into HDR or restores an upstream compatibility mapping.",
-      "details": "Maps SDR white to a chosen HDR brightness for presenting SDR content on an HDR display, keeping the input size. Auto mode also restores an upstream HDR → SDR compatibility pair; place it after the SDR processing section in that case. Requires Windows HDR on the output display.",
+      "summary": "Restores an upstream HDR → SDR bridge, or maps native SDR into HDR.",
+      "details": "Presents SDR content on an HDR display or restores a compatibility bridge while keeping the input size. Auto mode automatically pairs with and restores an upstream HDR → SDR bridge with zero tuning; when standalone, it maps SDR white to a chosen HDR brightness (applies live, with one-click display white matching). Requires Windows HDR on the output display.",
       "level": "advanced",
       "recommendation": "Advanced / experimental",
-      "search": "Color\\SDR_to_HDR SDR → HDR nativeWhiteNits Native SDR white brightness Legacy exposure Maps SDR into HDR or restores an upstream compatibility mapping. Maps SDR white to a chosen HDR brightness for presenting SDR content on an HDR display, keeping the input size. Auto mode also restores an upstream HDR → SDR compatibility pair; place it after the SDR processing section in that case. Requires Windows HDR on the output display.",
+      "search": "Color\\SDR_to_HDR SDR → HDR nativeWhiteNits Native SDR white brightness Legacy exposure Compatibility bridge Restores an upstream HDR → SDR bridge, or maps native SDR into HDR. Presents SDR content on an HDR display or restores a compatibility bridge while keeping the input size. Auto mode automatically pairs with and restores an upstream HDR → SDR bridge with zero tuning; when standalone, it maps SDR white to a chosen HDR brightness (applies live, with one-click display white matching). Requires Windows HDR on the output display.",
       "family": null,
       "subfamily": null
     },

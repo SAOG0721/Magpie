@@ -152,10 +152,26 @@ void Main(uint3 id : SV_DispatchThreadID) {
 		result = float3(DecodeSrgb(value.r), DecodeSrgb(value.g), DecodeSrgb(value.b))
 			* (sdrWhiteNits / 80.0) * exposure;
 	} else if (mode == 8) {
-		// Display tone map: luminance shoulder followed by SDR encoding.
-		float3 sceneColor = max(value.rgb, 0.0) * exposure / (sdrWhiteNits / 80.0);
+		// Display tone map: C1-smooth white-preserving soft-knee luminance compression
+		// with luminance-preserving highlight desaturation.
+		// shoulder in [0.1, 4.0]: higher values lower the knee and compress highlights earlier;
+		// default 1.0 sets knee = 0.75 (0..0.75 untouched 1:1; reference white L=1.0 -> 0.875 linear ~ sRGB 240/255).
+		float whiteScale = max(sdrWhiteNits / 80.0, 1e-4);
+		float3 sceneColor = max(value.rgb, 0.0) * exposure / whiteScale;
 		float luminance = dot(sceneColor, float3(0.2126, 0.7152, 0.0722));
-		float3 mapped = sceneColor / (1.0 + luminance / max(shoulder, 0.001));
+		float k = saturate(1.0 - 0.25 * clamp(shoulder, 0.0, 4.0));
+		float headroom = max(1.0 - k, 1e-4);
+		float mappedL = luminance <= k
+			? luminance
+			: k + headroom * ((luminance - k) / ((luminance - k) + headroom));
+		float scale = luminance > 1e-6 ? (mappedL / luminance) : 1.0;
+		float3 mapped = sceneColor * scale;
+		float peakC = max(mapped.r, max(mapped.g, mapped.b));
+		if (peakC > 1.0) {
+			float t = saturate((peakC - 1.0) / max(peakC - mappedL, 1e-4));
+			mapped = lerp(mapped, float3(mappedL, mappedL, mappedL), t);
+		}
+		mapped = saturate(mapped);
 		result = float3(EncodeSrgb(mapped.r), EncodeSrgb(mapped.g), EncodeSrgb(mapped.b));
 	} else if (mode == 5) {
 		// Canonical scRGB is linear with 1.0 == 80 nit. HDR10 also requires

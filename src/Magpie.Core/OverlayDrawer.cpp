@@ -2416,6 +2416,16 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			if (NvidiaVfxCategory(getDraftValue(effectIdx, *descriptions[effectIdx], "category", 0.f)) !=
 				NvidiaVfxCategory(applied == _parameterSessionSnapshot.applied[effectIdx].parameters.end() ? 0.f : applied->second)) return false;
 		}
+		if (effectIdx < descriptions.size() &&
+			(descriptions[effectIdx]->name == "Color\\HDR_to_SDR" ||
+			 descriptions[effectIdx]->name == "Color\\SDR_to_HDR") &&
+			descriptions[effectIdx]->params[parameterIdx].name != "mode") {
+			const auto applied = _parameterSessionSnapshot.applied[effectIdx].parameters.find("mode");
+			const float appliedMode = applied == _parameterSessionSnapshot.applied[effectIdx].parameters.end() ? 0.f : applied->second;
+			if (!ParameterValuesEqual(getDraftValue(effectIdx, *descriptions[effectIdx], "mode", 0.f), appliedMode)) {
+				return false;
+			}
+		}
 		if (effectIdx >= runtimeInfos.size() ||
 			parameterIdx >= runtimeInfos[effectIdx].size() ||
 			runtimeInfos[effectIdx][parameterIdx].applyMode !=
@@ -2432,9 +2442,44 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		ParameterHeading(std::string(GetEffectDisplayName(description)).c_str());
 		const auto hdrPlan = BuildHdrComponentPlan(_BuildDraftEffectOptions(),
 			ScalingWindow::Get().Options().legacyHdrCaptureIntent);
-		if (hdrPlan.error == HdrComponentError::None && effectIdx < hdrPlan.stages.size() &&
-			hdrPlan.stages[effectIdx].pairIndex != size_t(-1))
-			ImGui::TextWrapped("%s", EffectParameterLocalization::HdrPairSource(hdrPlan.stages[effectIdx].pairIndex).c_str());
+		{
+			std::string hdrNote;
+			if (description.name == "Color\\SDR_to_HDR") {
+				if (hdrPlan.error == HdrComponentError::None && effectIdx < hdrPlan.stages.size() &&
+					hdrPlan.stages[effectIdx].pairIndex != size_t(-1)) {
+					hdrNote = EffectParameterLocalization::HdrPairSource(hdrPlan.stages[effectIdx].pairIndex);
+				} else {
+					hdrNote = _GetResourceString(L"HdrParameter_SdrToHdrHint");
+				}
+			} else if (description.name == "Color\\HDR_to_SDR") {
+				if (getDraftValue(effectIdx, description, "mode", 0.f) == 0.f) {
+					size_t pairedDownstream = size_t(-1);
+					if (hdrPlan.error == HdrComponentError::None) {
+						for (size_t j = effectIdx + 1; j < hdrPlan.stages.size(); ++j) {
+							if (hdrPlan.stages[j].pairIndex == effectIdx) {
+								pairedDownstream = j;
+								break;
+							}
+						}
+					}
+					if (pairedDownstream != size_t(-1)) {
+						hdrNote = fmt::format(
+							fmt::runtime(_GetResourceString(L"HdrParameter_HdrToSdrBridgePaired")),
+							pairedDownstream + 1);
+					} else {
+						hdrNote = _GetResourceString(L"HdrParameter_HdrToSdrBridgeUnpaired");
+					}
+				} else {
+					hdrNote = _GetResourceString(L"HdrParameter_HdrToSdrDisplayHint");
+				}
+			}
+			if (!hdrNote.empty()) {
+				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.68f, 0.84f, 0.98f, 0.95f));
+				ImGui::TextWrapped("%s", hdrNote.c_str());
+				ImGui::PopStyleColor();
+				ImGui::Spacing();
+			}
+		}
 
 		const bool isDlssNr = description.name == "DLSSNR\\DLSSNR_AI_Filter";
 		const DlssNrStatus* nrStatus = isDlssNr && effectIdx < nrSnapshot.effects.size()
@@ -3203,6 +3248,30 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				renderNrSection("nrFlowStab", L"EffectParam_DLSSNR_Section_FlowStability", {
 					"opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality", "antiFlicker", "antiFlickerTimeMs"
 				});
+			}
+		} else if (description.name == "Color\\HDR_to_SDR" &&
+			getDraftValue(effectIdx, description, "mode", 0.f) == 0.f) {
+			if (auto modeIdx = findParamIdx("mode")) {
+				renderParameter(*modeIdx, true, false);
+			}
+			const bool anyBridgeModified =
+				std::abs(getDraftValue(effectIdx, description, "whiteNits", 203.f) - 203.f) > 1e-4f ||
+				std::abs(getDraftValue(effectIdx, description, "peakNits", 1000.f) - 1000.f) > 1e-4f ||
+				std::abs(getDraftValue(effectIdx, description, "exposure", 1.f) - 1.f) > 1e-4f ||
+				std::abs(getDraftValue(effectIdx, description, "shoulder", 1.f) - 1.f) > 1e-4f;
+			layout.Group("##hdrBridgeAdv");
+			const bool advOpen = ImGui::CollapsingHeader(
+				_GetResourceString(L"HdrParameter_BridgeAdvancedToggle").c_str(),
+				anyBridgeModified ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None);
+			layout.End();
+			if (advOpen) {
+				for (size_t parameterIdx = 0; parameterIdx < description.params.size(); ++parameterIdx) {
+					const auto& rawParam = _localizedEffectParameters[effectIdx][parameterIdx];
+					if (rawParam.name == "mode") continue;
+					if (!IsEffectParameterVisible(ScalingWindow::Get().Options().effects[effectIdx].name, rawParam.name,
+						[&](std::string_view name, float fallback) { return getDraftValue(effectIdx, description, name, fallback); })) continue;
+					renderParameter(parameterIdx, true, false);
+				}
 			}
 		} else {
 			std::string currentGroup;

@@ -2636,9 +2636,18 @@ void Renderer::_BuildEffectParameterRuntimeInfos() noexcept {
 				ClassifyHdrComponent(option.name) == HdrComponentKind::SdrToHdr) {
 				const auto& plan = ScalingWindow::Get().Options().hdrComponents;
 				const bool pairedParameter = parameter.name != "mode" && plan.enabled &&
+					effectIdx < plan.stages.size() &&
 					plan.stages[effectIdx].pairIndex != static_cast<size_t>(-1);
-				info.applyMode = pairedParameter ? EffectParameterApplyMode::Restricted : EffectParameterApplyMode::RestartRequired;
-				info.restartReason = pairedParameter ? EffectParameterRestartReason::None : EffectParameterRestartReason::ResourceRecreation;
+				if (parameter.name == "mode") {
+					info.applyMode = EffectParameterApplyMode::RestartRequired;
+					info.restartReason = EffectParameterRestartReason::ResourceRecreation;
+				} else if (pairedParameter) {
+					info.applyMode = EffectParameterApplyMode::Restricted;
+					info.restartReason = EffectParameterRestartReason::None;
+				} else {
+					info.applyMode = EffectParameterApplyMode::Live;
+					info.restartReason = EffectParameterRestartReason::None;
+				}
 			} else if (!hdrEnabled && isHdrOnlyParameter) {
 				info.applyMode = EffectParameterApplyMode::Restricted;
 				info.restartReason = EffectParameterRestartReason::None;
@@ -2798,6 +2807,7 @@ void Renderer::_ApplyPendingEffectParameters() noexcept {
 
 		bool succeeded = false;
 		const bool isFrameRateFilter = IsFrameRateFilterEffect(candidate.name);
+		const auto hdrComponentKind = ClassifyHdrComponent(candidate.name);
 		if (valid && isFrameRateFilter) {
 			_runtimeEffectOptions[effectIdx] = std::move(candidate);
 			_UpdateFrameRateLimits();
@@ -2817,6 +2827,21 @@ void Renderer::_ApplyPendingEffectParameters() noexcept {
 			ScalingWindow::Get().Options().parameterSession->Applying(false, !succeeded);
 			if (succeeded) {
 				_runtimeEffectOptions[effectIdx] = std::move(candidate);
+			}
+		} else if (valid && (hdrComponentKind == HdrComponentKind::HdrToSdr ||
+			hdrComponentKind == HdrComponentKind::SdrToHdr)) {
+			auto candidateOptions = _runtimeEffectOptions;
+			candidateOptions[effectIdx] = candidate;
+			const auto candidatePlan = BuildHdrComponentPlan(
+				candidateOptions, ScalingWindow::Get().Options().legacyHdrCaptureIntent);
+			if (candidatePlan.error == HdrComponentError::None &&
+				candidatePlan.enabled == _runtimeHdrComponents.enabled &&
+				candidatePlan.stages.size() == _runtimeHdrComponents.stages.size() &&
+				candidatePlan.captureHdr == _runtimeHdrComponents.captureHdr &&
+				candidatePlan.outputHdr == _runtimeHdrComponents.outputHdr) {
+				_runtimeEffectOptions[effectIdx] = std::move(candidate);
+				_runtimeHdrComponents = candidatePlan;
+				succeeded = true;
 			}
 		} else if (valid &&
 			!(_effectDescs[effectIdx].flags & EffectFlags::InlineParams)) {
@@ -2877,7 +2902,19 @@ void Renderer::_ApplyPendingEffectParameters() noexcept {
 
 	if (anySucceeded) {
 		if (_runtimeHdrComponents.enabled) {
-			_runtimeHdrComponents = BuildHdrComponentPlan(_runtimeEffectOptions, ScalingWindow::Get().Options().legacyHdrCaptureIntent);
+			const auto rebuiltPlan = BuildHdrComponentPlan(
+				_runtimeEffectOptions, ScalingWindow::Get().Options().legacyHdrCaptureIntent);
+			if (rebuiltPlan.error == HdrComponentError::None) {
+				_runtimeHdrComponents = rebuiltPlan;
+			}
+			for (size_t i = 0; i < _runtimeHdrComponents.stages.size() && i < _effectDrawers.size(); ++i) {
+				const auto kind = _runtimeHdrComponents.stages[i].kind;
+				if (kind == HdrComponentKind::HdrToSdr || kind == HdrComponentKind::SdrToHdr) {
+					_effectDrawers[i].SetHdrComponent(
+						_runtimeHdrComponents.stages[i],
+						HdrComponentTransform(_runtimeHdrComponents, i));
+				}
+			}
 			_UpdateHdrEffectBoundaryContexts();
 		}
 		ScalingWindow::Get().Options().parameterSession->Applied(_runtimeEffectOptions);

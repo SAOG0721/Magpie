@@ -34,6 +34,9 @@
 #include "OKLabParameters.h"
 #include "ParameterItems.h"
 #include "ErrorService.h"
+#include "HdrDisplayStatus.h"
+#include "MainWindow.h"
+#include "Win32Helper.h"
 
 using namespace Magpie;
 
@@ -404,6 +407,56 @@ void EffectParametersViewModel::ResetAllParameters() {
 	RaisePropertyChanged(L"HasModifiedParameters");
 }
 
+void EffectParametersViewModel::HdrAdvancedExpanded(bool value) {
+	if (_hdrAdvancedExpanded == value) return;
+	_hdrAdvancedExpanded = value;
+	RaisePropertyChanged(L"HdrAdvancedExpanded");
+	RaisePropertyChanged(L"HdrAdvancedGlyph");
+	_RefreshConditionalVisibility();
+	_RefreshVisibleGroups();
+}
+
+void EffectParametersViewModel::_RefreshDetectedMonitorWhite() {
+	float detected = 0.0f;
+	if (const HWND hwnd = App::Get().MainWindow().Handle()) {
+		if (const HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) {
+			if (IsHdrMonitorActive(mon)) {
+				const float nits = Win32Helper::GetMonitorSdrWhiteNits(mon);
+				if (std::isfinite(nits) && nits >= 80.0f) detected = std::round(nits);
+			}
+		}
+	}
+	if (detected < 80.0f) {
+		EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hMon, HDC, LPRECT, LPARAM lParam) -> BOOL {
+			auto* out = reinterpret_cast<float*>(lParam);
+			if (IsHdrMonitorActive(hMon)) {
+				const float nits = Win32Helper::GetMonitorSdrWhiteNits(hMon);
+				if (std::isfinite(nits) && nits >= 80.0f) {
+					*out = std::round(nits);
+					return FALSE;
+				}
+			}
+			return TRUE;
+		}, reinterpret_cast<LPARAM>(&detected));
+	}
+	_detectedMonitorWhiteNits = std::clamp(detected, 0.0f, 4000.0f);
+}
+
+void EffectParametersViewModel::MatchDisplayWhite() {
+	if (_IsRemoved() || _detectedMonitorWhiteNits < 80.0f || !_effectInfo) return;
+	const std::string_view targetParam = _effectInfo->name == L"Color\\SDR_to_HDR"
+		? std::string_view("nativeWhiteNits")
+		: (_effectInfo->name == L"Color\\HDR_to_SDR" ? std::string_view("whiteNits") : std::string_view());
+	if (targetParam.empty()) return;
+	for (const auto& parameter : _parameterImpls) {
+		if (_effectInfo->params[parameter->Index()].name == targetParam && parameter->IsVisible() && parameter->IsEnabled()) {
+			const double clamped = std::clamp(double(_detectedMonitorWhiteNits), parameter->Minimum(), parameter->Maximum());
+			parameter->Value(clamped);
+			break;
+		}
+	}
+}
+
 void EffectParametersViewModel::_RefreshVisibleGroups() {
 	// Conditional rows must not recreate surviving controls while a ComboBox is
 	// committing a selection. Keep the group and row collections observable and
@@ -563,6 +616,67 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 		_validationMessage = validationHstr;
 		RaisePropertyChanged(L"ValidationMessage"); RaisePropertyChanged(L"HasValidationMessage");
 	}
+	const bool isHdrToSdr = effect == "Color\\HDR_to_SDR";
+	const bool isSdrToHdr = effect == "Color\\SDR_to_HDR";
+	std::wstring info;
+	if (isSdrToHdr) {
+		if (hdrPlan.error == HdrComponentError::None && _effectIdx < hdrPlan.stages.size() &&
+			hdrPlan.stages[_effectIdx].pairIndex != size_t(-1)) {
+			info = StrHelper::UTF8ToUTF16(EffectParameterLocalization::HdrPairSource(hdrPlan.stages[_effectIdx].pairIndex));
+		} else {
+			info = StrHelper::UTF8ToUTF16(EffectParameterLocalization::Resource(L"HdrParameter_SdrToHdrHint"));
+		}
+	} else if (isHdrToSdr) {
+		if (getValue("mode", 0.f) == 0.f) {
+			size_t pairedDownstream = size_t(-1);
+			if (hdrPlan.error == HdrComponentError::None) {
+				for (size_t j = _effectIdx + 1; j < hdrPlan.stages.size(); ++j) {
+					if (hdrPlan.stages[j].pairIndex == _effectIdx) {
+						pairedDownstream = j;
+						break;
+					}
+				}
+			}
+			if (pairedDownstream != size_t(-1)) {
+				info = StrHelper::UTF8ToUTF16(fmt::format(
+					fmt::runtime(EffectParameterLocalization::Resource(
+						L"HdrParameter_HdrToSdrBridgePaired",
+						"Compatibility mode: paired with SDR -> HDR at effect #{}. Defaults preserve and restore HDR accurately; no tuning needed.")),
+					pairedDownstream + 1));
+			} else {
+				info = StrHelper::UTF8ToUTF16(EffectParameterLocalization::Resource(L"HdrParameter_HdrToSdrBridgeUnpaired"));
+			}
+		} else {
+			info = StrHelper::UTF8ToUTF16(EffectParameterLocalization::Resource(L"HdrParameter_HdrToSdrDisplayHint"));
+		}
+	}
+	const hstring infoHstr(info);
+	if (_infoMessage != infoHstr) {
+		_infoMessage = infoHstr;
+		RaisePropertyChanged(L"InfoMessage");
+		RaisePropertyChanged(L"HasInfoMessage");
+	}
+	const bool isHdrToSdrMode0 = isHdrToSdr && getValue("mode", 0.f) == 0.f;
+	if (isHdrToSdr && !_hdrAdvancedInitialized) {
+		_hdrAdvancedInitialized = true;
+		const bool anyBridgeModified =
+			std::abs(getValue("whiteNits", 203.f) - 203.f) > 1e-4f ||
+			std::abs(getValue("peakNits", 1000.f) - 1000.f) > 1e-4f ||
+			std::abs(getValue("exposure", 1.f) - 1.f) > 1e-4f ||
+			std::abs(getValue("shoulder", 1.f) - 1.f) > 1e-4f;
+		if (_hdrAdvancedExpanded != anyBridgeModified) {
+			_hdrAdvancedExpanded = anyBridgeModified;
+			RaisePropertyChanged(L"HdrAdvancedExpanded");
+			RaisePropertyChanged(L"HdrAdvancedGlyph");
+		}
+	}
+	if (_showHdrAdvancedToggle != isHdrToSdrMode0) {
+		_showHdrAdvancedToggle = isHdrToSdrMode0;
+		RaisePropertyChanged(L"ShowHdrAdvancedToggle");
+	}
+	if (isHdrToSdr || isSdrToHdr) {
+		_RefreshDetectedMonitorWhite();
+	}
 	auto isDlssnrTabMatch = [&](std::string_view paramName) -> bool {
 		if (_dlssnrTab == 0) {
 			return paramName == "modelPreset" || paramName == "multiPass" ||
@@ -645,6 +759,9 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 			}
 		} else {
 			visible = IsEffectParameterVisible(effect, name, getValue);
+			if (visible && isHdrToSdrMode0 && name != "mode" && !_hdrAdvancedExpanded) {
+				visible = false;
+			}
 		}
 		parameter->IsVisible(visible);
 		parameter->IsEnabled(visible && enabledOverride && IsEffectParameterEnabled(effect, name, frontEdgeSyncEnabled, getValue));
@@ -677,10 +794,35 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 		if (dlssnr && parameter->IsChoice() && !parameter->IsChoiceAllowed(parameter->ChoiceIndex()))
 			tooltip = parameter->ChoiceIndex() < 0 ? EffectParameterLocalization::Resource(
 				L"EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration") : to_string(parameter->ChoiceReason(parameter->ChoiceIndex()));
-		if (name == "mode" && hdrPlan.error == HdrComponentError::None && _effectIdx < hdrPlan.stages.size() &&
-			hdrPlan.stages[_effectIdx].pairIndex != size_t(-1))
-			tooltip += '\n' + EffectParameterLocalization::HdrPairSource(hdrPlan.stages[_effectIdx].pairIndex);
 		parameter->Tooltip(to_hstring(tooltip));
+	}
+	bool showMatchWhite = false;
+	hstring matchWhiteLabel;
+	if ((isSdrToHdr || isHdrToSdr) && _detectedMonitorWhiteNits >= 80.0f) {
+		const std::string_view whiteParamName = isSdrToHdr ? "nativeWhiteNits" : "whiteNits";
+		const bool withinRange = isSdrToHdr || _detectedMonitorWhiteNits <= 400.0f;
+		if (withinRange) {
+			for (const auto& parameter : _parameterImpls) {
+				if (_effectInfo->params[parameter->Index()].name == whiteParamName &&
+					parameter->IsVisible() && parameter->IsEnabled()) {
+					showMatchWhite = true;
+					matchWhiteLabel = hstring(StrHelper::UTF8ToUTF16(fmt::format(
+						fmt::runtime(EffectParameterLocalization::Resource(
+							L"HdrParameter_MatchDisplayWhite",
+							"Match display SDR white ({} nits)")),
+						int(std::lround(_detectedMonitorWhiteNits)))));
+					break;
+				}
+			}
+		}
+	}
+	if (_showMatchDisplayWhite != showMatchWhite) {
+		_showMatchDisplayWhite = showMatchWhite;
+		RaisePropertyChanged(L"ShowMatchDisplayWhite");
+	}
+	if (_matchDisplayWhiteLabel != matchWhiteLabel) {
+		_matchDisplayWhiteLabel = matchWhiteLabel;
+		RaisePropertyChanged(L"MatchDisplayWhiteLabel");
 	}
 	for (const auto& group : _sourceGroups) {
 		group->RefreshVisibility();

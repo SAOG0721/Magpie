@@ -1778,22 +1778,20 @@
   <data name="Message_RtxHdrUnavailable" xml:space="preserve"><value>Nvidia VFX TrueHDR 未能完成处理
 1. 展开下方技术细节确认是否缺少运行库 DLL，或检查当前渲染显卡与 NVIDIA 驱动版本；
 2. 若刚恢复文件或修改设置，请点击“重启 Magpie”后再试。</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_mode_Label" xml:space="preserve"><value>转换模式</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_mode_Option_0" xml:space="preserve"><value>兼容配对</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_mode_Option_1" xml:space="preserve"><value>SDR 显示映射</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_whiteNits_Label" xml:space="preserve"><value>SDR 白点（尼特）</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_peakNits_Label" xml:space="preserve"><value>HDR 峰值（尼特）</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_exposure_Label" xml:space="preserve"><value>曝光</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_shoulder_Label" xml:space="preserve"><value>高光压缩</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Label" xml:space="preserve"><value>转换模式</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_0" xml:space="preserve"><value>自动：配对恢复／SDR 白点映射</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_1" xml:space="preserve"><value>原生 SDR 白点映射</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_2" xml:space="preserve"><value>恢复兼容配对</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_whiteNits_Label" xml:space="preserve"><value>原生 SDR 白点（尼特）</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_exposure_Label" xml:space="preserve"><value>原生 SDR 曝光</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_contrast_Label" xml:space="preserve"><value>对比度</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_saturation_Label" xml:space="preserve"><value>饱和度</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Label" xml:space="preserve"><value>中间灰</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_mode_Label" xml:space="preserve"><value>模式</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_mode_Option_0" xml:space="preserve"><value>兼容模式（搭配 SDR → HDR 还原）</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_mode_Option_1" xml:space="preserve"><value>观感映射（输出到 SDR 屏幕观看）</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_whiteNits_Label" xml:space="preserve"><value>源 SDR 白点参考（尼特）</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_peakNits_Label" xml:space="preserve"><value>源 HDR 峰值（尼特）</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_exposure_Label" xml:space="preserve"><value>画面亮度（曝光）</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_shoulder_Label" xml:space="preserve"><value>高光压缩力度</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Label" xml:space="preserve"><value>模式</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_0" xml:space="preserve"><value>自动（优先还原兼容层，否则提升 SDR）</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_1" xml:space="preserve"><value>独立 SDR 转 HDR（手动设定亮度）</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Option_2" xml:space="preserve"><value>强制还原上游 HDR → SDR 兼容层</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_contrast_Label" xml:space="preserve"><value>对比度（%）</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_saturation_Label" xml:space="preserve"><value>饱和度（%）</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Label" xml:space="preserve"><value>中间灰（%）</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Label" xml:space="preserve"><value>峰值亮度（尼特）</value></data>
   <data name="FrameSync_Mode_FrontEdge.Content" xml:space="preserve"><value>Front Edge</value></data>
   <data name="FrameSync_Mode_Async.Content" xml:space="preserve"><value>Async</value></data>
@@ -2078,9 +2076,16 @@
   <data name="HdrParameter_InvalidInput" xml:space="preserve"><value>请输入所示范围内的数值；整数参数需要输入整数。</value></data>
   <data name="HdrParameter_PreciseInputHelp" xml:space="preserve"><value>可输入精确数值；Shift 配合方向键或滚轮进行粗调。</value></data>
   <data name="EffectParam_Color_SDR_to_HDR_nativeWhiteNits_Label" xml:space="preserve"><value>SDR 白色亮度（尼特）</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_nativeWhiteNits_Description" xml:space="preserve"><value>设置 SDR 白色对应的 HDR 亮度，较高值让整体画面更亮；配对恢复时沿用上游参数。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_nativeWhiteNits_Description" xml:space="preserve"><value>设置 SDR 纯白对应的 HDR 亮度（默认 203 尼特）。数值越高整体越亮，可设为与 Windows“SDR 内容亮度”一致。可实时调整。</value></data>
   <data name="ScalingModes_HdrMigrationInvalid_Description" xml:space="preserve"><value>保存的 HDR 配置无法安全展开，原始数据已保留。请恢复原组或修复保存的配置后再启动。</value></data>
-  <data name="HdrParameter_PairSource" xml:space="preserve"><value>使用第 {} 个效果器（HDR → SDR）的配对参数恢复。</value></data>
+  <data name="HdrParameter_PairSource" xml:space="preserve"><value>已自动配对第 {} 个效果器（HDR → SDR），将原样还原 HDR 亮度与色彩，无需额外设置。</value></data>
+  <data name="HdrParameter_HdrToSdrBridgePaired" xml:space="preserve"><value>兼容模式：正与第 {} 个效果器（SDR → HDR）配对。默认参数即可原样还原 HDR，通常无需修改。</value></data>
+  <data name="HdrParameter_HdrToSdrBridgeUnpaired" xml:space="preserve"><value>兼容模式：用于包裹仅支持 SDR 的效果器，请在其后添加 SDR → HDR 还原 HDR；若要在 SDR 屏幕直接观看，请切换为“观感映射”。</value></data>
+  <data name="HdrParameter_HdrToSdrDisplayHint" xml:space="preserve"><value>观感映射：将 HDR 画面适配到 SDR 屏幕观看。优先调节“画面亮度（曝光）”和“高光压缩力度”（均支持实时生效）。</value></data>
+  <data name="HdrParameter_SdrToHdrHint" xml:space="preserve"><value>将普通 SDR 画面映射到 HDR 屏幕。默认 203 尼特适合多数显示器；数值越高画面越亮（可实时调节）。</value></data>
+  <data name="HdrParameter_BridgeAdvancedToggle" xml:space="preserve"><value>高级兼容参数（默认即可，通常无需修改）</value></data>
+  <data name="HdrParameter_BridgeAdvancedToggleText.Text" xml:space="preserve"><value>高级兼容参数（默认即可，通常无需修改）</value></data>
+  <data name="HdrParameter_MatchDisplayWhite" xml:space="preserve"><value>匹配当前屏幕 SDR 亮度（{} 尼特）</value></data>
 
   <data name="Rtss_TargetLimit.Header" xml:space="preserve"><value>目标窗口帧率限制</value></data>
   <data name="Rtss_Takeover.Description" xml:space="preserve"><value>管理 RTSS 状态与 Magpie 不限帧配置；各程序的限帧规则请在对应配置页设置</value></data>
@@ -2494,12 +2499,12 @@
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>设置相对基础帧率的目标输出倍率；较高倍率增加处理开销，实际输出受硬件与显示节奏影响。修改后需重新启动缩放。</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>设置相对基础帧率的目标输出倍率；较高倍率增加处理开销，实际输出受硬件与显示节奏影响。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_mode_Description" xml:space="preserve"><value>兼容配对为后续 SDR → HDR 保留恢复参数；SDR 显示模式将画面映射为可直接观看的 SDR。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_whiteNits_Description" xml:space="preserve"><value>设置映射参考白点，与源 HDR 峰值共同决定亮度范围的分配。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_peakNits_Description" xml:space="preserve"><value>设置源 HDR 高光的映射参考范围。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_exposure_Description" xml:space="preserve"><value>调整转换时的整体画面亮度。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_Color_HDR_to_SDR_shoulder_Description" xml:space="preserve"><value>调整高光压缩曲线，改变亮部层次与整体对比。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_Color_SDR_to_HDR_mode_Description" xml:space="preserve"><value>自动模式优先恢复上游兼容配对，否则按白点亮度映射 SDR；配对恢复沿用上游参数。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_mode_Description" xml:space="preserve"><value>兼容模式用于包裹仅支持 SDR 的效果器，并在后方配对 SDR → HDR 原样还原 HDR；观感映射用于将 HDR 画面直接输出到 SDR 屏幕观看。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_whiteNits_Description" xml:space="preserve"><value>对应源屏幕的 Windows“SDR 内容亮度”参考值（默认 203 尼特）。数值越高会把更亮的信号视作普通白色（画面会偏暗）；日常调亮暗建议优先使用“画面亮度（曝光）”。可实时调整。</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_peakNits_Description" xml:space="preserve"><value>源 HDR 信号的高光峰值参考范围（仅兼容模式使用；配对还原时保持默认即可）。可实时调整。</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_exposure_Description" xml:space="preserve"><value>调整整体画面亮度，数值越高画面越亮（1.0 为原始参考亮度）。可实时调整。</value></data>
+  <data name="EffectParam_Color_HDR_to_SDR_shoulder_Description" xml:space="preserve"><value>控制高亮区域的压缩力度。数值越高保留更多高光层次，数值越低画面更通透明亮（默认 1.0 保持中暗部原样不变）。可实时调整。</value></data>
+  <data name="EffectParam_Color_SDR_to_HDR_mode_Description" xml:space="preserve"><value>自动模式会优先检测并还原上游 HDR → SDR 兼容层，否则将普通 SDR 画面提升到指定 HDR 亮度。修改后需重新启动缩放。</value></data>
   <data name="EffectParam_xBR_xBR_2x_paramXbrYWeight_Description" xml:space="preserve"><value>调整小细节保护使用的亮度权重；开启小细节保护时有效。可实时调整。</value></data>
   <data name="EffectParam_xBR_xBR_2x_paramXbrEqThreshold_Description" xml:space="preserve"><value>设置颜色相似判定的阈值，较高值把更多颜色差异视为相似。可实时调整。</value></data>
   <data name="EffectParam_xBR_xBR_2x_paramXbrLv2Coefficient_Description" xml:space="preserve"><value>调整斜边的识别条件，改变斜线轮廓的重建方式。可实时调整。</value></data>
@@ -2752,7 +2757,7 @@
   <data name="EffectParam_OKLabImageAdjustment_autoSpeed_Description" xml:space="preserve"><value>适应时间，单位为秒；值越大变化越慢。</value></data>
   <data name="EffectParam_OKLabImageAdjustment_whiteTint_Description" xml:space="preserve"><value>以 CIE xy 的 Δy 调整目标白点，0 使用黑体轨迹近似。</value></data>
   <data name="EffectParam_OKLabImageAdjustment_outputGamut_Description" xml:space="preserve"><value>约束调整后的 HDR 颜色；SDR 始终映射到 sRGB。</value></data>
-  <data name="EffectParam_OKLabImageAdjustment_referenceWhite_Description" xml:space="preserve"><value>HDR 工作参考白的尼特值，不改变普通 SDR 的颜色合同。</value></data>
+  <data name="EffectParam_OKLabImageAdjustment_referenceWhite_Description" xml:space="preserve"><value>HDR 工作参考白的尼特值，不影响普通 SDR 的色彩空间与亮度标准。</value></data>
   <data name="EffectParam_OKLabImageAdjustment_dither_Description" xml:space="preserve"><value>在输出存储前加入固定像素噪声；HDR 强度按参考白定义。</value></data>
   <data name="EffectParam_OKLabImageAdjustment_lutAmount_Description" xml:space="preserve"><value>混合导入的 cube LUT，可在设置面板导入和导出文件。</value></data>
   <data name="EffectParam_OKLabImageAdjustment_lutDomain_Description" xml:space="preserve"><value>选择制作 LUT 时使用的输入编码，域外 HDR 亮度保留为额外分量。</value></data>

@@ -4,15 +4,15 @@
 //!SORT_NAME SDR to HDR
 
 //!PARAMETER
-//!LABEL Mapping
+//!LABEL Mode
 //!DEFAULT 0
-//!OPTION 0 Auto: restore pair or map SDR white
-//!OPTION 1 Native SDR white mapping
-//!OPTION 2 Restore compatibility pair
+//!OPTION 0 Auto (restore bridge if paired, else map SDR)
+//!OPTION 1 Standalone SDR → HDR (manual white)
+//!OPTION 2 Restore upstream HDR → SDR bridge
 int mode;
 
 //!PARAMETER
-//!LABEL SDR white brightness (nits)\nHigher values brighten the entire image; default 203. Legacy dim values remain unchanged until edited.
+//!LABEL SDR white brightness (nits)
 //!DEFAULT 203
 //!MIN 8
 //!MAX 4000

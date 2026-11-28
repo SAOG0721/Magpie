@@ -3294,11 +3294,11 @@
       "purposes": [
         "hdr-components"
       ],
-      "summary": "将 HDR 亮度映射为 SDR，供处理或观看。",
-      "details": "压缩 HDR 的亮度范围，保持输入尺寸。直接观看可选 SDR 显示模式；交给 SDR 效果处理后再恢复 HDR，可选兼容配对模式，并在该段后放置 SDR → HDR。源屏幕须开启 Windows HDR，捕获方式须为 Graphics Capture。",
+      "summary": "将 HDR 画面适配到 SDR 屏幕观看，或为仅 SDR 效果提供兼容桥接。",
+      "details": "将 HDR 亮度范围映射到 SDR 并保持原尺寸。直接在 SDR 屏幕观看可选“观感映射”（支持实时调节亮度和高光压缩）；若要包裹仅支持 SDR 的效果并在其后还原 HDR，保持默认“兼容模式”并在后方放置 SDR → HDR 即可。源屏幕须开启 Windows HDR，捕获方式须为 Graphics Capture。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "Color\\HDR_to_SDR HDR → SDR HDR 组件 Color\\HDR_to_SDR Mapping SDR white (nits) HDR peak (nits) Exposure Shoulder 将 HDR 亮度映射为 SDR，供处理或观看。 压缩 HDR 的亮度范围，保持输入尺寸。直接观看可选 SDR 显示模式；交给 SDR 效果处理后再恢复 HDR，可选兼容配对模式，并在该段后放置 SDR → HDR。源屏幕须开启 Windows HDR，捕获方式须为 Graphics Capture。",
+      "search": "Color\\HDR_to_SDR HDR → SDR HDR 组件 Color\\HDR_to_SDR Mode Mapping SDR white (nits) HDR peak (nits) Exposure Shoulder 兼容模式 观感映射 将 HDR 画面适配到 SDR 屏幕观看，或为仅 SDR 效果提供兼容桥接。 将 HDR 亮度范围映射到 SDR 并保持原尺寸。直接在 SDR 屏幕观看可选“观感映射”（支持实时调节亮度和高光压缩）；若要包裹仅支持 SDR 的效果并在其后还原 HDR，保持默认“兼容模式”并在后方放置 SDR → HDR 即可。源屏幕须开启 Windows HDR，捕获方式须为 Graphics Capture。",
       "family": null,
       "subfamily": null
     },
@@ -3310,11 +3310,11 @@
       "purposes": [
         "hdr-components"
       ],
-      "summary": "将 SDR 映射到 HDR，或恢复上游兼容映射。",
-      "details": "将 SDR 白色映射到指定的 HDR 亮度，适合在 HDR 屏幕上呈现 SDR 内容，保持输入尺寸。自动模式也会恢复上游 HDR → SDR 的兼容配对；此时放在 SDR 处理段之后。输出屏幕须开启 Windows HDR。",
+      "summary": "自动还原上游 HDR → SDR 兼容层，或将普通 SDR 画面映射到 HDR 屏幕。",
+      "details": "在 HDR 屏幕上呈现 SDR 内容或还原兼容层，保持输入尺寸。默认“自动”模式会自动配对并原样还原上游 HDR → SDR 兼容层（无需手动调参）；无上游兼容层时，可将普通 SDR 画面提升到指定 HDR 白点亮度（支持实时调节与一键匹配屏幕亮度）。输出屏幕须开启 Windows HDR。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "Color\\SDR_to_HDR SDR → HDR nativeWhiteNits Native SDR white brightness Legacy exposure 将 SDR 映射到 HDR，或恢复上游兼容映射。 将 SDR 白色映射到指定的 HDR 亮度，适合在 HDR 屏幕上呈现 SDR 内容，保持输入尺寸。自动模式也会恢复上游 HDR → SDR 的兼容配对；此时放在 SDR 处理段之后。输出屏幕须开启 Windows HDR。",
+      "search": "Color\\SDR_to_HDR SDR → HDR nativeWhiteNits Native SDR white brightness Legacy exposure 兼容模式 自动还原上游 HDR → SDR 兼容层，或将普通 SDR 画面映射到 HDR 屏幕。 在 HDR 屏幕上呈现 SDR 内容或还原兼容层，保持输入尺寸。默认“自动”模式会自动配对并原样还原上游 HDR → SDR 兼容层（无需手动调参）；无上游兼容层时，可将普通 SDR 画面提升到指定 HDR 白点亮度（支持实时调节与一键匹配屏幕亮度）。输出屏幕须开启 Windows HDR。",
       "family": null,
       "subfamily": null
     },

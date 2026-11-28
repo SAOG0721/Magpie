@@ -294,14 +294,35 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <muxc:InfoBar Grid.Row="0" Margin="0,0,0,8" Severity="Warning" IsClosable="False"
                               IsOpen="{x:Bind HasValidationMessage, Mode=OneWay}"
                               Visibility="{x:Bind HasValidationMessage, Mode=OneWay}"
                               Message="{x:Bind ValidationMessage, Mode=OneWay}" />
-                <Grid Grid.Row="1" Margin="0,0,0,10" ColumnSpacing="12"
+                <Border Grid.Row="1" Margin="0,0,0,10" Padding="10,8" CornerRadius="6"
+                        MaxWidth="260" HorizontalAlignment="Stretch"
+                        Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        Visibility="{x:Bind HasInfoMessage, Mode=OneWay}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Grid.Column="0" FontSize="13" VerticalAlignment="Top" Margin="0,2,0,0"
+                                  Foreground="{ThemeResource SystemFillColorAttentionBrush}"
+                                  Glyph="&#xE946;" />
+                        <TextBlock Grid.Column="1" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   Text="{x:Bind InfoMessage, Mode=OneWay}" />
+                    </Grid>
+                </Border>
+                <Grid Grid.Row="2" Margin="0,0,0,10" ColumnSpacing="12"
                       Visibility="{x:Bind ShowTopHeaderRow, Mode=OneTime}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -333,7 +354,7 @@
                         </StackPanel>
                     </Button>
                 </Grid>
-                <Border Grid.Row="2" Margin="0,0,0,10" Padding="14,10" CornerRadius="6"
+                <Border Grid.Row="3" Margin="0,0,0,10" Padding="14,10" CornerRadius="6"
                         HorizontalAlignment="Left"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -349,7 +370,7 @@
                         </ItemsControl.ItemsPanel>
                     </ItemsControl>
                 </Border>
-                <ItemsControl Grid.Row="3" IsTabStop="False" VerticalAlignment="Top" HorizontalAlignment="Left"
+                <ItemsControl Grid.Row="4" IsTabStop="False" VerticalAlignment="Top" HorizontalAlignment="Left"
                               ItemsSource="{x:Bind Groups, Mode=OneWay}">
                     <ItemsControl.ItemContainerStyle>
                         <Style TargetType="ContentPresenter">
@@ -702,7 +723,27 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <StackPanel Grid.Row="4" Margin="0,8,0,0" Spacing="8"
+                <StackPanel Grid.Row="5" Margin="0,6,0,0" Spacing="6" MaxWidth="260" HorizontalAlignment="Stretch">
+                    <ToggleButton Visibility="{x:Bind ShowHdrAdvancedToggle, Mode=OneWay}"
+                                  IsChecked="{x:Bind HdrAdvancedExpanded, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                  Background="Transparent" BorderThickness="0" Padding="0,4">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontFamily="Segoe MDL2 Assets" FontSize="11" Glyph="{x:Bind HdrAdvancedGlyph, Mode=OneWay}" />
+                            <TextBlock x:Uid="HdrParameter_BridgeAdvancedToggleText" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <Button Visibility="{x:Bind ShowMatchDisplayWhite, Mode=OneWay}"
+                            Click="{x:Bind MatchDisplayWhite}"
+                            HorizontalAlignment="Stretch" Padding="10,5">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE706;" />
+                            <TextBlock FontSize="12" Text="{x:Bind MatchDisplayWhiteLabel, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <StackPanel Grid.Row="6" Margin="0,8,0,0" Spacing="8"
                             Visibility="{x:Bind ShowBottomResetAll, Mode=OneTime}">
                     <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Opacity="0.6" />
                     <Button HorizontalAlignment="Right" Padding="10,4"
