@@ -39,6 +39,7 @@ namespace Magpie {
 		Double Minimum { get; };
 		Double Maximum { get; };
 		Double Step { get; };
+		Double OKLabRowWidth { get; };
 	}
 
 	runtimeclass EffectParameterGroupViewModel : Windows.UI.Xaml.Data.INotifyPropertyChanged {
@@ -55,10 +56,17 @@ namespace Magpie {
 	runtimeclass OKLabSectionItem : Windows.UI.Xaml.Data.INotifyPropertyChanged {
 		Int32 SectionIndex { get; };
 		String Name { get; };
+		String IconGlyph { get; };
 		String CategoryHeader { get; };
 		Boolean HasCategoryHeader { get; };
 		Boolean IsModified { get; };
 		Boolean IsSelected { get; };
+	}
+
+	runtimeclass OKLabNavGroup {
+		String Header { get; };
+		Boolean ShowDivider { get; };
+		IVector<IInspectable> Items { get; };
 	}
 
 	runtimeclass OKLabSwatchItem : Windows.UI.Xaml.Data.INotifyPropertyChanged {
@@ -91,6 +99,7 @@ namespace Magpie {
 		Boolean OKShowRawCurveCoords;
 		IVector<String> OKSectionLabels { get; };
 		IVector<IInspectable> OKNavItems { get; };
+		IVector<IInspectable> OKNavGroups { get; };
 		Int32 OKNavSelectedIndex;
 		IVector<IInspectable> OKColorSwatches { get; };
 		String OKCurrentSectionTitle { get; };

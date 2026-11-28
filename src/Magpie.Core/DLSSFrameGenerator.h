@@ -57,6 +57,8 @@ public:
 	}
 	uint32_t Multiplier() const noexcept;
 	uint32_t MaxSupportedMultiplier() const noexcept;
+	float LastGpuMilliseconds() const noexcept;
+	uint32_t LastGeneratedCount() const noexcept;
 
 private:
 	// 仅在 MP_ENABLE_DLSS_FRAME_GENERATION 构建中使用；无 SDK 的 CI 构建里 ClangCL -Werror 会报未使用

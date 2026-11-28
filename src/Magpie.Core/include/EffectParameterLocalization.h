@@ -87,7 +87,7 @@ struct EffectParameterLocalization {
 			const auto language = Core::ResourceContext::GetForViewIndependentUse()
 				.QualifierValues().Lookup(L"Language");
 			const std::wstring_view tag(language);
-			if (!tag.starts_with(L"zh") && !tag.starts_with(L"ZH")) return;
+			const bool isChinese = tag.starts_with(L"zh") || tag.starts_with(L"ZH");
 			const auto loader = ResourceLoader::GetForViewIndependentUse(
 				CommonSharedConstants::APP_RESOURCE_MAP_ID);
 			const std::wstring prefix = L"EffectParam_" + KeyPart(effect) + L"_";
@@ -98,14 +98,22 @@ struct EffectParameterLocalization {
 				} catch (...) { /* Missing third-party translations keep their source text. */ }
 			};
 			for (auto& parameter : parameters) {
-				const std::wstring key = prefix + KeyPart(effect == "DLSSNR\\DLSSNR_AI_Filter"
-					? DLSSNRBaseParameter(parameter.name) : std::string_view(parameter.name));
-				translate(key + L"_Label", parameter.label);
-				if (!parameter.group.empty()) {
-					translate(prefix + L"Group_" + KeyPart(parameter.group), parameter.group);
-				}
-				for (auto& choice : parameter.choices) {
-					translate(key + L"_Option_" + std::to_wstring(choice.value), choice.label);
+				const std::string_view baseName = effect == "DLSSNR\\DLSSNR_AI_Filter"
+					? DLSSNRBaseParameter(parameter.name) : std::string_view(parameter.name);
+				const std::wstring key = prefix + KeyPart(baseName);
+				if (isChinese) {
+					translate(key + L"_Label", parameter.label);
+					if (!parameter.group.empty()) {
+						translate(prefix + L"Group_" + KeyPart(parameter.group), parameter.group);
+					}
+					for (auto& choice : parameter.choices) {
+						translate(key + L"_Option_" + std::to_wstring(choice.value), choice.label);
+					}
+				} else if (baseName == "opticalFlowMethod" || baseName == "amdOpticalFlowMode" ||
+					baseName == "nvidiaOpticalFlowQuality") {
+					for (auto& choice : parameter.choices) {
+						translate(key + L"_Option_" + std::to_wstring(choice.value), choice.label);
+					}
 				}
 			}
 		} catch (...) { /* Resource failures must not prevent editing parameters. */ }

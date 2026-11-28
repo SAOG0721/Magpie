@@ -34,6 +34,9 @@ public:
 	bool EndFrame(bool waitForGpu = false) noexcept override;
 	void SetProfilerEnabled(bool enabled) noexcept override;
 	PresentationIntervals TakePresentationIntervals() noexcept override;
+	float LastFrameGenGpuMilliseconds() const noexcept override;
+	uint32_t LastFrameGenSubFrames() const noexcept override;
+	bool IsFrameGenTimingEstimated() const noexcept override { return true; }
 	bool SetBaseFrameRateLimit(double baseFPS) noexcept override;
 	bool HasFatalError() const noexcept override;
 	const PresenterFailure* GetFailure() const noexcept override;

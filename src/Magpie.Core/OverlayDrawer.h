@@ -7,6 +7,7 @@
 #include "ProfilerHistory.h"
 #include "PresentationFrameRate.h"
 #include "OKLabOverlayEditor.h"
+#include "GpuTelemetryMonitor.h"
 #include <map>
 
 namespace Magpie {
@@ -123,6 +124,9 @@ private:
 		const EffectDesc* desc = nullptr;
 		std::span<const float> passTimings;
 		float totalTime = 0.0f;
+		uint32_t subFrames = 1;
+		bool isExternal = false;
+		bool isEstimated = false;
 	};
 
 	bool _DrawTimingItem(
@@ -224,6 +228,7 @@ private:
 	struct {
 		std::string gpuName;
 	} _hardwareInfo;
+	GpuTelemetryMonitor _gpuTelemetry;
 
 	ImGuiImpl _imguiImpl;
 	bool _isHdrOverlay = false;

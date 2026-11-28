@@ -669,7 +669,8 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 			const bool nvidia = selected.method == OpticalFlowMethod::Nvidia;
 			const auto qualityKey = nvidia ? fmt::format(L"Motion_Nvidia_{}", selected.quality) :
 				fmt::format(L"Motion_Amd_{}", selected.quality);
-			method = fmt::format(L"{} / {}", nvidia ? L"NVOF" : L"AMD OF",
+			const auto methodName = window.GetLocalizedString(nvidia ? L"Motion_Method_Nvidia" : L"Motion_Method_Amd");
+			method = fmt::format(L"{} / {}", std::wstring_view(methodName),
 				std::wstring_view(window.GetLocalizedString(qualityKey)));
 		}
 		_motionConfigurationNotice = fmt::format(
@@ -767,8 +768,18 @@ void Renderer::StartProfile() noexcept {
 			passCount += (uint32_t)desc->passes.size();
 		}
 		_effectsProfiler.Start(_backendResources.GetD3DDevice(), passCount,
-			_hasFrameGeneration || std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); }));
+			std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); }),
+			static_cast<uint32_t>(_activeEffectDescs.size()));
 		_effectsProfiler.SetSuspended(_backendResources.GetD3DDevice(), _frameSource->IsCaptureInterrupted());
+		if (_nvidiaVfxFrameGenerator && _vfxExecutionPlan.postStart < _activeEffectDescs.size()) {
+			uint32_t postPasses = 0;
+			for (size_t i = _vfxExecutionPlan.postStart; i < _activeEffectDescs.size(); ++i) {
+				postPasses += static_cast<uint32_t>(_activeEffectDescs[i]->passes.size());
+			}
+			if (postPasses > 0) {
+				_vfxPostProfiler.Start(_backendResources.GetD3DDevice(), postPasses, false);
+			}
+		}
 	});
 }
 
@@ -777,6 +788,7 @@ void Renderer::StopProfile() noexcept {
 	_presentationRate.StopProfile();
 	_backendThreadDispatcher.TryEnqueue([this] {
 		_effectsProfiler.Stop();
+		_vfxPostProfiler.Stop();
 	});
 }
 
@@ -1498,6 +1510,20 @@ void Renderer::_DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& fra
 		}
 	}
 	FrameTrace::Scope traceSnapshot(FrameTrace::Event::FrontendOverlaySnapshot);
+	if (_HasProxyFrameGenerator() && _presenter) {
+		const float proxyFgMs = _presenter->LastFrameGenGpuMilliseconds();
+		if (proxyFgMs > 0.0f) {
+			for (uint32_t i = 0; i < _activeEffectDescs.size(); ++i) {
+				const auto fg = ClassifyFrameGenerationEffect(_activeEffectDescs[i]->name);
+				if (fg == FrameGenerationEffectKind::FSR3 || fg == FrameGenerationEffectKind::XeSSX2 ||
+					fg == FrameGenerationEffectKind::XeSSMultiFrame) {
+					_effectsProfiler.SetExternalEffectTiming(
+						i, proxyFgMs, _presenter->LastFrameGenSubFrames(), _presenter->IsFrameGenTimingEstimated());
+					break;
+				}
+			}
+		}
+	}
 	const auto profile = _effectsProfiler.GetSnapshot();
 	_presenter->SetProfilerEnabled(_presentationRate.Profiling() && profile.history.Active() && !profile.history.Suspended());
 	if (profile.history.Active())
@@ -2977,7 +3003,8 @@ ID3D11Texture2D* Renderer::_ResizeEffects() noexcept {
 				uint32_t passes = 0;
 				for (auto* desc : _activeEffectDescs) passes += uint32_t(desc->passes.size());
 				_effectsProfiler.SetPassCount(_backendResources.GetD3DDevice(), passes,
-					_hasFrameGeneration || std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); }));
+					std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); }),
+					static_cast<uint32_t>(_activeEffectDescs.size()));
 			}
 		}
 		return result;
@@ -3113,7 +3140,8 @@ ID3D11Texture2D* Renderer::_ResizeEffects() noexcept {
 			passCount += (uint32_t)desc->passes.size();
 		}
 		_effectsProfiler.SetPassCount(_backendResources.GetD3DDevice(), passCount,
-			_hasFrameGeneration || std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); }));
+			std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); }),
+			static_cast<uint32_t>(_activeEffectDescs.size()));
 	}
 	_UpdateHdrEffectBoundaryContexts();
 
@@ -3199,6 +3227,8 @@ bool Renderer::_DrawNvidiaVfxPostEffects(ID3D11Texture2D* input, uint32_t index,
 			result = _vfxPostInput.get();
 		}
 		FrameGuidanceView noGuidance{};
+		const bool profilePost = _vfxPostProfiler.IsProfiling() && index == multiplier;
+		if (profilePost) _vfxPostProfiler.OnBeginEffects(dc);
 		for (size_t i = _vfxExecutionPlan.postStart; i < _effectDrawers.size(); ++i) {
 			auto& drawer = _effectDrawers[i];
 			drawer.SetHdrInputSource(result);
@@ -3221,8 +3251,24 @@ bool Renderer::_DrawNvidiaVfxPostEffects(ID3D11Texture2D* input, uint32_t index,
 				const bool drawn = borrowedCuda ? _nativeEffectBackends[i]->DrawNvidiaVfxCudaInput(context, *cudaFrame) :
 					_nativeEffectBackends[i]->Draw(context);
 				if (!drawn || !drawer.CompleteHdrOutput()) return false;
-			} else if (!drawer.Draw(_vfxPostProfiler)) return false;
+				if (profilePost) _vfxPostProfiler.OnEndPass(dc);
+			} else {
+				EffectsProfiler dummyProfiler;
+				if (!drawer.Draw(profilePost ? _vfxPostProfiler : dummyProfiler)) return false;
+			}
 			result = drawer.GetExternalOutputTexture();
+		}
+		if (profilePost) {
+			_vfxPostProfiler.OnEndEffects(dc);
+			_vfxPostProfiler.QueryTimings(dc);
+			const auto postSnap = _vfxPostProfiler.GetSnapshot();
+			if (!postSnap.passTimings.empty()) {
+				uint32_t postStartPass = 0;
+				for (size_t i = 0; i < _vfxExecutionPlan.postStart && i < _activeEffectDescs.size(); ++i) {
+					postStartPass += static_cast<uint32_t>(_activeEffectDescs[i]->passes.size());
+				}
+				_effectsProfiler.SetPostPassTimings(postStartPass, postSnap.passTimings);
+			}
 		}
 	}
 	_vfxPostGpuTimings.End(dc, postGpuTicket); postGpuTicket = -1;
@@ -4899,6 +4945,17 @@ void Renderer::_CompleteBackendFrame(
 				return _DrawNvidiaVfxPostEffects(frame, index, multiplier);
 			}, cudaPublish);
 		if (!success && !_sessionLifetime->IsStopping()) _FailColorPipeline("Nvidia VFX VFG -> TrueHDR", ScalingError::EffectResourceFailed);
+		if (success && _effectsProfiler.IsProfiling()) {
+			const float vfgMs = _nvidiaVfxFrameGenerator->LastGpuMilliseconds();
+			if (vfgMs > 0.0f) {
+				for (uint32_t i = 0; i < _activeEffectDescs.size(); ++i) {
+					if (ClassifyFrameGenerationEffect(_activeEffectDescs[i]->name) == FrameGenerationEffectKind::NvidiaVfx) {
+						_effectsProfiler.SetExternalEffectTiming(i, vfgMs, _nvidiaVfxFrameGenerator->LastGeneratedCount(), false);
+						break;
+					}
+				}
+			}
+		}
 		const double elapsed = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now() - pairStarted).count();
 		if (isNewCaptureFrame) { _vfxPairTotalMs += elapsed; _vfxPairMaxMs = std::max(_vfxPairMaxMs, elapsed); }
 		if (isNewCaptureFrame && ++_vfxPairSamples == 120) {
@@ -4957,6 +5014,25 @@ void Renderer::_CompleteBackendFrame(
 				"DLSSFG presentation interrupted by normal window shutdown");
 		} else {
 			_dlssFgConsecutiveFailures = 0;
+			if (_effectsProfiler.IsProfiling()) {
+				const float dlssFgMs = _dlssFrameGenerator->LastGpuMilliseconds();
+				if (dlssFgMs > 0.0f) {
+					for (uint32_t i = 0; i < _activeEffectDescs.size(); ++i) {
+						if (ClassifyFrameGenerationEffect(_activeEffectDescs[i]->name) == FrameGenerationEffectKind::DLSS) {
+							_effectsProfiler.SetExternalEffectTiming(i, dlssFgMs, _dlssFrameGenerator->LastGeneratedCount(), false);
+							break;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (_effectsProfiler.IsProfiling() && _frameGuidanceService.IsInitialized() && _frameGuidanceService.LastGpuSample() > 0) {
+		const auto flowReqs = CollectFrameGuidanceRequirements(_nativeEffectBackends, _dlssFrameGenerator.get(), _proxyMotionRequest);
+		const auto preferred = flowReqs.PreferredMotion();
+		if (preferred.method != OpticalFlowMethod::None) {
+			_effectsProfiler.SetOpticalFlowTiming(preferred.method, static_cast<float>(_frameGuidanceService.LastGpuMilliseconds()));
 		}
 	}
 

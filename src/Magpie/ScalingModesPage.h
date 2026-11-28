@@ -25,6 +25,7 @@ struct ScalingModesPage : ScalingModesPageT<ScalingModesPage> {
 	void ParameterCheckboxRow_SizeChanged(IInspectable const& sender, SizeChangedEventArgs const&);
 	void OKLabPresetMenuItem_Click(IInspectable const& sender, RoutedEventArgs const&);
 	void OKLabSwatch_Click(IInspectable const& sender, RoutedEventArgs const&);
+	void OKLabNavItem_Click(IInspectable const& sender, RoutedEventArgs const&);
 	void SetActiveComplexParameters(winrt::Magpie::EffectParametersViewModel const& value) noexcept { _activeComplexParameters = value; }
 	void ClearActiveComplexParameters() noexcept { _activeComplexParameters = {}; }
 	void ParameterSlider_Loaded(IInspectable const& sender, RoutedEventArgs const&);

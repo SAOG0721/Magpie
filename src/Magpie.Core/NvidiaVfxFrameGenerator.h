@@ -34,6 +34,8 @@ public:
 	void RequestHistoryReset() noexcept;
 	bool Drain() noexcept;
 	uint32_t Multiplier() const noexcept { return _settings.multiplier; }
+	float LastGpuMilliseconds() const noexcept;
+	uint32_t LastGeneratedCount() const noexcept;
 	const NvidiaVfxFrameGenerationSettings& Settings() const noexcept { return _settings; }
 private:
 	struct Impl;

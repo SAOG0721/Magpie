@@ -651,9 +651,6 @@
   <data name="Home_Advanced_SimulateExclusiveFullscreen.Description" xml:space="preserve">
     <value>Se bloquearán las notificaciones y ventanas emergentes de ciertas aplicaciones</value>
   </data>
-  <data name="Home_Advanced_DeveloperOptions.Description" xml:space="preserve">
-    <value>Esta configuración es solo para uso de desarrollo</value>
-  </data>
   <data name="Home_Advanced_DeveloperOptions.Header" xml:space="preserve">
     <value>Opciones de desarrollador</value>
   </data>
@@ -1074,7 +1071,6 @@
   <data name="Rtss_RateUnknown" xml:space="preserve"><value>Profile limit could not be read.</value></data>
   <data name="Rtss_Reloaded" xml:space="preserve"><value>Profile reload requested.</value></data>
   <data name="Rtss_ProfileSaved" xml:space="preserve"><value>Profile saved.</value></data>
-  <data name="Home_Toolbar_ScreenshotContent.Description" xml:space="preserve"><value>Choose what the toolbar button and screenshot shortcut save.</value></data>
   <data name="Home_Toolbar_ScreenshotContent.Header" xml:space="preserve"><value>Screenshot content</value></data>
   <data name="Home_Toolbar_ScreenshotContent_InputAndOutput.Content" xml:space="preserve"><value>Capture original input and final output</value></data>
   <data name="Home_Toolbar_ScreenshotContent_InputOnly.Content" xml:space="preserve"><value>Capture original input only</value></data>
@@ -1197,7 +1193,6 @@
   <data name="Rtss_ManageText.Text" xml:space="preserve"><value>Manage</value></data>
   <data name="Rtss_ManagementToggle.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Manage</value></data>
   <data name="Rtss_OptionalAfterburner.Header" xml:space="preserve"><value>MSI Afterburner</value></data>
-  <data name="Rtss_OptionalAfterburner.Description" xml:space="preserve"><value>Optional tool</value></data>
   <data name="Rtss_LaunchOptional.Content" xml:space="preserve"><value>Launch</value></data>
   <data name="Rtss_LaunchOptional.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Launch MSI Afterburner</value></data>
   <data name="Profile_CropLeftLabel.Text" xml:space="preserve"><value>Izquierda</value></data>

@@ -31,6 +31,8 @@ public:
 	ContentFrameCount LastContentFrameCount() const noexcept override {
 		return { _lastSubmittedFrameCount, ContentFrameCountSource::Submitted };
 	}
+	float LastFrameGenGpuMilliseconds() const noexcept override;
+	uint32_t LastFrameGenSubFrames() const noexcept override { return 1; }
 	void SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFrameId frameId,
 		bool requiresHistoryReset, const RECT& destinationRect) noexcept override;
 	bool HasIndependentOverlay() const noexcept override;

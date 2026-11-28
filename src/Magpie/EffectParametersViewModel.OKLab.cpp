@@ -40,25 +40,26 @@ IVector<hstring> OKList(std::wstring_view prefix, int count) {
 struct NavEntrySpec {
 	int32_t sectionIndex;
 	const wchar_t* categoryKey;
+	const wchar_t* iconGlyph;
 };
 
 // Display order groups the 14 OKLab sections into 4 clear categories while keeping
 // canonical OKLab::Sections indices intact.
 constexpr std::array<NavEntrySpec, 14> kOKNavOrder{{
-	{ 0,  L"OKLabUI_Cat_Tone" },   // Basic
-	{ 1,  nullptr },               // Tone
-	{ 8,  nullptr },               // Curves
-	{ 2,  L"OKLabUI_Cat_Color" },  // Color
-	{ 3,  nullptr },               // Mixer
-	{ 4,  nullptr },               // Wheels
-	{ 6,  nullptr },               // Style
-	{ 5,  L"OKLabUI_Cat_Local" },  // Selection
-	{ 7,  nullptr },               // Spatial
-	{ 9,  nullptr },               // Mask
-	{ 10, L"OKLabUI_Cat_Output" }, // Automatic
-	{ 11, nullptr },               // Calibration
-	{ 12, nullptr },               // Output
-	{ 13, nullptr }                // Lut
+	{ 0,  L"OKLabUI_Cat_Tone",   L"\uE706" }, // Basic (Brightness)
+	{ 1,  nullptr,               L"\uE793" }, // Tone (Light/Contrast)
+	{ 8,  nullptr,               L"\uE9D9" }, // Curves (Graph)
+	{ 2,  L"OKLabUI_Cat_Color",  L"\uE790" }, // Color (Palette)
+	{ 3,  nullptr,               L"\uE9E9" }, // Mixer (Sliders)
+	{ 4,  nullptr,               L"\uE771" }, // Wheels (Color wheel)
+	{ 6,  nullptr,               L"\uE734" }, // Style (Star/Look)
+	{ 5,  L"OKLabUI_Cat_Local",  L"\uEF3C" }, // Selection (Eyedropper)
+	{ 7,  nullptr,               L"\uE7B3" }, // Spatial (Detail)
+	{ 9,  nullptr,               L"\uE890" }, // Mask (View/Mask)
+	{ 10, L"OKLabUI_Cat_Output", L"\uE945" }, // Automatic (Auto)
+	{ 11, nullptr,               L"\uE7A6" }, // Calibration (Tune)
+	{ 12, nullptr,               L"\uE7F4" }, // Output (Display)
+	{ 13, nullptr,               L"\uE8B7" }  // Lut (File/Folder)
 }};
 
 constexpr std::array<Windows::UI::Color, 8> kMixerSwatchColors{{
@@ -134,16 +135,33 @@ void EffectParametersViewModel::_OKInitNavItems() {
 	items.reserve(kOKNavOrder.size());
 	_okNavItemImpls.clear();
 	_okNavItemImpls.reserve(kOKNavOrder.size());
+	std::vector<IInspectable> groups;
+	hstring currentHeader;
+	std::vector<IInspectable> currentGroupItems;
+	auto flushGroup = [&]() {
+		if (currentGroupItems.empty()) return;
+		auto group = make_self<OKLabNavGroup>(
+			currentHeader, !groups.empty(), single_threaded_vector(std::move(currentGroupItems)));
+		groups.push_back(*group);
+		currentGroupItems.clear();
+	};
 	for (const auto& spec : kOKNavOrder) {
 		const auto sectionName = OKText(L"EffectParam_OKLabImageAdjustment_Group_" +
 			StrHelper::UTF8ToUTF16(OKLab::Sections[spec.sectionIndex]));
 		const hstring catHeader = spec.categoryKey ? OKText(spec.categoryKey) : hstring();
-		auto item = make_self<OKLabSectionItem>(spec.sectionIndex, sectionName, catHeader);
+		if (spec.categoryKey) {
+			flushGroup();
+			currentHeader = catHeader;
+		}
+		auto item = make_self<OKLabSectionItem>(spec.sectionIndex, sectionName, hstring(spec.iconGlyph), catHeader);
 		item->IsSelected(spec.sectionIndex == _okSection);
 		_okNavItemImpls.push_back(item);
 		items.push_back(*item);
+		currentGroupItems.push_back(*item);
 	}
+	flushGroup();
 	_okNavItems = single_threaded_vector(std::move(items));
+	_okNavGroups = single_threaded_vector(std::move(groups));
 }
 
 void EffectParametersViewModel::_OKUpdateNavItems() {
@@ -182,6 +200,11 @@ void EffectParametersViewModel::_OKUpdateNavItems() {
 IVector<IInspectable> EffectParametersViewModel::OKNavItems() {
 	_OKInitNavItems();
 	return _okNavItems;
+}
+
+IVector<IInspectable> EffectParametersViewModel::OKNavGroups() {
+	_OKInitNavItems();
+	return _okNavGroups;
 }
 
 int32_t EffectParametersViewModel::OKNavSelectedIndex() const noexcept {

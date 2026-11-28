@@ -152,7 +152,7 @@ class EffectDescriptionContracts(unittest.TestCase):
             fsr = effects[r'FSR3FG\FSR3_FrameGeneration']
             self.assertRegex(fsr['summary'], r'2[×x]')
             self.assertIn('SDR', fsr['summary'])
-            for token in ('AMDOF', 'x64'):
+            for token in ('AMD 光流' if lang == 'zh-Hans' else 'AMD Optical Flow', 'x64'):
                 self.assertIn(token, fsr['details'])
             self.assertRegex(fsr['details'], r'实验性|Experimental')
             vfg = effects[r'NvidiaVFX\VFG']

@@ -25,6 +25,8 @@ struct NvidiaVfxFrameGenerator::Impl {
 	uint32_t consecutiveFailures = 0;
 	NvidiaVfxFrameMeasurements measurements;
 	NvidiaVfxD3dTimings comparisonTimings;
+	std::atomic<float> lastGpuMs{ 0.0f };
+	std::atomic<uint32_t> lastGeneratedCount{ 0 };
 
 	// The vendor's automatic cut detector copies B on a discontinuity. Do not
 	// publish that same real image M times. Read back only a four-byte GPU flag,
@@ -172,17 +174,24 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 		identity.captureSequence == old.captureSequence && identity.resourceGeneration == old.resourceGeneration &&
 		identity.historyRevision == old.historyRevision;
 	bool interpolationSucceeded = true;
+	double frameVfxMs = 0.0;
+	uint32_t frameGenerated = 0;
 	if (pair && _impl->consecutiveFailures < 3) {
 		interpolationSucceeded = NvidiaVfxSucceeded(NvVFX_SetImage(s.effect, NVVFX_INPUT_IMAGE_0, &previous), "VFG bind A") &&
 			NvidiaVfxSucceeded(NvVFX_SetImage(s.effect, NVVFX_INPUT_IMAGE_1, &current), "VFG bind B") &&
 			NvidiaVfxSucceeded(NvVFX_SetU32(s.effect, NVVFXVIDEOFRAMEGENERATION_SHOT_CHANGE, 0), "VFG clear ShotChange");
 		for (uint32_t index = 1; interpolationSucceeded && index < _settings.multiplier; ++index) {
+			const auto vfgStart = std::chrono::steady_clock::now();
 			interpolationSucceeded = NvidiaVfxSucceeded(NvVFX_SetU32(s.effect, NVVFXVIDEOFRAMEGENERATION_FRAME_INDEX, index), "VFG FrameIndex") &&
 				s.Run("VFG Run");
 			// The exact first-output comparison still needs its D3D texture.
 			// Otherwise an adjacent CUDA consumer can read the SDK output directly.
 			if (interpolationSucceeded && (!publishCuda || (index == 1 && _settings.automaticShotDetection)))
 				interpolationSucceeded = s.Export(s.output, _impl->generated.get());
+			if (interpolationSucceeded) {
+				frameVfxMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - vfgStart).count();
+				++frameGenerated;
+			}
 			if (!interpolationSucceeded) break;
 			if (index == 1 && _settings.automaticShotDetection) {
 				bool equal = false;
@@ -200,6 +209,10 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 		++_impl->consecutiveFailures;
 		Logger::Get().Warn("Nvidia VFX VFG failed; publishing the real frame through the same post-processing stage");
 	} else if (pair && _impl->consecutiveFailures < 3) _impl->consecutiveFailures = 0;
+	if (frameGenerated > 0 && interpolationSucceeded) {
+		_impl->lastGpuMs.store(static_cast<float>(frameVfxMs), std::memory_order_relaxed);
+		_impl->lastGeneratedCount.store(frameGenerated, std::memory_order_relaxed);
+	}
 	if (!publishOutput(input, current, _settings.multiplier)) { _impl->hasPrevious = false; return false; }
 	if constexpr (NativeBackendTiming::Enabled) ++_impl->measurements.realOutputs;
 	// B becomes the next A without a full-image copy. The other allocation is
@@ -238,6 +251,20 @@ bool NvidiaVfxFrameGenerator::Drain() noexcept {
 	NvidiaVfxContextScope scope(_impl->session.Context()); return scope && _impl->session.Synchronize();
 #else
 	return true;
+#endif
+}
+float NvidiaVfxFrameGenerator::LastGpuMilliseconds() const noexcept {
+#ifdef MP_ENABLE_NVIDIA_VFX
+	return _impl ? _impl->lastGpuMs.load(std::memory_order_relaxed) : 0.0f;
+#else
+	return 0.0f;
+#endif
+}
+uint32_t NvidiaVfxFrameGenerator::LastGeneratedCount() const noexcept {
+#ifdef MP_ENABLE_NVIDIA_VFX
+	return _impl ? _impl->lastGeneratedCount.load(std::memory_order_relaxed) : 0u;
+#else
+	return 0u;
 #endif
 }
 }

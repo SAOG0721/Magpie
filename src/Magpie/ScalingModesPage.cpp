@@ -75,6 +75,15 @@ void ScalingModesPage::OKLabSwatch_Click(IInspectable const& sender, RoutedEvent
 	}
 }
 
+void ScalingModesPage::OKLabNavItem_Click(IInspectable const& sender, RoutedEventArgs const&) {
+	const auto button = sender.try_as<Button>();
+	const auto params = _activeComplexParameters.get();
+	if (!button || !params) return;
+	if (const auto item = button.DataContext().try_as<winrt::Magpie::OKLabSectionItem>()) {
+		params.OKSection(item.SectionIndex());
+	}
+}
+
 template<class T>
 static T FindIssueElement(const DependencyObject& parent, std::wstring_view name = {}) {
 	if (!parent) return nullptr;
@@ -533,7 +542,7 @@ fire_and_forget _ShowComplexParametersDialog(
 			const double workW = (info.rcWork.right - info.rcWork.left) / scale;
 			const double workH = (info.rcWork.bottom - info.rcWork.top) / scale;
 			if (isOklab) {
-				availW = std::clamp(workW - 96.0, 820.0, 1080.0);
+				availW = std::clamp(workW - 96.0, 820.0, 960.0);
 				availH = std::clamp(workH - 140.0, 500.0, 720.0);
 			} else if (isDlssnr) {
 				availW = std::clamp(workW - 80.0, 620.0, 960.0);
@@ -562,6 +571,9 @@ fire_and_forget _ShowComplexParametersDialog(
 		dialog.Title(box_value(effectItem.Name()));
 		dialog.CloseButtonText(loader.GetString(L"ScalingModes_Parameters_Close"));
 		dialog.DefaultButton(ContentDialogButton::Close);
+		if (const auto closeStyle = page->Resources().TryLookup(box_value(L"CompactDialogCloseButtonStyle")).try_as<Windows::UI::Xaml::Style>()) {
+			dialog.CloseButtonStyle(closeStyle);
+		}
 
 		if (isOklab) {
 			host.Width(availW);

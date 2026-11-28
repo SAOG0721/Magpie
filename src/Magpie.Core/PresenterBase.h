@@ -68,6 +68,9 @@ public:
 	// Async SDK output timestamps are consumed independently of batch counts.
 	virtual void SetProfilerEnabled(bool) noexcept {}
 	virtual PresentationIntervals TakePresentationIntervals() noexcept { return {}; }
+	virtual float LastFrameGenGpuMilliseconds() const noexcept { return 0.0f; }
+	virtual uint32_t LastFrameGenSubFrames() const noexcept { return 1; }
+	virtual bool IsFrameGenTimingEstimated() const noexcept { return false; }
 
 	// Supplies motion that belongs to the next real base frame. Presenters that
 	// do not consume frame guidance intentionally ignore this call.

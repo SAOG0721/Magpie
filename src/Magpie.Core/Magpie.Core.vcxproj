@@ -91,6 +91,7 @@
     <ClInclude Include="include\OKLabColor.h" />
     <ClInclude Include="EffectHelper.h" />
     <ClInclude Include="EffectsProfiler.h" />
+    <ClInclude Include="GpuTelemetryMonitor.h" />
     <ClInclude Include="ProfilerHistory.h" />
     <ClInclude Include="ExclModeHelper.h" />
     <ClInclude Include="FrameSourceBase.h" />
@@ -264,6 +265,7 @@
     <ClCompile Include="EffectDrawer.cpp" />
     <ClCompile Include="Renderer.OKLab.cpp" />
     <ClCompile Include="EffectsProfiler.cpp" />
+    <ClCompile Include="GpuTelemetryMonitor.cpp" />
     <ClCompile Include="ExclModeHelper.cpp" />
     <ClCompile Include="FrameSourceBase.cpp" />
     <ClCompile Include="FrameTrace.cpp" />

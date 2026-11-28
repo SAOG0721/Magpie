@@ -126,10 +126,29 @@ def check_xuid_property_types() -> None:
             )
 
 
+def check_no_orphan_locale_keys() -> None:
+    """No locale .resw may define a key missing from en-US/zh-Hans/zh-Hant (prevents PRI263 XAML crashes)."""
+    core_locales = ("en-US", "zh-Hans", "zh-Hant")
+    all_maps: dict[str, set[str]] = {}
+    for path in sorted((REPO / "src/Magpie").glob("Resources.language-*.resw")):
+        lang = path.stem.split("language-", 1)[1]
+        root = ET.fromstring(path.read_text(encoding="utf-8-sig"))
+        all_maps[lang] = {d.get("name", "") for d in root.findall("data")}
+
+    all_keys = set().union(*all_maps.values())
+    orphans: list[str] = []
+    for key in sorted(all_keys):
+        missing = [loc for loc in core_locales if key not in all_maps.get(loc, set())]
+        if missing:
+            orphans.append(f"{key} (missing in {missing})")
+    assert not orphans, f"Orphan locale keys found (causes PRI263 runtime crash): {orphans[:10]}"
+
+
 if __name__ == "__main__":
     check_header_action_xload()
     check_unsafe_resource_lookups()
     check_no_xbind_in_resources()
     check_xuid_property_types()
     check_resw_parity_and_timer_keys()
+    check_no_orphan_locale_keys()
     print("OK: check_xaml_safety.py passed")

@@ -44,6 +44,12 @@ struct DLSSFrameGenerator::Impl {
 	winrt::com_ptr<ID3D11Fence> fence11;
 	winrt::com_ptr<ID3D12Fence> fence12;
 	wil::unique_event_nothrow fenceEvent;
+	winrt::com_ptr<ID3D12QueryHeap> timestampHeap12;
+	winrt::com_ptr<ID3D12Resource> timestampReadback12;
+	const uint64_t* timestampMapped = nullptr;
+	uint64_t timestampFrequency = 0;
+	std::atomic<float> lastGpuMs{ 0.0f };
+	std::atomic<uint32_t> lastGeneratedCount{ 0 };
 	NVSDK_NGX_Handle* feature = nullptr;
 	NVSDK_NGX_Parameter* parameters = nullptr;
 	uint64_t fenceValue = 0;
@@ -467,6 +473,37 @@ bool DLSSFrameGenerator::Initialize(
 		Logger::Get().ComError("Create DLSSFG D3D12 command objects failed", hr);
 		return false;
 	}
+	{
+		UINT64 freq = 0;
+		if (SUCCEEDED(impl->queue12->GetTimestampFrequency(&freq)) && freq > 0) {
+			D3D12_QUERY_HEAP_DESC qh{};
+			qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+			qh.Count = 2;
+			if (SUCCEEDED(impl->device12->CreateQueryHeap(&qh, IID_PPV_ARGS(impl->timestampHeap12.put())))) {
+				D3D12_HEAP_PROPERTIES hp{};
+				hp.Type = D3D12_HEAP_TYPE_READBACK;
+				D3D12_RESOURCE_DESC rd{};
+				rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+				rd.Width = sizeof(uint64_t) * 2;
+				rd.Height = 1;
+				rd.DepthOrArraySize = 1;
+				rd.MipLevels = 1;
+				rd.SampleDesc.Count = 1;
+				rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+				void* mapped = nullptr;
+				if (SUCCEEDED(impl->device12->CreateCommittedResource(
+						&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST,
+						nullptr, IID_PPV_ARGS(impl->timestampReadback12.put()))) &&
+					SUCCEEDED(impl->timestampReadback12->Map(0, nullptr, &mapped))) {
+					impl->timestampMapped = static_cast<const uint64_t*>(mapped);
+					impl->timestampFrequency = freq;
+				} else {
+					impl->timestampHeap12 = nullptr;
+					impl->timestampReadback12 = nullptr;
+				}
+			}
+		}
+	}
 
 	if (!CreateSharedTexture(*impl, inputDesc, false,
 		impl->sharedInput11, impl->sharedInput12) ||
@@ -773,6 +810,8 @@ bool DLSSFrameGenerator::Draw(
 			"Set DLSSFG BackbufferFrameID raised SEH {:#x}", frameIdSehCode));
 		return false;
 	}
+	double frameTotalGpuMs = 0.0;
+	uint32_t frameMeasuredCount = 0;
 	for (uint32_t frameIndex = 1; frameIndex <= generatedFrameCount; ++frameIndex) {
 		hr = impl.allocator12->Reset();
 		if (SUCCEEDED(hr)) {
@@ -864,9 +903,19 @@ bool DLSSFrameGenerator::Draw(
 		};
 
 		DWORD sehCode = 0;
+		const bool recordTs = impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
+		if (recordTs) {
+			impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+		}
 		const NVSDK_NGX_Result result = EvaluateDlssgSafely(
 			impl.commandList12.get(), impl.feature, impl.parameters,
 			&evalParams, &optionalParams, &sehCode);
+		if (recordTs && NGXSucceeded(result)) {
+			impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
+			impl.commandList12->ResolveQueryData(
+				impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2,
+				impl.timestampReadback12.get(), 0);
+		}
 		if (!NGXSucceeded(result)) {
 			++impl.diagnosticEvaluateFailure[frameIndex];
 			impl.commandList12->Close();
@@ -940,6 +989,17 @@ bool DLSSFrameGenerator::Draw(
 		const auto generationWaitStart = NativeBackendTiming::Now();
 		if (!WaitForFence(impl, outputReady)) return false;
 		traceGenerationFence.End();
+		if (recordTs) {
+			const uint64_t t0 = impl.timestampMapped[0];
+			const uint64_t t1 = impl.timestampMapped[1];
+			if (t1 >= t0) {
+				const double gpuMs = double(t1 - t0) * 1000.0 / double(impl.timestampFrequency);
+				if (gpuMs >= 0.0 && gpuMs < 1000.0) {
+					frameTotalGpuMs += gpuMs;
+					++frameMeasuredCount;
+				}
+			}
+		}
 		if constexpr (NativeBackendTiming::Enabled) {
 			const double elapsed = NativeBackendTiming::ElapsedMilliseconds(generationWaitStart);
 			impl.generationFenceTotalMs[frameIndex] += elapsed;
@@ -960,6 +1020,10 @@ bool DLSSFrameGenerator::Draw(
 	}
 
 	impl.resetHistory = false;
+	if (frameMeasuredCount > 0) {
+		impl.lastGpuMs.store(static_cast<float>(frameTotalGpuMs), std::memory_order_relaxed);
+		impl.lastGeneratedCount.store(frameMeasuredCount, std::memory_order_relaxed);
+	}
 	++impl.sessionRealFrames;
 	if (impl.sessionRealFrames <= 3 || impl.sessionRealFrames % 600 == 0) {
 		Logger::Get().Info(fmt::format(
@@ -1025,6 +1089,14 @@ bool DLSSFrameGenerator::Drain() noexcept {
 	return !_impl || !_impl->queue12 || !_impl->fence12 || WaitForQueue(*_impl);
 }
 
+float DLSSFrameGenerator::LastGpuMilliseconds() const noexcept {
+	return _impl ? _impl->lastGpuMs.load(std::memory_order_relaxed) : 0.0f;
+}
+
+uint32_t DLSSFrameGenerator::LastGeneratedCount() const noexcept {
+	return _impl ? _impl->lastGeneratedCount.load(std::memory_order_relaxed) : 0u;
+}
+
 }
 
 #else
@@ -1060,6 +1132,8 @@ uint32_t DLSSFrameGenerator::Multiplier() const noexcept {
 	return _requestedSettings.multiplier;
 }
 uint32_t DLSSFrameGenerator::MaxSupportedMultiplier() const noexcept { return 2; }
+float DLSSFrameGenerator::LastGpuMilliseconds() const noexcept { return 0.0f; }
+uint32_t DLSSFrameGenerator::LastGeneratedCount() const noexcept { return 0; }
 
 }
 

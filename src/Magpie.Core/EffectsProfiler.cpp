@@ -5,13 +5,24 @@
 
 namespace Magpie {
 
-void EffectsProfiler::Start(ID3D11Device* d3dDevice, uint32_t passCount, bool partial) noexcept {
+void EffectsProfiler::Start(ID3D11Device* d3dDevice, uint32_t passCount, bool partial, uint32_t effectCount) noexcept {
 	if (IsProfiling()) return;
 	_enabled = true;
 	_partial = partial;
 	_requestedPassCount = passCount;
+	_requestedEffectCount = effectCount;
 	_contextSet = false;
 	++_generation;
+	{
+		auto lock = _timingsLock.lock_exclusive();
+		_externalEffectTimings.assign(effectCount, 0.0f);
+		_externalEffectSubFrames.assign(effectCount, 1u);
+		_externalEffectEstimated.assign(effectCount, 0u);
+		_postPassTimings.clear();
+		_postPassStart = 0;
+		_opticalFlowTimeMs = 0.0f;
+		_opticalFlowMethod = OpticalFlowMethod::None;
+	}
 	_history.Reset(ProfilerHistory::Clock::now());
 	_PublishHistory(ProfilerHistory::Clock::now(), true);
 	if (!passCount) {
@@ -55,6 +66,13 @@ void EffectsProfiler::Stop() noexcept {
 	_history = {};
 	++_generation;
 	auto lock = _timingsLock.lock_exclusive();
+	_externalEffectTimings.clear();
+	_externalEffectSubFrames.clear();
+	_externalEffectEstimated.clear();
+	_postPassTimings.clear();
+	_postPassStart = 0;
+	_opticalFlowTimeMs = 0.0f;
+	_opticalFlowMethod = OpticalFlowMethod::None;
 	_snapshot = {};
 	_snapshot.generation = _generation;
 }
@@ -70,19 +88,19 @@ bool EffectsProfiler::IsProfiling() const noexcept {
 	return _enabled;
 }
 
-void EffectsProfiler::SetPassCount(ID3D11Device* d3dDevice, uint32_t passCount, bool partial) noexcept {
+void EffectsProfiler::SetPassCount(ID3D11Device* d3dDevice, uint32_t passCount, bool partial, uint32_t effectCount) noexcept {
 	if (!IsProfiling()) return;
 	// Called between frames. Retire old queries rather than resize pending slots
 	// whose timestamps still describe the previous effect chain.
 	Stop();
-	Start(d3dDevice, passCount, partial);
+	Start(d3dDevice, passCount, partial, effectCount);
 }
 
 void EffectsProfiler::OnFrame(ID3D11Device* device, uint64_t captureSequence, uint64_t resourceGeneration,
 	bool isNewCaptureFrame) noexcept {
 	if (!_enabled) return;
 	if (_contextSet && (_captureSequence != captureSequence || _resourceGeneration != resourceGeneration))
-		SetPassCount(device, _requestedPassCount, _partial);
+		SetPassCount(device, _requestedPassCount, _partial, _requestedEffectCount);
 	_contextSet = true;
 	_captureSequence = captureSequence;
 	_resourceGeneration = resourceGeneration;
@@ -95,9 +113,39 @@ void EffectsProfiler::OnFrame(ID3D11Device* device, uint64_t captureSequence, ui
 
 void EffectsProfiler::SetSuspended(ID3D11Device* device, bool suspended) noexcept {
 	if (!_enabled || suspended == _history.Suspended()) return;
-	if (!suspended) SetPassCount(device, _requestedPassCount, _partial);
+	if (!suspended) SetPassCount(device, _requestedPassCount, _partial, _requestedEffectCount);
 	_history.Suspend(suspended, ProfilerHistory::Clock::now());
 	_PublishHistory(ProfilerHistory::Clock::now(), true);
+}
+
+void EffectsProfiler::SetExternalEffectTiming(uint32_t effectIndex, float gpuMs, uint32_t subFrames, bool estimated) noexcept {
+	if (!_enabled) return;
+	if (!std::isfinite(gpuMs) || gpuMs < 0.0f) return;
+	auto lock = _timingsLock.lock_exclusive();
+	if (effectIndex >= _externalEffectTimings.size()) {
+		const size_t nextSize = effectIndex + 1;
+		_externalEffectTimings.resize(nextSize, 0.0f);
+		_externalEffectSubFrames.resize(nextSize, 1u);
+		_externalEffectEstimated.resize(nextSize, 0u);
+	}
+	_externalEffectTimings[effectIndex] = gpuMs;
+	_externalEffectSubFrames[effectIndex] = std::max(1u, subFrames);
+	_externalEffectEstimated[effectIndex] = estimated ? 1u : 0u;
+}
+
+void EffectsProfiler::SetOpticalFlowTiming(OpticalFlowMethod method, float gpuMs) noexcept {
+	if (!_enabled) return;
+	if (!std::isfinite(gpuMs) || gpuMs < 0.0f) return;
+	auto lock = _timingsLock.lock_exclusive();
+	_opticalFlowMethod = method;
+	_opticalFlowTimeMs = gpuMs;
+}
+
+void EffectsProfiler::SetPostPassTimings(uint32_t startPassIndex, std::span<const float> passTimings) noexcept {
+	if (!_enabled || passTimings.empty()) return;
+	auto lock = _timingsLock.lock_exclusive();
+	_postPassStart = startPassIndex;
+	_postPassTimings.assign(passTimings.begin(), passTimings.end());
 }
 
 void EffectsProfiler::_PublishHistory(ProfilerHistory::Time now, bool force) noexcept {
@@ -225,6 +273,34 @@ void EffectsProfiler::QueryTimings(ID3D11DeviceContext* d3dDC) noexcept {
 				total += timings[i];
 				previous = timestamp;
 			}
+			// Fold post-VFG D3D11 passes, external FG GPU timings, and optical flow GPU time into total.
+			SmallVector<float> extTimings;
+			SmallVector<uint32_t> extSubFrames;
+			SmallVector<uint8_t> extEstimated;
+			float flowMs = 0.0f;
+			OpticalFlowMethod flowMethod = OpticalFlowMethod::None;
+			{
+				auto lock = _timingsLock.lock_shared();
+				if (!_postPassTimings.empty() && _postPassStart < _passCount) {
+					const uint32_t count = std::min<uint32_t>(
+						static_cast<uint32_t>(_postPassTimings.size()), _passCount - _postPassStart);
+					for (uint32_t k = 0; k < count; ++k) {
+						if (timings[_postPassStart + k] <= 1e-3f && _postPassTimings[k] > 0.0f) {
+							timings[_postPassStart + k] = _postPassTimings[k];
+							total += _postPassTimings[k];
+						}
+					}
+				}
+				extTimings = _externalEffectTimings;
+				extSubFrames = _externalEffectSubFrames;
+				extEstimated = _externalEffectEstimated;
+				flowMs = _opticalFlowTimeMs;
+				flowMethod = _opticalFlowMethod;
+			}
+			for (float ext : extTimings) {
+				if (ext > 0.0f) total += ext;
+			}
+			if (flowMs > 0.0f) total += flowMs;
 			_history.Effects(slot.frameTime, total);
 			// GPU elapsed values are payloads on CPU submission markers. Their
 			// clocks have no calibrated mapping onto the CPU execution timeline.
@@ -238,6 +314,11 @@ void EffectsProfiler::QueryTimings(ID3D11DeviceContext* d3dDC) noexcept {
 			// All GPU queries and aggregation are outside the frontend lock.
 			auto lock = _timingsLock.lock_exclusive();
 			_snapshot.passTimings = std::move(timings);
+			_snapshot.externalEffectTimings = std::move(extTimings);
+			_snapshot.externalEffectSubFrames = std::move(extSubFrames);
+			_snapshot.externalEffectEstimated = std::move(extEstimated);
+			_snapshot.opticalFlowTimeMs = flowMs;
+			_snapshot.opticalFlowMethod = flowMethod;
 			_snapshot.sampleTime = slot.frameTime;
 		} else {
 			FrameTrace::Record(FrameTrace::Event::GpuSampleInvalid, slot.traceTick, slot.traceTick,
@@ -262,6 +343,11 @@ EffectsProfilerSnapshot EffectsProfiler::GetSnapshot() noexcept {
 	EffectsProfilerSnapshot result;
 	result.passTimings = std::move(_snapshot.passTimings);
 	_snapshot.passTimings.clear();
+	result.externalEffectTimings = _snapshot.externalEffectTimings.empty() ? _externalEffectTimings : _snapshot.externalEffectTimings;
+	result.externalEffectSubFrames = _snapshot.externalEffectSubFrames.empty() ? _externalEffectSubFrames : _snapshot.externalEffectSubFrames;
+	result.externalEffectEstimated = _snapshot.externalEffectEstimated.empty() ? _externalEffectEstimated : _snapshot.externalEffectEstimated;
+	result.opticalFlowTimeMs = _snapshot.opticalFlowTimeMs > 0.0f ? _snapshot.opticalFlowTimeMs : _opticalFlowTimeMs;
+	result.opticalFlowMethod = _snapshot.opticalFlowMethod != OpticalFlowMethod::None ? _snapshot.opticalFlowMethod : _opticalFlowMethod;
 	result.history = _snapshot.history;
 	result.sampleTime = _snapshot.sampleTime;
 	result.generation = _snapshot.generation;

@@ -96,6 +96,14 @@ struct XeSSFGPresenter::Impl {
 	winrt::com_ptr<ID3D12CommandQueue> queue12;
 	std::array<winrt::com_ptr<ID3D12CommandAllocator>, BUFFER_COUNT> allocators12;
 	winrt::com_ptr<ID3D12GraphicsCommandList> commandList12;
+	std::array<winrt::com_ptr<ID3D12CommandAllocator>, BUFFER_COUNT> postAllocators12;
+	winrt::com_ptr<ID3D12GraphicsCommandList> postCommandList12;
+	winrt::com_ptr<ID3D12QueryHeap> timestampHeap12;
+	winrt::com_ptr<ID3D12Resource> timestampReadback12;
+	const uint64_t* timestampMapped = nullptr;
+	uint64_t timestampFrequency = 0;
+	std::array<uint8_t, BUFFER_COUNT> slotHasTs{};
+	std::atomic<float> lastFgGpuMs{ 0.0f };
 	winrt::com_ptr<IDXGISwapChain4> swapChain;
 	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> backBuffers;
 
@@ -521,6 +529,48 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		return false;
 	}
 	impl->commandList12->Close();
+	{
+		UINT64 freq = 0;
+		if (SUCCEEDED(impl->queue12->GetTimestampFrequency(&freq)) && freq > 0) {
+			bool postOk = true;
+			for (uint32_t i = 0; i < BUFFER_COUNT && postOk; ++i) {
+				postOk = SUCCEEDED(impl->device12->CreateCommandAllocator(
+					D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->postAllocators12[i].put())));
+			}
+			if (postOk) {
+				postOk = SUCCEEDED(impl->device12->CreateCommandList(
+					0, D3D12_COMMAND_LIST_TYPE_DIRECT, impl->postAllocators12[0].get(),
+					nullptr, IID_PPV_ARGS(impl->postCommandList12.put())));
+				if (postOk) impl->postCommandList12->Close();
+			}
+			D3D12_QUERY_HEAP_DESC qh{};
+			qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+			qh.Count = BUFFER_COUNT * 2;
+			if (postOk && SUCCEEDED(impl->device12->CreateQueryHeap(&qh, IID_PPV_ARGS(impl->timestampHeap12.put())))) {
+				D3D12_HEAP_PROPERTIES hp{};
+				hp.Type = D3D12_HEAP_TYPE_READBACK;
+				D3D12_RESOURCE_DESC rd{};
+				rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+				rd.Width = BUFFER_COUNT * 2 * sizeof(uint64_t);
+				rd.Height = 1;
+				rd.DepthOrArraySize = 1;
+				rd.MipLevels = 1;
+				rd.SampleDesc.Count = 1;
+				rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+				void* mapped = nullptr;
+				if (SUCCEEDED(impl->device12->CreateCommittedResource(
+						&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST,
+						nullptr, IID_PPV_ARGS(impl->timestampReadback12.put()))) &&
+					SUCCEEDED(impl->timestampReadback12->Map(0, nullptr, &mapped))) {
+					impl->timestampMapped = static_cast<const uint64_t*>(mapped);
+					impl->timestampFrequency = freq;
+				} else {
+					impl->timestampHeap12 = nullptr;
+					impl->timestampReadback12 = nullptr;
+				}
+			}
+		}
+	}
 
 	hr = impl->device11->CreateFence(
 		0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(impl->fence11.put()));
@@ -881,6 +931,12 @@ PresentationIntervals XeSSFGPresenter::TakePresentationIntervals() noexcept {
 	}
 	return intervals;
 }
+float XeSSFGPresenter::LastFrameGenGpuMilliseconds() const noexcept {
+	return _impl ? _impl->lastFgGpuMs.load(std::memory_order_relaxed) : 0.0f;
+}
+uint32_t XeSSFGPresenter::LastFrameGenSubFrames() const noexcept {
+	return _impl && _impl->multiplier > 1 ? (_impl->multiplier - 1u) : 1u;
+}
 const PresenterFailure* XeSSFGPresenter::GetFailure() const noexcept { return _impl ? &_impl->failure : nullptr; }
 
 bool XeSSFGPresenter::WaitForFrameCapacity(DWORD timeout) noexcept {
@@ -971,6 +1027,18 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 	if (!WaitForFence(impl, impl.allocatorFenceValues[bufferIndex])) {
 		return impl.Fail("XeSSFG command allocator wait timed out");
 	}
+	if (impl.slotHasTs[bufferIndex] && impl.timestampMapped && impl.timestampFrequency > 0) {
+		const uint32_t base = bufferIndex * 2u;
+		const uint64_t t0 = impl.timestampMapped[base + 0];
+		const uint64_t t1 = impl.timestampMapped[base + 1];
+		if (t1 >= t0) {
+			const double ms = double(t1 - t0) * 1000.0 / double(impl.timestampFrequency);
+			if (ms >= 0.0 && ms < 250.0) {
+				impl.lastFgGpuMs.store(static_cast<float>(ms), std::memory_order_relaxed);
+			}
+		}
+		impl.slotHasTs[bufferIndex] = 0;
+	}
 	hr = impl.allocators12[bufferIndex]->Reset();
 	if (SUCCEEDED(hr)) {
 		hr = impl.commandList12->Reset(impl.allocators12[bufferIndex].get(), nullptr);
@@ -995,6 +1063,12 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 		std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
 	}
 	impl.commandList12->ResourceBarrier(2, barriers);
+	const bool recordQueueTs = !impl.idlePresentation && impl.frameGenerationEnabled &&
+		impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped &&
+		impl.timestampFrequency > 0 && impl.postCommandList12 && impl.postAllocators12[bufferIndex];
+	if (recordQueueTs) {
+		impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, bufferIndex * 2u);
+	}
 	hr = impl.commandList12->Close();
 	if (FAILED(hr)) return impl.Fail("XeSSFG frame resource command failed", hr);
 	ID3D12CommandList* lists[]{ impl.commandList12.get() };
@@ -1142,6 +1216,21 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 		}
 	}
 
+	if (recordQueueTs && SUCCEEDED(hr)) {
+		if (SUCCEEDED(impl.postAllocators12[bufferIndex]->Reset()) &&
+			SUCCEEDED(impl.postCommandList12->Reset(impl.postAllocators12[bufferIndex].get(), nullptr))) {
+			const uint32_t base = bufferIndex * 2u;
+			impl.postCommandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, base + 1);
+			impl.postCommandList12->ResolveQueryData(
+				impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, base, 2,
+				impl.timestampReadback12.get(), base * sizeof(uint64_t));
+			if (SUCCEEDED(impl.postCommandList12->Close())) {
+				ID3D12CommandList* postLists[]{ impl.postCommandList12.get() };
+				impl.queue12->ExecuteCommandLists(1, postLists);
+				impl.slotHasTs[bufferIndex] = 1;
+			}
+		}
+	}
 	const uint64_t copyDone = ++impl.fenceValue;
 	HRESULT syncResult = impl.queue12->Signal(impl.fence12.get(), copyDone);
 	if (SUCCEEDED(syncResult)) syncResult = impl.context11->Wait(impl.fence11.get(), copyDone);
@@ -1260,6 +1349,8 @@ bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_p
 bool XeSSFGPresenter::EndFrame(bool) noexcept { return false; }
 void XeSSFGPresenter::SetProfilerEnabled(bool) noexcept {}
 PresentationIntervals XeSSFGPresenter::TakePresentationIntervals() noexcept { return {}; }
+float XeSSFGPresenter::LastFrameGenGpuMilliseconds() const noexcept { return 0.0f; }
+uint32_t XeSSFGPresenter::LastFrameGenSubFrames() const noexcept { return 1; }
 bool XeSSFGPresenter::SetBaseFrameRateLimit(double) noexcept { return false; }
 bool XeSSFGPresenter::HasFatalError() const noexcept { return false; }
 const PresenterFailure* XeSSFGPresenter::GetFailure() const noexcept { return nullptr; }

@@ -1230,14 +1230,14 @@
   <data name="Message_OpticalFlowProviderUnavailable" xml:space="preserve"><value>所选光流方法在当前版本中不可用
 1. 打开受影响的效果组，查看参数中的光流选项；
 2. 切换为其他可用的光流方案或“无 / 不使用”后重新启用。</value></data>
-  <data name="Message_NvidiaOpticalFlowUnsupported" xml:space="preserve"><value>NVIDIA 硬件光流（NVOF）未能启动
+  <data name="Message_NvidiaOpticalFlowUnsupported" xml:space="preserve"><value>NVIDIA 光流未能启动
 1. 点击“打开效果组”，找到使用光流的效果器；
-2. 将光流选项改为“内置光流”、“AMD 硬件光流（AMDOF）”或“无”，再重新启用；
-3. 若确需 NVOF，请确认渲染显卡为支持的 NVIDIA 显卡并更新驱动。</value></data>
+2. 将光流选项改为“AMD 光流”或“无”，再重新启用；
+3. 若确需使用 NVIDIA 光流，请确认渲染显卡为支持的 NVIDIA 显卡并更新驱动。</value></data>
   <data name="Message_NvidiaOpticalFlowQualityUnsupported" xml:space="preserve"><value>当前显卡或驱动不支持所选的 NVIDIA 光流质量档位
 1. 点击“打开效果组”，降低受影响效果器的 NVIDIA 光流质量档位；
 2. 或暂时切换为“无 / 内置光流”后重新启用效果组。</value></data>
-  <data name="Message_AmdOpticalFlowUnsupported" xml:space="preserve"><value>AMD 硬件光流（AMDOF）未能启动
+  <data name="Message_AmdOpticalFlowUnsupported" xml:space="preserve"><value>AMD 光流未能启动
 1. 点击“打开效果组”，将受影响效果器的光流改选为“无”或其他可用方式；
 2. 若在跨卡或特定旧卡环境运行，可展开下方技术细节查看支持情况。</value></data>
   <data name="Message_OpticalFlowInteropFailed" xml:space="preserve"><value>光流共享纹理创建失败
@@ -1247,7 +1247,7 @@
 1. 点击“打开效果组”；
 2. 在效果列表中只保留 1 个需要使用的补帧效果器，移除其余补帧项后重试。</value></data>
   <data name="Message_XeSSMfgOpticalFlowUnsupported" xml:space="preserve"><value>XeSSFG 3× / 4× 暂不支持配合 NVIDIA 光流运行
-1. 点击“打开效果组”，将 XeSSFG 的光流改选为“无”或“AMD 硬件光流（AMDOF）”；
+1. 点击“打开效果组”，将 XeSSFG 的光流改选为“无”或“AMD 光流”；
 2. 如需继续使用 NVIDIA 光流，请将补帧倍率设为 2×。</value></data>
   <data name="Message_XeSSMfgCompatibilityUnavailable" xml:space="preserve"><value>XeSSFG 多帧兼容模式未能启用
 1. 确认程序目录中已包含完整的 XeSS 运行库文件；
@@ -1411,7 +1411,7 @@
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1419,8 +1419,8 @@
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_0" xml:space="preserve"><value>无</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_multiplier_Label" xml:space="preserve"><value>帧数倍率</value></data>
   <data name="Home_RecentIssue.Title" xml:space="preserve"><value>最近一次问题</value></data>
   <data name="Home_RecentIssue_Details.Content" xml:space="preserve"><value>查看详情</value></data>
@@ -1564,12 +1564,12 @@
   <data name="Overlay_Profiler_FrameRateWithFG" xml:space="preserve"><value>帧率（内容输出 / 真实输入）</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1577,12 +1577,12 @@
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1590,12 +1590,12 @@
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1603,12 +1603,12 @@
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1616,12 +1616,12 @@
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1804,7 +1804,7 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡</value></data>
@@ -1812,13 +1812,13 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_0" xml:space="preserve"><value>无</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高质量</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1826,13 +1826,13 @@
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_0" xml:space="preserve"><value>无</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高质量（极高开销）</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1840,13 +1840,13 @@
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_0" xml:space="preserve"><value>无</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高质量（极高开销）</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
@@ -1854,8 +1854,8 @@
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_0" xml:space="preserve"><value>无</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高质量（极高开销）</value></data>
   <data name="ScalingModes_RecoveryInvalid_Name" xml:space="preserve"><value>失效效果器</value></data>
   <data name="ScalingModes_RecoveryInvalid_Description" xml:space="preserve"><value>此项配置无法完整恢复。请移除此项，并重新添加所需效果器。</value></data>
@@ -1969,9 +1969,9 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualLowFrequencyGain_Description" xml:space="preserve"><value>调节大范围的 NR 修正强度。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualDetailGain_Description" xml:space="preserve"><value>调节细节范围的 NR 修正强度。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualDebugView_Description" xml:space="preserve"><value>查看各类修正和保护效果。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Description" xml:space="preserve"><value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Description" xml:space="preserve"><value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Description" xml:space="preserve"><value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Description" xml:space="preserve"><value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_style_Description" xml:space="preserve"><value>选择本层 NR 的处理风格。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_intensity_Description" xml:space="preserve"><value>调节本层 NR 的处理强度。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_localToneStrength_Description" xml:space="preserve"><value>调节本层的局部色调处理强度。</value></data>
@@ -2287,15 +2287,15 @@
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>质量</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>更高质量</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Option_2" xml:space="preserve"><value>高质量</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Label" xml:space="preserve"><value>光流质量</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_1" xml:space="preserve"><value>性能</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_2" xml:space="preserve"><value>均衡（推荐）</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_3" xml:space="preserve"><value>质量</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高质量（高开销）</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬件光流 (AMDOF)</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬件光流 (NVOF)</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高质量（极高开销）</value></data>
   <data name="FrameRefresh_CursorStrategy.Header" xml:space="preserve"><value>光标刷新策略</value></data>
   <data name="Rtss_Management.Header" xml:space="preserve"><value>管理</value></data>
@@ -2489,9 +2489,9 @@
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Description" xml:space="preserve"><value>调整画面中间调的亮度。可实时调整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Description" xml:space="preserve"><value>设置目标高光亮度，按输出显示器的峰值能力调整。可实时调整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_debanding_Description" xml:space="preserve"><value>平滑渐变中的分层边界，减轻色带。可实时调整。</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>设置相对基础帧率的目标输出倍率；较高倍率增加处理开销，实际输出受硬件与显示节奏影响。修改后需重新启动缩放。</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>设置相对基础帧率的目标输出倍率；较高倍率增加处理开销，实际输出受硬件与显示节奏影响。修改后需重新启动缩放。</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Description" xml:space="preserve"><value>兼容配对为后续 SDR → HDR 保留恢复参数；SDR 显示模式将画面映射为可直接观看的 SDR。修改后需重新启动缩放。</value></data>
@@ -2514,67 +2514,67 @@
   <data name="EffectParam_xBR_xBR_4x_paramPreserveSmallDetails_Description" xml:space="preserve"><value>启用针对孤立像素与细线的边缘判定，帮助保留小细节。可实时调整。</value></data>
   <data name="EffectParam_xBR_xBR_NoBlend_3x_paramXbrLv2Coefficient_Description" xml:space="preserve"><value>调整斜边识别条件，重建时从输入调色板中选取颜色。可实时调整。</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
+    <value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
+    <value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
+    <value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
+    <value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
+    <value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve">
-    <value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
+    <value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve">
-    <value>选择用于估计帧间运动的光流方式：内置（若可用）、AMD 硬件光流 (AMDOF) 支持多数显卡，NVIDIA 硬件光流 (NVOF) 需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
+    <value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流方法选为 AMD 硬件光流 (AMDOF) 时生效；性能档开销更低，质量档运动估计更精确。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流方法选为 NVIDIA 硬件光流 (NVOF) 时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_DLSS_DLSS_SR_renderPreset_Label" xml:space="preserve">
     <value>模型预设</value>
@@ -2660,7 +2660,7 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMidtoneStrength_Description" xml:space="preserve"><value>调节中间调区域的 NR 明暗变化。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_processingMode_Description" xml:space="preserve"><value>逐帧对每个新捕获帧执行 NR。隔帧按设定间隔执行 NR，期间复用历史增强。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualTransfer_Description" xml:space="preserve"><value>原位复用历史帧的 NR 修正，或通过光流对齐后复用。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>需先选择光流方法（AMD 硬件光流 AMDOF 或 NVIDIA 硬件光流 NVOF）才能调节此项。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>需先选择光流方法（AMD 光流或 NVIDIA 光流）才能调节此项。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_StackingAntiFlickerRequired" xml:space="preserve"><value>异步叠层需要启用抗闪烁。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration" xml:space="preserve"><value>请选择兼容的处理模式、Multi Pass、抗闪烁和光流设置。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Label" xml:space="preserve"><value>模型预设</value></data>
@@ -3351,19 +3351,19 @@
     <value>用于可视化诊断光流可信度的运动估计后端（与常规重重建效果器共享配置）。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流选为 AMD 硬件光流 (AMDOF) 时生效；设置运动估计质量档位。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流选为 NVIDIA 硬件光流 (NVOF) 时生效；较高档位精度更高但计算开销更大。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Description" xml:space="preserve">
     <value>用于可视化运动矢量场的光流后端。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>当光流选为 AMD 硬件光流 (AMDOF) 时生效。修改后需重新启动缩放。</value>
+    <value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>当光流选为 NVIDIA 硬件光流 (NVOF) 时生效。修改后需重新启动缩放。</value>
+    <value>选择 NVIDIA 光流时生效；档位越高精度越高但耗费更多计算资源。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_gain_Description" xml:space="preserve">
     <value>放大运动矢量伪彩显示的亮度增益，便于观察微小移动。</value>
@@ -3739,5 +3739,47 @@
   </data>
   <data name="Overlay_Profiler_LockedHint" xml:space="preserve">
     <value>当前为鼠标穿透锁定状态：单击此按钮即可解锁。</value>
+  </data>
+  <data name="Motion_Amd_2" xml:space="preserve">
+    <value>高质量</value>
+  </data>
+  <data name="Motion_Method_Amd" xml:space="preserve">
+    <value>AMD 光流</value>
+  </data>
+  <data name="Motion_Method_Nvidia" xml:space="preserve">
+    <value>NVIDIA 光流</value>
+  </data>
+  <data name="Overlay_Profiler_Settings" xml:space="preserve">
+    <value>面板显示设置</value>
+  </data>
+  <data name="Overlay_Profiler_Zoom" xml:space="preserve">
+    <value>缩放</value>
+  </data>
+  <data name="Overlay_Profiler_CompactShowGpu" xml:space="preserve">
+    <value>精简模式显示显卡状态</value>
+  </data>
+  <data name="Overlay_Profiler_GpuUsage" xml:space="preserve">
+    <value>使用率</value>
+  </data>
+  <data name="Overlay_Profiler_GpuTemp" xml:space="preserve">
+    <value>温度</value>
+  </data>
+  <data name="Overlay_Profiler_GpuPower" xml:space="preserve">
+    <value>功耗</value>
+  </data>
+  <data name="Overlay_Profiler_FrameBudget" xml:space="preserve">
+    <value>占帧预算 {:.0f}%</value>
+  </data>
+  <data name="Overlay_Profiler_OpticalFlow" xml:space="preserve">
+    <value>光流估计（{}）</value>
+  </data>
+  <data name="Overlay_Profiler_FGSubFrameTip" xml:space="preserve">
+    <value>总计 {:.2f} ms · 约 {:.2f} ms / 插帧</value>
+  </data>
+  <data name="Overlay_Profiler_FGEstimatedTip" xml:space="preserve">
+    <value>含代理交换链队列提交与同步开销。</value>
+  </data>
+  <data name="Overlay_Profiler_TotalEffects" xml:space="preserve">
+    <value>效果总耗时</value>
   </data>
 </root>

@@ -53,6 +53,14 @@ struct FSR3FGPresenter::Impl {
 	winrt::com_ptr<ID3D12Fence> fence12;
 	std::array<uint64_t, BUFFER_COUNT> allocatorFenceValues{};
 	uint64_t fenceValue = 0;
+	winrt::com_ptr<ID3D12QueryHeap> timestampHeap12;
+	winrt::com_ptr<ID3D12Resource> timestampReadback12;
+	const uint64_t* timestampMapped = nullptr;
+	uint64_t timestampFrequency = 0;
+	std::array<uint8_t, BUFFER_COUNT> slotHasPrepareTs{};
+	std::array<uint8_t, BUFFER_COUNT> slotHasGenerateTs{};
+	uint32_t activeTimestampSlot = 0;
+	std::atomic<float> lastFgGpuMs{ 0.0f };
 	wil::unique_event_nothrow fenceEvent;
 	wil::unique_handle frameLatencyWaitableObject;
 	FrameLatencyGate frameLatencyGate;
@@ -550,7 +558,21 @@ static ffxReturnCode_t GenerateFrame(ffxDispatchDescFrameGeneration* desc, void*
 	}
 	desc->reset = desc->reset || impl.decision.reset != 0;
 	const bool reset = desc->reset;
+	auto* cmdList = static_cast<ID3D12GraphicsCommandList*>(desc->commandList);
+	const bool recordGenTs = !reset && cmdList && impl.timestampHeap12 && impl.timestampReadback12 &&
+		impl.timestampMapped && impl.timestampFrequency > 0 && impl.activeTimestampSlot < BUFFER_COUNT;
+	const uint32_t baseQuery = impl.activeTimestampSlot * 4u;
+	if (recordGenTs) {
+		cmdList->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, baseQuery + 2);
+	}
 	impl.callbackResult = impl.dispatch(&impl.fgContext, &desc->header);
+	if (recordGenTs && impl.callbackResult == FFX_API_RETURN_OK) {
+		cmdList->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, baseQuery + 3);
+		cmdList->ResolveQueryData(
+			impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, baseQuery + 2, 2,
+			impl.timestampReadback12.get(), (baseQuery + 2) * sizeof(uint64_t));
+		impl.slotHasGenerateTs[impl.activeTimestampSlot] = 1;
+	}
 	++impl.callbackDispatches;
 	if (impl.callbackResult == FFX_API_RETURN_OK) {
 		// FSR primes history with a pass-through on reset. It is not a valid
@@ -615,6 +637,37 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		impl->allocators12[0].get(), nullptr, IID_PPV_ARGS(impl->commandList12.put()));
 	if (SUCCEEDED(hr)) hr = impl->commandList12->Close();
 	if (FAILED(hr)) return impl->Fail("create command objects", hr);
+	{
+		UINT64 freq = 0;
+		if (SUCCEEDED(impl->queue12->GetTimestampFrequency(&freq)) && freq > 0) {
+			D3D12_QUERY_HEAP_DESC qh{};
+			qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+			qh.Count = BUFFER_COUNT * 4;
+			if (SUCCEEDED(impl->device12->CreateQueryHeap(&qh, IID_PPV_ARGS(impl->timestampHeap12.put())))) {
+				D3D12_HEAP_PROPERTIES hp{};
+				hp.Type = D3D12_HEAP_TYPE_READBACK;
+				D3D12_RESOURCE_DESC rd{};
+				rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+				rd.Width = BUFFER_COUNT * 4 * sizeof(uint64_t);
+				rd.Height = 1;
+				rd.DepthOrArraySize = 1;
+				rd.MipLevels = 1;
+				rd.SampleDesc.Count = 1;
+				rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+				void* mapped = nullptr;
+				if (SUCCEEDED(impl->device12->CreateCommittedResource(
+						&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST,
+						nullptr, IID_PPV_ARGS(impl->timestampReadback12.put()))) &&
+					SUCCEEDED(impl->timestampReadback12->Map(0, nullptr, &mapped))) {
+					impl->timestampMapped = static_cast<const uint64_t*>(mapped);
+					impl->timestampFrequency = freq;
+				} else {
+					impl->timestampHeap12 = nullptr;
+					impl->timestampReadback12 = nullptr;
+				}
+			}
+		}
+	}
 	hr = impl->device11->CreateFence(0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(impl->fence11.put()));
 	HANDLE rawFence = nullptr;
 	if (SUCCEEDED(hr)) hr = impl->fence11->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawFence);
@@ -765,6 +818,9 @@ bool FSR3FGPresenter::WaitForFrameCapacity(DWORD timeout) noexcept {
 bool FSR3FGPresenter::WasFrameCapacityBusy() const noexcept { return _impl && _impl->capacityBusy; }
 bool FSR3FGPresenter::HasFatalError() const noexcept { return _impl && _impl->fatal; }
 const PresenterFailure* FSR3FGPresenter::GetFailure() const noexcept { return _impl ? &_impl->failure : nullptr; }
+float FSR3FGPresenter::LastFrameGenGpuMilliseconds() const noexcept {
+	return _impl ? _impl->lastFgGpuMs.load(std::memory_order_relaxed) : 0.0f;
+}
 
 bool FSR3FGPresenter::EndFrame(bool waitForGpu) noexcept {
 	_lastSubmittedFrameCount.reset();
@@ -793,6 +849,33 @@ bool FSR3FGPresenter::EndFrame(bool waitForGpu) noexcept {
 	if (FAILED(hr)) return impl.Fail("D3D11 to D3D12 fence handoff", hr);
 	const uint32_t index = impl.swapChain->GetCurrentBackBufferIndex();
 	if (index >= BUFFER_COUNT || !WaitForFence(impl, impl.allocatorFenceValues[index])) return impl.Fail("allocator reuse wait");
+	if (impl.timestampMapped && impl.timestampFrequency > 0) {
+		const uint32_t base = index * 4u;
+		double totalMs = 0.0;
+		bool anyTs = false;
+		if (impl.slotHasPrepareTs[index]) {
+			const uint64_t t0 = impl.timestampMapped[base + 0];
+			const uint64_t t1 = impl.timestampMapped[base + 1];
+			if (t1 >= t0) {
+				const double ms = double(t1 - t0) * 1000.0 / double(impl.timestampFrequency);
+				if (ms >= 0.0 && ms < 1000.0) { totalMs += ms; anyTs = true; }
+			}
+			impl.slotHasPrepareTs[index] = 0;
+		}
+		if (impl.slotHasGenerateTs[index]) {
+			const uint64_t t2 = impl.timestampMapped[base + 2];
+			const uint64_t t3 = impl.timestampMapped[base + 3];
+			if (t3 >= t2) {
+				const double ms = double(t3 - t2) * 1000.0 / double(impl.timestampFrequency);
+				if (ms >= 0.0 && ms < 1000.0) { totalMs += ms; anyTs = true; }
+			}
+			impl.slotHasGenerateTs[index] = 0;
+		}
+		if (anyTs) {
+			impl.lastFgGpuMs.store(static_cast<float>(totalMs), std::memory_order_relaxed);
+		}
+	}
+	impl.activeTimestampSlot = index;
 	hr = impl.allocators12[index]->Reset();
 	if (SUCCEEDED(hr)) hr = impl.commandList12->Reset(impl.allocators12[index].get(), nullptr);
 	if (FAILED(hr)) return impl.Fail("reset command list", hr);
@@ -826,7 +909,19 @@ bool FSR3FGPresenter::EndFrame(bool waitForGpu) noexcept {
 		prepare.cameraUp[1] = 1.0f; prepare.cameraRight[0] = 1.0f; prepare.cameraForward[2] = 1.0f;
 		prepare.depth = ffxApiGetResourceDX12(impl.flatDepth12.get());
 		prepare.motionVectors = ffxApiGetResourceDX12(impl.externalMotionValid ? impl.motion12.get() : impl.zeroMotion12.get());
+		const bool recordPrepTs = impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
+		const uint32_t baseQuery = index * 4u;
+		if (recordPrepTs) {
+			impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, baseQuery + 0);
+		}
 		if (!impl.Check(impl.dispatch(&impl.fgContext, &prepare.header), "PrepareV2")) return false;
+		if (recordPrepTs) {
+			impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, baseQuery + 1);
+			impl.commandList12->ResolveQueryData(
+				impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, baseQuery + 0, 2,
+				impl.timestampReadback12.get(), baseQuery * sizeof(uint64_t));
+			impl.slotHasPrepareTs[index] = 1;
+		}
 		if (impl.externalMotionValid) {
 			std::swap(motionBarrier.Transition.StateBefore, motionBarrier.Transition.StateAfter);
 			impl.commandList12->ResourceBarrier(1, &motionBarrier);
@@ -976,6 +1071,7 @@ bool FSR3FGPresenter::WaitForFrameCapacity(DWORD) noexcept { return false; }
 bool FSR3FGPresenter::WasFrameCapacityBusy() const noexcept { return false; }
 bool FSR3FGPresenter::HasFatalError() const noexcept { return false; }
 const PresenterFailure* FSR3FGPresenter::GetFailure() const noexcept { return nullptr; }
+float FSR3FGPresenter::LastFrameGenGpuMilliseconds() const noexcept { return 0.0f; }
 void FSR3FGPresenter::SetSourceTiming(uint64_t, uint64_t, uint64_t, int64_t) noexcept {}
 void FSR3FGPresenter::SetCaptureAdmissionTime(int64_t) noexcept {}
 void FSR3FGPresenter::SetOutputHistoryRevision(uint64_t) noexcept {}

@@ -1,6 +1,7 @@
 #pragma once
 #include "EffectParameterGroupViewModel.g.h"
 #include "EffectParametersViewModel.g.h"
+#include "OKLabNavGroup.g.h"
 #include "OKLabSectionItem.g.h"
 #include "OKLabSwatchItem.g.h"
 #include "ScalingModeParameter.g.h"
@@ -342,6 +343,16 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 		return _step;
 	}
 
+	double OKLabRowWidth() const noexcept {
+		return _oklabRowWidth;
+	}
+
+	void OKLabRowWidth(double value) {
+		if (std::abs(_oklabRowWidth - value) < 0.5) return;
+		_oklabRowWidth = value;
+		RaisePropertyChanged(L"OKLabRowWidth");
+	}
+
 private:
 	bool _UseSliderTicks() const noexcept {
 		int tick = 0, maximum = 0;
@@ -369,6 +380,7 @@ private:
 	hstring _inputError;
 	hstring _subheader;
 	bool _allowNumericTextInput = false;
+	double _oklabRowWidth = 300.0;
 };
 
 struct EffectParameterGroupViewModel :
@@ -403,11 +415,12 @@ private:
 struct OKLabSectionItem :
 		OKLabSectionItemT<OKLabSectionItem>,
 		wil::notify_property_changed_base<OKLabSectionItem> {
-	OKLabSectionItem(int32_t sectionIndex, hstring name, hstring categoryHeader)
-		: _sectionIndex(sectionIndex), _name(std::move(name)), _categoryHeader(std::move(categoryHeader)) {}
+	OKLabSectionItem(int32_t sectionIndex, hstring name, hstring iconGlyph, hstring categoryHeader)
+		: _sectionIndex(sectionIndex), _name(std::move(name)), _iconGlyph(std::move(iconGlyph)), _categoryHeader(std::move(categoryHeader)) {}
 
 	int32_t SectionIndex() const noexcept { return _sectionIndex; }
 	hstring Name() const noexcept { return _name; }
+	hstring IconGlyph() const noexcept { return _iconGlyph; }
 	hstring CategoryHeader() const noexcept { return _categoryHeader; }
 	bool HasCategoryHeader() const noexcept { return !_categoryHeader.empty(); }
 	bool IsModified() const noexcept { return _isModified; }
@@ -426,9 +439,24 @@ struct OKLabSectionItem :
 private:
 	int32_t _sectionIndex = 0;
 	hstring _name;
+	hstring _iconGlyph;
 	hstring _categoryHeader;
 	bool _isModified = false;
 	bool _isSelected = false;
+};
+
+struct OKLabNavGroup : OKLabNavGroupT<OKLabNavGroup> {
+	OKLabNavGroup(hstring header, bool showDivider, IVector<IInspectable> items)
+		: _header(std::move(header)), _showDivider(showDivider), _items(std::move(items)) {}
+
+	hstring Header() const noexcept { return _header; }
+	bool ShowDivider() const noexcept { return _showDivider; }
+	IVector<IInspectable> Items() const noexcept { return _items; }
+
+private:
+	hstring _header;
+	bool _showDivider = false;
+	IVector<IInspectable> _items{ nullptr };
 };
 
 struct OKLabSwatchItem :
@@ -487,6 +515,7 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 	void OKShowRawCurveCoords(bool value);
 	IVector<hstring> OKSectionLabels() const;
 	IVector<IInspectable> OKNavItems();
+	IVector<IInspectable> OKNavGroups();
 	int32_t OKNavSelectedIndex() const noexcept;
 	void OKNavSelectedIndex(int32_t value);
 	IVector<IInspectable> OKColorSwatches();
@@ -630,6 +659,7 @@ private:
 	uint32_t _okLastUndoParam = UINT32_MAX;
 	IObservableVector<hstring> _okSectionLabels{ nullptr };
 	IVector<IInspectable> _okNavItems{ nullptr };
+	IVector<IInspectable> _okNavGroups{ nullptr };
 	std::vector<com_ptr<OKLabSectionItem>> _okNavItemImpls;
 	IVector<IInspectable> _okColorSwatches{ nullptr };
 	std::vector<com_ptr<OKLabSwatchItem>> _okSwatchImpls;
