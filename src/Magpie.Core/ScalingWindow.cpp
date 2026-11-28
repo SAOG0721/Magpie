@@ -713,6 +713,9 @@ void ScalingWindow::Start(HWND hwndSrc, ScalingOptions&& options) noexcept {
 		}
 		// 清理
 		Stop();
+	} else if (Handle() && _renderer && _options.initialOverlayState) {
+		_renderer->RestoreOverlayState(*_options.initialOverlayState);
+		_options.initialOverlayState.reset();
 	}
 }
 

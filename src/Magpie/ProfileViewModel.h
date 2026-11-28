@@ -81,6 +81,8 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 
 	int ScalingMode() const noexcept;
 	void ScalingMode(int value);
+	hstring SelectedScalingModeName() const noexcept;
+	hstring ScalingModeDescription() const noexcept;
 
 	IVector<IInspectable> CaptureMethods() const noexcept;
 
@@ -253,6 +255,7 @@ private:
 	::Magpie::Event<uint32_t>::EventRevoker _dpiChangedRevoker;
 	::Magpie::Event<>::EventRevoker _adaptersChangedRevoker;
 	::Magpie::Event<::Magpie::Profile&>::EventRevoker _frameSyncChangedRevoker;
+	::Magpie::Event<::Magpie::Profile&>::EventRevoker _scalingModeChangedRevoker;
 	::Magpie::Event<>::EventRevoker _rtssStatusRevoker;
 	::Magpie::Event<bool>::EventRevoker _scalingStatusRevoker;
 	::Magpie::RtssStatus _rtssPreview;

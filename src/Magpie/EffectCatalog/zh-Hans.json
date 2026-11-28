@@ -1626,7 +1626,7 @@
         "style"
       ],
       "summary": "用 AI 重塑纹理与细节，保持画面尺寸。",
-      "details": "支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。",
+      "details": "支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。支持 RTX 20–50 系列（推荐 RTX 40 / 50 系列）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI 画面重塑 Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix 逐帧 隔帧 NR 更新间隔 每 2 帧 每 3 帧 每 4 帧 用 AI 重塑纹理与细节，保持画面尺寸。 支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。 AMD 光流 更高质量",
@@ -3279,7 +3279,7 @@
         "cleanup"
       ],
       "summary": "AI 视频增强，可放大、降噪或去模糊。",
-      "details": "增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。",
+      "details": "增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要 RTX 20–50 系列 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR 放大与超分 通用 AI 视频增强，可放大、降噪或去模糊。 增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。",

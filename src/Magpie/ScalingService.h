@@ -10,6 +10,7 @@ namespace Magpie {
 class ScalingRuntime;
 struct ScalingOptions;
 struct EffectParametersRequest;
+struct SwitchScalingModeRequest;
 enum class ToolbarDock : uint8_t;
 }
 
@@ -136,16 +137,39 @@ private:
 	void _ScaleForegroundWindow(bool windowedMode);
 
 	bool _StartScale(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
-		std::optional<MonitorCaptureTarget> monitorCapture = {});
+		std::optional<MonitorCaptureTarget> monitorCapture = {},
+		std::optional<OverlaySessionState> initialOverlayState = {});
 
 	ScalingError _StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
-		std::optional<MonitorCaptureTarget> monitorCapture);
+		std::optional<MonitorCaptureTarget> monitorCapture,
+		std::optional<OverlaySessionState> initialOverlayState = {});
 	void _SaveToolbarDock(std::weak_ptr<const uint8_t> profileIdentity,
 		bool windowed, ToolbarDock dock, uint32_t runId);
 	void _HandleEffectParametersRequest(
 		ScalingOptions&& sessionOptions,
 		EffectParametersRequest&& request
 	);
+	void _HandleSwitchScalingModeRequest(
+		ScalingOptions&& sessionOptions,
+		SwitchScalingModeRequest&& request
+	);
+
+	struct PendingLiveModeSwitch {
+		bool active = false;
+		bool isRollback = false;
+		bool isMonitorCapture = false;
+		bool windowedMode = false;
+		HWND hwndSource = nullptr;
+		std::optional<MonitorCaptureTarget> monitorCapture;
+		std::weak_ptr<const uint8_t> profileIdentity;
+		int previousScalingModeIdx = -1;
+		std::wstring previousScalingModeName;
+		int targetScalingModeIdx = -1;
+		std::wstring targetScalingModeName;
+		OverlaySessionState overlayState;
+		ActiveManualCaptureInfo manualCaptureBackup;
+	};
+	PendingLiveModeSwitch _pendingLiveModeSwitch;
 
 	std::optional<ScalingRuntime> _scalingRuntime;
 

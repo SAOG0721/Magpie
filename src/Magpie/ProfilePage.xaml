@@ -168,14 +168,44 @@
 				Text="{x:Bind ViewModel.ProfilePathRule, Mode=OneWay}"
 				TextTrimming="CharacterEllipsis"/>
 			<local:SettingsGroup x:Uid="Profile_General">
-				<local:SettingsCard x:Uid="Profile_General_ScalingMode" IsWrapEnabled="True">
+				<local:SettingsCard x:Uid="Profile_General_ScalingMode"
+					Description="{x:Bind ViewModel.ScalingModeDescription, Mode=OneWay}"
+					IsWrapEnabled="True">
 					<local:SettingsCard.HeaderIcon>
 						<PathIcon Data="{StaticResource SpecialEffectSizeIconData}"/>
 					</local:SettingsCard.HeaderIcon>
-					<ComboBox Style="{StaticResource ProfileComboBoxStyle}"
-						DropDownOpened="ComboBox_DropDownOpened"
-						ItemsSource="{x:Bind ViewModel.ScalingModes, Mode=OneTime}"
-						SelectedIndex="{x:Bind ViewModel.ScalingMode, Mode=TwoWay}"/>
+					<Button MinWidth="{StaticResource ProfileControlColumnWidth}"
+						HorizontalAlignment="Stretch"
+						HorizontalContentAlignment="Stretch"
+						Padding="11,5,11,6">
+						<Grid ColumnSpacing="8">
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<TextBlock Text="{x:Bind ViewModel.SelectedScalingModeName, Mode=OneWay}"
+								TextTrimming="CharacterEllipsis"
+								VerticalAlignment="Center"/>
+							<FontIcon Grid.Column="1"
+								Glyph="&#xE70D;"
+								FontSize="10"
+								Opacity="0.8"
+								VerticalAlignment="Center"/>
+						</Grid>
+						<Button.Flyout>
+							<Flyout x:Name="ScalingModeFlyout"
+								Placement="BottomEdgeAlignedRight"
+								Opening="ScalingModeFlyout_Opening">
+								<ListView x:Name="ScalingModeListView"
+									SelectionMode="Single"
+									IsItemClickEnabled="True"
+									ItemClick="ScalingModeListView_ItemClick"
+									MaxHeight="360"
+									MinWidth="300"
+									MaxWidth="460"/>
+							</Flyout>
+						</Button.Flyout>
+					</Button>
 				</local:SettingsCard>
 				<local:SettingsCard x:Uid="Profile_General_CaptureMethod" IsWrapEnabled="True">
 					<local:SettingsCard.HeaderIcon>

@@ -487,6 +487,23 @@ struct MonitorCaptureTarget {
 	std::wstring outputDeviceId;
 };
 
+struct LiveScalingModeOption {
+	uint32_t index = 0;
+	std::wstring name;
+	std::wstring effectChain;
+	bool valid = true;
+	std::wstring disabledReason;
+};
+
+struct SwitchScalingModeRequest {
+	HWND hwndSource = nullptr;
+	HWND hwndScaling = nullptr;
+	uint32_t scalingRunId = 0;
+	uint32_t targetScalingModeIdx = 0;
+	std::wstring targetScalingModeName;
+	OverlaySessionState overlayState;
+};
+
 struct ScalingOptions {
 	DEFINE_FLAG_ACCESSOR(IsWindowedMode, ScalingFlags::WindowedMode, flags)
 	DEFINE_FLAG_ACCESSOR(IsDeveloperMode, ScalingFlags::DeveloperMode, flags)
@@ -527,6 +544,8 @@ struct ScalingOptions {
 	std::function<void(uint32_t runId, uint32_t effectIndex, const DlssNrStatus&)> dlssNrStatusChanged;
 	std::function<void(uint32_t effectIndex)> openDlssNrHelp;
 	std::wstring scalingModeName;
+	std::vector<LiveScalingModeOption> availableScalingModes;
+	std::optional<OverlaySessionState> initialOverlayState;
 	uint32_t flags = ScalingFlags::AdjustCursorSpeed;
 	Cropping cropping{};
 	GraphicsCardId graphicsCardId;
@@ -577,6 +596,10 @@ struct ScalingOptions {
 	bool (*requestEffectParameters)(
 		const ScalingOptions& sessionOptions,
 		EffectParametersRequest&& request
+	) noexcept = nullptr;
+	bool (*requestSwitchScalingMode)(
+		const ScalingOptions& sessionOptions,
+		SwitchScalingModeRequest&& request
 	) noexcept = nullptr;
 
 	void Log() const noexcept;

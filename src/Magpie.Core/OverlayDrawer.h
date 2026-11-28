@@ -276,6 +276,7 @@ private:
 	std::vector<ImVec4> _stagedToolbarButtons, _presentedToolbarButtons;
 	bool _isProfilerVisible = false;
 	bool _isEffectParametersVisible = false;
+	bool _scalingModeSwitchPending = false;
 	bool _isEffectParameterInputActive = false;
 	bool _overlayDirty = true;
 	bool _effectParametersInitialized = false;

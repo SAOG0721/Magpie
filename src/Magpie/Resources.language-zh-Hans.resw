@@ -3823,7 +3823,7 @@
     <value>视频超分（通用）</value>
   </data>
   <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
-    <value>视频 / 2D 游戏超分（N 卡）</value>
+    <value>视频 / 2D 游戏超分（RTX 20–50）</value>
   </data>
   <data name="ScalingMode_Default_2DGames" xml:space="preserve">
     <value>2D 游戏 / GalGame（通用）</value>
@@ -3835,15 +3835,21 @@
     <value>补帧 · XeSS（通用）</value>
   </data>
   <data name="ScalingMode_Default_FrameGenVFG" xml:space="preserve">
-    <value>补帧 · VFG（N 卡）</value>
+    <value>补帧 · VFG（RTX 40–50）</value>
   </data>
   <data name="ScalingMode_Default_DLSS5" xml:space="preserve">
-    <value>3D 游戏 / 动漫 · DLSS 5（N 卡）</value>
+    <value>3D 游戏 / 动漫 · DLSS 5（RTX 20–50，推荐 40/50）</value>
   </data>
   <data name="ScalingMode_Default_RetroCRT" xml:space="preserve">
     <value>复古 CRT（通用）</value>
   </data>
   <data name="ScalingMode_Default_OKLab" xml:space="preserve">
     <value>OKLab 实时调色（通用）</value>
+  </data>
+  <data name="Profile_General_ScalingMode_Empty" xml:space="preserve">
+    <value>当前效果组内暂无效果器</value>
+  </data>
+  <data name="Overlay_EffectParameters_SwitchingMode" xml:space="preserve">
+    <value>正在切换效果组...</value>
   </data>
 </root>

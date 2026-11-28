@@ -1621,10 +1621,10 @@ void AppSettings::_SetDefaultScalingModes() noexcept {
 		mode.effects[2].name = L"Sharpen\\AdaptiveSharpen";
 		mode.effects[2].parameters[L"curveHeight"] = 0.55f;
 	}
-	// 1. Video / 2D Upscaling (NVIDIA)
+	// 1. Video / 2D Upscaling (RTX 20-50)
 	{
 		auto& mode = _scalingModes[1];
-		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_Video2DNvidia", L"Video / 2D Upscaling (NVIDIA)");
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_Video2DNvidia", L"Video / 2D Upscaling (RTX 20\u201350)");
 		auto& vsr = mode.effects.emplace_back();
 		vsr.name = L"RTXVideo\\RTXVideo_VSR";
 		vsr.parameters[L"category"] = 0.0f;
@@ -1657,20 +1657,20 @@ void AppSettings::_SetDefaultScalingModes() noexcept {
 		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_FrameGenXeSS", L"Frame Gen · XeSS (Universal)");
 		mode.effects.emplace_back().name = L"XeSSFG\\XeSS_FrameGeneration";
 	}
-	// 5. Frame Gen · VFG (NVIDIA)
+	// 5. Frame Gen · VFG (RTX 40-50)
 	{
 		auto& mode = _scalingModes[5];
-		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_FrameGenVFG", L"Frame Gen · VFG (NVIDIA)");
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_FrameGenVFG", L"Frame Gen · VFG (RTX 40\u201350)");
 		auto& vfg = mode.effects.emplace_back();
 		vfg.name = L"NvidiaVFX\\VFG";
 		vfg.parameters[L"multiplier"] = 2.0f;
 		vfg.parameters[L"model"] = 1.0f;
 		vfg.parameters[L"automaticShotDetection"] = 1.0f;
 	}
-	// 6. 3D Games / Anime · DLSS 5 (NVIDIA)
+	// 6. 3D / Anime · DLSS 5 (RTX 20-50, 40/50 rec.)
 	{
 		auto& mode = _scalingModes[6];
-		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_DLSS5", L"3D Games / Anime · DLSS 5 (NVIDIA)");
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_DLSS5", L"3D / Anime · DLSS 5 (RTX 20\u201350, 40/50 rec.)");
 		auto& dlssNr = mode.effects.emplace_back();
 		dlssNr.name = L"DLSSNR\\DLSSNR_AI_Filter";
 		dlssNr.parameters[L"resolutionControl"] = 0.f;

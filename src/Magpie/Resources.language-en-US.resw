@@ -3823,7 +3823,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Video Upscaling (Universal)</value>
   </data>
   <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
-    <value>Video / 2D Upscaling (NVIDIA)</value>
+    <value>Video / 2D Upscaling (RTX 20–50)</value>
   </data>
   <data name="ScalingMode_Default_2DGames" xml:space="preserve">
     <value>2D Games / GalGame (Universal)</value>
@@ -3835,15 +3835,21 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Frame Gen · XeSS (Universal)</value>
   </data>
   <data name="ScalingMode_Default_FrameGenVFG" xml:space="preserve">
-    <value>Frame Gen · VFG (NVIDIA)</value>
+    <value>Frame Gen · VFG (RTX 40–50)</value>
   </data>
   <data name="ScalingMode_Default_DLSS5" xml:space="preserve">
-    <value>3D Games / Anime · DLSS 5 (NVIDIA)</value>
+    <value>3D / Anime · DLSS 5 (RTX 20–50, 40/50 rec.)</value>
   </data>
   <data name="ScalingMode_Default_RetroCRT" xml:space="preserve">
     <value>Retro CRT (Universal)</value>
   </data>
   <data name="ScalingMode_Default_OKLab" xml:space="preserve">
     <value>OKLab Color Adjustment (Universal)</value>
+  </data>
+  <data name="Profile_General_ScalingMode_Empty" xml:space="preserve">
+    <value>No effects in this group</value>
+  </data>
+  <data name="Overlay_EffectParameters_SwitchingMode" xml:space="preserve">
+    <value>Switching effect group...</value>
   </data>
 </root>

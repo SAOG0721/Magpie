@@ -3762,7 +3762,7 @@
     <value>影片超解析度（通用）</value>
   </data>
   <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
-    <value>影片 / 2D 遊戲超解析度（NVIDIA）</value>
+    <value>影片 / 2D 遊戲超解析度（RTX 20–50）</value>
   </data>
   <data name="ScalingMode_Default_2DGames" xml:space="preserve">
     <value>2D 遊戲 / GalGame（通用）</value>
@@ -3774,15 +3774,21 @@
     <value>補幀 · XeSS（通用）</value>
   </data>
   <data name="ScalingMode_Default_FrameGenVFG" xml:space="preserve">
-    <value>補幀 · VFG（NVIDIA）</value>
+    <value>補幀 · VFG（RTX 40–50）</value>
   </data>
   <data name="ScalingMode_Default_DLSS5" xml:space="preserve">
-    <value>3D 遊戲 / 動畫 · DLSS 5（NVIDIA）</value>
+    <value>3D 遊戲 / 動畫 · DLSS 5（RTX 20–50，推薦 40/50）</value>
   </data>
   <data name="ScalingMode_Default_RetroCRT" xml:space="preserve">
     <value>復古 CRT（通用）</value>
   </data>
   <data name="ScalingMode_Default_OKLab" xml:space="preserve">
     <value>OKLab 即時調色（通用）</value>
+  </data>
+  <data name="Profile_General_ScalingMode_Empty" xml:space="preserve">
+    <value>目前效果組內尚無效果器</value>
+  </data>
+  <data name="Overlay_EffectParameters_SwitchingMode" xml:space="preserve">
+    <value>正在切換效果組...</value>
   </data>
 </root>

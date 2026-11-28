@@ -675,7 +675,13 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		effectGroupCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
 		const auto& scalingModes = settings.ScalingModes();
 		for (const auto& sm : scalingModes) {
-			effectGroupCombo.Items().Append(box_value(hstring(sm.name)));
+			ComboBoxItem item;
+			item.Content(box_value(hstring(sm.name)));
+			const std::wstring chain = FormatScalingModeEffects(sm.effects);
+			if (!chain.empty()) {
+				ToolTipService::SetToolTip(item, box_value(hstring(chain)));
+			}
+			effectGroupCombo.Items().Append(item);
 		}
 		int initialScalingMode = -1;
 		const std::wstring& lastModeName = settings.LastMonitorCaptureScalingModeName();
@@ -760,6 +766,12 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		displayOptionsGrid.Children().Append(effectGroupCombo);
 		displayOptionsGrid.Children().Append(outputCombo);
 
+		TextBlock effectChainPreviewText;
+		effectChainPreviewText.FontSize(12);
+		effectChainPreviewText.Opacity(0.72);
+		effectChainPreviewText.TextWrapping(TextWrapping::Wrap);
+		effectChainPreviewText.Visibility(Visibility::Collapsed);
+
 		MUXC::InfoBar blockerInfoBar;
 		blockerInfoBar.IsClosable(false);
 		blockerInfoBar.Severity(MUXC::InfoBarSeverity::Warning);
@@ -776,6 +788,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		content.Children().Append(listContainer);
 		content.Children().Append(windowModePanel);
 		content.Children().Append(displayOptionsGrid);
+		content.Children().Append(effectChainPreviewText);
 		content.Children().Append(blockerInfoBar);
 		content.Children().Append(summaryText);
 
@@ -816,6 +829,20 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			const ManualCaptureSource* source = currentSource();
 			windowModePanel.Visibility(!isDisplayTab && source ? Visibility::Visible : Visibility::Collapsed);
 			displayOptionsGrid.Visibility(isDisplayTab && source ? Visibility::Visible : Visibility::Collapsed);
+
+			if (isDisplayTab && source) {
+				const int modeIdx = effectGroupCombo.SelectedIndex();
+				const std::wstring chain = (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size())
+					? FormatScalingModeEffects(scalingModes[modeIdx].effects) : std::wstring{};
+				if (!chain.empty()) {
+					effectChainPreviewText.Text(hstring(chain));
+					effectChainPreviewText.Visibility(Visibility::Visible);
+				} else {
+					effectChainPreviewText.Visibility(Visibility::Collapsed);
+				}
+			} else {
+				effectChainPreviewText.Visibility(Visibility::Collapsed);
+			}
 
 			if (!source) {
 				blockerInfoBar.IsOpen(false);

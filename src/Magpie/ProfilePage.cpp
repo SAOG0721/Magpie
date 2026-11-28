@@ -4,8 +4,11 @@
 #include "ProfilePage.g.cpp"
 #endif
 #include "App.h"
+#include "AppSettings.h"
+#include "CommonSharedConstants.h"
 #include "ControlHelper.h"
 #include "Profile.h"
+#include "ScalingMode.h"
 
 using namespace ::Magpie;
 using namespace winrt;
@@ -21,6 +24,70 @@ void ProfilePage::OnNavigatedTo(Navigation::NavigationEventArgs const& args) {
 
 void ProfilePage::ComboBox_DropDownOpened(IInspectable const& sender, IInspectable const&) {
 	ControlHelper::ComboBox_DropDownOpened(sender);
+}
+
+void ProfilePage::ScalingModeFlyout_Opening(IInspectable const&, IInspectable const&) {
+	if (!_viewModel) return;
+	const auto listView = ScalingModeListView();
+	listView.Items().Clear();
+
+	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	const int selectedIdx = _viewModel->ScalingMode();
+
+	auto addItem = [&](int idx, hstring const& title, hstring const& subtitle) {
+		StackPanel panel;
+		panel.Spacing(2);
+		panel.Padding(Thickness{ 0, 4, 0, 4 });
+
+		TextBlock titleBlock;
+		titleBlock.Text(title);
+		titleBlock.TextTrimming(TextTrimming::CharacterEllipsis);
+		titleBlock.FontWeight(idx == selectedIdx
+			? Windows::UI::Text::FontWeights::SemiBold()
+			: Windows::UI::Text::FontWeights::Normal());
+		panel.Children().Append(titleBlock);
+
+		if (!subtitle.empty()) {
+			TextBlock subBlock;
+			subBlock.Text(subtitle);
+			subBlock.FontSize(12);
+			subBlock.Opacity(0.68);
+			subBlock.TextTrimming(TextTrimming::CharacterEllipsis);
+			panel.Children().Append(subBlock);
+		}
+
+		ListViewItem item;
+		item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+		item.Content(panel);
+		const hstring tip = subtitle.empty() ? title : hstring(std::wstring(title) + L"\n" + std::wstring(subtitle));
+		ToolTipService::SetToolTip(item, box_value(tip));
+		listView.Items().Append(item);
+	};
+
+	addItem(0, loader.GetString(L"Profile_General_ScalingMode_None"), hstring{});
+	const hstring emptyText = loader.GetString(L"Profile_General_ScalingMode_Empty");
+	const auto& modes = AppSettings::Get().ScalingModes();
+	for (size_t i = 0; i < modes.size(); ++i) {
+		const std::wstring chain = FormatScalingModeEffects(modes[i].effects);
+		addItem(static_cast<int>(i + 1), hstring(modes[i].name), chain.empty() ? emptyText : hstring(chain));
+	}
+
+	if (selectedIdx >= 0 && static_cast<uint32_t>(selectedIdx) < listView.Items().Size()) {
+		listView.SelectedIndex(selectedIdx);
+		listView.ScrollIntoView(listView.Items().GetAt(selectedIdx));
+	}
+}
+
+void ProfilePage::ScalingModeListView_ItemClick(IInspectable const&, Controls::ItemClickEventArgs const& args) {
+	if (!_viewModel) return;
+	const auto listView = ScalingModeListView();
+	const auto items = listView.Items();
+	const auto clicked = args.ClickedItem();
+	uint32_t idx = 0;
+	if (items.IndexOf(clicked, idx)) {
+		_viewModel->ScalingMode(static_cast<int>(idx));
+	}
+	ScalingModeFlyout().Hide();
 }
 
 void ProfilePage::_UpdatePairEditor(Grid const& grid) {

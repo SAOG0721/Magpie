@@ -2239,6 +2239,88 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		ImGui::Separator();
 	}
 
+	{
+		const ScalingOptions& liveOpts = ScalingWindow::Get().Options();
+		if (!liveOpts.availableScalingModes.empty() && liveOpts.requestSwitchScalingMode) {
+			ImGui::Dummy({ 0.0f, 2.0f * parameterScale });
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled("%s", _GetResourceString(L"Home_CaptureSource_EffectGroup").c_str());
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			const std::string currentModeUtf8 = StrHelper::UTF16ToUTF8(liveOpts.scalingModeName);
+			ImGui::BeginDisabled(_scalingModeSwitchPending);
+			if (ImGui::BeginCombo("##liveScalingMode", currentModeUtf8.c_str(), ImGuiComboFlags_HeightLarge)) {
+				const float lineH = ImGui::GetTextLineHeight();
+				const float subScale = 0.86f;
+				const float subLineH = lineH * subScale;
+				const float padY = 4.0f * parameterScale;
+				const float padX = 6.0f * parameterScale;
+				const ImU32 primaryCol = ImGui::GetColorU32(ImGuiCol_Text);
+				const ImU32 disabledCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+				for (const LiveScalingModeOption& opt : liveOpts.availableScalingModes) {
+					const bool isSelected = (opt.index == liveOpts.scalingModeIdx && opt.name == liveOpts.scalingModeName);
+					const std::string nameUtf8 = StrHelper::UTF16ToUTF8(opt.name);
+					const std::string subUtf8 = StrHelper::UTF16ToUTF8(opt.valid ? opt.effectChain : opt.disabledReason);
+					const float itemH = subUtf8.empty()
+						? (lineH + padY * 2.0f)
+						: (lineH + subLineH + padY * 2.0f + 2.0f * parameterScale);
+					ImGui::PushID(static_cast<int>(opt.index));
+					if (!opt.valid) ImGui::BeginDisabled(true);
+					const bool clicked = ImGui::Selectable("##modeRow", isSelected,
+						ImGuiSelectableFlags_SpanAvailWidth, ImVec2(0.0f, itemH));
+					const ImVec2 itemMin = ImGui::GetItemRectMin();
+					const ImVec2 itemMax = ImGui::GetItemRectMax();
+					const ImVec4 clipRect(itemMin.x + padX, itemMin.y, itemMax.x - padX, itemMax.y);
+					ImDrawList* dl = ImGui::GetWindowDrawList();
+					dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
+						ImVec2(itemMin.x + padX, itemMin.y + padY),
+						opt.valid ? primaryCol : disabledCol,
+						nameUtf8.c_str(), nullptr, 0.0f, &clipRect);
+					if (!subUtf8.empty()) {
+						dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * subScale,
+							ImVec2(itemMin.x + padX, itemMin.y + padY + lineH + 2.0f * parameterScale),
+							disabledCol,
+							subUtf8.c_str(), nullptr, 0.0f, &clipRect);
+					}
+					if (!opt.valid) ImGui::EndDisabled();
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !subUtf8.empty()) {
+						_imguiImpl.Tooltip(subUtf8.c_str(), parameterScale);
+					}
+					if (clicked && opt.valid && !isSelected && !_scalingModeSwitchPending) {
+						if (_draftEffectParameterValues != _submittedEffectParameterValues ||
+							_draftFrameRefresh != _submittedFrameRefresh) {
+							_RequestEffectParameters(EffectParametersRequestKind::AutoSave, false);
+						}
+						OverlaySessionState state = CaptureSessionState();
+						state.effectParametersVisible = true;
+						if (state.parameterPanelState == ParameterPanelState::Closed) {
+							state.parameterPanelState = ParameterPanelState::Preview;
+						}
+						state.activeParameterTab.clear();
+						state.hasOklabState = false;
+						state.hasDlssnrState = false;
+						SwitchScalingModeRequest req{
+							.hwndSource = ScalingWindow::Get().IsMonitorCapture()
+								? nullptr : ScalingWindow::Get().SrcTracker().Handle(),
+							.hwndScaling = ScalingWindow::Get().Handle(),
+							.scalingRunId = ScalingWindow::RunId(),
+							.targetScalingModeIdx = opt.index,
+							.targetScalingModeName = opt.name,
+							.overlayState = std::move(state)
+						};
+						if (liveOpts.requestSwitchScalingMode(liveOpts, std::move(req))) {
+							_scalingModeSwitchPending = true;
+							needRedraw = true;
+						}
+					}
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::EndDisabled();
+		}
+	}
+
 	// Preserve pipeline order for effect tabs, disambiguate duplicate names.
 	std::vector<size_t> orderedEffects;
 	orderedEffects.reserve(configuredEffectCount);
@@ -2301,6 +2383,10 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	auto buildFooterStatus = [&](uint32_t pendingRestartCount, bool& pendingAmber, bool& statusError) {
 		pendingAmber = false;
 		statusError = false;
+		if (_scalingModeSwitchPending) {
+			pendingAmber = true;
+			return _GetResourceString(L"Overlay_EffectParameters_SwitchingMode");
+		}
 		if (hasInvalidDlssNrConfig) {
 			statusError = true;
 			return EffectParameterLocalization::Resource(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration");

@@ -32,6 +32,8 @@ namespace Magpie {
 		
 		IVector<IInspectable> ScalingModes { get; };
 		Int32 ScalingMode;
+		String SelectedScalingModeName { get; };
+		String ScalingModeDescription { get; };
 
 		IVector<IInspectable> CaptureMethods { get; };
 		Int32 CaptureMethod;

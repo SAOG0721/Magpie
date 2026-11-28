@@ -68,6 +68,12 @@ ProfileViewModel::ProfileViewModel(int profileIdx, bool initializePageData)
 		if (profile.runtimeIdentity != _data->runtimeIdentity) return;
 		_NotifyFrameRefreshChanged();
 	});
+	_scalingModeChangedRevoker = ProfileService::Get().ScalingModeChanged(auto_revoke, [this](const Profile& profile) {
+		if (profile.runtimeIdentity != _data->runtimeIdentity) return;
+		RaisePropertyChanged(L"ScalingMode");
+		RaisePropertyChanged(L"SelectedScalingModeName");
+		RaisePropertyChanged(L"ScalingModeDescription");
+	});
 	_BuildMonitorOptions();
 	_BuildGraphicsCards();
 	_rtssStatusRevoker = RtssService::Get().StatusChanged(auto_revoke, [this] {
@@ -401,10 +407,35 @@ int ProfileViewModel::ScalingMode() const noexcept {
 }
 
 void ProfileViewModel::ScalingMode(int value) {
+	if (_data->scalingMode == value - 1) return;
 	_data->scalingMode = value - 1;
 	AppSettings::Get().SaveAsync();
 
 	RaisePropertyChanged(L"ScalingMode");
+	RaisePropertyChanged(L"SelectedScalingModeName");
+	RaisePropertyChanged(L"ScalingModeDescription");
+}
+
+hstring ProfileViewModel::SelectedScalingModeName() const noexcept {
+	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	const auto& modes = AppSettings::Get().ScalingModes();
+	if (_data && _data->scalingMode >= 0 && static_cast<size_t>(_data->scalingMode) < modes.size()) {
+		return hstring(modes[_data->scalingMode].name);
+	}
+	return loader.GetString(L"Profile_General_ScalingMode_None");
+}
+
+hstring ProfileViewModel::ScalingModeDescription() const noexcept {
+	const auto& modes = AppSettings::Get().ScalingModes();
+	if (!_data || _data->scalingMode < 0 || static_cast<size_t>(_data->scalingMode) >= modes.size()) {
+		return {};
+	}
+	const std::wstring chain = FormatScalingModeEffects(modes[_data->scalingMode].effects);
+	if (!chain.empty()) {
+		return hstring(chain);
+	}
+	return ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID)
+		.GetString(L"Profile_General_ScalingMode_Empty");
 }
 
 IVector<IInspectable> ProfileViewModel::CaptureMethods() const noexcept {

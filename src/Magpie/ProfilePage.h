@@ -12,6 +12,8 @@ struct ProfilePage : ProfilePageT<ProfilePage> {
 	}
 
 	void ComboBox_DropDownOpened(IInspectable const& sender, IInspectable const&);
+	void ScalingModeFlyout_Opening(IInspectable const& sender, IInspectable const&);
+	void ScalingModeListView_ItemClick(IInspectable const& sender, Controls::ItemClickEventArgs const& args);
 
 	void PairEditor_Loaded(IInspectable const& sender, RoutedEventArgs const&);
 	void PairEditor_SizeChanged(IInspectable const& sender, SizeChangedEventArgs const&);

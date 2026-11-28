@@ -1,5 +1,7 @@
 #pragma once
 #include "ScalingOptions.h"
+#include "EffectHelper.h"
+#include <algorithm>
 
 namespace Magpie {
 
@@ -33,5 +35,16 @@ struct ScalingMode {
 	// Session-only identity for diagnostic navigation; never serialized.
 	std::shared_ptr<const uint8_t> runtimeIdentity = std::make_shared<const uint8_t>(uint8_t{0});
 };
+
+inline std::wstring FormatScalingModeEffects(const std::vector<EffectItem>& effects) {
+	std::wstring result;
+	for (const EffectItem& effect : effects) {
+		if (!result.empty()) result += L" > ";
+		std::wstring display(EffectHelper::GetDisplayName(effect.name));
+		std::replace(display.begin(), display.end(), L'_', L' ');
+		result += display;
+	}
+	return result;
+}
 
 }
