@@ -1873,7 +1873,7 @@
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>参数调整焦点切换</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>在实时参数面板中手动输入数字时临时切焦点；若游戏对切焦点敏感请关闭（不影响滑块）</value></data>
   <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>切屏时自动停用效果组</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>切换到其他窗口时自动停用当前效果组；适合切屏易异常或无需后台保持的应用</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>切换到其他窗口时自动暂停当前效果组，切回原窗口后自动恢复缩放</value></data>
   <data name="EffectPicker_CustomSummary" xml:space="preserve"><value>已安装的自定义效果器，用途见作者说明。</value></data>
   <data name="EffectPicker_CustomDetails" xml:space="preserve"><value>使用作者提供的效果处理画面。请从作者建议的参数与尺寸开始，并按其说明配置组合位置、HDR 输入及运行环境。</value></data>
   <data name="EffectPicker_All" xml:space="preserve"><value>全部</value></data>

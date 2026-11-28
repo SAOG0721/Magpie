@@ -64,17 +64,57 @@ TextBlock PickerText(std::wstring_view text, double size = 13, bool singleLine =
 	}
 	return block;
 }
-Border MakePickerBadge(std::wstring_view text, Windows::UI::Color fg, Windows::UI::Color bg) {
+enum class PickerBadgeTone {
+	Gold,
+	Blue,
+	Green,
+	SoftGreen,
+	Teal,
+	Neutral
+};
+Border MakePickerBadge(ResourceDictionary const& resources, std::wstring_view text, PickerBadgeTone tone) {
+	const wchar_t* borderKey = L"EffectPickerBadgeNeutralBorderStyle";
+	const wchar_t* textKey = L"EffectPickerBadgeNeutralTextStyle";
+	switch (tone) {
+	case PickerBadgeTone::Gold:
+		borderKey = L"EffectPickerBadgeGoldBorderStyle";
+		textKey = L"EffectPickerBadgeGoldTextStyle";
+		break;
+	case PickerBadgeTone::Blue:
+		borderKey = L"EffectPickerBadgeBlueBorderStyle";
+		textKey = L"EffectPickerBadgeBlueTextStyle";
+		break;
+	case PickerBadgeTone::Green:
+		borderKey = L"EffectPickerBadgeGreenBorderStyle";
+		textKey = L"EffectPickerBadgeGreenTextStyle";
+		break;
+	case PickerBadgeTone::SoftGreen:
+		borderKey = L"EffectPickerBadgeSoftGreenBorderStyle";
+		textKey = L"EffectPickerBadgeSoftGreenTextStyle";
+		break;
+	case PickerBadgeTone::Teal:
+		borderKey = L"EffectPickerBadgeTealBorderStyle";
+		textKey = L"EffectPickerBadgeTealTextStyle";
+		break;
+	default:
+		break;
+	}
 	Border badge;
-	badge.CornerRadius({4, 4, 4, 4});
-	badge.Padding({6, 1, 6, 2});
-	badge.Background(Windows::UI::Xaml::Media::SolidColorBrush(bg));
-	badge.VerticalAlignment(VerticalAlignment::Center);
+	if (auto styleObj = resources.TryLookup(box_value(borderKey))) {
+		badge.Style(styleObj.as<Windows::UI::Xaml::Style>());
+	} else {
+		badge.CornerRadius({4, 4, 4, 4});
+		badge.Padding({6, 1, 6, 2});
+		badge.VerticalAlignment(VerticalAlignment::Center);
+	}
 	TextBlock label;
 	label.Text(text);
-	label.FontSize(10);
-	label.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
-	label.Foreground(Windows::UI::Xaml::Media::SolidColorBrush(fg));
+	if (auto styleObj = resources.TryLookup(box_value(textKey))) {
+		label.Style(styleObj.as<Windows::UI::Xaml::Style>());
+	} else {
+		label.FontSize(10);
+		label.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+	}
 	badge.Child(label);
 	return badge;
 }
@@ -634,41 +674,42 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 			AutomationProperties::SetItemStatus(row.button,
 				PickerString(entry.expanded ? L"EffectPicker_Expanded" : L"EffectPicker_Collapsed"));
 		} else {
+			const auto resources = Resources();
 			if (!problem.empty()) {
 				labelRow.Children().Append(MakePickerBadge(
+					resources,
 					PickerString(L"EffectPicker_ConflictBadge"),
-					Windows::UI::ColorHelper::FromArgb(255, 255, 210, 120),
-					Windows::UI::ColorHelper::FromArgb(55, 255, 165, 0)));
+					PickerBadgeTone::Gold));
 			} else if (addedCount > 0) {
 				std::wstring addedLabel = PickerString(L"EffectPicker_AddedBadge");
 				if (addedCount > 1) addedLabel += L" ×" + std::to_wstring(addedCount);
 				labelRow.Children().Append(MakePickerBadge(
+					resources,
 					addedLabel,
-					Windows::UI::ColorHelper::FromArgb(255, 130, 215, 255),
-					Windows::UI::ColorHelper::FromArgb(45, 0, 140, 220)));
+					PickerBadgeTone::Blue));
 			} else if (entry.firstTry || !entry.recommendation.empty()) {
 				labelRow.Children().Append(MakePickerBadge(
+					resources,
 					entry.firstTry ? PickerString(L"EffectPicker_RecommendedBadge") : entry.recommendation,
-					Windows::UI::ColorHelper::FromArgb(255, 150, 235, 175),
-					Windows::UI::ColorHelper::FromArgb(40, 40, 180, 90)));
+					PickerBadgeTone::Green));
 			}
 			if (NeedsNvidiaRtxBadge(entry.effectId)) {
 				labelRow.Children().Append(MakePickerBadge(
+					resources,
 					L"NVIDIA RTX",
-					Windows::UI::ColorHelper::FromArgb(255, 195, 230, 175),
-					Windows::UI::ColorHelper::FromArgb(36, 118, 185, 0)));
+					PickerBadgeTone::SoftGreen));
 			}
 			const auto hdrCap = ClassifyEffectHdrCapability(std::wstring_view(entry.effectId));
 			if (hdrCap == EffectHdrCapability::NativeHdr) {
 				labelRow.Children().Append(MakePickerBadge(
+					resources,
 					PickerString(L"EffectPicker_HdrNativeBadge"),
-					Windows::UI::ColorHelper::FromArgb(255, 130, 230, 220),
-					Windows::UI::ColorHelper::FromArgb(42, 0, 175, 165)));
+					PickerBadgeTone::Teal));
 			} else if (hdrCap == EffectHdrCapability::SdrOnly && windowsHdrActive) {
 				labelRow.Children().Append(MakePickerBadge(
+					resources,
 					PickerString(L"EffectPicker_SdrOnlyBadge"),
-					Windows::UI::ColorHelper::FromArgb(255, 255, 210, 120),
-					Windows::UI::ColorHelper::FromArgb(50, 255, 165, 0)));
+					PickerBadgeTone::Gold));
 			}
 		}
 		text.Children().Append(labelRow);

@@ -22,7 +22,7 @@ inline bool ParameterCheckbox(const char* label, bool* value) {
 	const float width = std::max(ImGui::GetFontSize(), ImGui::GetContentRegionAvail().x -
 		ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x);
 	const char* cursor = label;
-	const char* end = label + std::strlen(label);
+	const char* end = ImGui::FindRenderedTextEnd(label);
 	std::string wrapped;
 	while (cursor < end) {
 		const char* stop = ImGui::GetFont()->CalcWordWrapPositionA(
@@ -41,13 +41,15 @@ inline bool ParameterCheckbox(const char* label, bool* value) {
 // Button labels remain readable when a narrow viewport and a large font meet.
 inline float ParameterButtonHeight(const char* label, float width) {
 	const auto padding = ImGui::GetStyle().FramePadding;
-	return ImGui::CalcTextSize(label, nullptr, true, std::max(1.f, width - padding.x * 2)).y + padding.y * 2;
+	const char* textEnd = ImGui::FindRenderedTextEnd(label);
+	return ImGui::CalcTextSize(label, textEnd, false, std::max(1.f, width - padding.x * 2)).y + padding.y * 2;
 }
 
 inline bool ParameterButton(const char* label, float width) {
 	width = std::max(1.f, width);
 	const auto padding = ImGui::GetStyle().FramePadding;
-	if (ImGui::CalcTextSize(label).x + padding.x * 2 <= width) return ImGui::Button(label, {width, 0});
+	const char* textEnd = ImGui::FindRenderedTextEnd(label);
+	if (ImGui::CalcTextSize(label, textEnd, false).x + padding.x * 2 <= width) return ImGui::Button(label, {width, 0});
 	const float height = ParameterButtonHeight(label, width);
 	const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
 	ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
@@ -55,7 +57,7 @@ inline bool ParameterButton(const char* label, float width) {
 	ImGui::PopStyleColor();
 	const auto position = ImGui::GetItemRectMin();
 	ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
-		{position.x + padding.x, position.y + padding.y}, textColor, label, nullptr,
+		{position.x + padding.x, position.y + padding.y}, textColor, label, textEnd,
 		std::max(1.f, width - padding.x * 2));
 	return pressed;
 }

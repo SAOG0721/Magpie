@@ -137,7 +137,7 @@ bool GraphicsCaptureFrameSource::_Initialize() noexcept {
 	const std::wstring_view overrideValue = overrideLength < std::size(intervalOverride)
 		? std::wstring_view(intervalOverride, overrideLength) : L"invalid";
 	_minUpdateIntervalPolicy.Configure(ScalingWindow::Get().Options().isVRREnabled,
-		Win32Helper::GetOSVersion() >= Version(10, 0, 26200), overrideValue);
+		Win32Helper::GetOSVersion().Is24H2OrNewer(), overrideValue);
 	if (_minUpdateIntervalPolicy.InvalidOverride()) {
 		Logger::Get().Warn("MAGPIE_WGC_MIN_UPDATE_INTERVAL_US accepts only 0 or 1000; ignoring invalid override");
 	}
@@ -276,8 +276,26 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 							std::chrono::steady_clock::now() - _recoveryStarted).count()));
 					_FinishRecovery();
 				}
+				_resumeSelfHealPending = false;
+				_resumeSelfHealAttempted = false;
 				return FrameSourceState::NewFrame;
 			}
+		}
+
+		if (_suspended.load(std::memory_order_acquire)) {
+			return FrameSourceState::Waiting;
+		}
+		// Pre-24H2 WGC can silently stop delivering frames after fullscreen Alt-Tab
+		// without reporting an error. Rebuild the session once if no valid frame
+		// arrives within 1.5s of returning to the foreground.
+		if (_resumeSelfHealPending && !_resumeSelfHealAttempted && !_captureInterrupted &&
+			std::chrono::steady_clock::now() - _resumeStarted >= 1500ms) {
+			_resumeSelfHealAttempted = true;
+			Logger::Get().Warn("WGC silent stall detected after foreground resume; rebuilding capture session once");
+			if (_StopCapture() && !_captureFailed) {
+				_StartCapture("foreground resume self-heal");
+			}
+			return FrameSourceState::Waiting;
 		}
 
 		// Only an explicitly interrupted sequence has a deadline. A healthy static
@@ -303,11 +321,43 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 	}
 }
 
+void GraphicsCaptureFrameSource::SetSuspended(bool suspended) noexcept {
+	const bool prev = _suspended.exchange(suspended, std::memory_order_acq_rel);
+	if (prev == suspended) return;
+	if (suspended) {
+		_resumeSelfHealPending = false;
+		_resumeSelfHealAttempted = false;
+		// Pause recovery timeout while fullscreen scaling is suspended in the background.
+		if (_captureInterrupted) {
+			_recoveryStarted = std::chrono::steady_clock::now();
+		}
+	} else {
+		_resumeStarted = std::chrono::steady_clock::now();
+		_resumeSelfHealPending = true;
+		_resumeSelfHealAttempted = false;
+		if (_captureInterrupted) {
+			_recoveryStarted = _resumeStarted;
+		}
+		if (_pendingCursorVisibleOnResume) {
+			_pendingCursorVisibleOnResume = false;
+			if (!_captureStopping && !_captureFailed && !ScalingWindow::Get().IsMonitorCapture()) {
+				if (_StopCapture() && !_captureFailed) {
+					_StartCapture("cursor visible after resume");
+				}
+			}
+		}
+	}
+}
+
 void GraphicsCaptureFrameSource::OnCursorVisibilityChanged(bool isVisible, bool onDestory) noexcept {
 	if (_captureStopping || ScalingWindow::Get().IsMonitorCapture()) return;
 	if (onDestory) {
 		_captureStopping = true;
 		_FinishRecovery();
+	} else if (_suspended.load(std::memory_order_acquire)) {
+		// Suppress WGC session teardown/recreate storms while background-suspended.
+		if (isVisible) _pendingCursorVisibleOnResume = true;
+		return;
 	}
 	// 显示光标时必须重启捕获
 	if (isVisible) {

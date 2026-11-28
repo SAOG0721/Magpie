@@ -61,6 +61,8 @@ public:
 	}
 	void IsCursorCapturedOnOverlay(bool value) noexcept;
 
+	void Set3DInteractiveSuspended(bool suspended) noexcept;
+
 	int16_t SrcHitTest() const noexcept {
 		return _lastCompletedHitTestResult;
 	}
@@ -155,6 +157,7 @@ private:
 
 	bool _isOnOverlay = false;
 	bool _isCapturedOnOverlay = false;
+	bool _is3DInteractiveSuspended = false;
 
 	bool _isSystemCursorShown = true;
 	bool _avoidChromiumOcclusion = false;

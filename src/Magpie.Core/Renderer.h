@@ -95,6 +95,17 @@ public:
 	OverlaySessionState CaptureOverlayState() const noexcept { return _overlayDrawer.CaptureSessionState(); }
 	bool IsToolbarAt(POINT point) const noexcept { return _overlayDrawer.IsToolbarAt(point); }
 	bool IsToolbarMoveCursor() const noexcept { return _overlayDrawer.IsToolbarMoveCursor(); }
+	bool IsOKLabColorPicking() const noexcept { return _overlayDrawer.IsOKLabColorPicking(); }
+	bool WantsNumericKeyInput() const noexcept { return _overlayDrawer.WantsNumericKeyInput(); }
+	bool IsPointerOverOverlay(POINT point) const noexcept { return _overlayDrawer.IsPointerOverOverlay(point); }
+	bool IsInToolbarRevealZone(POINT point) const noexcept { return _overlayDrawer.IsInToolbarRevealZone(point); }
+	bool HasOwnedOverlayMouseButtons() const noexcept { return _overlayDrawer.HasOwnedMouseButtons(); }
+	bool Is3DInteractiveOverlay() const noexcept { return _is3DInteractiveOverlay.load(std::memory_order_acquire); }
+	std::optional<POINT> VirtualCursorPos() const noexcept {
+		if (!_is3DInteractiveOverlay.load(std::memory_order_acquire)) return std::nullopt;
+		return POINT{ _virtualCursorX.load(std::memory_order_relaxed), _virtualCursorY.load(std::memory_order_relaxed) };
+	}
+	void Set3DInteractiveOverlay(bool active) noexcept;
 	bool IsEditingParameters() const noexcept { return _overlayDrawer.IsEditingParameters(); }
 	bool IsParameterPreviewAt(POINT point) const noexcept { return _overlayDrawer.IsParameterPreviewAt(point); }
 	HWND ParameterInputHandle() const noexcept { return _overlayDrawer.ParameterInputHandle(); }
@@ -124,6 +135,10 @@ public:
 	void OnCursorVisibilityChanged(bool isVisible, bool onDestory);
 
 	void OnSourceFocusChanged() noexcept;
+	void SetBackgroundSuspended(bool suspended) noexcept;
+	bool IsBackgroundSuspended() const noexcept {
+		return _backgroundSuspended.load(std::memory_order_acquire);
+	}
 
 	bool MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
 	void ClearOverlayStates() noexcept;
@@ -374,6 +389,7 @@ private:
 	) noexcept;
 
 	static LRESULT CALLBACK _LowLevelKeyboardHook(int nCode, WPARAM wParam, LPARAM lParam);
+	static LRESULT CALLBACK _LowLevelMouseHook(int nCode, WPARAM wParam, LPARAM lParam);
 
 	// 只能由前台线程访问
 	DeviceResources _frontendResources;
@@ -417,6 +433,11 @@ private:
 	std::thread _backendThread;
 
 	wil::unique_hhook _hKeyboardHook;
+	wil::unique_hhook _hMouseHook;
+	std::atomic<bool> _is3DInteractiveOverlay = false;
+	std::atomic<LONG> _virtualCursorX = 0;
+	std::atomic<LONG> _virtualCursorY = 0;
+	POINT _virtualMouseAnchor{};
 	
 	// 只能由后台线程访问
 	DeviceResources _backendResources;
@@ -568,6 +589,9 @@ private:
 	std::atomic<uint32_t> _latestSharedTextureSlot = 0;
 	std::atomic<uint32_t> _sharedTextureGeneration = 0;
 	std::atomic<bool> _synchronousFramePresentationEnabled = false;
+	std::atomic<bool> _backgroundSuspended = false;
+	std::atomic<bool> _usingGraphicsCaptureSource = false;
+	wil::unique_event_nothrow _suspendResumeEvent;
 	std::atomic<uint32_t> _pendingDLSSFGFrontendFrames = 0;
 	float _frameRateFilterTarget = 0.0f;
 	std::optional<float> _captureMaxFrameRate;

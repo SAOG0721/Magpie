@@ -329,6 +329,8 @@ bool ScalingService::StartManualCapture(const ManualCaptureSource& source, const
 		}
 	}
 
+	_taskSwitchResumeTarget.reset();
+	_taskSwitchLossSince = {};
 	_isManualCaptureActive = true;
 	_isManualMonitorCapture = request.monitorCapture.has_value();
 	_activeManualCapture = ActiveManualCaptureInfo{
@@ -359,6 +361,8 @@ ActiveManualCaptureInfo ScalingService::ManualCaptureInfo() const {
 }
 
 void ScalingService::StopManualCapture() {
+	_taskSwitchResumeTarget.reset();
+	_taskSwitchLossSince = {};
 	if (!_isManualCaptureActive || !_scalingRuntime) return;
 	if (_scalingRuntime->State() == ScalingState::Idle) {
 		_isManualCaptureActive = false;
@@ -382,10 +386,21 @@ void ScalingService::OnTaskSwitch() {
 		settings.DefaultProfile(), settings.Profiles(), _activeFrameSyncProfile);
 	if (!activeProfile || !activeProfile->isStopEffectsOnTaskSwitchEnabled) return;
 	if (_isManualMonitorCapture) return;
+	const HWND srcWindow = _hwndCurSrc;
 	if (!_scalingRuntime || !_scalingRuntime->StopForTaskSwitch()) return;
-	_isAutoScaleSuspended = true;
+	_taskSwitchLossSince = {};
+	DWORD pid = 0;
+	if (srcWindow && IsWindow(srcWindow) && GetWindowThreadProcessId(srcWindow, &pid) && pid != 0) {
+		_taskSwitchResumeTarget = TaskSwitchResumeTarget{
+			.hwnd = srcWindow,
+			.processId = pid,
+			.profileIdentity = _activeFrameSyncProfile,
+			.isWindowedMode = false,
+			.focusedSince = {}
+		};
+	}
 	StopTimer();
-	Logger::Get().Info("Task switch: stopping fullscreen effects; waiting for a manual start");
+	Logger::Get().Info("Task switch: paused fullscreen effects; will auto-resume when returning to the source window");
 }
 
 void ScalingService::_ShortcutService_ShortcutPressed(ShortcutAction action) {
@@ -393,6 +408,8 @@ void ScalingService::_ShortcutService_ShortcutPressed(ShortcutAction action) {
 	case ShortcutAction::Scale:
 	case ShortcutAction::WindowedModeScale:
 	{
+		_taskSwitchResumeTarget.reset();
+		_taskSwitchLossSince = {};
 		const bool isWindowdMode = action == ShortcutAction::WindowedModeScale;
 
 		const ScalingState state = _scalingRuntime->State();
@@ -522,8 +539,69 @@ static bool IsReadyForScaling(HWND hwndFore) noexcept {
 }
 
 void ScalingService::_CheckForegroundTimer_Tick(winrt::DispatcherQueueTimer const&, winrt::IInspectable const&) {
-	if (_isAutoScaleSuspended || _isManualCaptureActive) return;
 	const HWND hwndFore = Win32Helper::GetRealForegroundWindow();
+	const auto now = std::chrono::steady_clock::now();
+
+	// Auto-pause on genuine foreground loss to another app when stopEffectsOnTaskSwitch is enabled.
+	if (_hwndCurSrc && _scalingRuntime && _scalingRuntime->State() == ScalingState::Scaling &&
+		!_scalingRuntime->IsSessionWindowedMode() && !_isManualMonitorCapture) {
+		auto& settings = AppSettings::Get();
+		const Profile* activeProfile = FindProfileByIdentity(
+			settings.DefaultProfile(), settings.Profiles(), _activeFrameSyncProfile);
+		if (activeProfile && activeProfile->isStopEffectsOnTaskSwitchEnabled) {
+			DWORD forePid = 0;
+			if (hwndFore) GetWindowThreadProcessId(hwndFore, &forePid);
+			const bool isOwnProcess = forePid == GetCurrentProcessId();
+			const bool isOtherApp = hwndFore && hwndFore != _hwndCurSrc &&
+				!isOwnProcess && !IsPopupWindow(hwndFore, _hwndCurSrc);
+			if (isOtherApp) {
+				if (_taskSwitchLossSince == std::chrono::steady_clock::time_point{}) {
+					_taskSwitchLossSince = now;
+				} else if (now - _taskSwitchLossSince >= std::chrono::milliseconds(150)) {
+					OnTaskSwitch();
+					return;
+				}
+			} else {
+				_taskSwitchLossSince = {};
+			}
+		}
+	} else {
+		_taskSwitchLossSince = {};
+	}
+
+	// Auto-resume after task-switch pause once the user returns to the same verified source window.
+	if (_taskSwitchResumeTarget && (!IsScaling()) &&
+		(!_scalingRuntime || _scalingRuntime->State() == ScalingState::Idle)) {
+		auto& target = *_taskSwitchResumeTarget;
+		DWORD currentPid = 0;
+		if (!target.hwnd || !IsWindow(target.hwnd) ||
+			!GetWindowThreadProcessId(target.hwnd, &currentPid) || currentPid != target.processId) {
+			_taskSwitchResumeTarget.reset();
+		} else if (hwndFore == target.hwnd && !IsIconic(target.hwnd) && IsReadyForScaling(target.hwnd)) {
+			if (target.focusedSince == std::chrono::steady_clock::time_point{}) {
+				target.focusedSince = now;
+			} else if (now - target.focusedSince >= std::chrono::milliseconds(400)) {
+				auto& settings = AppSettings::Get();
+				const Profile* profile = FindProfileByIdentity(
+					settings.DefaultProfile(), settings.Profiles(), target.profileIdentity);
+				if (!profile) {
+					profile = ProfileService::Get().GetProfileForWindow(target.hwnd, false);
+				}
+				const HWND resumeHwnd = target.hwnd;
+				const bool resumeWindowed = target.isWindowedMode;
+				_taskSwitchResumeTarget.reset();
+				if (profile) {
+					Logger::Get().Info("Task switch: source window regained focus; auto-resuming scaling");
+					_StartScale(resumeHwnd, *profile, resumeWindowed, false);
+				}
+				return;
+			}
+		} else {
+			target.focusedSince = {};
+		}
+	}
+
+	if (_isAutoScaleSuspended || _isManualCaptureActive) return;
 	if (!hwndFore || hwndFore == _hwndChecked) {
 		return;
 	}
@@ -1054,8 +1132,9 @@ void ScalingService::_HandleEffectParametersRequest(
 			fail(EffectParametersSaveError::SessionExpired);
 			return;
 		}
-		if (!IsWindow(request.hwndSource) || !IsWindow(request.hwndScaling) ||
-			request.hwndSource != _hwndCurSrc) {
+		const bool isMonitorCapture = sessionOptions.monitorCapture.has_value();
+		if (!IsWindow(request.hwndScaling) ||
+			(!isMonitorCapture && (!IsWindow(request.hwndSource) || request.hwndSource != _hwndCurSrc))) {
 			fail(EffectParametersSaveError::SourceUnavailable);
 			return;
 		}
@@ -1143,7 +1222,11 @@ void ScalingService::_HandleEffectParametersRequest(
 	if (refreshSnapshot.refreshPolicyChanged) {
 		// Rebuild all session options, including duplicate detection and the RTSS
 		// lifecycle, instead of reusing the old mode's immutable runtime snapshot.
-		_StartScale(request.hwndSource, *frameSyncProfile, sessionOptions.IsWindowedMode(), true);
+		if (sessionOptions.monitorCapture.has_value()) {
+			_StartScale(nullptr, *frameSyncProfile, sessionOptions.IsWindowedMode(), true, sessionOptions.monitorCapture);
+		} else {
+			_StartScale(request.hwndSource, *frameSyncProfile, sessionOptions.IsWindowedMode(), true);
+		}
 		return;
 	}
 	std::vector<EffectOption> effects;

@@ -74,6 +74,7 @@ private:
 	winrt::com_ptr<IDCompositionVirtualSurface> _dcompSurface;
 	
 	bool _isDCompPresenting = false;
+	bool _isCompositionSwapChain = false;
 	bool _isResized = false;
 	FrameLatencyGate _frameLatencyGate;
 	bool _isSwitchingToSwapChain = false;

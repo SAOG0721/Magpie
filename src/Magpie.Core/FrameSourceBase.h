@@ -94,6 +94,7 @@ public:
 	virtual HANDLE FrameArrivedEvent() const noexcept { return nullptr; }
 	
 	virtual void OnCursorVisibilityChanged(bool /*isVisible*/, bool /*onDestory*/) noexcept {};
+	virtual void SetSuspended(bool /*suspended*/) noexcept {};
 
 protected:
 	// Capture acquisition/readiness checks happen before this hook. Call it

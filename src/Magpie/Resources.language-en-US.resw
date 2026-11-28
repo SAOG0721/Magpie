@@ -1873,7 +1873,7 @@ Saved to: {}</value>
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>Switch focus for parameter adjustment</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>Temporarily switch window focus when typing numbers in the live parameter panel; turn off if the game reacts poorly (sliders still work)</value></data>
   <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>Disable effect group on task switch</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>Automatically stop the active effect group when switching windows; useful for apps that dislike background scaling</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>Automatically pause the active effect group when switching to another window and resume when returning to this window</value></data>
   <data name="EffectPicker_CustomSummary" xml:space="preserve"><value>An installed custom effect; see its author’s description for its purpose.</value></data>
   <data name="EffectPicker_CustomDetails" xml:space="preserve"><value>Processes images using an author-provided effect. Start with the author’s suggested parameters and size, then follow their guidance on chain position, HDR input, and runtime requirements.</value></data>
   <data name="EffectPicker_All" xml:space="preserve"><value>All</value></data>

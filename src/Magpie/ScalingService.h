@@ -169,6 +169,15 @@ private:
 	ActiveManualCaptureInfo _activeManualCapture;
 	// Task switching requires an explicit user start, even for automatic profiles.
 	bool _isAutoScaleSuspended = false;
+	struct TaskSwitchResumeTarget {
+		HWND hwnd = nullptr;
+		DWORD processId = 0;
+		std::weak_ptr<const uint8_t> profileIdentity;
+		bool isWindowedMode = false;
+		std::chrono::steady_clock::time_point focusedSince{};
+	};
+	std::optional<TaskSwitchResumeTarget> _taskSwitchResumeTarget;
+	std::chrono::steady_clock::time_point _taskSwitchLossSince{};
 	// 1. 避免重复检查同一个窗口
 	// 2. 用户使用热键退出全屏后暂时阻止该窗口自动放大
 	HWND _hwndChecked = NULL;

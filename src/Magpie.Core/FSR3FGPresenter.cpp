@@ -765,6 +765,14 @@ void FSR3FGPresenter::SetFrameGuidanceAvailability(FrameGuidanceAvailability ava
 	if (_impl) _impl->motionAvailability = availability;
 }
 
+void FSR3FGPresenter::SetSuspended(bool suspended) noexcept {
+	if (!_impl) return;
+	_impl->capacityWaitStarted = {};
+	if (!suspended) {
+		_impl->externalMotionReset = true;
+	}
+}
+
 void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFrameId frameId,
 	bool requiresHistoryReset, const RECT& rect) noexcept {
 	if (!_impl || _impl->fatal) return;
@@ -1124,6 +1132,7 @@ void FSR3FGPresenter::SetSourceTiming(uint64_t, uint64_t, uint64_t, int64_t) noe
 void FSR3FGPresenter::SetCaptureAdmissionTime(int64_t) noexcept {}
 void FSR3FGPresenter::SetOutputHistoryRevision(uint64_t) noexcept {}
 void FSR3FGPresenter::SetFrameGuidanceAvailability(FrameGuidanceAvailability) noexcept {}
+void FSR3FGPresenter::SetSuspended(bool) noexcept {}
 void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D*, FrameGuidanceFrameId, bool, const RECT&) noexcept {}
 bool FSR3FGPresenter::HasIndependentOverlay() const noexcept { return false; }
 bool FSR3FGPresenter::BeginOverlayFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }

@@ -67,6 +67,7 @@ public:
 	}
 	// Async SDK output timestamps are consumed independently of batch counts.
 	virtual void SetProfilerEnabled(bool) noexcept {}
+	virtual void SetSuspended(bool) noexcept {}
 	virtual PresentationIntervals TakePresentationIntervals() noexcept { return {}; }
 	virtual float LastFrameGenGpuMilliseconds() const noexcept { return 0.0f; }
 	virtual uint32_t LastFrameGenSubFrames() const noexcept { return 1; }

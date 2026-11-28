@@ -14,26 +14,91 @@ static bool ShouldLogPresentationDiagnostic(uint32_t count) noexcept {
 }
 
 bool AdaptivePresenter::_Initialize(HWND hwndAttach) noexcept {
-	if (ScalingWindow::Get().Options().IsDirectFlipDisabled()) {
-		// 禁用 DirectFlip 时始终使用 DirectComposition 呈现
+	const uint32_t bufferCount = _CalcBufferCount();
+	const SIZE rendererSize = Win32Helper::GetSizeOfRect(ScalingWindow::Get().RendererRect());
+	const auto& options = ScalingWindow::Get().Options();
+	ID3D11Device5* d3dDevice = _deviceResources->GetD3DDevice();
+
+	if (options.IsDirectFlipDisabled()) {
+		// Upgrade DisableDirectFlip from IDCompositionVirtualSurface to a hardware-composited
+		// DXGI flip-discard swap chain bound to DirectComposition (DirectFlip stays disabled,
+		// eliminating per-frame BeginDraw/EndDraw/Commit virtual-surface copy overhead).
+		DXGI_SWAP_CHAIN_DESC1 csd{
+			.Width = (UINT)rendererSize.cx,
+			.Height = (UINT)rendererSize.cy,
+			.Format = options.IsHdrCompatibilityEnabled()
+				? DXGI_FORMAT_R16G16B16A16_FLOAT
+				: DXGI_FORMAT_R8G8B8A8_UNORM,
+			.SampleDesc = { .Count = 1 },
+			.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
+			.BufferCount = std::max<uint32_t>(bufferCount, 2u),
+			.Scaling = DXGI_SCALING_STRETCH,
+			.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD,
+			.AlphaMode = DXGI_ALPHA_MODE_IGNORE,
+			.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT
+		};
+		winrt::com_ptr<IDXGISwapChain1> compSwapChain;
+		HRESULT hr = _deviceResources->GetDXGIFactory()->CreateSwapChainForComposition(
+			d3dDevice, &csd, nullptr, compSwapChain.put());
+		if (SUCCEEDED(hr)) {
+			_dxgiSwapChain = compSwapChain.try_as<IDXGISwapChain4>();
+		}
+		bool compReady = false;
+		if (_dxgiSwapChain) {
+			hr = DCompositionCreateDevice3(d3dDevice, IID_PPV_ARGS(&_dcompDevice));
+			if (SUCCEEDED(hr)) hr = _dcompDevice->CreateTargetForHwnd(hwndAttach, TRUE, _dcompTarget.put());
+			if (SUCCEEDED(hr)) hr = _dcompDevice->CreateVisual(_dcompVisual.put());
+			if (SUCCEEDED(hr)) hr = _dcompTarget->SetRoot(_dcompVisual.get());
+			if (SUCCEEDED(hr)) hr = _dcompVisual->SetContent(_dxgiSwapChain.get());
+			if (SUCCEEDED(hr)) hr = _dcompDevice->Commit();
+			if (SUCCEEDED(hr) && options.IsHdrCompatibilityEnabled()) {
+				hr = _dxgiSwapChain->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+			}
+			if (SUCCEEDED(hr)) {
+				const uint32_t latency = std::max<uint32_t>(1u, csd.BufferCount - 1);
+				hr = _dxgiSwapChain->SetMaximumFrameLatency(latency);
+			}
+			if (SUCCEEDED(hr)) {
+				_frameLatencyWaitableObject.reset(_dxgiSwapChain->GetFrameLatencyWaitableObject());
+				if (!_frameLatencyWaitableObject) hr = E_FAIL;
+			}
+			if (SUCCEEDED(hr)) hr = _dxgiSwapChain->GetBuffer(0, IID_PPV_ARGS(_backBuffer.put()));
+			if (SUCCEEDED(hr)) hr = d3dDevice->CreateRenderTargetView(_backBuffer.get(), nullptr, _backBufferRtv.put());
+			compReady = SUCCEEDED(hr);
+		}
+		if (compReady) {
+			_vrr.Created(csd.Flags);
+			_VRRPathAvailable(false);
+			_isCompositionSwapChain = true;
+			_isDCompPresenting = false;
+			Logger::Get().Info("Presentation path: DirectComposition flip-discard swap chain (DirectFlip disabled)");
+			return true;
+		}
+		Logger::Get().ComWarn("CreateSwapChainForComposition failed; falling back to IDCompositionVirtualSurface", hr);
+		_backBufferRtv = nullptr;
+		_backBuffer = nullptr;
+		_frameLatencyWaitableObject.reset();
+		_dxgiSwapChain = nullptr;
+		_dcompVisual = nullptr;
+		_dcompTarget = nullptr;
+		_dcompDevice = nullptr;
+
 		if (!_ResizeDCompVisual(hwndAttach)) {
 			Logger::Get().Error("_ResizeDCompVisual 失败");
 			return false;
 		}
 
 		_isDCompPresenting = true;
-		Logger::Get().Info("Presentation path: DirectComposition (DirectFlip disabled)");
+		Logger::Get().Info("Presentation path: DirectComposition VirtualSurface fallback (DirectFlip disabled)");
 		return true;
 	}
 
-	const uint32_t bufferCount = _CalcBufferCount();
 	_VRRPathAvailable(true);
 
-	const SIZE rendererSize = Win32Helper::GetSizeOfRect(ScalingWindow::Get().RendererRect());
 	DXGI_SWAP_CHAIN_DESC1 sd{
 		.Width = (UINT)rendererSize.cx,
 		.Height = (UINT)rendererSize.cy,
-		.Format = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled()
+		.Format = options.IsHdrCompatibilityEnabled()
 			? DXGI_FORMAT_R16G16B16A16_FLOAT
 			: DXGI_FORMAT_R8G8B8A8_UNORM,
 		.SampleDesc = {
@@ -55,7 +120,6 @@ bool AdaptivePresenter::_Initialize(HWND hwndAttach) noexcept {
 		.Flags = _vrr.CreationFlags() | DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT
 	};
 
-	ID3D11Device5* d3dDevice = _deviceResources->GetD3DDevice();
 	winrt::com_ptr<IDXGISwapChain1> dxgiSwapChain;
 	HRESULT hr = _deviceResources->GetDXGIFactory()->CreateSwapChainForHwnd(
 		d3dDevice,
@@ -93,14 +157,21 @@ bool AdaptivePresenter::_Initialize(HWND hwndAttach) noexcept {
 		}
 	}
 
-	const auto& options = ScalingWindow::Get().Options();
-	uint32_t maximumFrameLatency = options.isFrontEdgeSyncEnabled && !options.IsBenchmarkMode()
-		? 1u : bufferCount - 1;
-	for (const EffectOption& effect : ScalingWindow::Get().Options().effects) {
+	bool hasDlssFg = false;
+	for (const EffectOption& effect : options.effects) {
 		if (effect.name == "DLSSFG\\DLSS_FrameGeneration") {
-			maximumFrameLatency = 1;
+			hasDlssFg = true;
 			break;
 		}
+	}
+	uint32_t maximumFrameLatency = options.isFrontEdgeSyncEnabled && !options.IsBenchmarkMode()
+		? 1u : bufferCount - 1;
+	if (hasDlssFg) {
+		maximumFrameLatency = 1;
+	} else if (options.isVRREnabled && options.isFrontEdgeSyncEnabled && !options.IsBenchmarkMode()) {
+		// Allow a 2-slot queue on ordinary VRR so minor DWM/capture jitter
+		// does not stall the swap chain into 30ms spikes.
+		maximumFrameLatency = std::min<uint32_t>(bufferCount - 1, 2u);
 	}
 	// Bound driver-side queuing when the application already paces submissions.
 	hr = _dxgiSwapChain->SetMaximumFrameLatency(maximumFrameLatency);
@@ -364,7 +435,7 @@ bool AdaptivePresenter::OnResize() noexcept {
 	}
 	_isResized = true;
 
-	if (ScalingWindow::Get().IsResizingOrMoving() || !_dxgiSwapChain) {
+	if (!_isCompositionSwapChain && (ScalingWindow::Get().IsResizingOrMoving() || !_dxgiSwapChain)) {
 		// 切换到 DirectComposition 呈现，失败则回落到交换链
 		_isDCompPresenting = _ResizeDCompVisual();
 		if (_isDCompPresenting) {
@@ -439,7 +510,7 @@ bool AdaptivePresenter::_ResizeSwapChain(DWORD capacityTimeout) noexcept {
 		(UINT)swapChainSize.cx,
 		(UINT)swapChainSize.cy,
 		DXGI_FORMAT_UNKNOWN,
-		_vrr.ResizeFlags()
+		_isCompositionSwapChain ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : _vrr.ResizeFlags()
 	);
 	if (FAILED(hr)) {
 		Logger::Get().ComError("ResizeBuffers 失败", hr);

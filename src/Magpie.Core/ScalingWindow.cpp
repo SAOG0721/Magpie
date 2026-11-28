@@ -738,6 +738,25 @@ void ScalingWindow::Destroy() noexcept {
 	CompletePendingDestroy();
 }
 
+void ScalingWindow::_UpdateMonitorCaptureHitTest() noexcept {
+	if (!Handle() || _isDestroying || !_renderer || !IsMonitorCapture()) return;
+	POINT cursorPos{};
+	if (!GetCursorPos(&cursorPos)) return;
+	const bool wantsInput = _renderer->HasOwnedOverlayMouseButtons() ||
+		_renderer->IsOKLabColorPicking() ||
+		_renderer->IsPointerOverOverlay(cursorPos) ||
+		_renderer->IsToolbarAt(cursorPos) ||
+		_renderer->IsInToolbarRevealZone(cursorPos);
+	const LONG_PTR exStyle = GetWindowLongPtr(Handle(), GWL_EXSTYLE);
+	const bool isTransparent = (exStyle & WS_EX_TRANSPARENT) != 0;
+	if (wantsInput == isTransparent) {
+		const LONG_PTR nextExStyle = wantsInput
+			? (exStyle & ~LONG_PTR(WS_EX_TRANSPARENT))
+			: (exStyle | LONG_PTR(WS_EX_TRANSPARENT));
+		SetWindowLongPtr(Handle(), GWL_EXSTYLE, nextExStyle);
+	}
+}
+
 void ScalingWindow::_BeginDestroy(HWND window) noexcept {
 	if (!_retirement.Begin(window, reinterpret_cast<LONG_PTR>(this))) return;
 	_isDestroying = true;
@@ -786,6 +805,7 @@ void ScalingWindow::PollSourceState() noexcept {
 	if (_isDestroying) return;
 	const auto now = std::chrono::steady_clock::now();
 	if (IsMonitorCapture()) {
+		_UpdateMonitorCaptureHitTest();
 		if (Handle() && !HasPendingSourceTransition() && (_monitorLayoutDirty || now >= _nextSourceStateCheck)) {
 			_nextSourceStateCheck = now + 250ms;
 			_CheckMonitorLayout();
@@ -978,7 +998,8 @@ void ScalingWindow::RestartWithEffectParameters(
 		}
 	}
 	const HWND hwndSource = _srcTracker.Handle();
-	if (!Handle() || !IsWindow(hwndSource) || effects.empty()) {
+	const bool monitorCapture = IsMonitorCapture();
+	if (!Handle() || (!monitorCapture && !IsWindow(hwndSource)) || effects.empty()) {
 		ShowToast(GetLocalizedString(
 			L"Overlay_EffectParameters_SourceUnavailable"));
 		return;
@@ -1090,7 +1111,7 @@ void ScalingWindow::ProcessPendingParameterRestart() noexcept {
 	if (_parameterRestartQueue.IsWaiting()) {
 		if (!_parameterRestartQueue.ReadyToStart(Clock::now()) || (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return;
 		const HWND source = _srcTracker.Handle();
-		if (!IsWindow(source) || !IsWindowVisible(source) || IsIconic(source)) {
+		if (!IsMonitorCapture() && (!IsWindow(source) || !IsWindowVisible(source) || IsIconic(source))) {
 			Logger::Get().Info("DLSSNR parameter restart cancelled: source is no longer available");
 			Stop();
 			return;
@@ -1187,14 +1208,17 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 		case WM_MOUSEACTIVATE:
 			return MA_NOACTIVATE;
 		case WM_CONTEXTMENU: {
+			POINT point{};
+			GetCursorPos(&point);
+			if (_renderer && (_renderer->IsPointerOverOverlay(point) || _renderer->IsOKLabColorPicking())) {
+				return 0;
+			}
 			// Cross-screen projection has no input target behind its image.
 			// Provide a local stop action even when no global shortcut is set.
 			wil::unique_hmenu menu(CreatePopupMenu());
 			if (menu) {
 				const auto stop = GetLocalizedString(L"Overlay_Toolbar_Close");
 				AppendMenu(menu.get(), MF_STRING, 1, stop.c_str());
-				POINT point{};
-				GetCursorPos(&point);
 				SetForegroundWindow(Handle());
 				if (TrackPopupMenu(menu.get(), TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
 					point.x, point.y, 0, Handle(), nullptr) == 1) {
@@ -1204,6 +1228,26 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 			}
 			return 0;
 		}
+		case WM_MOUSEMOVE:
+		case WM_MOUSELEAVE:
+		case WM_LBUTTONDOWN:
+		case WM_LBUTTONUP:
+		case WM_RBUTTONDOWN:
+		case WM_RBUTTONUP:
+		case WM_MBUTTONDOWN:
+		case WM_MBUTTONUP:
+		case WM_XBUTTONDOWN:
+		case WM_XBUTTONUP:
+		case WM_MOUSEWHEEL:
+		case WM_MOUSEHWHEEL:
+		case WM_CAPTURECHANGED:
+		case WM_CANCELMODE:
+		case CommonSharedConstants::WM_OVERLAY_KEY_INPUT:
+		case CommonSharedConstants::WM_OVERLAY_CHAR_INPUT:
+			if (_renderer && !_isDestroying) {
+				_renderer->MessageHandler(msg, wParam, lParam);
+			}
+			return 0;
 		case CommonSharedConstants::WM_FRONTEND_RENDER:
 		case CommonSharedConstants::WM_FRONTEND_RENDER_DLSSFG:
 			break;
@@ -2300,6 +2344,16 @@ bool ScalingWindow::_UpdateSrcState(
 		SetWindowPos(Handle(), NULL, newLeft, newTop, 0, 0,
 			SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE | SWP_NOSENDCHANGING);
 		_isMovingDueToSrcMoved = false;
+	}
+
+	// Pipeline-wide background suspend applies ONLY in fullscreen window scaling.
+	// Windowed mode and monitor capture never suspend so secondary-monitor viewing stays live.
+	if (_renderer && !_options.IsWindowedMode() && !IsMonitorCapture()) {
+		const bool shouldSuspend = !IsSourceForeground() &&
+			!IsSessionForeground(hwndFore) &&
+			!_renderer->IsEditingParameters() &&
+			!_renderer->IsParameterFocusSettling();
+		_renderer->SetBackgroundSuspended(shouldSuspend);
 	}
 
 	return true;

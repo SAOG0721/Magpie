@@ -10,9 +10,9 @@ class WgcMinUpdateIntervalPolicy {
 public:
 	static constexpr int64_t Compatibility100ns = 10'000;
 
-	void Configure(bool vrrEnabled, bool is25H2OrNewer, std::wstring_view overrideValue = {}) noexcept {
-		_requested100ns = vrrEnabled && is25H2OrNewer ? 0 : Compatibility100ns;
-		_reason = _requested100ns == 0 ? "vrr-win25h2" : "legacy-compatibility";
+	void Configure(bool vrrEnabled, bool is24H2OrNewer, std::wstring_view overrideValue = {}) noexcept {
+		_requested100ns = vrrEnabled && is24H2OrNewer ? 0 : Compatibility100ns;
+		_reason = _requested100ns == 0 ? "vrr-win24h2" : "legacy-compatibility";
 		_invalidOverride = false;
 		if (overrideValue == L"0" || overrideValue == L"1000") {
 			_requested100ns = overrideValue == L"0" ? 0 : Compatibility100ns;

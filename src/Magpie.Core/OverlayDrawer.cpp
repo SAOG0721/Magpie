@@ -279,7 +279,12 @@ void OverlayDrawer::Draw(
 	// ImGui validates the style stack at EndFrame (inside Draw/Render).
 	popHdrBorders.reset();
 	if (_isHdrOverlay) ImGui::PopStyleColor(2);
+	_imguiImpl.AllowFocusFreeTextInput(_isEffectParametersVisible && !IsEditingParameters());
+	_imguiImpl.SetOKLabPicking(IsOKLabColorPicking());
 	_imguiImpl.Draw(drawOffset, hdrWhiteScale);
+	_wantNumericKeyInput.store(
+		_isEffectParametersVisible && !IsEditingParameters() && ImGui::GetIO().WantTextInput,
+		std::memory_order_release);
 	_overlayDirty = needRedraw || needsLayoutFollowUp ||
 		ImGui::IsAnyMouseDown() || ImGui::IsAnyItemActive();
 
@@ -395,6 +400,10 @@ void OverlayDrawer::RestoreSessionState(const OverlaySessionState& state) noexce
 		ok.slot = state.oklabSlot;
 		ok.curve = state.oklabCurve;
 		ok.wheel = state.oklabWheel;
+		ok.picking = false;
+		ok.pickArmed = false;
+		ok.drag = -1;
+		ok.resetAllConfirmPending = false;
 	}
 	if (state.hasDlssnrState) {
 		for (auto& [idx, dlss] : _dlssnrTabs) {
@@ -1243,8 +1252,8 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 			}
 		}
 
-		// 光标不在缩放窗口上时阻止交互
-		ImGui::BeginDisabled(!IsEditingParameters() && !ScalingWindow::Get().CursorManager().CursorHandle());
+		// 光标不在缩放窗口上时阻止交互（无焦点软光标与显示器捕获模式下均允许直接交互）
+		ImGui::BeginDisabled(false);
 
 		const auto& shortcuts = ScalingWindow::Get().Options().toolbarShortcutLabels;
 		auto tooltip = [&](std::wstring_view name, std::string_view shortcut) {
@@ -1392,9 +1401,11 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		}
 
 		// Right window-control group geometry & leading divider
-		const HWND hwndSrc = ScalingWindow::Get().SrcTracker().Handle();
-		const bool canSrcMinimized = (GetWindowStyle(hwndSrc) & WS_MINIMIZEBOX) != 0;
-		const int rightBtnCount = canSrcMinimized ? 3 : 2;
+		const bool isMonitorCapture = ScalingWindow::Get().IsMonitorCapture();
+		const HWND hwndSrc = isMonitorCapture ? nullptr : ScalingWindow::Get().SrcTracker().Handle();
+		const bool canSrcMinimized = !isMonitorCapture && (GetWindowStyle(hwndSrc) & WS_MINIMIZEBOX) != 0;
+		const bool canSwitchWindowed = !isMonitorCapture;
+		const int rightBtnCount = 1 + (canSrcMinimized ? 1 : 0) + (canSwitchWindowed ? 1 : 0);
 		const float rightControlsW = rightBtnCount * btnSize + (rightBtnCount - 1) * btnGap;
 		const float rightControlsStart = rect.width - 8.0f * toolbarScale - rightControlsW;
 		const float rightDividerLocalX = rightControlsStart - 5.0f * toolbarScale;
@@ -1508,7 +1519,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 			ImGui::SameLine();
 		}
 
-		{
+		if (canSwitchWindowed) {
 			const bool isWindowedMode = ScalingWindow::Get().Options().IsWindowedMode();
 			const ImWchar icon = isWindowedMode ?
 				OverlayHelper::SegoeIcons::FullScreen : OverlayHelper::SegoeIcons::Favicon;
@@ -1520,8 +1531,8 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 					ScalingWindow::Get().ToggleScaling(!ScalingWindow::Get().Options().IsWindowedMode());
 				});
 			}
+			ImGui::SameLine();
 		}
-		ImGui::SameLine();
 
 		// 和主窗口保持一致 (#C42B1C)
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.769f, 0.169f, 0.110f, 1.0f));
@@ -2367,7 +2378,6 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		static constexpr const wchar_t* contentKeys[]{ L"FrameRefresh_Source/Content", L"FrameRefresh_Custom/Content" };
 		static constexpr const wchar_t* pacingKeys[]{ L"FrameSync_Mode_FrontEdge/Content", L"FrameSync_Mode_Async/Content", L"FrameSync_Mode_Reflex/Content" };
 		static constexpr const wchar_t* cursorKeys[]{ L"FrameRefresh_Responsive/Content", L"FrameRefresh_OriginalOnly/Content", L"FrameRefresh_Supplement/Content" };
-		static constexpr const wchar_t* supplementKeys[]{ L"FrameRefresh_Auto/Content", L"FrameRefresh_Custom/Content" };
 		static constexpr const wchar_t* idleKeys[]{ L"FrameRefresh_Off/Content", L"FrameRefresh_Custom/Content" };
 		int contentMode = _draftFrameRefresh.contentMode == ContentFrameRateMode::Custom ? 1 : 0;
 		if (refreshChoice("##contentMode", L"FrameRefresh_Content/Header", contentMode, contentKeys)) {
@@ -2383,13 +2393,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			_draftFrameRefresh.ContentEdited();
 		if (refreshChoice("##cursorMode", L"FrameRefresh_Cursor/Header", _draftFrameRefresh.cursorMode, cursorKeys))
 			_draftFrameRefresh.CursorEdited();
-		if (_draftFrameRefresh.cursorMode == CursorRefreshMode::Supplement) {
-			refreshChoice("##supplementMode", L"FrameRefresh_CursorSupplement/Header", _draftFrameRefresh.cursorSupplement, supplementKeys);
-			if (_draftFrameRefresh.cursorSupplement == CursorSupplementMode::Custom)
-				rate("##cursorRate", L"FrameRefresh_CursorRate/Header", _draftFrameRefresh.cursorRate);
-		}
 		refreshChoice("##idleMode", L"FrameRefresh_Idle/Header", _draftFrameRefresh.idleEnabled, idleKeys);
-		if (_draftFrameRefresh.idleEnabled) rate("##idleRate", L"FrameRefresh_IdleRate/Header", _draftFrameRefresh.idleRate);
 		layout.Item("vrr");
 		if (ParameterCheckbox(_GetResourceString(L"FrameRefresh_VRR/Header").c_str(), &_draftFrameRefresh.vrrEnabled))
 			parameterEdited = needRedraw = true;
@@ -2541,22 +2545,45 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			_pendingRestoredSession->hasOklabState = false;
 		}
 
-		bool oklabPickButtonActivated = false;
+		// Build O(1) name->index table for this effect so OKLab's 285 parameters
+		// never trigger O(N^2) linear scans per frame.
+		phmap::flat_hash_map<std::string_view, size_t> paramIndexMap;
 		if (okEditor) {
-			auto set = [&](std::string_view name, float raw) {
-				for (size_t index = 0; index < description.params.size(); ++index) {
-					if (description.params[index].name != name) continue;
-					float value = NormalizeEffectParameterValue(description.params[index], raw);
-					auto& current = _draftEffectParameterValues[effectIdx][index];
-					if (ParameterValuesEqual(current, value)) return;
-					current = value; parameterEdited = needRedraw = true;
-					if (isSessionLive(effectIdx, index)) liveUpdates.emplace_back(uint32_t(effectIdx), uint32_t(index), value);
-					return;
+			paramIndexMap.reserve(description.params.size());
+			for (size_t i = 0; i < description.params.size(); ++i) {
+				paramIndexMap.emplace(description.params[i].name, i);
+			}
+		}
+		auto fastGetDraft = [&](std::string_view name, float fallback) noexcept -> float {
+			if (okEditor) {
+				if (const auto it = paramIndexMap.find(name); it != paramIndexMap.end() &&
+					effectIdx < _draftEffectParameterValues.size() &&
+					it->second < _draftEffectParameterValues[effectIdx].size()) {
+					return _draftEffectParameterValues[effectIdx][it->second];
 				}
+				return fallback;
+			}
+			return getDraftValue(effectIdx, description, name, fallback);
+		};
+
+		if (okEditor) {
+			if (okEditor->section != 5 && okEditor->picking) {
+				okEditor->picking = false;
+				okEditor->pickArmed = false;
+			}
+			auto set = [&](std::string_view name, float raw) {
+				const auto it = paramIndexMap.find(name);
+				if (it == paramIndexMap.end()) return;
+				const size_t index = it->second;
+				float value = NormalizeEffectParameterValue(description.params[index], raw);
+				auto& current = _draftEffectParameterValues[effectIdx][index];
+				if (ParameterValuesEqual(current, value)) return;
+				current = value; parameterEdited = needRedraw = true;
+				if (isSessionLive(effectIdx, index)) liveUpdates.emplace_back(uint32_t(effectIdx), uint32_t(index), value);
 			};
 			const bool compactCommon = layout.Common("oklabCommon");
 			if (DrawOKLabEditor(*okEditor,
-				[&](std::string_view name, float fallback) { return getDraftValue(effectIdx, description, name, fallback); },
+				fastGetDraft,
 				set, [&](std::wstring_view key) -> const std::string& { return _GetResourceString(key); }, [&] {
 					layout.EndCommon();
 					if (okEditor->HasSectionTools()) layout.Group("oklabSection");
@@ -2569,18 +2596,10 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					ImGui::SameLine();
 				}
 				if (ParameterButton(_GetResourceString(L"OKLab_PickColor").c_str(),
-					okEditor->lastPickedRgb ? std::max(1.0f, ImGui::GetContentRegionAvail().x) : ImGui::GetContentRegionAvail().x)) {
+					ImGui::GetContentRegionAvail().x)) {
 					okEditor->picking = true;
-					okEditor->pickArmed = true;
+					okEditor->pickArmed = false;
 					okEditor->pickSlot = okEditor->slot;
-					oklabPickButtonActivated = true;
-					needRedraw = true;
-				}
-				if (ImGui::IsItemActivated() && !okEditor->picking) {
-					okEditor->picking = true;
-					okEditor->pickArmed = true;
-					okEditor->pickSlot = okEditor->slot;
-					oklabPickButtonActivated = true;
 					needRedraw = true;
 				}
 			}
@@ -2591,6 +2610,9 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					okEditor->pickArmed = false;
 					needRedraw = true;
 				} else {
+					if (!okEditor->pickArmed && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+						okEditor->pickArmed = true;
+					}
 					ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.00f, 0.47f, 0.83f, 0.25f));
 					ImGui::BeginChild("##okPickBanner", ImVec2(0.0f, 0.0f),
 						ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
@@ -2608,11 +2630,18 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					ImGui::EndChild();
 					ImGui::PopStyleColor();
 
-					ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-					const bool firePick = !oklabPickButtonActivated && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) &&
-						(ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseReleased(ImGuiMouseButton_Left));
+					// Draw subtle crosshair reticle on foreground when aiming over the image.
+					const auto mouse = ImGui::GetIO().MousePos;
+					const bool overOverlayWin = ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow);
+					if (!overOverlayWin && mouse.x >= 0.0f && mouse.y >= 0.0f) {
+						auto* fg = ImGui::GetForegroundDrawList();
+						const float r = 10.0f * parameterScale;
+						fg->AddCircle(mouse, r, IM_COL32(0, 0, 0, 210), 24, 2.5f * parameterScale);
+						fg->AddCircle(mouse, r, IM_COL32(76, 194, 255, 255), 24, 1.2f * parameterScale);
+					}
+					const bool firePick = okEditor->pickArmed && !overOverlayWin &&
+						ImGui::IsMouseClicked(ImGuiMouseButton_Left);
 					if (firePick) {
-						const auto mouse = ImGui::GetIO().MousePos;
 						const auto size = Win32Helper::GetSizeOfRect(renderer.DestRect());
 						if (mouse.x >= 0 && mouse.y >= 0 && mouse.x < size.cx && mouse.y < size.cy) {
 							okEditor->pickResult = std::make_shared<OKLab::PickResult>();
@@ -2627,11 +2656,9 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			}
 			if (okEditor->pickResult && okEditor->pickResult->completion.load(std::memory_order_acquire) != 0) {
 				if (okEditor->pickResult->completion.load(std::memory_order_relaxed) == 1) {
-					okEditor->PushUndo(OKLabSnapshot([&](std::string_view n, float fb) {
-						return getDraftValue(effectIdx, description, n, fb);
-					}));
+					okEditor->PushUndo(OKLabSnapshot(fastGetDraft));
 					const auto lab = okEditor->pickResult->lab;
-					okEditor->lastPickedRgb = OKLab::PreviewColor(lab[1], lab[2]);
+					okEditor->lastPickedRgb = OKLab::LabToSrgb(lab);
 					const float chroma = std::hypot(lab[1], lab[2]);
 					const float hue = std::fmod(std::atan2(lab[2], lab[1]) * 57.2957795f + 360.f, 360.f);
 					const auto prefix = "sel" + std::to_string(okEditor->pickSlot);
@@ -2646,6 +2673,10 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 
 		// Find parameter index by name
 		auto findParamIdx = [&](std::string_view name) -> std::optional<size_t> {
+			if (okEditor) {
+				if (const auto it = paramIndexMap.find(name); it != paramIndexMap.end()) return it->second;
+				return std::nullopt;
+			}
 			for (size_t i = 0; i < description.params.size(); ++i) {
 				if (description.params[i].name == name) return i;
 			}
@@ -2700,8 +2731,10 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					(sv == "sourceKelvin" || sv == "targetKelvin" || sv == "whiteTint")) {
 					okEnabledOverride = getDraftValue(effectIdx, description, "temperatureEnabled", 0.f) != 0.f;
 				} else if (okEditor->section == 12) {
-					if (sv == "ditherBits") okEnabledOverride = getDraftValue(effectIdx, description, "dither", 0.f) > 0.f;
-					else if (sv == "splitPosition") okEnabledOverride = getDraftValue(effectIdx, description, "split", 0.f) != 0.f;
+					if (sv == "ditherBits") okEnabledOverride = fastGetDraft("dither", 0.f) > 0.f;
+					else if (sv == "splitPosition") okEnabledOverride = fastGetDraft("split", 0.f) != 0.f;
+				} else if (okEditor->section == 13) {
+					okEnabledOverride = !ScalingWindow::Get().Options().effects[effectIdx].oklabLut.empty();
 				}
 			}
 			const bool parameterEnabled = okEnabledOverride && IsEffectParameterEnabled(effectName, parameter.name,
@@ -2779,9 +2812,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			bool changed = false;
 			bool parameterHovered = false;
 			bool parameterNameHovered = false;
-			const std::vector<float> preOkSnap = okEditor
-				? OKLabSnapshot([&](std::string_view n, float fb) { return getDraftValue(effectIdx, description, n, fb); })
-				: std::vector<float>{};
+			const float valueBeforeEdit = value;
 
 			auto drawResetButton = [&]() -> bool {
 				if (!isModifiedFromDefault) return false;
@@ -2931,7 +2962,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 							: fmt::format("{}",
 								static_cast<int>(std::lround(value)));
 					const float previousValue = value;
-					const bool showInlineInput = parameter.inputStep > 0 && _parameterFocusSwitchingEnabled;
+					const bool showInlineInput = parameter.inputStep > 0;
 					const float inlineInputW = showInlineInput ? 72.0f * parameterScale : 0.0f;
 					if (showInlineInput) {
 						const float availW = ImGui::GetContentRegionAvail().x;
@@ -2939,14 +2970,8 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					} else {
 						ImGui::SetNextItemWidth(-FLT_MIN);
 					}
-					if (_parameterFocusSwitchingEnabled) {
-						sliderChanged = DrawEffectParameterSlider("##value", parameter, value,
-							currentTick, maximumTick, displayValue.c_str());
-					} else {
-						sliderChanged = ImGui::SliderInt("##value", &currentTick, 0, maximumTick,
-							displayValue.c_str(), ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
-						if (sliderChanged) value = GetEffectParameterValueFromTick(parameter, currentTick, maximumTick);
-					}
+					sliderChanged = DrawEffectParameterSlider("##value", parameter, value,
+						currentTick, maximumTick, displayValue.c_str());
 					if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
 						!_imguiImpl.LeftPressHasControl() && !resetInput.KeyCtrl &&
 						!ImGui::TempInputIsActive(ImGui::GetItemID())) {
@@ -2989,9 +3014,26 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			ImGui::EndDisabled();
 
 			if (changed && parameterValid && parameterEnabled) {
-				if (okEditor) {
-					okEditor->PushUndo(preOkSnap, parameter.name);
+				if (okEditor && effectIdx < _draftEffectParameterValues.size() &&
+					_draftEffectParameterValues[effectIdx].size() == std::size(OKLab::Parameters)) {
+					std::vector<float> preSnap = _draftEffectParameterValues[effectIdx];
+					preSnap[parameterIdx] = valueBeforeEdit;
+					okEditor->PushUndo(std::move(preSnap), parameter.name);
 					okEditor->resetAllConfirmPending = false;
+					// Keep cyclic hue curves (curve1..3) endpoints synchronized when edited via raw sliders.
+					if (okEditor->section == 8 && okEditor->curve >= 1 && okEditor->curve <= 3) {
+						const std::string pfx = "curve" + std::to_string(okEditor->curve);
+						if (parameter.name == pfx + "y0" || parameter.name == pfx + "y7") {
+							const std::string peer = (parameter.name == pfx + "y0") ? (pfx + "y7") : (pfx + "y0");
+							if (auto peerIdx = findParamIdx(peer)) {
+								_draftEffectParameterValues[effectIdx][*peerIdx] = NormalizeEffectParameterInput(description.params[*peerIdx], value);
+								if (isSessionLive(effectIdx, *peerIdx)) {
+									liveUpdates.emplace_back(static_cast<uint32_t>(effectIdx),
+										static_cast<uint32_t>(*peerIdx), _draftEffectParameterValues[effectIdx][*peerIdx]);
+								}
+							}
+						}
+					}
 				}
 				if (effectName == NVIDIA_VFX_VSR_ID && parameter.name == "category" &&
 					effectIdx < _submittedEffectOptions.size()) {
@@ -3346,27 +3388,94 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					renderParameter(parameterIdx, true, false);
 				}
 			}
+		} else if (okEditor) {
+			auto renderOkSubgroup = [&](const char* groupId, const wchar_t* headingKey,
+				std::initializer_list<std::string_view> names) {
+				std::vector<size_t> visibleIndices;
+				visibleIndices.reserve(names.size());
+				for (const auto name : names) {
+					if (auto idx = findParamIdx(name)) {
+						const auto& rawParam = _localizedEffectParameters[effectIdx][*idx];
+						if (OKLab::Visible(rawParam.name, okEditor->section, okEditor->color, okEditor->slot, okEditor->curve, okEditor->wheel) &&
+							IsEffectParameterVisible(ScalingWindow::Get().Options().effects[effectIdx].name, rawParam.name, fastGetDraft)) {
+							visibleIndices.push_back(*idx);
+						}
+					}
+				}
+				if (visibleIndices.empty()) return;
+				layout.Group(groupId);
+				if (headingKey) ParameterHeading(_GetResourceString(headingKey).c_str());
+				layout.End();
+				for (size_t idx : visibleIndices) renderParameter(idx, true, false);
+			};
+			switch (okEditor->section) {
+			case 0: // Basic
+				renderOkSubgroup("okBasicTone", L"EffectParam_OKLabImageAdjustment_Sub_BasicTone",
+					{ "amount", "exposure", "lightness", "contrast", "gamma", "shadows", "highlights" });
+				renderOkSubgroup("okBasicColor", L"EffectParam_OKLabImageAdjustment_Sub_BasicColor",
+					{ "chroma", "vibrance", "warmth", "tint" });
+				break;
+			case 1: // Tone
+				renderOkSubgroup("okToneLevels", L"EffectParam_OKLabImageAdjustment_Sub_ToneLevels",
+					{ "blackIn", "whiteIn", "blackOut", "whiteOut", "pivot" });
+				renderOkSubgroup("okToneZones", L"EffectParam_OKLabImageAdjustment_Sub_ToneZones",
+					{ "midtones", "balance", "zoneWidth", "toe", "shoulder", "darkProtect", "lightProtect", "tone25", "tone50", "tone75" });
+				break;
+			case 2: // Color
+				renderOkSubgroup("okColorGlobal", L"EffectParam_OKLabImageAdjustment_Sub_ColorGlobal",
+					{ "hue", "chromaLow", "chromaMid", "chromaHigh", "shadowChroma", "midChroma", "highlightChroma", "neutralProtect", "biasA", "biasB" });
+				renderOkSubgroup("okColorSkin", L"EffectParam_OKLabImageAdjustment_Sub_ColorSkin",
+					{ "skinProtect", "skinHue", "skinWidth", "skinLightLow", "skinLightHigh", "skinChromaLow", "skinChromaHigh" });
+				break;
+			case 7: // Spatial
+				renderOkSubgroup("okSpatialClarity", L"EffectParam_OKLabImageAdjustment_Sub_Clarity", { "clarity", "clarityRadius", "edgeProtect" });
+				renderOkSubgroup("okSpatialTexture", L"EffectParam_OKLabImageAdjustment_Sub_Texture", { "textureStrength", "textureRadius", "noiseFloor" });
+				renderOkSubgroup("okSpatialChroma", L"EffectParam_OKLabImageAdjustment_Sub_ChromaSmooth", { "chromaSmooth", "chromaRadius" });
+				renderOkSubgroup("okSpatialDeband", L"EffectParam_OKLabImageAdjustment_Sub_Deband", { "deband", "debandRadius", "debandThreshold" });
+				renderOkSubgroup("okSpatialBloom", L"EffectParam_OKLabImageAdjustment_Sub_Bloom", { "bloom", "bloomRadius", "bloomThreshold", "bloomSoftness" });
+				renderOkSubgroup("okSpatialDehaze", L"EffectParam_OKLabImageAdjustment_Sub_Dehaze", { "dehaze", "dehazeRadius", "dehazeProtect" });
+				break;
+			case 11: // Calibration
+				renderOkSubgroup("okCalWB", L"EffectParam_OKLabImageAdjustment_Sub_WhiteBalance",
+					{ "temperatureEnabled", "sourceKelvin", "targetKelvin", "whiteTint" });
+				renderOkSubgroup("okCalMatrix", L"EffectParam_OKLabImageAdjustment_Sub_RgbMatrix",
+					{ "gain0", "matrix00", "matrix01", "matrix02", "gain1", "matrix10", "matrix11", "matrix12", "gain2", "matrix20", "matrix21", "matrix22" });
+				break;
+			case 12: // Output
+				renderOkSubgroup("okOutGamut", L"EffectParam_OKLabImageAdjustment_Sub_GamutHdr",
+					{ "outputGamut", "gamutSoft", "referenceWhite", "peakNits" });
+				renderOkSubgroup("okOutDither", L"EffectParam_OKLabImageAdjustment_Sub_DitherSplitView",
+					{ "view", "split", "splitPosition", "dither", "ditherBits" });
+				break;
+			default:
+				for (size_t parameterIdx = 0; parameterIdx < description.params.size(); ++parameterIdx) {
+					const auto& rawParam = _localizedEffectParameters[effectIdx][parameterIdx];
+					if (!OKLab::Visible(rawParam.name,
+						okEditor->section, okEditor->color, okEditor->slot, okEditor->curve, okEditor->wheel)) continue;
+					if (okEditor->section == 8 && !okEditor->showRawCurveCoords &&
+						std::string_view(rawParam.name).starts_with("curve") &&
+						!std::string_view(rawParam.name).ends_with("Enabled")) continue;
+					if (okEditor->section == 6) {
+						const int sMode = int(std::lround(fastGetDraft("styleMode", 0.f)));
+						const std::string_view sv(rawParam.name);
+						if (sMode == 0 && sv != "styleMode") continue;
+						if (sMode == 1 && (sv.starts_with("style0") || sv.starts_with("style1") || sv.starts_with("style2") || sv == "styleBalance")) continue;
+						if (sMode == 2 && (sv.starts_with("bw") || sv.starts_with("style1"))) continue;
+						if (sMode == 3 && sv.starts_with("bw")) continue;
+					}
+					if (!IsEffectParameterVisible(ScalingWindow::Get().Options().effects[effectIdx].name, rawParam.name, fastGetDraft)) continue;
+					renderParameter(parameterIdx, true, false);
+				}
+				break;
+			}
 		} else {
 			std::string currentGroup;
 			for (size_t parameterIdx = 0; parameterIdx < description.params.size(); ++parameterIdx) {
 				const auto& rawParam = _localizedEffectParameters[effectIdx][parameterIdx];
-				if (okEditor && !OKLab::Visible(rawParam.name,
-					okEditor->section, okEditor->color, okEditor->slot, okEditor->curve, okEditor->wheel)) continue;
-				if (okEditor && okEditor->section == 8 && !okEditor->showRawCurveCoords &&
-					std::string_view(rawParam.name).starts_with("curve") &&
-					!std::string_view(rawParam.name).ends_with("Enabled")) continue;
-				if (okEditor && okEditor->section == 6) {
-					const int sMode = int(std::lround(getDraftValue(effectIdx, description, "styleMode", 0.f)));
-					const std::string_view sv(rawParam.name);
-					if (sMode == 0 && sv != "styleMode") continue;
-					if (sMode == 1 && (sv.starts_with("style0") || sv.starts_with("style1") || sv.starts_with("style2") || sv == "styleBalance")) continue;
-					if (sMode == 2 && (sv.starts_with("bw") || sv.starts_with("style1"))) continue;
-					if (sMode == 3 && sv.starts_with("bw")) continue;
-				}
 				if (!IsEffectParameterVisible(ScalingWindow::Get().Options().effects[effectIdx].name, rawParam.name,
 					[&](std::string_view name, float fallback) { return getDraftValue(effectIdx, description, name, fallback); })) continue;
 
-				if (!okEditor && rawParam.group != currentGroup) {
+				if (rawParam.group != currentGroup) {
 					currentGroup = rawParam.group;
 					layout.Group(("##group_" + currentGroup).c_str());
 					if (!currentGroup.empty()) ParameterHeading(currentGroup.c_str());
@@ -3409,6 +3518,12 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			_draftEffectParameterValues = _startupEffectParameterValues;
 			restoreStartupSizing = true;
 			_draftFrameRefresh = _startupFrameRefresh;
+			for (auto& [idx, ok] : _oklabEditors) {
+				ok.picking = false;
+				ok.pickArmed = false;
+				ok.drag = -1;
+				ok.resetAllConfirmPending = false;
+			}
 			for (size_t effectIdx = 0;
 				effectIdx < configuredEffectCount; ++effectIdx) {
 				for (size_t parameterIdx = 0;
@@ -4292,8 +4407,9 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		ImGui::TextUnformatted(
 			StrHelper::Concat("缩放窗口置顶: ", isTopMost ? "是" : "否").c_str());
 
+		const auto* dbgCursor = ScalingWindow::Get().TryGetCursorManager();
 		ImGui::TextUnformatted(StrHelper::Concat("已捕获光标: ",
-			ScalingWindow::Get().CursorManager().IsCursorCaptured() ? "是" : "否").c_str());
+			(dbgCursor && dbgCursor->IsCursorCaptured()) ? "是" : "否").c_str());
 
 		RECT cursorClip;
 		GetClipCursor(&cursorClip);
@@ -4611,6 +4727,11 @@ float OverlayDrawer::_CalcToolbarAlpha() const noexcept {
 		return _lastToolbarAlpha;
 	}
 
+	// 3D 游戏模式下禁用顶部/底部悬停自动唤出，仅通过快捷键进入交互模式
+	if (ScalingWindow::Get().Options().Is3DGameMode()) {
+		return _is3DInteractiveOverlay ? 1.0f : 0.0f;
+	}
+
 	// 鼠标被工具栏中的按钮捕获时不要隐藏工具栏
 	if (_isToolbarPinned || _isToolbarItemActive || _toolbarPlacement.IsDragging()) {
 		return 1.0f;
@@ -4627,7 +4748,12 @@ float OverlayDrawer::_CalcToolbarAlpha() const noexcept {
 	windowRect->w = std::min(ImGui::GetIO().DisplaySize.y, windowRect->w);
 
 	// ImGui::GetIO().MousePos 在调整缩放窗口大小或鼠标被前台窗口捕获时不是真实位置，这里应重新计算
-	const POINT cursorPos = ScalingWindow::Get().CursorManager().CursorPos();
+	POINT cursorPos{};
+	if (const CursorManager* cm = ScalingWindow::Get().TryGetCursorManager()) {
+		cursorPos = cm->CursorPos();
+	} else if (!GetCursorPos(&cursorPos)) {
+		return 0.0f;
+	}
 	const RECT& destRect = ScalingWindow::Get().Renderer().DestRect();
 	const float cursorX = float(cursorPos.x - destRect.left);
 	const float cursorY = float(cursorPos.y - destRect.top);
@@ -4675,6 +4801,28 @@ void OverlayDrawer::_ClearStatesIfNoVisibleWindow() noexcept {
 
 void OverlayDrawer::_SyncGpuTelemetryActive() noexcept {
 	_gpuTelemetry.SetActive(_isProfilerVisible || _isToolbarVisible);
+}
+
+bool OverlayDrawer::IsInToolbarRevealZone(POINT screenPoint) const noexcept {
+	if (!_isToolbarVisible) return false;
+	const RECT& destRect = ScalingWindow::Get().Renderer().DestRect();
+	if (screenPoint.x < destRect.left || screenPoint.x >= destRect.right ||
+		screenPoint.y < destRect.top || screenPoint.y >= destRect.bottom) {
+		return false;
+	}
+	const float cursorX = float(screenPoint.x - destRect.left);
+	const float cursorY = float(screenPoint.y - destRect.top);
+	if (std::optional<ImVec4> rect = _imguiImpl.GetWindowRect(TOOLBAR_WINDOW_ID)) {
+		const float margin = 52.0f * _dpiScale;
+		return cursorX >= rect->x - margin && cursorX <= rect->z + margin &&
+			cursorY >= std::max(0.0f, rect->y) - margin &&
+			cursorY <= std::min(float(destRect.bottom - destRect.top), rect->w) + margin;
+	}
+	const bool windowed = ScalingWindow::Get().Options().IsWindowedMode();
+	const bool bottom = _toolbarPlacement.Dock(windowed) == ToolbarDock::Bottom;
+	const float edgeStrip = 56.0f * _dpiScale;
+	const float height = float(destRect.bottom - destRect.top);
+	return bottom ? (cursorY >= height - edgeStrip) : (cursorY <= edgeStrip);
 }
 
 }

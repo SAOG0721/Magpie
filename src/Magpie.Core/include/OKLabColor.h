@@ -19,15 +19,23 @@ inline float Decode(float value) noexcept {
     const float a=std::abs(value);
     return std::copysign(a<=.04045f?a/12.92f:std::pow((a+.055f)/1.055f,2.4f),value);
 }
-inline Color PreviewColor(float a,float b) noexcept {
-    const double l=.7+.3963377774*a+.2158037573*b;
-    const double m=.7-.1055613458*a-.0638541728*b;
-    const double s=.7-.0894841775*a-1.2914855480*b;
-    Color rgb{float(4.0767416621*l*l*l-3.3077115913*m*m*m+.2309699292*s*s*s),
-        float(-1.2684380046*l*l*l+2.6097574011*m*m*m-.3413193965*s*s*s),
-        float(-.0041960863*l*l*l-.7034186147*m*m*m+1.7076147010*s*s*s)};
-    for(auto& v:rgb)v=std::clamp(v<=.0031308f?v*12.92f:1.055f*std::pow(v,1.f/2.4f)-.055f,0.f,1.f);
+inline Color LabToSrgb(Color lab) noexcept {
+    const double l = lab[0] + .3963377774 * lab[1] + .2158037573 * lab[2];
+    const double m = lab[0] - .1055613458 * lab[1] - .0638541728 * lab[2];
+    const double s = lab[0] - .0894841775 * lab[1] - 1.2914855480 * lab[2];
+    Color rgb{
+        float(4.0767416621 * l * l * l - 3.3077115913 * m * m * m + .2309699292 * s * s * s),
+        float(-1.2684380046 * l * l * l + 2.6097574011 * m * m * m - .3413193965 * s * s * s),
+        float(-.0041960863 * l * l * l - .7034186147 * m * m * m + 1.7076147010 * s * s * s)
+    };
+    for (auto& v : rgb) {
+        const float c = std::clamp(v, 0.f, 1.f);
+        v = std::clamp(c <= .0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.f / 2.4f) - .055f, 0.f, 1.f);
+    }
     return rgb;
+}
+inline Color PreviewColor(float a,float b) noexcept {
+    return LabToSrgb({ 0.7f, a, b });
 }
 inline std::array<float,2> WheelValue(float x,float y,float previousHue) noexcept {
     const float length=std::hypot(x,y);

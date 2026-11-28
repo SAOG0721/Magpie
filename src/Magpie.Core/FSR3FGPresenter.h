@@ -28,6 +28,7 @@ public:
 	void SetCaptureAdmissionTime(int64_t timestamp100ns) noexcept override;
 	void SetOutputHistoryRevision(uint64_t revision) noexcept override;
 	void SetFrameGuidanceAvailability(FrameGuidanceAvailability availability) noexcept override;
+	void SetSuspended(bool suspended) noexcept override;
 	ContentFrameCount LastContentFrameCount() const noexcept override {
 		return { _lastSubmittedFrameCount, ContentFrameCountSource::Submitted };
 	}

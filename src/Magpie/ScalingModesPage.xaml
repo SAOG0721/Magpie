@@ -14,18 +14,150 @@
 					<SolidColorBrush x:Key="HdrWarningBadgeBackgroundBrush" Color="#26FFB900" />
 					<SolidColorBrush x:Key="HdrWarningBadgeBorderBrush" Color="#66FFB900" />
 					<SolidColorBrush x:Key="HdrWarningBadgeForegroundBrush" Color="#FFFFD666" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldBackgroundBrush" Color="#37FFA500" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldBorderBrush" Color="#66FFA500" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldForegroundBrush" Color="#FFFFD278" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueBackgroundBrush" Color="#2D008CDC" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueBorderBrush" Color="#66008CDC" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueForegroundBrush" Color="#FF82D7FF" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenBackgroundBrush" Color="#2828B45A" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenBorderBrush" Color="#6628B45A" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenForegroundBrush" Color="#FF96EBAF" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenBackgroundBrush" Color="#2476B900" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenBorderBrush" Color="#6676B900" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenForegroundBrush" Color="#FFC3E6AF" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealBackgroundBrush" Color="#2A00AFA5" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealBorderBrush" Color="#6600AFA5" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealForegroundBrush" Color="#FF82E6DC" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralBackgroundBrush" Color="#24FFFFFF" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralBorderBrush" Color="#44FFFFFF" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralForegroundBrush" Color="#FFE0E4EC" />
 				</ResourceDictionary>
 				<ResourceDictionary x:Key="Light">
 					<SolidColorBrush x:Key="HdrWarningBadgeBackgroundBrush" Color="#249D5D00" />
 					<SolidColorBrush x:Key="HdrWarningBadgeBorderBrush" Color="#559D5D00" />
 					<SolidColorBrush x:Key="HdrWarningBadgeForegroundBrush" Color="#FF8A4B00" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldBackgroundBrush" Color="#26C67D00" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldBorderBrush" Color="#66A86800" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldForegroundBrush" Color="#FF7A4100" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueBackgroundBrush" Color="#1F006CBE" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueBorderBrush" Color="#59006CBE" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueForegroundBrush" Color="#FF004E8C" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenBackgroundBrush" Color="#1F107C34" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenBorderBrush" Color="#59107C34" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenForegroundBrush" Color="#FF0B6026" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenBackgroundBrush" Color="#212D7D32" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenBorderBrush" Color="#592D7D32" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenForegroundBrush" Color="#FF1D5E23" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealBackgroundBrush" Color="#1F007870" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealBorderBrush" Color="#59007870" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealForegroundBrush" Color="#FF005C56" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralBackgroundBrush" Color="#14000000" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralBorderBrush" Color="#33000000" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralForegroundBrush" Color="#FF32363D" />
 				</ResourceDictionary>
 				<ResourceDictionary x:Key="HighContrast">
 					<SolidColorBrush x:Key="HdrWarningBadgeBackgroundBrush" Color="Transparent" />
 					<SolidColorBrush x:Key="HdrWarningBadgeBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
 					<SolidColorBrush x:Key="HdrWarningBadgeForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldBackgroundBrush" Color="Transparent" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGoldForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueBackgroundBrush" Color="Transparent" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeBlueForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenBackgroundBrush" Color="Transparent" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeGreenForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenBackgroundBrush" Color="Transparent" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeSoftGreenForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealBackgroundBrush" Color="Transparent" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeTealForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralBackgroundBrush" Color="Transparent" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+					<SolidColorBrush x:Key="EffectPickerBadgeNeutralForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
 				</ResourceDictionary>
 			</ResourceDictionary.ThemeDictionaries>
+			<Style x:Key="EffectPickerBadgeGoldBorderStyle" TargetType="Border">
+				<Setter Property="CornerRadius" Value="4" />
+				<Setter Property="Padding" Value="6,1,6,2" />
+				<Setter Property="BorderThickness" Value="1" />
+				<Setter Property="VerticalAlignment" Value="Center" />
+				<Setter Property="Background" Value="{ThemeResource EffectPickerBadgeGoldBackgroundBrush}" />
+				<Setter Property="BorderBrush" Value="{ThemeResource EffectPickerBadgeGoldBorderBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeGoldTextStyle" TargetType="TextBlock">
+				<Setter Property="FontSize" Value="10" />
+				<Setter Property="FontWeight" Value="SemiBold" />
+				<Setter Property="Foreground" Value="{ThemeResource EffectPickerBadgeGoldForegroundBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeBlueBorderStyle" TargetType="Border">
+				<Setter Property="CornerRadius" Value="4" />
+				<Setter Property="Padding" Value="6,1,6,2" />
+				<Setter Property="BorderThickness" Value="1" />
+				<Setter Property="VerticalAlignment" Value="Center" />
+				<Setter Property="Background" Value="{ThemeResource EffectPickerBadgeBlueBackgroundBrush}" />
+				<Setter Property="BorderBrush" Value="{ThemeResource EffectPickerBadgeBlueBorderBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeBlueTextStyle" TargetType="TextBlock">
+				<Setter Property="FontSize" Value="10" />
+				<Setter Property="FontWeight" Value="SemiBold" />
+				<Setter Property="Foreground" Value="{ThemeResource EffectPickerBadgeBlueForegroundBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeGreenBorderStyle" TargetType="Border">
+				<Setter Property="CornerRadius" Value="4" />
+				<Setter Property="Padding" Value="6,1,6,2" />
+				<Setter Property="BorderThickness" Value="1" />
+				<Setter Property="VerticalAlignment" Value="Center" />
+				<Setter Property="Background" Value="{ThemeResource EffectPickerBadgeGreenBackgroundBrush}" />
+				<Setter Property="BorderBrush" Value="{ThemeResource EffectPickerBadgeGreenBorderBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeGreenTextStyle" TargetType="TextBlock">
+				<Setter Property="FontSize" Value="10" />
+				<Setter Property="FontWeight" Value="SemiBold" />
+				<Setter Property="Foreground" Value="{ThemeResource EffectPickerBadgeGreenForegroundBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeSoftGreenBorderStyle" TargetType="Border">
+				<Setter Property="CornerRadius" Value="4" />
+				<Setter Property="Padding" Value="6,1,6,2" />
+				<Setter Property="BorderThickness" Value="1" />
+				<Setter Property="VerticalAlignment" Value="Center" />
+				<Setter Property="Background" Value="{ThemeResource EffectPickerBadgeSoftGreenBackgroundBrush}" />
+				<Setter Property="BorderBrush" Value="{ThemeResource EffectPickerBadgeSoftGreenBorderBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeSoftGreenTextStyle" TargetType="TextBlock">
+				<Setter Property="FontSize" Value="10" />
+				<Setter Property="FontWeight" Value="SemiBold" />
+				<Setter Property="Foreground" Value="{ThemeResource EffectPickerBadgeSoftGreenForegroundBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeTealBorderStyle" TargetType="Border">
+				<Setter Property="CornerRadius" Value="4" />
+				<Setter Property="Padding" Value="6,1,6,2" />
+				<Setter Property="BorderThickness" Value="1" />
+				<Setter Property="VerticalAlignment" Value="Center" />
+				<Setter Property="Background" Value="{ThemeResource EffectPickerBadgeTealBackgroundBrush}" />
+				<Setter Property="BorderBrush" Value="{ThemeResource EffectPickerBadgeTealBorderBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeTealTextStyle" TargetType="TextBlock">
+				<Setter Property="FontSize" Value="10" />
+				<Setter Property="FontWeight" Value="SemiBold" />
+				<Setter Property="Foreground" Value="{ThemeResource EffectPickerBadgeTealForegroundBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeNeutralBorderStyle" TargetType="Border">
+				<Setter Property="CornerRadius" Value="4" />
+				<Setter Property="Padding" Value="6,1,6,2" />
+				<Setter Property="BorderThickness" Value="1" />
+				<Setter Property="VerticalAlignment" Value="Center" />
+				<Setter Property="Background" Value="{ThemeResource EffectPickerBadgeNeutralBackgroundBrush}" />
+				<Setter Property="BorderBrush" Value="{ThemeResource EffectPickerBadgeNeutralBorderBrush}" />
+			</Style>
+			<Style x:Key="EffectPickerBadgeNeutralTextStyle" TargetType="TextBlock">
+				<Setter Property="FontSize" Value="10" />
+				<Setter Property="FontWeight" Value="SemiBold" />
+				<Setter Property="Foreground" Value="{ThemeResource EffectPickerBadgeNeutralForegroundBrush}" />
+			</Style>
 		<Style x:Key="ScalingModesHeaderButtonStyle" TargetType="Button"
 		       BasedOn="{StaticResource DefaultButtonStyle}">
 			<Setter Property="MinWidth" Value="0" />

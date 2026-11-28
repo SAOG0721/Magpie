@@ -145,6 +145,10 @@ void ScalingRuntime::SwitchToolbarState() {
 	});
 }
 
+bool ScalingRuntime::IsSessionWindowedMode() const noexcept {
+	return ScalingWindow::SessionWindowedMode();
+}
+
 void ScalingRuntime::Stop() {
 	if (State() == ScalingState::Idle) return;
 	const uint64_t generation =

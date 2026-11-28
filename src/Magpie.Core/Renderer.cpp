@@ -332,6 +332,11 @@ void Renderer::BeginShutdown() noexcept {
 	// The backend can be waiting for a synchronous DLSSFG presentation while
 	// the frontend thread is destroying this Renderer. Stop issuing new
 	// synchronous sends before waiting for the backend thread to exit.
+	_backgroundSuspended.store(false, std::memory_order_release);
+	if (_suspendResumeEvent) _suspendResumeEvent.SetEvent();
+	_is3DInteractiveOverlay.store(false, std::memory_order_release);
+	_hMouseHook.reset();
+	_overlayDrawer.SetVirtualCursor(std::nullopt);
 	_synchronousFramePresentationEnabled.store(false, std::memory_order_release);
 	if (_frameSyncConsumedEvent) SetEvent(_frameSyncConsumedEvent.get());
 }
@@ -705,20 +710,20 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 			return ScalingError::OverlayInitFailed;
 		}
 		_cursorDrawer.SetDisplayRate(_presentationRefreshRate.load(std::memory_order_acquire));
-
-		if (!_overlayDrawer.Initialize(_frontendResources, overlayOptions)) {
-			Logger::Get().Error("初始化 OverlayDrawer 失败");
-			return ScalingError::OverlayInitFailed;
-		}
+	}
+	if (!_overlayDrawer.Initialize(_frontendResources, overlayOptions)) {
+		Logger::Get().Error("初始化 OverlayDrawer 失败");
+		return ScalingError::OverlayInitFailed;
 	}
 
 	_ResetDLSSFGSlotEvents();
 	_presentationClock.Reset();
 	_synchronousFramePresentationEnabled.store(true, std::memory_order_release);
-	if (scaling.IsMonitorCapture()) return ScalingError::NoError;
 
 	const ScalingOptions& options = scaling.Options();
-	if (!options.Is3DGameMode()) {
+	if (scaling.IsMonitorCapture()) {
+		_overlayDrawer.ToolbarState(options.fullscreenInitialToolbarState);
+	} else if (!options.Is3DGameMode()) {
 		_overlayDrawer.ToolbarState(options.IsWindowedMode() ?
 			options.windowedInitialToolbarState : options.fullscreenInitialToolbarState);
 	}
@@ -749,13 +754,59 @@ void Renderer::OnSourceFocusChanged() noexcept {
 	});
 }
 
+void Renderer::SetBackgroundSuspended(bool suspended) noexcept {
+	if (suspended && (ScalingWindow::Get().Options().IsWindowedMode() || ScalingWindow::Get().IsMonitorCapture())) {
+		return;
+	}
+	const bool prev = _backgroundSuspended.exchange(suspended, std::memory_order_acq_rel);
+	if (prev == suspended) return;
+	if (!_suspendResumeEvent) {
+		_suspendResumeEvent.create(wil::EventOptions::ManualReset);
+	}
+	if (suspended) {
+		if (_suspendResumeEvent) _suspendResumeEvent.ResetEvent();
+	} else {
+		if (_suspendResumeEvent) _suspendResumeEvent.SetEvent();
+	}
+	if (_presenter) _presenter->SetSuspended(suspended);
+	if (!suspended) {
+		_frontendMotionReset = true;
+	}
+	_backendThreadDispatcher.TryEnqueue([this, suspended]() {
+		if (_sessionLifetime->IsStopping()) return;
+		if (_frameSource) _frameSource->SetSuspended(suspended);
+		_effectsProfiler.SetSuspended(_backendResources.GetD3DDevice(), suspended);
+		if (!suspended) {
+			_sourceFocusHistoryResetPending = true;
+			_lastCapturedFrameTime = {};
+		}
+	});
+	Logger::Get().Info(suspended
+		? "Fullscreen background suspend: paused capture, effects, and presentation"
+		: "Fullscreen background suspend: resumed capture, effects, and presentation");
+}
+
 bool Renderer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
 	if (msg == WM_DISPLAYCHANGE && _presenter) _presenter->OutputEnvironmentChanged(true);
-	if (ScalingWindow::Get().IsMonitorCapture()) return false;
 	if ((msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE) &&
 		ScalingWindow::Get().Options().IsHdrCompatibilityEnabled()) {
 		_overlayWhiteMonitor = nullptr;
 		++_overlayActionRevision;
+	}
+	if (msg == CommonSharedConstants::WM_OVERLAY_VIRTUAL_MOUSE) {
+		const UINT origMsg = static_cast<UINT>(wParam);
+		const POINT pos{ _virtualCursorX.load(std::memory_order_relaxed), _virtualCursorY.load(std::memory_order_relaxed) };
+		_overlayDrawer.SetVirtualCursor(pos);
+		WPARAM synthW = 0;
+		if (origMsg == WM_MOUSEWHEEL || origMsg == WM_MOUSEHWHEEL) {
+			synthW = MAKEWPARAM(
+				((GetAsyncKeyState(VK_CONTROL) & 0x8000) ? MK_CONTROL : 0) |
+				((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? MK_SHIFT : 0),
+				HIWORD(static_cast<DWORD>(lParam)));
+		} else if (origMsg == WM_XBUTTONDOWN || origMsg == WM_XBUTTONUP) {
+			synthW = MAKEWPARAM(0, HIWORD(static_cast<DWORD>(lParam)));
+		}
+		return _overlayDrawer.MessageHandler(origMsg, synthW, 0);
 	}
 	// WndProc records ImGui input, marks the overlay dirty and invalidates cached
 	// display qualification; it does not enumerate outputs here. A true return
@@ -765,7 +816,7 @@ bool Renderer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
 }
 
 void Renderer::ClearOverlayStates() noexcept {
-	if (!ScalingWindow::Get().IsMonitorCapture()) _overlayDrawer.ClearStates();
+	_overlayDrawer.ClearStates();
 }
 
 void Renderer::StartProfile() noexcept {
@@ -1124,7 +1175,8 @@ bool Renderer::_FrontendRender(
 	assert(!idleRedraw || stableBaseOnly);
 	if (droppedFrame) *droppedFrame = false;
 	if (_pendingFrontendFrame) return _SubmitFrontendFrame();
-	const bool windowOverlay = !ScalingWindow::Get().IsMonitorCapture();
+	const bool hasCursorDrawer = !ScalingWindow::Get().IsMonitorCapture();
+	const bool windowOverlay = true;
 	_frontendPacingDeadline.reset();
 	if (sharedTextureSlot >= _sharedTextureSlotCount) {
 		sharedTextureSlot = _latestSharedTextureSlot.load(std::memory_order_acquire);
@@ -1290,15 +1342,17 @@ bool Renderer::_FrontendRender(
 		// above must leave them available for the frame that actually draws it.
 		_DrawOverlay(frameTex.get(), sourceMetadata, drawOffset);
 		VRRPerformance::Record(VRRPerformance::Event::OverlayDraw);
-		if (reflexContent) {
-			_cursorDrawer.ObserveContent({ sourceMetadata.frameId, sourceMetadata.captureSequence,
-				sourceMetadata.resourceGeneration }, sourceMetadata.generated);
+		if (hasCursorDrawer) {
+			if (reflexContent) {
+				_cursorDrawer.ObserveContent({ sourceMetadata.frameId, sourceMetadata.captureSequence,
+					sourceMetadata.resourceGeneration }, sourceMetadata.generated);
+			}
+			{
+				FrameTrace::Scope traceCursor(FrameTrace::Event::FrontendCursorDraw);
+				_cursorDrawer.Draw(frameTex.get(), drawOffset);
+			}
+			VRRPerformance::Record(VRRPerformance::Event::CursorDraw);
 		}
-		{
-			FrameTrace::Scope traceCursor(FrameTrace::Event::FrontendCursorDraw);
-			_cursorDrawer.Draw(frameTex.get(), drawOffset);
-		}
-		VRRPerformance::Record(VRRPerformance::Event::CursorDraw);
 	}
 
 	traceDraw.End();
@@ -1343,7 +1397,8 @@ void Renderer::_ReportPresenterFailure() noexcept {
 bool Renderer::_SubmitFrontendFrame() noexcept {
 	assert(_pendingFrontendFrame);
 	const auto frame = *_pendingFrontendFrame;
-	const bool windowOverlay = !ScalingWindow::Get().IsMonitorCapture();
+	const bool hasCursorDrawer = !ScalingWindow::Get().IsMonitorCapture();
+	const bool windowOverlay = true;
 	if (frame.stableBaseOnly && frame.idleRedraw && _UsesVrrCaptureRefresh() &&
 		(_IsFrameSyncPublicationPending() || _backendContentInFlight.load(std::memory_order_acquire))) {
 		// Content arriving during the stable copy owns this acquired capacity
@@ -1352,7 +1407,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		_frontendPacingDeadline.reset();
 		if (windowOverlay) {
 			_overlayDrawer.OnPresentFailed();
-			_cursorDrawer.OnPresent(false);
+			if (hasCursorDrawer) _cursorDrawer.OnPresent(false);
 		}
 		return false;
 	}
@@ -1475,14 +1530,14 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		if (!uiInIndependentLayer) {
 			if (windowOverlay) {
 				_overlayDrawer.OnPresentSucceeded();
-				_cursorDrawer.OnPresent(true);
+				if (hasCursorDrawer) _cursorDrawer.OnPresent(true);
 			}
 			_overlayPresentationClock.Presented(std::chrono::steady_clock::now());
 			_presentedOverlayActionRevision = overlayActionRevision;
 		}
 	} else if (windowOverlay && !uiInIndependentLayer) {
 		_overlayDrawer.OnPresentFailed();
-		_cursorDrawer.OnPresent(false);
+		if (hasCursorDrawer) _cursorDrawer.OnPresent(false);
 	}
 	if (submitted && !stableBaseOnly && _frameSyncEnabled && _frameSyncUsesSharedSlot) {
 		_frameSyncAcknowledgedKey.store(contentKey, std::memory_order_release);
@@ -1491,7 +1546,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	}
 
 	if (!windowOverlay) return submitted;
-	if (submitted && contentFrame && uiInIndependentLayer) {
+	if (submitted && contentFrame && uiInIndependentLayer && hasCursorDrawer) {
 		_cursorDrawer.OnContentPresented({ _frontendFrameMetadata.frameId,
 			_frontendFrameMetadata.captureSequence, _frontendFrameMetadata.resourceGeneration },
 			_frontendFrameMetadata.generated);
@@ -1567,7 +1622,7 @@ void Renderer::_DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& fra
 }
 
 bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
-	if (ScalingWindow::Get().IsMonitorCapture() || !_presenter->HasIndependentOverlay()) {
+	if (!_presenter->HasIndependentOverlay()) {
 		return false;
 	}
 	// A comparison image or XOR cursor background must follow new content even
@@ -1601,15 +1656,16 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 	FrameTrace::SetFrame(_frontendPresentedFrameMetadata.frameId);
 	_DrawOverlay(frameTex.get(), _frontendPresentedFrameMetadata, drawOffset);
 	VRRPerformance::Record(VRRPerformance::Event::OverlayDraw);
-	{
+	const bool hasCursorDrawer = !ScalingWindow::Get().IsMonitorCapture();
+	if (hasCursorDrawer) {
 		FrameTrace::Scope traceCursor(FrameTrace::Event::FrontendCursorDraw);
 		_cursorDrawer.Draw(frameTex.get(), drawOffset, cursorBackground);
+		VRRPerformance::Record(VRRPerformance::Event::CursorDraw);
 	}
-	VRRPerformance::Record(VRRPerformance::Event::CursorDraw);
 	const bool submitted = _presenter->EndOverlayFrame();
 	VRRPerformance::Record(submitted ? VRRPerformance::Event::IndependentOverlaySubmit : VRRPerformance::Event::FailedSubmit);
 	if (submitted) VRRPerformance::AuxiliaryReasons(diagnosticReasons);
-	_cursorDrawer.OnPresent(submitted, true);
+	if (hasCursorDrawer) _cursorDrawer.OnPresent(submitted, true);
 	if (submitted) {
 		_overlayDrawer.OnPresentSucceeded();
 		_overlayPresentationClock.Presented(std::chrono::steady_clock::now());
@@ -1630,6 +1686,7 @@ uint32_t Renderer::_FrontendDiagnosticReasons() noexcept {
 }
 
 bool Renderer::Render(bool force, bool waitForGpu) noexcept {
+	if (IsBackgroundSuspended()) return false;
 	if (_presenter && _presenter->HasFatalError()) { _ReportPresenterFailure(); return false; }
 	if (_pendingFrontendFrame) return _SubmitFrontendFrame();
 	_frontendPacingDeadline.reset();
@@ -1673,8 +1730,9 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 			// 第一帧尚未完成
 			return false;
 		}
-		const bool overlayPending = !ScalingWindow::Get().IsMonitorCapture() &&
-			(_HasPendingOverlayAction() || _cursorDrawer.NeedRedraw() || _overlayDrawer.NeedRedraw(_stepTimer.FPS()));
+		const bool overlayPending = _HasPendingOverlayAction() ||
+			(!ScalingWindow::Get().IsMonitorCapture() && _cursorDrawer.NeedRedraw()) ||
+			_overlayDrawer.NeedRedraw(_stepTimer.FPS());
 		if (_HasProxyFrameGenerator()) {
 			return overlayPending && _FrontendOverlayRender();
 		}
@@ -1691,6 +1749,7 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 }
 
 bool Renderer::RenderOverlay() noexcept {
+	if (IsBackgroundSuspended()) return false;
 	// For regular/XeSS rendering, consume available content first. An input
 	// message must not insert a replay of the old image ahead of the new one.
 	if (!_HasSoftwareFrameGenerator() ||
@@ -1707,8 +1766,9 @@ bool Renderer::RenderOverlay() noexcept {
 		return false;
 	}
 	if (_TryIdleRedraw()) return true;
-	const bool overlayPending = !ScalingWindow::Get().IsMonitorCapture() &&
-		(_HasPendingOverlayAction() || _overlayDrawer.NeedRedraw(_stepTimer.FPS()) || _cursorDrawer.NeedRedraw());
+	const bool overlayPending = _HasPendingOverlayAction() ||
+		_overlayDrawer.NeedRedraw(_stepTimer.FPS()) ||
+		(!ScalingWindow::Get().IsMonitorCapture() && _cursorDrawer.NeedRedraw());
 	if (!overlayPending && !_presenter->NeedsRedraw()) {
 		return false;
 	}
@@ -1737,7 +1797,7 @@ bool Renderer::_UsesVrrCaptureRefresh() const noexcept {
 	return _frameSyncCaptureAheadEnabled && !_hasFrameGeneration && _presenter &&
 		ActiveFrameSyncBackend() == FrameSyncBackend::FrontEdge && _presenter->IsVRREligible() &&
 		_presenter->SupportsDeferredPresent() &&
-		ScalingWindow::Get().Options().captureMethod == CaptureMethod::GraphicsCapture;
+		_usingGraphicsCaptureSource.load(std::memory_order_acquire);
 }
 
 bool Renderer::HasPendingOverlayInput() const noexcept {
@@ -1945,6 +2005,7 @@ DLSSFGFrameRenderResult Renderer::RenderDLSSFGFrame(
 	uint32_t sharedTextureGeneration,
 	PresentationJobTiming& jobTiming
 ) noexcept {
+	if (IsBackgroundSuspended()) return DLSSFGFrameRenderResult::Dropped;
 	const auto attemptStart = std::chrono::steady_clock::now();
 	_frontendPacingDeadline.reset();
 	jobTiming.Resume(attemptStart);
@@ -2149,16 +2210,66 @@ void Renderer::OnMove() noexcept {
 	_UpdateDestRect();
 }
 
+void Renderer::Set3DInteractiveOverlay(bool active) noexcept {
+	if (!ScalingWindow::Get().Options().Is3DGameMode()) return;
+	const bool prev = _is3DInteractiveOverlay.exchange(active, std::memory_order_acq_rel);
+	if (prev == active) return;
+	_overlayDrawer.Set3DInteractiveOverlay(active);
+	if (active) {
+		POINT anchor{};
+		GetCursorPos(&anchor);
+		_virtualMouseAnchor = anchor;
+		const LONG cx = (_destRect.left + _destRect.right) / 2;
+		const LONG cy = (_destRect.top + _destRect.bottom) / 2;
+		_virtualCursorX.store(cx, std::memory_order_relaxed);
+		_virtualCursorY.store(cy, std::memory_order_relaxed);
+		_overlayDrawer.SetVirtualCursor(POINT{ cx, cy });
+		if (CursorManager* cm = ScalingWindow::Get().TryGetCursorManager()) {
+			cm->Set3DInteractiveSuspended(true);
+		}
+		_hMouseHook.reset(SetWindowsHookEx(WH_MOUSE_LL, _LowLevelMouseHook, NULL, 0));
+		if (!_hMouseHook) {
+			Logger::Get().Win32Warn("SetWindowsHookEx(WH_MOUSE_LL) failed for 3D interactive overlay");
+		}
+	} else {
+		_hMouseHook.reset();
+		_overlayDrawer.SetVirtualCursor(std::nullopt);
+		_overlayDrawer.ClearStates();
+		if (CursorManager* cm = ScalingWindow::Get().TryGetCursorManager()) {
+			cm->Set3DInteractiveSuspended(false);
+		}
+	}
+	++_overlayActionRevision;
+}
+
 void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
     const ScalingWindow& window = ScalingWindow::Get();
     if (action == OverlayAction::Screenshot) {
         TakeDisplayedScreenshot();
         return;
     }
-    if (window.IsMonitorCapture()) return;
     if (window.Options().Is3DGameMode()) {
-        window.ShowToast(window.GetLocalizedString(L"Message_ToolbarIn3DGameMode"));
-        return;
+        if (action == OverlayAction::EffectParameters) {
+            const bool opening = !_overlayDrawer.IsEffectParametersVisible();
+            _overlayDrawer.InvokeAction(action);
+            if (opening) {
+                if (_overlayDrawer.ToolbarState() == ToolbarState::Off) {
+                    _overlayDrawer.ToolbarState(ToolbarState::AlwaysShow);
+                }
+                Set3DInteractiveOverlay(true);
+            } else if (_overlayDrawer.ToolbarState() == ToolbarState::Off) {
+                Set3DInteractiveOverlay(false);
+            }
+            ++_overlayActionRevision;
+            Render();
+            return;
+        }
+        if (action == OverlayAction::ToolbarPin) {
+            Set3DInteractiveOverlay(!Is3DInteractiveOverlay());
+            _overlayDrawer.ToolbarState(Is3DInteractiveOverlay() ? ToolbarState::AlwaysShow : ToolbarState::Off);
+            Render();
+            return;
+        }
     }
     ++_overlayActionRevision;
     _overlayDrawer.InvokeAction(action);
@@ -2172,7 +2283,6 @@ void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
 }
 
 void Renderer::RestoreOverlayState(const OverlaySessionState& state) noexcept {
-	if (ScalingWindow::Get().IsMonitorCapture()) return;
 	++_overlayActionRevision;
 	_overlayDrawer.RestoreSessionState(state);
 	Render();
@@ -2201,10 +2311,20 @@ bool Renderer::SetPassThroughActive(bool value) noexcept {
 
 void Renderer::SwitchToolbarState() noexcept {
 	const ScalingWindow& scalingWindow = ScalingWindow::Get();
-	if (scalingWindow.IsMonitorCapture()) return;
 
 	if (scalingWindow.Options().Is3DGameMode()) {
-		scalingWindow.ShowToast(scalingWindow.GetLocalizedString(L"Message_ToolbarIn3DGameMode"));
+		const bool nextActive = !Is3DInteractiveOverlay();
+		if (nextActive) {
+			_overlayDrawer.ToolbarState(ToolbarState::AlwaysShow);
+			Set3DInteractiveOverlay(true);
+		} else {
+			if (_overlayDrawer.IsEffectParametersVisible()) {
+				_overlayDrawer.InvokeAction(OverlayAction::EffectParameters);
+			}
+			_overlayDrawer.ToolbarState(ToolbarState::Off);
+			Set3DInteractiveOverlay(false);
+		}
+		Render();
 		return;
 	}
 
@@ -2238,33 +2358,60 @@ const RECT& Renderer::SrcRect() const noexcept {
 }
 
 bool Renderer::_InitFrameSource() noexcept {
-	switch (ScalingWindow::Get().Options().captureMethod) {
-	case CaptureMethod::GraphicsCapture:
-		_frameSource = std::make_unique<GraphicsCaptureFrameSource>();
-		break;
-	case CaptureMethod::DesktopDuplication:
-		_frameSource = std::make_unique<DesktopDuplicationFrameSource>();
-		break;
-	case CaptureMethod::GDI:
-		_frameSource = std::make_unique<GDIFrameSource>();
-		break;
-	case CaptureMethod::DwmSharedSurface:
-		_frameSource = std::make_unique<DwmSharedSurfaceFrameSource>();
-		break;
-	default:
-		Logger::Get().Error("未知的捕获模式");
-		return false;
+	const auto& scalingWindow = ScalingWindow::Get();
+	const auto& options = scalingWindow.Options();
+	const bool wantsHdrCapture = options.hdrComponents.enabled
+		? options.hdrComponents.captureHdr
+		: options.IsHdrCompatibilityEnabled();
+	const bool autoDwmForVrr = !scalingWindow.IsMonitorCapture() &&
+		!options.IsWindowedMode() &&
+		options.isVRREnabled &&
+		options.captureMethod == CaptureMethod::GraphicsCapture &&
+		!wantsHdrCapture;
+
+	_usingGraphicsCaptureSource.store(false, std::memory_order_release);
+	bool initialized = false;
+	Logger::DiagnosticCapture captureDiagnostic;
+	if (autoDwmForVrr) {
+		auto dwmSource = std::make_unique<DwmSharedSurfaceFrameSource>();
+		if (dwmSource->Initialize(_backendResources, _backendDescriptorStore)) {
+			_frameSource = std::move(dwmSource);
+			initialized = true;
+			Logger::Get().Info("Fullscreen VRR+WGC auto-selected DwmSharedSurfaceFrameSource to avoid DWM VRR capture throttling");
+		} else {
+			Logger::Get().Info("Fullscreen VRR+WGC DwmSharedSurface probe failed; falling back to GraphicsCaptureFrameSource");
+		}
+	}
+
+	if (!initialized) {
+		switch (options.captureMethod) {
+		case CaptureMethod::GraphicsCapture:
+			_frameSource = std::make_unique<GraphicsCaptureFrameSource>();
+			_usingGraphicsCaptureSource.store(true, std::memory_order_release);
+			break;
+		case CaptureMethod::DesktopDuplication:
+			_frameSource = std::make_unique<DesktopDuplicationFrameSource>();
+			break;
+		case CaptureMethod::GDI:
+			_frameSource = std::make_unique<GDIFrameSource>();
+			break;
+		case CaptureMethod::DwmSharedSurface:
+			_frameSource = std::make_unique<DwmSharedSurfaceFrameSource>();
+			break;
+		default:
+			Logger::Get().Error("未知的捕获模式");
+			return false;
+		}
 	}
 
 	Logger::Get().Info(StrHelper::Concat("当前捕获模式: ", _frameSource->Name()));
 
 	Logger::Get().Info(fmt::format(
 		"Capture duplicate detection: common refresh settings, mode={}, 3D={}",
-		static_cast<uint32_t>(ScalingWindow::Get().Options().duplicateFrameDetectionMode),
-		ScalingWindow::Get().Options().Is3DGameMode()));
+		static_cast<uint32_t>(options.duplicateFrameDetectionMode),
+		options.Is3DGameMode()));
 
-	Logger::DiagnosticCapture captureDiagnostic;
-	if (!_frameSource->Initialize(_backendResources, _backendDescriptorStore)) {
+	if (!initialized && !_frameSource->Initialize(_backendResources, _backendDescriptorStore)) {
 		Logger::Get().Error("初始化 FrameSource 失败");
 		_backendInitError = ScalingError::CaptureFailed;
 		_backendInitContext = std::string(_frameSource->Name()) + " / Initialize\n" + captureDiagnostic.Details();
@@ -2278,7 +2425,7 @@ bool Renderer::_InitFrameSource() noexcept {
 	// accepted content reaches effects. A duplicate then retains its slept ID.
 	const bool inputValidatedReflex = _frameSyncBackend == FrameSyncBackend::Reflex &&
 		_reflex.CanResume() && !_hasFrameGeneration &&
-		ScalingWindow::Get().Options().captureMethod == CaptureMethod::GraphicsCapture &&
+		_usingGraphicsCaptureSource.load(std::memory_order_acquire) &&
 		std::ranges::any_of(_runtimeEffectOptions, [](const auto& effect) {
 			return effect.name == "DLSSNR\\DLSSNR_AI_Filter";
 		});
@@ -3846,7 +3993,7 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 	const auto& options = ScalingWindow::Get().Options();
 	_publicationUsesGpuOrdering = hasNr && onlyAuditedNative && !_hasFrameGeneration &&
 		!_HasSoftwareFrameGenerator() && !_HasProxyFrameGenerator() &&
-		options.captureMethod == CaptureMethod::GraphicsCapture &&
+		_usingGraphicsCaptureSource.load(std::memory_order_acquire) &&
 		!options.IsHdrCaptureEnabled() && !options.IsHdrCompatibilityEnabled() &&
 		!_runtimeHdrComponents.enabled && !_dlssnrAutoHdr &&
 		desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -3940,6 +4087,19 @@ void Renderer::_BackendThreadProc() noexcept {
 			}
 			DispatchMessage(&msg);
 			continue;
+		}
+		if (_backgroundSuspended.load(std::memory_order_acquire)) {
+			while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+				if (msg.message == WM_QUIT) return;
+				DispatchMessage(&msg);
+			}
+			if (_sessionLifetime->IsStopping()) continue;
+			if (_backgroundSuspended.load(std::memory_order_acquire)) {
+				HANDLE wakeHandle = _suspendResumeEvent.get();
+				MsgWaitForMultipleObjectsEx(wakeHandle ? 1u : 0u, wakeHandle ? &wakeHandle : nullptr,
+					50, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+				continue;
+			}
 		}
 		_EnsureGpuPriority();
 		std::optional<std::chrono::nanoseconds> qualityDelay;
@@ -5756,7 +5916,50 @@ LRESULT CALLBACK Renderer::_LowLevelKeyboardHook(int nCode, WPARAM wParam, LPARA
 	Renderer* renderer = ScalingWindow::Get().TryGetRenderer();
 	if (!renderer || renderer->IsStopping()) return CallNextHookEx(NULL, nCode, wParam, lParam);
 	if (renderer->_overlayDrawer.HandleParameterPreviewEscape(wParam, *info)) return 1;
-	if (wParam != WM_KEYDOWN && wParam != WM_SYSKEYDOWN)
+	const bool isKeyDown = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
+	const bool isKeyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
+	if ((isKeyDown || isKeyUp) && renderer->WantsNumericKeyInput() &&
+		!(info->flags & LLKHF_ALTDOWN) &&
+		info->vkCode != VK_LWIN && info->vkCode != VK_RWIN) {
+		const DWORD vk = info->vkCode;
+		const bool ctrlHeld = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+		const bool isDigit = (vk >= '0' && vk <= '9') || (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9);
+		const bool isDecimal = vk == VK_OEM_PERIOD || vk == VK_DECIMAL;
+		const bool isMinus = vk == VK_OEM_MINUS || vk == VK_SUBTRACT;
+		const bool isEditNav = vk == VK_BACK || vk == VK_DELETE || vk == VK_LEFT || vk == VK_RIGHT ||
+			vk == VK_HOME || vk == VK_END || vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_TAB;
+		const bool isSelectAll = ctrlHeld && vk == 'A';
+		if (isDigit || isDecimal || isMinus || isEditNav || isSelectAll) {
+			const HWND hwndScaling = ScalingWindow::Get().Handle();
+			if (hwndScaling) {
+				PostMessage(hwndScaling, CommonSharedConstants::WM_OVERLAY_KEY_INPUT, vk, isKeyDown ? 1 : 0);
+				if (isKeyDown && !ctrlHeld) {
+					unsigned int ch = 0;
+					if (vk >= '0' && vk <= '9') ch = vk;
+					else if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) ch = '0' + (vk - VK_NUMPAD0);
+					else if (isDecimal) ch = '.';
+					else if (isMinus) ch = '-';
+					if (ch != 0) {
+						PostMessage(hwndScaling, CommonSharedConstants::WM_OVERLAY_CHAR_INPUT, ch, 0);
+					}
+				}
+			}
+			return 1;
+		}
+	}
+	if (isKeyDown && info->vkCode == VK_ESCAPE && renderer->Is3DInteractiveOverlay() &&
+		!renderer->IsOKLabColorPicking()) {
+		ScalingWindow::Dispatcher().TryEnqueue([session = renderer->_sessionLifetime]() {
+			auto& window = ScalingWindow::Get();
+			if (!session->IsCurrent(ScalingWindow::RunId()) || !window || !window.TryGetRenderer()) return;
+			auto& r = window.Renderer();
+			if (r.Is3DInteractiveOverlay()) {
+				r.SwitchToolbarState();
+			}
+		});
+		return 1;
+	}
+	if (!isKeyDown)
 		return CallNextHookEx(NULL, nCode, wParam, lParam);
 	if (info->vkCode == VK_LWIN || info->vkCode == VK_RWIN ||
 		(info->flags & LLKHF_ALTDOWN)) {
@@ -5790,6 +5993,52 @@ LRESULT CALLBACK Renderer::_LowLevelKeyboardHook(int nCode, WPARAM wParam, LPARA
 	}
 
 	return CallNextHookEx(NULL, nCode, wParam, lParam);
+}
+
+LRESULT CALLBACK Renderer::_LowLevelMouseHook(int nCode, WPARAM wParam, LPARAM lParam) {
+	if (nCode != HC_ACTION) {
+		return CallNextHookEx(NULL, nCode, wParam, lParam);
+	}
+	Renderer* renderer = ScalingWindow::Get().TryGetRenderer();
+	if (!renderer || renderer->IsStopping() || !renderer->Is3DInteractiveOverlay()) {
+		return CallNextHookEx(NULL, nCode, wParam, lParam);
+	}
+	const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam);
+	const HWND hwndScaling = ScalingWindow::Get().Handle();
+	if (!hwndScaling) {
+		return CallNextHookEx(NULL, nCode, wParam, lParam);
+	}
+	if (wParam == WM_MOUSEMOVE) {
+		const LONG dx = info->pt.x - renderer->_virtualMouseAnchor.x;
+		const LONG dy = info->pt.y - renderer->_virtualMouseAnchor.y;
+		if (dx != 0 || dy != 0) {
+			const RECT& dest = renderer->_destRect;
+			const LONG nextX = std::clamp(renderer->_virtualCursorX.load(std::memory_order_relaxed) + dx,
+				dest.left, std::max(dest.left, dest.right - 1));
+			const LONG nextY = std::clamp(renderer->_virtualCursorY.load(std::memory_order_relaxed) + dy,
+				dest.top, std::max(dest.top, dest.bottom - 1));
+			renderer->_virtualCursorX.store(nextX, std::memory_order_relaxed);
+			renderer->_virtualCursorY.store(nextY, std::memory_order_relaxed);
+			PostMessage(hwndScaling, CommonSharedConstants::WM_OVERLAY_VIRTUAL_MOUSE, WM_MOUSEMOVE, 0);
+		}
+		return 1;
+	}
+	switch (wParam) {
+	case WM_LBUTTONDOWN:
+	case WM_LBUTTONUP:
+	case WM_RBUTTONDOWN:
+	case WM_RBUTTONUP:
+	case WM_MBUTTONDOWN:
+	case WM_MBUTTONUP:
+	case WM_XBUTTONDOWN:
+	case WM_XBUTTONUP:
+	case WM_MOUSEWHEEL:
+	case WM_MOUSEHWHEEL:
+		PostMessage(hwndScaling, CommonSharedConstants::WM_OVERLAY_VIRTUAL_MOUSE, wParam, static_cast<LPARAM>(info->mouseData));
+		return 1;
+	default:
+		return CallNextHookEx(NULL, nCode, wParam, lParam);
+	}
 }
 
 }

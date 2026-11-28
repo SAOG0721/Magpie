@@ -18,6 +18,7 @@ thread_local unsigned realQueryDepth = 0;
 PublishedForegroundState published;
 std::atomic<ForegroundQueryPhase> queryPhase = ForegroundQueryPhase::Preparing;
 std::atomic<uint64_t> targetQueries = 0, appliedQueries = 0;
+std::atomic<uint64_t> fastValidatedVersion = 0, fastValidatedTick = 0;
 std::array<std::atomic<uint32_t>, size_t(ForegroundQueryPhase::Count)> observedPhases{};
 
 struct UnknownQueryObservation {
@@ -179,8 +180,18 @@ HWND WINAPI DetourForegroundWindow() noexcept {
 		const bool target = index < value.callers.size();
 		if (value.diagnostics && target) targetQueries.fetch_add(1, std::memory_order_relaxed);
 		if (value.mode == ForegroundCompatibilityMode::Query && value.armed && target &&
-			SourceForeground(value, real) && OutputUsable(value) && published.Current(version))
-			result = HWND(value.output.window);
+			real && (uintptr_t(real) == value.source.window || uintptr_t(real) == value.root.window)) {
+			const uint64_t nowTick = GetTickCount64();
+			const bool fastValid = fastValidatedVersion.load(std::memory_order_acquire) == version &&
+				(nowTick - fastValidatedTick.load(std::memory_order_relaxed)) < 16;
+			if (fastValid) {
+				if (published.Current(version)) result = HWND(value.output.window);
+			} else if (SourceForeground(value, real) && OutputUsable(value) && published.Current(version)) {
+				fastValidatedTick.store(nowTick, std::memory_order_relaxed);
+				fastValidatedVersion.store(version, std::memory_order_release);
+				result = HWND(value.output.window);
+			}
+		}
 		QuerySlot* record = value.diagnostics ? Record(value, caller, index, real) : nullptr;
 		// A retiring/rebuilding frontend invalidates an in-flight decision.
 		if (!published.Current(version) || (result != real &&

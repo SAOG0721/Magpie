@@ -129,6 +129,7 @@ public:
 	void UpdateToolbarShortcutLabels(ToolbarShortcutLabels labels) noexcept;
 	void UpdateMainUI(SessionWindowIdentity identity) noexcept;
 	class CursorManager* TryGetCursorManager() noexcept { return _cursorManager.get(); }
+	const class CursorManager* TryGetCursorManager() const noexcept { return _cursorManager.get(); }
 
 	bool IsSrcRepositioning() const noexcept {
 		return _isSrcRepositioning;
@@ -189,6 +190,7 @@ private:
 	ScalingError _StartMonitorCapture(bool& rendererInitializationFailed) noexcept;
 	ScalingError _InitializeRenderer(bool& rendererInitializationFailed) noexcept;
 	void _CheckMonitorLayout() noexcept;
+	void _UpdateMonitorCaptureHitTest() noexcept;
 	void _BeginDestroy(HWND window) noexcept;
 	void _FinishDestroy() noexcept;
 	void _HideOutputForSourceTransition() noexcept;

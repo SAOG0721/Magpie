@@ -19,6 +19,7 @@ struct CursorVisualState {
 	bool captured = false;
 	bool toolbarMove = false;
 	bool suppressed = false;
+	bool interactive = false;
 
 	bool SameImage(const CursorVisualState& other) const noexcept {
 		return handle == other.handle && (!handle || (x == other.x && y == other.y));
@@ -106,7 +107,7 @@ private:
 		return !_hasPublished || !state.SameImage(_published) || Transition(state);
 	}
 	bool CanPublish(const CursorVisualState& state, Clock::time_point now) const noexcept {
-		return Transition(state) || !_settings.preferOriginalFrames || HasNewOriginal() ||
+		return state.interactive || Transition(state) || !_settings.preferOriginalFrames || HasNewOriginal() ||
 			MinimumDue(state, now);
 	}
 	CursorRefreshSettings _settings;

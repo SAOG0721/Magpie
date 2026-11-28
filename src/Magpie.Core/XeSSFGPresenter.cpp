@@ -951,6 +951,15 @@ void XeSSFGPresenter::SetProfilerEnabled(bool enabled) noexcept {
 	XeSSFGCompatibility::Pacing::outputProfiler.SetActive(enabled && _impl->compatibility.ObservesOutput() &&
 		!_impl->idlePresentation && !_impl->idleGenerationSuspended);
 }
+
+void XeSSFGPresenter::SetSuspended(bool suspended) noexcept {
+	if (!_impl) return;
+	_impl->capacityWaitStarted = {};
+	if (!suspended) {
+		_impl->resetHistory = true;
+		_impl->timing.Reset();
+	}
+}
 PresentationIntervals XeSSFGPresenter::TakePresentationIntervals() noexcept {
 	if (!_impl || !_impl->profilerEnabled || !_impl->compatibility.ObservesOutput()) return {};
 	auto intervals = XeSSFGCompatibility::Pacing::outputProfiler.Take();
@@ -1385,6 +1394,7 @@ bool XeSSFGPresenter::BeginIdleFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::co
 bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&, bool) noexcept { return false; }
 bool XeSSFGPresenter::EndFrame(bool) noexcept { return false; }
 void XeSSFGPresenter::SetProfilerEnabled(bool) noexcept {}
+void XeSSFGPresenter::SetSuspended(bool) noexcept {}
 PresentationIntervals XeSSFGPresenter::TakePresentationIntervals() noexcept { return {}; }
 float XeSSFGPresenter::LastFrameGenGpuMilliseconds() const noexcept { return 0.0f; }
 uint32_t XeSSFGPresenter::LastFrameGenSubFrames() const noexcept { return 1; }

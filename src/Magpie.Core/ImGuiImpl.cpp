@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "ImGuiImpl.h"
+#include "CommonSharedConstants.h"
 #include "CursorManager.h"
 #include "DeviceResources.h"
 #include "ImGuiBackend.h"
@@ -213,8 +214,8 @@ void ImGuiImpl::NewFrame(
 	}
 	_FlushPendingInput();
 
-	// 不接受键盘输入
-	if (!_parameterEditing && io.WantCaptureKeyboard) {
+	// 不接受键盘输入（除非处于焦点切换编辑或无焦点数值输入状态）
+	if (!_parameterEditing && !_allowFocusFreeTextInput && io.WantCaptureKeyboard) {
 		io.AddKeyEvent(ImGuiKey_Enter, true);
 		io.AddKeyEvent(ImGuiKey_Enter, false);
 	}
@@ -349,10 +350,11 @@ void ImGuiImpl::NewFrame(
 	}
 
 	// 调整缩放窗口大小或鼠标被前台窗口捕获时避免鼠标跳跃
-	CursorManager& cursorManager = ScalingWindow::Get().CursorManager();
-	if (!ScalingWindow::Get().IsResizingOrMoving() && !cursorManager.IsCursorCapturedOnForeground()) {
-		cursorManager.IsCursorOnOverlay(io.WantCaptureMouse ||
-			IsParameterPreviewAt(cursorManager.CursorPos()));
+	if (CursorManager* cursorManager = ScalingWindow::Get().TryGetCursorManager()) {
+		if (!ScalingWindow::Get().IsResizingOrMoving() && !cursorManager->IsCursorCapturedOnForeground()) {
+			cursorManager->IsCursorOnOverlay(io.WantCaptureMouse || _oklabPicking ||
+				_virtualCursorPos.has_value() || IsParameterPreviewAt(cursorManager->CursorPos()));
+		}
 	}
 }
 
@@ -449,17 +451,28 @@ void ImGuiImpl::Tooltip(
 }
 
 ImVec2 ImGuiImpl::_CaptureMousePos() const noexcept {
+	const RECT& destRect = ScalingWindow::Get().Renderer().DestRect();
+	if (_virtualCursorPos) {
+		return ImVec2(
+			float(_virtualCursorPos->x - destRect.left),
+			float(_virtualCursorPos->y - destRect.top));
+	}
 	// Resizing the scaling HWND and forwarding input to the source are explicit
 	// ownership boundaries. Queue an unavailable position instead of mutating
 	// ImGui state from WndProc.
-	const CursorManager& cursorManager = ScalingWindow::Get().CursorManager();
-	if (ScalingWindow::Get().IsResizingOrMoving() ||
-		cursorManager.IsCursorCapturedOnForeground()) {
-		return ImVec2(-FLT_MAX, -FLT_MAX);
+	POINT cursorPos{};
+	if (const CursorManager* cursorManager = ScalingWindow::Get().TryGetCursorManager()) {
+		if (ScalingWindow::Get().IsResizingOrMoving() ||
+			cursorManager->IsCursorCapturedOnForeground()) {
+			return ImVec2(-FLT_MAX, -FLT_MAX);
+		}
+		cursorPos = cursorManager->CursorPos();
+	} else {
+		if (!GetCursorPos(&cursorPos)) {
+			return ImVec2(-FLT_MAX, -FLT_MAX);
+		}
 	}
 
-	const POINT cursorPos = cursorManager.CursorPos();
-	const RECT& destRect = ScalingWindow::Get().Renderer().DestRect();
 	float mouseX = float(cursorPos.x - destRect.left);
 	float mouseY = float(cursorPos.y - destRect.top);
 	return ImVec2(mouseX, mouseY);
@@ -757,6 +770,9 @@ static ImGuiKey ParameterKey(WPARAM key) noexcept {
 	case VK_BACK: return ImGuiKey_Backspace;
 	case VK_SPACE: return ImGuiKey_Space;
 	case VK_RETURN: return ImGuiKey_Enter;
+	case VK_ESCAPE: return ImGuiKey_Escape;
+	case VK_OEM_PERIOD: case VK_DECIMAL: return ImGuiKey_Period;
+	case VK_OEM_MINUS: case VK_SUBTRACT: return ImGuiKey_Minus;
 	case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL: return ImGuiMod_Ctrl;
 	case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: return ImGuiMod_Shift;
 	case VK_MENU: case VK_LMENU: case VK_RMENU: return ImGuiMod_Alt;
@@ -813,6 +829,24 @@ ImGuiInputResult ImGuiImpl::MessageHandler(
 	LPARAM lParam,
 	std::optional<POINT> pointerPosition
 ) noexcept {
+	if (msg == CommonSharedConstants::WM_OVERLAY_KEY_INPUT) {
+		const ImGuiKey key = ParameterKey(wParam);
+		if (key != ImGuiKey_None) {
+			_pendingInput.Push(PendingInputEvent{
+				.type = PendingInputEventType::Key,
+				.down = lParam != 0,
+				.key = key
+			}, true, true);
+		}
+		return ImGuiInputResult::Urgent;
+	}
+	if (msg == CommonSharedConstants::WM_OVERLAY_CHAR_INPUT) {
+		_pendingInput.Push(PendingInputEvent{
+			.type = PendingInputEventType::Character,
+			.character = static_cast<unsigned int>(wParam)
+		}, true, true);
+		return ImGuiInputResult::Urgent;
+	}
 	if (_parameterEditing && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN ||
 		msg == WM_KEYUP || msg == WM_SYSKEYUP)) {
 		const ImGuiKey key = ParameterKey(wParam);
@@ -831,7 +865,9 @@ ImGuiInputResult ImGuiImpl::MessageHandler(
 	}
 	const int mouseButton = GetMouseButtonFromMessage(msg, wParam);
 	if (mouseButton >= 0) {
-		ScalingWindow::Get().CursorManager().Update();
+		if (CursorManager* cursorManager = ScalingWindow::Get().TryGetCursorManager()) {
+			cursorManager->Update();
+		}
 		const RECT& dest = ScalingWindow::Get().Renderer().DestRect();
 		const ImVec2 mousePos = pointerPosition
 			? ImVec2(float(pointerPosition->x - dest.left), float(pointerPosition->y - dest.top))
@@ -844,10 +880,9 @@ ImGuiInputResult ImGuiImpl::MessageHandler(
 				return ImGuiInputResult::Redraw;
 			}
 			// A visible popup also owns the click outside its rectangle: ImGui
-			// needs that edge to dismiss it. Keep hit testing based on the last
-			// successful Present, and let the normal queued press/release path
-			// close the popup without selecting a value or clicking through it.
-			if (!(_ownedMouseButtons || _presentedHasOpenPopup ||
+			// needs that edge to dismiss it. OKLab color picking also accepts
+			// clicks anywhere on the scaled image to sample a pixel or cancel.
+			if (!(_ownedMouseButtons || _presentedHasOpenPopup || _oklabPicking ||
 				_GetPresentedHoveredWindowId(mousePos))) {
 				return ImGuiInputResult::Redraw;
 			}
@@ -855,8 +890,12 @@ ImGuiInputResult ImGuiImpl::MessageHandler(
 				return ImGuiInputResult::Redraw;
 			}
 			if (!_ownedMouseButtons) {
-				ScalingWindow::Get().CursorManager().IsCursorCapturedOnOverlay(true);
-				SetCapture(_parameterEditing ? ScalingWindow::Get().Renderer().ParameterInputHandle() : ScalingWindow::Get().Handle());
+				if (CursorManager* cursorManager = ScalingWindow::Get().TryGetCursorManager()) {
+					cursorManager->IsCursorCapturedOnOverlay(true);
+				}
+				if (!_virtualCursorPos) {
+					SetCapture(_parameterEditing ? ScalingWindow::Get().Renderer().ParameterInputHandle() : ScalingWindow::Get().Handle());
+				}
 			}
 			_ownedMouseButtons |= buttonMask;
 			if (mouseButton == ImGuiMouseButton_Left) {
@@ -887,8 +926,13 @@ ImGuiInputResult ImGuiImpl::MessageHandler(
 	switch (msg) {
 	case WM_MOUSEMOVE:
 	case WM_NCMOUSEMOVE:
-		ScalingWindow::Get().CursorManager().Update();
-		_QueueMove(_CaptureMousePos(), _ownedMouseButtons != 0);
+		if (CursorManager* cursorManager = ScalingWindow::Get().TryGetCursorManager()) {
+			cursorManager->Update();
+		}
+		_QueueMove(pointerPosition
+			? ImVec2(float(pointerPosition->x - ScalingWindow::Get().Renderer().DestRect().left),
+				float(pointerPosition->y - ScalingWindow::Get().Renderer().DestRect().top))
+			: _CaptureMousePos(), _ownedMouseButtons != 0);
 		return _ownedMouseButtons ? ImGuiInputResult::Urgent : ImGuiInputResult::Redraw;
 	case WM_MOUSELEAVE:
 	case WM_NCMOUSELEAVE:
@@ -902,8 +946,13 @@ ImGuiInputResult ImGuiImpl::MessageHandler(
 		return _ownedMouseButtons ? ImGuiInputResult::Urgent : ImGuiInputResult::Redraw;
 	case WM_MOUSEWHEEL:
 	{
-		ScalingWindow::Get().CursorManager().Update();
-		const ImVec2 mousePos = _CaptureMousePos();
+		if (CursorManager* cursorManager = ScalingWindow::Get().TryGetCursorManager()) {
+			cursorManager->Update();
+		}
+		const RECT& dest = ScalingWindow::Get().Renderer().DestRect();
+		const ImVec2 mousePos = pointerPosition
+			? ImVec2(float(pointerPosition->x - dest.left), float(pointerPosition->y - dest.top))
+			: _CaptureMousePos();
 		_QueueMove(mousePos, _ownedMouseButtons != 0);
 		if (_ownedMouseButtons || _GetPresentedHoveredWindowId(mousePos)) {
 			_pendingInput.Push(PendingInputEvent{
@@ -919,8 +968,13 @@ ImGuiInputResult ImGuiImpl::MessageHandler(
 	}
 	case WM_MOUSEHWHEEL:
 	{
-		ScalingWindow::Get().CursorManager().Update();
-		const ImVec2 mousePos = _CaptureMousePos();
+		if (CursorManager* cursorManager = ScalingWindow::Get().TryGetCursorManager()) {
+			cursorManager->Update();
+		}
+		const RECT& dest = ScalingWindow::Get().Renderer().DestRect();
+		const ImVec2 mousePos = pointerPosition
+			? ImVec2(float(pointerPosition->x - dest.left), float(pointerPosition->y - dest.top))
+			: _CaptureMousePos();
 		_QueueMove(mousePos, _ownedMouseButtons != 0);
 		if (_ownedMouseButtons || _GetPresentedHoveredWindowId(mousePos)) {
 			_pendingInput.Push(PendingInputEvent{

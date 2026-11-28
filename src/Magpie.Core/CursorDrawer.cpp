@@ -389,9 +389,16 @@ CursorVisualState CursorDrawer::_SampleCursorState() noexcept {
 	const ScalingWindow& scalingWindow = ScalingWindow::Get();
 	const ScalingOptions& options = scalingWindow.Options();
 
-	const CursorManager& cursorManager = scalingWindow.CursorManager();
+	const CursorManager* cursorManagerPtr = scalingWindow.TryGetCursorManager();
+	if (!cursorManagerPtr) {
+		return {};
+	}
+	const CursorManager& cursorManager = *cursorManagerPtr;
+	const Renderer& renderer = scalingWindow.Renderer();
 	HCURSOR cursorHandle = cursorManager.CursorHandle();
-	if (cursorHandle && scalingWindow.Renderer().IsToolbarMoveCursor()) {
+	if (renderer.IsOKLabColorPicking()) {
+		cursorHandle = LoadCursor(nullptr, IDC_CROSS);
+	} else if (cursorHandle && renderer.IsToolbarMoveCursor()) {
 		cursorHandle = LoadCursor(nullptr, IDC_SIZEALL);
 	}
 	POINT cursorPos = cursorManager.CursorPos();
@@ -402,9 +409,11 @@ CursorVisualState CursorDrawer::_SampleCursorState() noexcept {
 
 	const auto now = steady_clock::now();
 	const bool captured = cursorManager.IsCursorCaptured();
-	const bool toolbarMove = scalingWindow.Renderer().IsToolbarMoveCursor();
+	const bool toolbarMove = renderer.IsToolbarMoveCursor();
+	const bool in3DInteractive = renderer.VirtualCursorPos().has_value();
 	const bool active = _lastRawCursorPos != cursorPos ||
 		(cursorHandle && _lastRawCursorHandle != cursorHandle) || !captured ||
+		in3DInteractive || renderer.IsOKLabColorPicking() ||
 		scalingWindow.IsResizingOrMoving() || scalingWindow.SrcTracker().IsMoving() || toolbarMove;
 	if (active) _lastCursorActiveTime = now;
 	_lastRawCursorPos = cursorPos;
@@ -428,8 +437,10 @@ CursorVisualState CursorDrawer::_SampleCursorState() noexcept {
 		cursorHandle = NULL;
 	}
 
+	const bool interactive = cursorManager.IsCursorOnOverlay() || cursorManager.IsCursorCapturedOnOverlay() ||
+		toolbarMove || renderer.IsEditingParameters() || renderer.IsOKLabColorPicking() || in3DInteractive;
 	return { reinterpret_cast<uintptr_t>(cursorHandle), cursorPos.x, cursorPos.y,
-		captured, toolbarMove, !_isCursorVisible };
+		captured, toolbarMove, !_isCursorVisible, interactive };
 }
 
 const CursorDrawer::_CursorInfo* CursorDrawer::_ResolveCursor(HCURSOR hCursor) noexcept {

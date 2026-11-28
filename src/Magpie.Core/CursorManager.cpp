@@ -778,6 +778,11 @@ void CursorManager::_UpdateCursorState() noexcept {
 	// 2. 常规: 根据多屏幕限制光标，捕获/取消捕获，支持 UI 和多屏幕
 
 	if (options.Is3DGameMode()) {
+		if (_is3DInteractiveSuspended) {
+			_RestoreClipCursor();
+			_shouldDrawCursor = true;
+			return;
+		}
 		if (!_isUnderCapture) {
 			POINT cursorPos;
 			GetCursorPos(&cursorPos);
@@ -1296,18 +1301,46 @@ void CursorManager::_ClipCursorOnSrcMoving() noexcept {
 	}
 }
 
+void CursorManager::Set3DInteractiveSuspended(bool suspended) noexcept {
+	if (_is3DInteractiveSuspended == suspended) return;
+	_is3DInteractiveSuspended = suspended;
+	if (suspended) {
+		_RestoreClipCursor();
+		_shouldDrawCursor = true;
+	} else {
+		Update();
+	}
+}
+
 void CursorManager::_UpdateCursorPos() noexcept {
 	if (_lifetime->IsStopping()) return;
-	if (ScalingWindow::Get().Renderer().IsEditingParameters()) {
+	const Renderer& renderer = ScalingWindow::Get().Renderer();
+	if (renderer.IsEditingParameters()) {
 		GetCursorPos(&_cursorPos);
 		// The host uses the native cursor. Do not also draw a scaled copy.
 		_hCursor = nullptr;
 		return;
 	}
-	if (_shouldDrawCursor) {
+	if (const auto virtualPos = renderer.VirtualCursorPos()) {
+		_cursorPos = *virtualPos;
+		_shouldDrawCursor = true;
+		_hCursor = renderer.IsOKLabColorPicking()
+			? LoadCursor(NULL, IDC_CROSS)
+			: renderer.IsToolbarMoveCursor()
+				? LoadCursor(NULL, IDC_SIZEALL)
+				: LoadCursor(NULL, IDC_ARROW);
+		return;
+	}
+	const bool forceOverlayCursor = _isOnOverlay || _isCapturedOnOverlay || renderer.IsOKLabColorPicking();
+	if (_shouldDrawCursor || forceOverlayCursor) {
 		CURSORINFO ci{ .cbSize = sizeof(CURSORINFO) };
 		if (!GetCursorInfo(&ci)) {
-			_hCursor = NULL;
+			if (forceOverlayCursor) {
+				GetCursorPos(&_cursorPos);
+				_hCursor = renderer.IsOKLabColorPicking() ? LoadCursor(NULL, IDC_CROSS) : LoadCursor(NULL, IDC_ARROW);
+			} else {
+				_hCursor = NULL;
+			}
 			return;
 		}
 
@@ -1338,6 +1371,16 @@ void CursorManager::_UpdateCursorPos() noexcept {
 			}
 		} else {
 			_hCursor = NULL;
+		}
+
+		if (forceOverlayCursor) {
+			if (renderer.IsOKLabColorPicking()) {
+				_hCursor = LoadCursor(NULL, IDC_CROSS);
+			} else if (renderer.IsToolbarMoveCursor()) {
+				_hCursor = LoadCursor(NULL, IDC_SIZEALL);
+			} else if (!_hCursor) {
+				_hCursor = LoadCursor(NULL, IDC_ARROW);
+			}
 		}
 
 		_cursorPos = ci.ptScreenPos;

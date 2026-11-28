@@ -40,6 +40,7 @@ public:
 	void UpdateMainUI(SessionWindowIdentity identity);
 
 	uint32_t RunId() const noexcept;
+	bool IsSessionWindowedMode() const noexcept;
 	void UpdateEffectParameterFromSettings(uint32_t modeIdx, std::wstring modeName,
 		uint32_t effectIdx, EffectOption effect, std::string parameter, float value);
 

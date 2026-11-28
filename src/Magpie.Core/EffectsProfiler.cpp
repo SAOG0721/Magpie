@@ -233,6 +233,7 @@ void EffectsProfiler::_Disable(const char* operation, HRESULT hr) noexcept {
 
 bool EffectsProfiler::_ReadQuery(ID3D11DeviceContext* d3dDC, ID3D11Query* query,
 	void* data, UINT size, std::chrono::steady_clock::time_point submitted) noexcept {
+	if (_history.Suspended()) return false;
 	const HRESULT hr = d3dDC->GetData(query, data, size, D3D11_ASYNC_GETDATA_DONOTFLUSH);
 	if (hr == S_OK) return true;
 	if (hr == S_FALSE) {

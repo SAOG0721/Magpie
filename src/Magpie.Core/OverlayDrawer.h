@@ -79,9 +79,18 @@ public:
 	bool IsToolbarAt(POINT screenPoint) const noexcept;
 	bool IsToolbarMoveCursor() const noexcept { return _isToolbarDragHovered || _toolbarPlacement.IsDragging(); }
 	bool IsOKLabColorPicking() const noexcept;
+	bool WantsNumericKeyInput() const noexcept { return _wantNumericKeyInput.load(std::memory_order_acquire); }
+	bool HasOwnedMouseButtons() const noexcept { return _imguiImpl.HasOwnedMouseButtons(); }
+	bool IsPointerOverOverlay(POINT screenPoint) const noexcept { return _imguiImpl.OwnsPointerAt(screenPoint); }
+	bool IsInToolbarRevealZone(POINT screenPoint) const noexcept;
+	void SetVirtualCursor(std::optional<POINT> pos) noexcept { _imguiImpl.SetVirtualCursor(pos); }
+	bool Is3DInteractiveOverlay() const noexcept { return _is3DInteractiveOverlay; }
+	void Set3DInteractiveOverlay(bool active) noexcept { _is3DInteractiveOverlay = active; _overlayDirty = true; }
 
 private:
 	bool _parameterFocusSwitchingEnabled = false;
+	std::atomic<bool> _wantNumericKeyInput = false;
+	bool _is3DInteractiveOverlay = false;
 	void _SetParameterPanelState(ParameterPanelState state, bool returnFocus = true, const char* request = "user action") noexcept;
 	void _ToggleParameterPanel() noexcept;
 	bool _EnsureParameterInputHost() noexcept;

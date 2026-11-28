@@ -65,6 +65,12 @@ bool OverlayDrawer::_EnsureParameterInputHost() noexcept {
 }
 
 bool OverlayDrawer::_BeginParameterInput(const char* request) noexcept {
+	// Exclusive fullscreen and monitor capture use focus-free input to avoid
+	// display black-screens or focus-steal failures.
+	if (ScalingWindow::Get().Options().IsSimulateExclusiveFullscreen() ||
+		ScalingWindow::Get().IsMonitorCapture()) {
+		return false;
+	}
 	// An asynchronous restart must never activate over an unrelated application.
 	if (!_HasParameterForeground()) {
 		Logger::Get().Info("Parameter editing activation skipped: foreground is outside the scaling session");

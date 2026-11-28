@@ -27,6 +27,7 @@ public:
 	}
 
 	void OnCursorVisibilityChanged(bool isVisible, bool onDestory) noexcept override;
+	void SetSuspended(bool suspended) noexcept override;
 
 protected:
 	bool _Initialize() noexcept override;
@@ -65,6 +66,11 @@ private:
 	bool _captureFailed = false;
 	// Backend-thread terminal state; distinct from a recoverable cursor restart.
 	bool _captureStopping = false;
+	std::atomic<bool> _suspended = false;
+	bool _pendingCursorVisibleOnResume = false;
+	std::chrono::steady_clock::time_point _resumeStarted{};
+	bool _resumeSelfHealPending = false;
+	bool _resumeSelfHealAttempted = false;
 
 	winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice _wrappedD3DDevice{ nullptr };
 	winrt::Windows::Graphics::Capture::GraphicsCaptureItem _captureItem{ nullptr };

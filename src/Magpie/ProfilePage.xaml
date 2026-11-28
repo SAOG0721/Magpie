@@ -603,42 +603,13 @@
 						<local:SettingsCard Style="{StaticResource DefaultSettingsExpanderItemStyle}"
 							x:Uid="FrameRefresh_Idle"
 							IsWrapEnabled="True">
-							<Grid Loaded="PairEditor_Loaded" SizeChanged="PairEditor_SizeChanged">
-								<Grid.RowDefinitions>
-									<RowDefinition Height="Auto"/>
-									<RowDefinition Height="Auto"/>
-								</Grid.RowDefinitions>
-								<Grid.ColumnDefinitions>
-									<ColumnDefinition Width="*"/>
-									<ColumnDefinition Width="0"/>
-									<ColumnDefinition Width="Auto"/>
-								</Grid.ColumnDefinitions>
-								<ComboBox x:Uid="FrameRefresh_Idle_Input"
-									Style="{StaticResource ProfileComboBoxStyle}"
-									DropDownOpened="ComboBox_DropDownOpened"
-									SelectedIndex="{x:Bind ViewModel.IdleRedrawModeIndex, Mode=TwoWay}">
-									<ComboBoxItem x:Uid="FrameRefresh_Off" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
-									<ComboBoxItem x:Uid="FrameRefresh_Custom" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
-								</ComboBox>
-								<Grid Grid.Column="2"
-									Visibility="{x:Bind ViewModel.ShowIdleRedrawRate, Mode=OneWay}"
-									ColumnSpacing="{StaticResource ProfileControlGap}">
-									<Grid.ColumnDefinitions>
-										<ColumnDefinition Width="*"/>
-										<ColumnDefinition Width="{StaticResource ProfileUnitColumnWidth}"/>
-									</Grid.ColumnDefinitions>
-									<muxc:NumberBox x:Uid="FrameRefresh_IdleRate_Input"
-										Style="{StaticResource ProfileNumberBoxStyle}"
-										Minimum="15"
-										Maximum="360"
-										SmallChange="1"
-										LargeChange="10"
-										Loaded="NumberBox_Loaded"
-										NumberFormatter="{x:Bind local:App.IntegerFormatter, Mode=OneTime}"
-										Value="{x:Bind ViewModel.IdleRedrawRate, Mode=TwoWay}"/>
-									<TextBlock Grid.Column="1" Text="FPS" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-								</Grid>
-							</Grid>
+							<ComboBox x:Uid="FrameRefresh_Idle_Input"
+								Style="{StaticResource ProfileComboBoxStyle}"
+								DropDownOpened="ComboBox_DropDownOpened"
+								SelectedIndex="{x:Bind ViewModel.IdleRedrawModeIndex, Mode=TwoWay}">
+								<ComboBoxItem x:Uid="FrameRefresh_Off" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
+								<ComboBoxItem x:Uid="FrameRefresh_Custom" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
+							</ComboBox>
 						</local:SettingsCard>
 						<local:SettingsCard Style="{StaticResource DefaultSettingsExpanderItemStyle}"
 							x:Uid="FrameRefresh_CursorStrategy"
@@ -651,47 +622,6 @@
 								<ComboBoxItem x:Uid="FrameRefresh_OriginalOnly"/>
 								<ComboBoxItem x:Uid="FrameRefresh_Supplement"/>
 							</ComboBox>
-						</local:SettingsCard>
-						<local:SettingsCard Style="{StaticResource DefaultSettingsExpanderItemStyle}"
-							x:Uid="FrameRefresh_CursorSupplement"
-							IsWrapEnabled="True"
-							Visibility="{x:Bind ViewModel.ShowCursorSupplement, Mode=OneWay}">
-							<Grid Loaded="PairEditor_Loaded" SizeChanged="PairEditor_SizeChanged">
-								<Grid.RowDefinitions>
-									<RowDefinition Height="Auto"/>
-									<RowDefinition Height="Auto"/>
-								</Grid.RowDefinitions>
-								<Grid.ColumnDefinitions>
-									<ColumnDefinition Width="*"/>
-									<ColumnDefinition Width="0"/>
-									<ColumnDefinition Width="Auto"/>
-								</Grid.ColumnDefinitions>
-								<ComboBox x:Uid="FrameRefresh_CursorSupplement_Input"
-									Style="{StaticResource ProfileComboBoxStyle}"
-									DropDownOpened="ComboBox_DropDownOpened"
-									SelectedIndex="{x:Bind ViewModel.CursorSupplementModeIndex, Mode=TwoWay}">
-									<ComboBoxItem x:Uid="FrameRefresh_Auto" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
-									<ComboBoxItem x:Uid="FrameRefresh_Custom" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
-								</ComboBox>
-								<Grid Grid.Column="2"
-									Visibility="{x:Bind ViewModel.ShowCursorSupplementRate, Mode=OneWay}"
-									ColumnSpacing="{StaticResource ProfileControlGap}">
-									<Grid.ColumnDefinitions>
-										<ColumnDefinition Width="*"/>
-										<ColumnDefinition Width="{StaticResource ProfileUnitColumnWidth}"/>
-									</Grid.ColumnDefinitions>
-									<muxc:NumberBox x:Uid="FrameRefresh_CursorRate_Input"
-										Style="{StaticResource ProfileNumberBoxStyle}"
-										Minimum="15"
-										Maximum="360"
-										SmallChange="1"
-										LargeChange="10"
-										Loaded="NumberBox_Loaded"
-										NumberFormatter="{x:Bind local:App.IntegerFormatter, Mode=OneTime}"
-										Value="{x:Bind ViewModel.CursorSupplementRate, Mode=TwoWay}"/>
-									<TextBlock Grid.Column="1" Text="FPS" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-								</Grid>
-							</Grid>
 						</local:SettingsCard>
 					</local:SettingsExpander.Items>
 				</local:SettingsExpander>

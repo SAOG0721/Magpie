@@ -1842,7 +1842,7 @@
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>參數調整焦點切換</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>在即時參數面板中手動輸入數字時暫時切換焦點；若遊戲對切換焦點敏感請關閉（不影響滑桿）</value></data>
   <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>切換視窗時自動停用效果組</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>切換到其他視窗時自動停用目前效果組；適合切換後易異常或不需於背景維持的應用程式</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>切換到其他視窗時自動暫停目前效果組，切回原視窗後自動恢復縮放</value></data>
   <data name="EffectPicker_CustomSummary" xml:space="preserve"><value>自訂效果器；請參考作者說明。</value></data>
   <data name="EffectPicker_CustomDetails" xml:space="preserve"><value>此效果器尚無用途評審。請參考作者提供的用途、參數與組合說明。HDR 相容性待驗證。</value></data>
   <data name="EffectPicker_All" xml:space="preserve"><value>全部</value></data>

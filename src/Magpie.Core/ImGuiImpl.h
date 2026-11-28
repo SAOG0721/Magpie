@@ -37,6 +37,10 @@ public:
 	void ClearStates() noexcept;
 	void ParameterEditing(bool value) noexcept;
 	void ParameterFocusSwitchingEnabled(bool value) noexcept { _parameterFocusSwitchingEnabled = value; }
+	void AllowFocusFreeTextInput(bool value) noexcept { _allowFocusFreeTextInput = value; }
+	void SetVirtualCursor(std::optional<POINT> pos) noexcept { _virtualCursorPos = pos; }
+	void SetOKLabPicking(bool value) noexcept { _oklabPicking = value; }
+	bool HasOwnedMouseButtons() const noexcept { return _ownedMouseButtons != 0; }
 	void ParameterPreview(bool value) noexcept { _parameterPreview = value; }
 	bool IsParameterPreviewAt(POINT screenPoint) const noexcept;
 	bool OwnsPointerAtCursor() const noexcept;
@@ -71,6 +75,9 @@ private:
 	bool _parameterFocusSwitchingEnabled = false;
 	bool _parameterEditing = false;
 	bool _parameterPreview = false;
+	bool _allowFocusFreeTextInput = false;
+	bool _oklabPicking = false;
+	std::optional<POINT> _virtualCursorPos;
 	enum class PendingInputEventType : uint8_t {
 		Move,
 		Button,
