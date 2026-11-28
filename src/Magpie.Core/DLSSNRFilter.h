@@ -8,7 +8,6 @@ namespace Magpie {
 class DeviceResources;
 class NgxD3D12Core;
 class DLSSNRTemporal;
-class DLSSNRStacking;
 
 struct DLSSNRPerformanceSnapshot {
 	uint64_t fullSubmissions = 0, sameSpecRecoveries = 0, continuousReuseOutputs = 0;
@@ -119,8 +118,6 @@ public:
 		std::span<const DLSSNRSettings> passes, bool collectForegroundTiming = true) noexcept;
 
 	bool Draw(const NativeEffectDrawContext& context) noexcept override;
-	bool DrawStacked(const NativeEffectDrawContext& rawContext, ID3D11Texture2D* output,
-		DLSSNRStacking& stacking, bool bypassHistory) noexcept;
 	NativeEffectDrawContext OutputDrawContext(const NativeEffectDrawContext& context) const noexcept override;
 	uint64_t OutputContentVersion() const noexcept override;
 	DLSSNRSparseOutputInfo GetSparseOutputInfo() const noexcept;
@@ -182,10 +179,6 @@ private:
 	bool DrawPerformance(const NativeEffectDrawContext& context) noexcept;
 	bool PublishPerformanceResult() noexcept;
 	bool SubmitPerformanceInput(bool background) noexcept;
-	bool DrawFrame(const NativeEffectDrawContext& context, DLSSNRStacking* stacking,
-		ID3D11Texture2D* output, bool bypassHistory) noexcept;
-	bool DrawStackingInference(const NativeEffectDrawContext& context, ID3D11Texture2D* output,
-		DLSSNRStacking& stacking, bool bypassHistory) noexcept;
 	bool CompositeInferenceOutput(const NativeEffectDrawContext& context) noexcept;
 	bool DrawInference(const NativeEffectDrawContext& context, bool background = false,
 		bool compositeOutput = true, ID3D11Texture2D* preparedInput = nullptr) noexcept;

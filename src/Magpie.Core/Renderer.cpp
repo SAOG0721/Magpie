@@ -424,21 +424,21 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 
 	D3DKMT_SCHEDULINGPRIORITYCLASS actual{};
 	NTSTATUS status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
-	if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME) {
-		if (force || !_gpuPriorityVerified) Logger::Get().Info("GPU process priority verified: REALTIME");
+	if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) {
+		if (force || !_gpuPriorityVerified) Logger::Get().Info("GPU process priority verified: HIGH");
 		_gpuPriorityVerified = true;
 		_gpuPriorityFailureLogged = false;
 		return;
 	}
 	const int previous = status == STATUS_SUCCESS ? static_cast<int>(actual) : -1;
-	// Only REALTIME is ever written. SDK creation/recovery may affect process
+	// Only HIGH is ever written. SDK creation/recovery may affect process
 	// state, so verify after those boundaries and periodically while active.
 	status = D3DKMTSetProcessSchedulingPriorityClass(
-		GetCurrentProcess(), D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME);
+		GetCurrentProcess(), D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
 	if (status == STATUS_SUCCESS) {
 		status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
-		if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME) {
-			Logger::Get().Info(fmt::format("GPU process priority restored: previous={} actual=REALTIME", previous));
+		if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) {
+			Logger::Get().Info(fmt::format("GPU process priority restored: previous={} actual=HIGH", previous));
 			_gpuPriorityVerified = true;
 			_gpuPriorityFailureLogged = false;
 			return;
@@ -448,9 +448,9 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	if (!_gpuPriorityFailureLogged) {
 		_gpuPriorityFailureLogged = true;
 		if (status != STATUS_SUCCESS) {
-			Logger::Get().NTError("Ensure REALTIME GPU process priority failed; will retry", status);
+			Logger::Get().NTError("Ensure HIGH GPU process priority failed; will retry", status);
 		} else {
-			Logger::Get().Error(fmt::format("GPU priority verification failed: expected=REALTIME actual={}; will retry", static_cast<int>(actual)));
+			Logger::Get().Error(fmt::format("GPU priority verification failed: expected=HIGH actual={}; will retry", static_cast<int>(actual)));
 		}
 	}
 }

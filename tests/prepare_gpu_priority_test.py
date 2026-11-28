@@ -42,7 +42,7 @@ NTSTATUS TestRead(HANDLE, D3DKMT_SCHEDULINGPRIORITYCLASS* out) {
 }
 NTSTATUS TestWrite(HANDLE, D3DKMT_SCHEDULINGPRIORITYCLASS value) {
   ++writes;
-  assert(value == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME);
+  assert(value == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
   if (!writeStatus && writeApplies) priority=value;
   return writeStatus;
 }
@@ -66,13 +66,13 @@ int main() {
   using namespace std::chrono_literals;
   Renderer r;
   r._EnsureGpuPriority(true);
-  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && reads==2 && writes==1 && r._gpuPriorityVerified);
+  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && reads==2 && writes==1 && r._gpuPriorityVerified);
   // Normal frame loops do no kernel work until the next one-second check.
   for(int i=0;i<1000;++i) r._EnsureGpuPriority();
   assert(reads==2 && writes==1);
-  priority=D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
+  priority=D3DKMT_SCHEDULINGPRIORITYCLASS_ABOVE_NORMAL;
   testNow+=1s; r._EnsureGpuPriority();
-  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && writes==2 && r._gpuPriorityVerified);
+  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && writes==2 && r._gpuPriorityVerified);
   // Resource recreation checks immediately, even within the same interval.
   priority=D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL; r._EnsureGpuPriority(true);
   assert(writes==3 && r._gpuPriorityVerified);
@@ -91,7 +91,7 @@ int main() {
   readStatuses={-1,-1}; r._EnsureGpuPriority(true); assert(!r._gpuPriorityVerified && errors==3);
   r._EnsureGpuPriority(true); assert(r._gpuPriorityVerified);
   const int written=writes; r._EnsureGpuPriority(true); assert(writes==written);
-  std::cout << "PASS: REALTIME-only writes, readback, periodic drift repair, forced rebuild checks, denied/mismatched/unknown status and recovery\n";
+  std::cout << "PASS: HIGH-only writes, readback, periodic drift repair, forced rebuild checks, denied/mismatched/unknown status and recovery\n";
 }
 '''
 (out/'gpu_priority.cpp').write_text(prefix+method+tests, encoding='utf-8')

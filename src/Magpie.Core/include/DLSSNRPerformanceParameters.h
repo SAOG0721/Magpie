@@ -8,11 +8,10 @@
 namespace Magpie {
 
 inline constexpr float DLSSNR_MODE_VERSION = 4.f;
-inline constexpr int DLSSNR_MAX_STACK_LAYERS = 5;
 
 // Retired async values remain for internal implementation/tests, not parsing.
 enum class DLSSNRProcessingMode {
-	EveryFrame = 0, Alternating = 1, Pipeline = 2, SparseEconomy = 3, AsyncStacking = 4
+	EveryFrame = 0, Alternating = 1, Pipeline = 2, SparseEconomy = 3
 };
 enum class DLSSNRResidualTransfer { InPlace, PerPixel };
 
@@ -22,7 +21,6 @@ inline constexpr unsigned DLSSNR_RESIDUAL_MAX_AGE_FRAMES = 1;
 template<class GetValue>
 DLSSNRProcessingMode DLSSNRMode(GetValue&& getValue) noexcept {
 	const float value = getValue("processingMode", 0.f);
-	if (value == 4.f) return DLSSNRProcessingMode::AsyncStacking;
 	return value == 1.f || value == 3.f ?
 		DLSSNRProcessingMode::Alternating : DLSSNRProcessingMode::EveryFrame;
 }
@@ -56,11 +54,7 @@ inline bool IsDLSSNRPerformanceParameter(std::string_view name) noexcept {
 template<class GetValue>
 bool IsDLSSNRChoiceEnabled(std::string_view parameter, int value, GetValue&& getValue) noexcept {
 	const auto mode = DLSSNRMode(getValue);
-	const bool stacking = mode == DLSSNRProcessingMode::AsyncStacking;
-	if (parameter == "multiPass") return stacking ? value >= 2 && value <= DLSSNR_MAX_STACK_LAYERS :
-		value >= 1 && value <= 3;
-	if (stacking && ((parameter == "opticalFlowMethod" && value == 0) ||
-		(parameter == "antiFlicker" && value == 0))) return false;
+	if (parameter == "multiPass") return value >= 1 && value <= 3;
 	if (IsDLSSNRSparseProcessingMode(mode)) {
 		if (parameter == "resolutionControl" && value != 1) return false;
 		if (parameter == "residualTransfer" && value != 1) return false;
@@ -77,23 +71,6 @@ bool IsDLSSNRChoiceEnabled(std::string_view parameter, int value, GetValue&& get
 template<class GetValue, class SetValue>
 bool NormalizeDLSSNRFlowDependencies(GetValue&& getValue, SetValue&& setValue) {
 	bool changed = false;
-	if (DLSSNRMode(getValue) == DLSSNRProcessingMode::AsyncStacking) {
-		if (getValue("opticalFlowMethod", 0.f) == 0.f) {
-			setValue("opticalFlowMethod", 1.f);
-			setValue("amdOpticalFlowMode", 1.f);
-			changed = true;
-		}
-		if (getValue("antiFlicker", 0.f) == 0.f) {
-			setValue("antiFlicker", 2.f);
-			changed = true;
-		}
-		const float layers = getValue("multiPass", 1.f);
-		if (layers < 2.f || layers > DLSSNR_MAX_STACK_LAYERS || layers != std::floor(layers)) {
-			setValue("multiPass", 2.f);
-			changed = true;
-		}
-		return changed;
-	}
 	if (getValue("opticalFlowMethod", 0.f) != 0.f) return false;
 	const float antiFlicker = getValue("antiFlicker", 0.f);
 	if (antiFlicker == 2.f || antiFlicker == 3.f || antiFlicker == 4.f) {
@@ -115,7 +92,6 @@ bool NormalizeDLSSNRParameterEdit(std::string_view parameter, GetValue&& getValu
 	if (parameter == "opticalFlowMethod") return NormalizeDLSSNRFlowDependencies(getValue, setValue);
 	const auto mode = DLSSNRMode(getValue);
 	if (parameter != "processingMode") return false;
-	if (mode == DLSSNRProcessingMode::AsyncStacking) return NormalizeDLSSNRFlowDependencies(getValue, setValue);
 	const bool clampPassCount = getValue("multiPass", 1.f) > 3.f;
 	if (clampPassCount) setValue("multiPass", 3.f);
 	if (mode == DLSSNRProcessingMode::EveryFrame) return clampPassCount;
@@ -140,7 +116,7 @@ bool IsDLSSNRPerformanceConfigurationValid(GetValue&& getValue) noexcept {
 	const float antiFlicker = getValue("antiFlicker", 0.f);
 	const float amdQuality = getValue("amdOpticalFlowMode", 1.f);
 	const float nvidiaQuality = getValue("nvidiaOpticalFlowQuality", 2.f);
-	if (!(mode == 0.f || mode == 1.f || mode == 4.f) ||
+	if (!(mode == 0.f || mode == 1.f) ||
 		!(transfer == 0.f || transfer == 1.f) ||
 		!(flow == 0.f || flow == 1.f || flow == 2.f) ||
 		!std::isfinite(antiFlicker) || antiFlicker < 0 || antiFlicker > 4 ||
@@ -148,11 +124,6 @@ bool IsDLSSNRPerformanceConfigurationValid(GetValue&& getValue) noexcept {
 	if (flow == 1.f && !(amdQuality == 0.f || amdQuality == 1.f || amdQuality == 2.f)) return false;
 	if (flow == 2.f && (!std::isfinite(nvidiaQuality) || nvidiaQuality < 1 ||
 		nvidiaQuality > 5 || nvidiaQuality != std::floor(nvidiaQuality))) return false;
-	if (mode == 4.f) {
-		const float layers = getValue("multiPass", 2.f);
-		if (flow == 0.f || antiFlicker == 0.f || layers < 2.f || layers > DLSSNR_MAX_STACK_LAYERS ||
-			layers != std::floor(layers)) return false;
-	}
 	if (IsDLSSNRSparseProcessingMode(DLSSNRMode(getValue))) {
 		if (resolutionControl != 1.f || transfer != 1.f || flow == 0.f) return false;
 	}

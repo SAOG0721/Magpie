@@ -513,6 +513,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		std::optional<bool> windowedOverride;
 		bool suppressSelection = false;
 		bool suppressModeToggle = false;
+		bool suppressSearch = false;
 		bool activatedByDoubleClick = false;
 		auto generation = std::make_shared<uint32_t>(0);
 		DisplayIdentifyOverlay identifyOverlay;
@@ -572,16 +573,19 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		StackPanel identifyContent;
 		identifyContent.Orientation(Orientation::Horizontal);
 		identifyContent.Spacing(6);
+		identifyContent.VerticalAlignment(VerticalAlignment::Center);
 		FontIcon identifyIcon;
 		identifyIcon.Glyph(L"\uE7F4");
 		identifyIcon.FontSize(14);
+		identifyIcon.VerticalAlignment(VerticalAlignment::Center);
 		TextBlock identifyText;
 		identifyText.Text(loader.GetString(L"Home_CaptureSource_Identify"));
+		identifyText.VerticalAlignment(VerticalAlignment::Center);
 		identifyContent.Children().Append(identifyIcon);
 		identifyContent.Children().Append(identifyText);
 		identifyButton.Content(identifyContent);
-		identifyButton.Height(34);
-		identifyButton.Padding(Thickness{ 10, 4, 10, 4 });
+		identifyButton.MinHeight(36);
+		identifyButton.Padding(Thickness{ 12, 6, 12, 6 });
 		ToolTipService::SetToolTip(identifyButton, box_value(loader.GetString(L"Home_CaptureSource_Identify")));
 
 		Button refreshButton;
@@ -589,8 +593,8 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		refreshIcon.Glyph(L"\uE72C");
 		refreshIcon.FontSize(14);
 		refreshButton.Content(refreshIcon);
-		refreshButton.Width(34);
-		refreshButton.Height(34);
+		refreshButton.Width(36);
+		refreshButton.Height(36);
 		refreshButton.Padding(Thickness{ 0 });
 		ToolTipService::SetToolTip(refreshButton, box_value(loader.GetString(L"Home_CaptureSource_Refresh")));
 		Automation::AutomationProperties::SetName(refreshButton, loader.GetString(L"Home_CaptureSource_Refresh"));
@@ -659,6 +663,8 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		RadioButton fullscreenRadio, windowedRadio;
 		fullscreenRadio.GroupName(L"CaptureMode");
 		windowedRadio.GroupName(L"CaptureMode");
+		fullscreenRadio.MinWidth(0);
+		windowedRadio.MinWidth(0);
 		fullscreenRadio.Content(box_value(loader.GetString(L"Home_CaptureSource_Fullscreen")));
 		windowedRadio.Content(box_value(loader.GetString(L"Home_CaptureSource_Windowed")));
 
@@ -714,14 +720,24 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			[](const auto& s, const auto&) { ControlHelper::ComboBox_DropDownOpened(s); });
 
 		const std::wstring sameDisplayTag(loader.GetString(L"Home_CaptureSource_SameDisplayTag"));
+		auto formatFullDisplayLabel = [&](const CaptureSourceRow& display) -> std::wstring {
+			std::wstring full = std::wstring(display.name) + L" · " + std::wstring(display.detail);
+			if (!selectedDisplayId.empty() && display.displayId == selectedDisplayId && !sameDisplayTag.empty()) {
+				full += L" (" + sameDisplayTag + L")";
+			}
+			return full;
+		};
 		auto populateOutputCombo = [&]() {
 			outputCombo.Items().Clear();
 			for (const auto& display : allDisplays) {
-				std::wstring label = std::wstring(display.name) + L" · " + std::wstring(display.detail);
+				std::wstring compactLabel = L"#" + display.displayBadgeNumber + L" · " + std::wstring(display.name);
 				if (!selectedDisplayId.empty() && display.displayId == selectedDisplayId && !sameDisplayTag.empty()) {
-					label += L" (" + sameDisplayTag + L")";
+					compactLabel += L" (" + sameDisplayTag + L")";
 				}
-				outputCombo.Items().Append(box_value(hstring(label)));
+				ComboBoxItem item;
+				item.Content(box_value(hstring(compactLabel)));
+				ToolTipService::SetToolTip(item, box_value(hstring(formatFullDisplayLabel(display))));
+				outputCombo.Items().Append(item);
 			}
 			if (allDisplays.empty()) {
 				selectedOutputDisplayId.clear();
@@ -754,28 +770,38 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		};
 		populateOutputCombo();
 
-		Grid displayOptionsGrid;
-		displayOptionsGrid.ColumnSpacing(12);
-		ColumnDefinition dcol0, dcol1;
-		dcol0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
-		dcol1.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
-		displayOptionsGrid.ColumnDefinitions().Append(dcol0);
-		displayOptionsGrid.ColumnDefinitions().Append(dcol1);
-		Grid::SetColumn(effectGroupCombo, 0);
-		Grid::SetColumn(outputCombo, 1);
-		displayOptionsGrid.Children().Append(effectGroupCombo);
-		displayOptionsGrid.Children().Append(outputCombo);
-
 		TextBlock effectChainPreviewText;
 		effectChainPreviewText.FontSize(12);
 		effectChainPreviewText.Opacity(0.72);
 		effectChainPreviewText.TextWrapping(TextWrapping::Wrap);
+		effectChainPreviewText.MaxLines(2);
+		effectChainPreviewText.TextTrimming(TextTrimming::CharacterEllipsis);
 		effectChainPreviewText.Visibility(Visibility::Collapsed);
+
+		StackPanel effectGroupPanel;
+		effectGroupPanel.Spacing(4);
+		effectGroupPanel.Children().Append(effectGroupCombo);
+		effectGroupPanel.Children().Append(effectChainPreviewText);
+
+		outputCombo.VerticalAlignment(VerticalAlignment::Top);
+
+		Grid displayOptionsGrid;
+		displayOptionsGrid.ColumnSpacing(12);
+		ColumnDefinition dcol0, dcol1;
+		dcol0.Width(GridLengthHelper::FromValueAndType(1.2, GridUnitType::Star));
+		dcol1.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+		displayOptionsGrid.ColumnDefinitions().Append(dcol0);
+		displayOptionsGrid.ColumnDefinitions().Append(dcol1);
+		Grid::SetColumn(effectGroupPanel, 0);
+		Grid::SetColumn(outputCombo, 1);
+		displayOptionsGrid.Children().Append(effectGroupPanel);
+		displayOptionsGrid.Children().Append(outputCombo);
 
 		MUXC::InfoBar blockerInfoBar;
 		blockerInfoBar.IsClosable(false);
 		blockerInfoBar.Severity(MUXC::InfoBarSeverity::Warning);
 		blockerInfoBar.IsOpen(false);
+		blockerInfoBar.Visibility(Visibility::Collapsed);
 
 		TextBlock summaryText;
 		summaryText.TextWrapping(TextWrapping::Wrap);
@@ -788,7 +814,6 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		content.Children().Append(listContainer);
 		content.Children().Append(windowModePanel);
 		content.Children().Append(displayOptionsGrid);
-		content.Children().Append(effectChainPreviewText);
 		content.Children().Append(blockerInfoBar);
 		content.Children().Append(summaryText);
 
@@ -801,8 +826,6 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		dialog.CloseButtonText(loader.GetString(L"ShortcutDialog_Cancel"));
 		dialog.PrimaryButtonText(loader.GetString(L"Home_CaptureSource_Enable"));
 		dialog.DefaultButton(ContentDialogButton::Primary);
-		dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(720.0));
-		dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(740.0));
 
 		auto currentSource = [&]() -> const ManualCaptureSource* {
 			const int idx = listView.SelectedIndex();
@@ -825,6 +848,14 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			return opts;
 		};
 
+		auto updateListHeight = [&]() {
+			const double dialogMaxH = std::clamp(xamlRoot.Size().Height - 48.0, 480.0, 900.0);
+			const double footerBudget = isDisplayTab ? 108.0 : 92.0;
+			const double infoBarBudget = blockerInfoBar.IsOpen() ? 68.0 : 0.0;
+			const double reserved = 176.0 + 86.0 + 44.0 + footerBudget + infoBarBudget;
+			listContainer.Height(std::clamp(dialogMaxH - reserved, 180.0, 500.0));
+		};
+
 		auto updatePreview = [&]() {
 			const ManualCaptureSource* source = currentSource();
 			windowModePanel.Visibility(!isDisplayTab && source ? Visibility::Visible : Visibility::Collapsed);
@@ -832,13 +863,26 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 
 			if (isDisplayTab && source) {
 				const int modeIdx = effectGroupCombo.SelectedIndex();
-				const std::wstring chain = (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size())
-					? FormatScalingModeEffects(scalingModes[modeIdx].effects) : std::wstring{};
-				if (!chain.empty()) {
-					effectChainPreviewText.Text(hstring(chain));
-					effectChainPreviewText.Visibility(Visibility::Visible);
+				if (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size()) {
+					const std::wstring chain = FormatScalingModeEffects(scalingModes[modeIdx].effects);
+					if (!chain.empty()) {
+						effectChainPreviewText.Text(hstring(chain));
+						effectChainPreviewText.Visibility(Visibility::Visible);
+						ToolTipService::SetToolTip(effectGroupCombo, box_value(hstring(scalingModes[modeIdx].name + L"\n" + chain)));
+					} else {
+						effectChainPreviewText.Visibility(Visibility::Collapsed);
+						ToolTipService::SetToolTip(effectGroupCombo, box_value(hstring(scalingModes[modeIdx].name)));
+					}
 				} else {
 					effectChainPreviewText.Visibility(Visibility::Collapsed);
+					ToolTipService::SetToolTip(effectGroupCombo, nullptr);
+				}
+
+				const int outIdx = outputCombo.SelectedIndex();
+				if (outIdx >= 0 && size_t(outIdx) < allDisplays.size()) {
+					ToolTipService::SetToolTip(outputCombo, box_value(hstring(formatFullDisplayLabel(allDisplays[outIdx]))));
+				} else {
+					ToolTipService::SetToolTip(outputCombo, nullptr);
 				}
 			} else {
 				effectChainPreviewText.Visibility(Visibility::Collapsed);
@@ -846,8 +890,10 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 
 			if (!source) {
 				blockerInfoBar.IsOpen(false);
+				blockerInfoBar.Visibility(Visibility::Collapsed);
 				summaryText.Visibility(Visibility::Collapsed);
 				dialog.IsPrimaryButtonEnabled(false);
+				updateListHeight();
 				return;
 			}
 
@@ -864,18 +910,27 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			dialog.IsPrimaryButtonEnabled(preview.valid && !service.IsScaling() && !service.IsManualCaptureActive());
 			if (!preview.valid) {
 				blockerInfoBar.Title(BlockReasonText(loader, preview.blockReason));
+				blockerInfoBar.Visibility(Visibility::Visible);
 				blockerInfoBar.IsOpen(true);
 				summaryText.Visibility(Visibility::Collapsed);
 			} else {
 				blockerInfoBar.IsOpen(false);
-				summaryText.Visibility(Visibility::Visible);
-				std::wstring outputText(loader.GetString(preview.windowed ? L"Home_CaptureSource_Windowed" : L"Home_CaptureSource_Fullscreen"));
-				if (!preview.outputDisplay.empty()) outputText += L"  ->  " + preview.outputDisplay;
-				summaryText.Text(hstring(fmt::format(L"{}: {}  ·  {}: {}",
-					std::wstring_view(loader.GetString(L"Home_CaptureSource_EffectGroup")), preview.effectGroup,
-					std::wstring_view(loader.GetString(L"Home_CaptureSource_Output")), outputText)));
+				blockerInfoBar.Visibility(Visibility::Collapsed);
+				if (isDisplayTab) {
+					summaryText.Visibility(Visibility::Collapsed);
+				} else {
+					summaryText.Visibility(Visibility::Visible);
+					std::wstring outputText(loader.GetString(preview.windowed ? L"Home_CaptureSource_Windowed" : L"Home_CaptureSource_Fullscreen"));
+					if (!preview.outputDisplay.empty()) outputText += L"  ->  " + preview.outputDisplay;
+					summaryText.Text(hstring(fmt::format(L"{}: {}  ·  {}: {}",
+						std::wstring_view(loader.GetString(L"Home_CaptureSource_EffectGroup")), preview.effectGroup,
+						std::wstring_view(loader.GetString(L"Home_CaptureSource_Output")), outputText)));
+				}
 			}
+			updateListHeight();
 		};
+
+		auto clearListItems = wil::scope_exit([&listView] { listView.Items().Clear(); });
 
 		auto rebuildList = [&]() {
 			suppressSelection = true;
@@ -905,7 +960,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 
 				Grid rowGrid;
 				rowGrid.ColumnSpacing(12);
-				rowGrid.Padding(Thickness{ 4, 6, 4, 6 });
+				rowGrid.Padding(Thickness{ 4, 6, 12, 6 });
 				ColumnDefinition rc0, rc1;
 				rc0.Width(GridLengthHelper::FromPixels(isDisplayTab ? 28.0 : 24.0));
 				rc1.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
@@ -964,6 +1019,14 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				const hstring caption = row.name + L" · " + row.detail;
 				Automation::AutomationProperties::SetName(item, caption);
 				ToolTipService::SetToolTip(item, box_value(caption));
+				item.DoubleTapped([&](const auto&, const auto&) {
+					if (const auto* source = currentSource()) {
+						if (service.PreviewManualCapture(*source, currentOptions()).valid) {
+							activatedByDoubleClick = true;
+							dialog.Hide();
+						}
+					}
+				});
 				listView.Items().Append(item);
 			}
 
@@ -988,16 +1051,29 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		};
 
 		const auto sizeDialog = [&](const auto&, const auto&) {
-			const double height = xamlRoot.Size().Height;
-			const double width = xamlRoot.Size().Width;
-			content.Width(std::clamp(width - 96.0, 480.0, 660.0));
-			listContainer.Height(std::clamp(height - 310.0, 220.0, 380.0));
+			const double rootW = xamlRoot.Size().Width;
+			const double rootH = xamlRoot.Size().Height;
+			const double dialogMaxW = std::clamp(rootW - 48.0, 420.0, 800.0);
+			const double dialogMaxH = std::clamp(rootH - 48.0, 480.0, 900.0);
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(dialogMaxW));
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(dialogMaxH));
+			content.Width(std::max(360.0, dialogMaxW - 56.0));
+			updateListHeight();
+		};
+
+		auto clearSearchIfNeeded = [&]() {
+			if (!searchBox.Text().empty()) {
+				suppressSearch = true;
+				searchBox.Text(L"");
+				suppressSearch = false;
+			}
 		};
 
 		const auto winTabRevoker = windowsTab.Click(auto_revoke, [&](const auto&, const auto&) {
 			if (!isDisplayTab) return;
 			isDisplayTab = false;
 			identifyOverlay.Dismiss();
+			clearSearchIfNeeded();
 			updateTabHeaderState();
 			windowedOverride.reset();
 			rebuildList();
@@ -1005,6 +1081,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		const auto dispTabRevoker = displaysTab.Click(auto_revoke, [&](const auto&, const auto&) {
 			if (isDisplayTab) return;
 			isDisplayTab = true;
+			clearSearchIfNeeded();
 			updateTabHeaderState();
 			rebuildList();
 		});
@@ -1012,7 +1089,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			identifyOverlay.Show(Win32Helper::GetDisplayMonitors());
 		});
 		const auto searchRevoker = searchBox.TextChanged(auto_revoke, [&](const auto&, const auto&) {
-			rebuildList();
+			if (!suppressSearch) rebuildList();
 		});
 		const auto refreshRevoker = refreshButton.Click(auto_revoke, [&](const auto&, const auto&) {
 			allWindows = GetCaptureWindows();
@@ -1041,14 +1118,6 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				}
 			}
 			updatePreview();
-		});
-		const auto dblRevoker = listView.DoubleTapped(auto_revoke, [&](const auto&, const auto&) {
-			if (const auto* source = currentSource()) {
-				if (service.PreviewManualCapture(*source, currentOptions()).valid) {
-					activatedByDoubleClick = true;
-					dialog.Hide();
-				}
-			}
 		});
 		const auto fullRevoker = fullscreenRadio.Checked(auto_revoke, [&](const auto&, const auto&) {
 			if (suppressModeToggle) return;

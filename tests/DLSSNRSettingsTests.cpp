@@ -29,7 +29,6 @@ int main() {
 	static_assert(int(DLSSNRProcessingMode::Alternating) == 1);
 	static_assert(int(DLSSNRProcessingMode::Pipeline) == 2);
 	static_assert(int(DLSSNRProcessingMode::SparseEconomy) == 3);
-	static_assert(int(DLSSNRProcessingMode::AsyncStacking) == 4);
 	static_assert(DLSSNR_MODE_VERSION == 4.f);
 	assert(ParseDLSSNRSettings({}).sparseUpdateInterval == 2);
 	constexpr std::array legacyModes{0.f,1.f,0.f,0.f,0.f,1.f,0.f};
@@ -100,7 +99,7 @@ int main() {
 		assert(saved.at(L"__dlssnrModeVersion") == DLSSNR_MODE_VERSION && saved.at(L"processingMode") == 0);
 		assert(!NormalizeDLSSNRDetailParameters(saved));
 	}
-	for (float mode : {0.f,1.f,2.f,3.f}) {
+	for (float mode : {0.f,1.f,2.f,3.f,4.f}) {
 		EffectOption raw{{{"processingMode",mode},{"opticalFlowMethod",2.f},{"residualTransfer",1.f}}};
 		const auto clean = raw;
 		const int expectedMode = mode == 1.f || mode == 3.f ? 1 : 0;
@@ -114,38 +113,6 @@ int main() {
 		}) == (mode == 0.f || mode == 1.f));
 		const auto parsed = ParseDLSSNRSettings(raw);
 		assert(int(parsed.processingMode) == expectedMode && parsed.sparseUpdateInterval == 2);
-	}
-	// Exercise the retained stacking backend with explicitly constructed parameters.
-	{
-		std::map<std::string,float> values{{"processingMode",4.f}};
-		auto get = [&](std::string_view name, float fallback) {
-			const auto it=values.find(std::string(name)); return it==values.end()?fallback:it->second;
-		};
-		auto set = [&](std::string_view name, float value) { values[std::string(name)]=value; };
-		assert(!IsDLSSNRPerformanceConfigurationValid(get));
-		assert(NormalizeDLSSNRParameterEdit("processingMode",get,set));
-		assert(values.at("opticalFlowMethod")==1 && values.at("amdOpticalFlowMode")==1 &&
-			values.at("antiFlicker")==2 && values.at("multiPass")==2);
-		assert(!NormalizeDLSSNRParameterEdit("processingMode",get,set));
-		assert(!IsDLSSNRChoiceEnabled("opticalFlowMethod",0,get));
-		assert(!IsDLSSNRChoiceEnabled("antiFlicker",0,get));
-		assert(!SupportsDLSSNRUpdateInterval(DLSSNRMode(get)));
-		for (int layers : {1,2,3,4,5,6}) {
-			values["multiPass"]=float(layers);
-			const bool allowed=layers>=2 && layers<=5;
-			assert(IsDLSSNRChoiceEnabled("multiPass",layers,get)==allowed);
-			assert(IsDLSSNRPerformanceConfigurationValid(get)==allowed);
-			assert(DLSSNRStackLayerCount(get)==(allowed?layers:2));
-			assert(DLSSNRPassCount(get)==1);
-		}
-		values["multiPass"]=5; values["opticalFlowMethod"]=2; values["antiFlicker"]=4;
-		assert(!NormalizeDLSSNRParameterEdit("processingMode",get,set));
-		assert(values.at("opticalFlowMethod")==2 && values.at("antiFlicker")==4);
-		values["processingMode"]=0;
-		assert(NormalizeDLSSNRParameterEdit("processingMode",get,set));
-		assert(DLSSNRPassCount(get)==3 && DLSSNRStackLayerCount(get)==0);
-		assert(IsDLSSNRChoiceEnabled("multiPass",1,get));
-		assert(!IsDLSSNRChoiceEnabled("multiPass",4,get));
 	}
 	// Upgrade, import and save all share the actual migration helper.
 	for (int legacy : {-1, 0, 1}) for (int percent : {-1, 25, 75, 100}) {

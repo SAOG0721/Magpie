@@ -180,8 +180,6 @@
     <ClInclude Include="include\DLSSNRPerformanceState.h" />
     <ClInclude Include="include\DLSSNRDetailParameters.h" />
     <ClInclude Include="DLSSNRMultiPass.h" />
-    <ClInclude Include="DLSSNRStacking.h" />
-    <ClInclude Include="DLSSNRStackingShader.h" />
     <ClInclude Include="DLSSNRTemporal.h" />
     <ClInclude Include="DLSSNRTemporalShader.h" />
     <ClInclude Include="include\DLSSNRTemporalState.h" />

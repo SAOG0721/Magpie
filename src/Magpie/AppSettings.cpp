@@ -2,6 +2,7 @@
 #include "AppSettings.h"
 #include "ConfigRecovery.h"
 #include "ConfigLocations.h"
+#include "DLSSNRDetailParameters.h"
 #include "DLSSNRPerformanceParameters.h"
 #include "OpticalFlowDefaults.h"
 #include "App.h"
@@ -1673,8 +1674,7 @@ void AppSettings::_SetDefaultScalingModes() noexcept {
 		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_DLSS5", L"3D / Anime · DLSS 5 (RTX 20\u201350, 40/50 rec.)");
 		auto& dlssNr = mode.effects.emplace_back();
 		dlssNr.name = L"DLSSNR\\DLSSNR_AI_Filter";
-		dlssNr.parameters[L"resolutionControl"] = 0.f;
-		dlssNr.parameters[L"__dlssnrModeVersion"] = DLSSNR_MODE_VERSION;
+		ApplyDLSSNRDefaultParameters(dlssNr.parameters);
 	}
 	// 7. Retro CRT (Universal)
 	{

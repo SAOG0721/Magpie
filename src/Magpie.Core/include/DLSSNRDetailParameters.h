@@ -24,10 +24,34 @@ inline bool IsDLSSNRAdvancedParameter(std::string_view name) noexcept {
 		name == "residualLowFrequencyGain" || name == "residualDetailGain" ||
 		name == "residualDebugView" || name == "residualChromaProtection";
 }
+template<class Map>
+void ApplyDLSSNRDefaultParameters(Map& values) {
+	values[L"modelPreset"] = 2.0f;
+	values[L"resolutionControl"] = 0.0f;
+	values[L"enableInputResolutionScaling"] = 1.0f;
+	values[L"inputResolutionPercent"] = 100.0f;
+	values[L"processingMode"] = 0.0f;
+	values[L"sparseUpdateInterval"] = 2.0f;
+	values[L"opticalFlowMethod"] = 2.0f;
+	values[L"amdOpticalFlowMode"] = 1.0f;
+	values[L"nvidiaOpticalFlowQuality"] = 3.0f;
+	values[L"antiFlicker"] = 2.0f;
+	values[L"useAutoMask"] = 1.0f;
+	values[L"uiCorrection"] = 1.0f;
+	values[L"skinStructureStrength"] = 0.25f;
+	values[L"residualLowFrequencyGain"] = 1.25f;
+	values[L"residualChromaProtection"] = 0.5f;
+	values[L"residualDarkProtection"] = 0.75f;
+	values[L"residualHighlightProtection"] = 1.0f;
+	values[L"residualLocalCompression"] = 0.1f;
+	values[L"__dlssnrModeVersion"] = DLSSNR_MODE_VERSION;
+}
+
 // Retain the old enable key for import/save compatibility while making SDR
 // residual reconstruction permanent. Preserve valid numeric adjustments.
 template<class Map>
 bool NormalizeDLSSNRDetailParameters(Map& values) {
+	constexpr float RETIRED_ASYNC_STACKING_MODE = 4.f;
 	bool changed = values.erase(L"residualColorMode") != 0;
 	changed |= values.erase(L"opticalFlowScaleOrder") != 0;
 	// This internal key travels with save/export/copy data, never effect metadata.
@@ -46,8 +70,8 @@ bool NormalizeDLSSNRDetailParameters(Map& values) {
 		: (oldMode == 1.f ? 1.f : oldMode == 3.f ? 2.f : oldMode == 5.f ? 3.f : 0.f);
 	const float normalizedMode = contiguousMode == 1.f || contiguousMode == 3.f ? 1.f : 0.f;
 	if (mode == values.end() || oldMode != normalizedMode) {
-		// The stacking preview used one inference per capture. Its count measured history layers.
-		if (currentModes && oldMode == float(DLSSNRProcessingMode::AsyncStacking)) {
+		// The retired stacking preview used one inference per capture; its count measured history layers.
+		if (currentModes && oldMode == RETIRED_ASYNC_STACKING_MODE) {
 			values[L"multiPass"] = 1.f;
 		}
 		values[L"processingMode"] = normalizedMode;

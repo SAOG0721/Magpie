@@ -2668,7 +2668,6 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_processingMode_Description" xml:space="preserve"><value>逐帧对每个新捕获帧执行 NR。隔帧按设定间隔执行 NR，期间复用历史增强。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualTransfer_Description" xml:space="preserve"><value>原位复用历史帧的 NR 修正，或通过光流对齐后复用。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>需先选择光流方法（AMD 光流或 NVIDIA 光流）才能调节此项。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_StackingAntiFlickerRequired" xml:space="preserve"><value>异步叠层需要启用抗闪烁。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration" xml:space="preserve"><value>请选择兼容的处理模式、Multi Pass、抗闪烁和光流设置。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Label" xml:space="preserve"><value>模型预设</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Option_0" xml:space="preserve"><value>自动（DLL 默认）</value></data>

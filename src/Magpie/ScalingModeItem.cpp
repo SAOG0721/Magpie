@@ -224,8 +224,7 @@ void ScalingModeItem::AddEffect(const hstring& fullName) {
 	effect.name = fullName;
 	NormalizeFrameGenerationParameters(effect);
 	if (fullName == L"DLSSNR\\DLSSNR_AI_Filter") {
-		effect.parameters[L"resolutionControl"] = 0.f;
-		effect.parameters[L"__dlssnrModeVersion"] = DLSSNR_MODE_VERSION;
+		ApplyDLSSNRDefaultParameters(effect.parameters);
 		NormalizeDLSSNRDetailParameters(effect.parameters);
 	}
 	if (effectInfo->CanScale()) {

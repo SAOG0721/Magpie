@@ -1,7 +1,6 @@
 #pragma once
 #include "DLSSNRFilter.h"
 #include "DLSSNRTemporal.h"
-#include "DLSSNRStacking.h"
 #include "DLSSNRParameters.h"
 #include "DeviceResources.h"
 #include "Logger.h"
@@ -32,17 +31,12 @@ public:
 		if (!Drain()) return false;
 		_filter.reset();
 		_temporal.reset();
-		_stacking.reset();
-		_stackFrame = 0;
-		_stackRevision = 0;
-		_stackAdvanced = false;
 		_rawOutput = {};
 		_core = &core;
 		_resources = &resources;
 		_option = option;
 		_hdr = hdr;
 		_count = Count(option);
-		const int stackLayers = DLSSNRStackLayerCount([&](std::string_view name, float fallback) { return Value(name, fallback); });
 		_sparseProcessing = IsDLSSNRSparseProcessingMode(DLSSNRMode(
 			[&](std::string_view name, float fallback) { return Value(name, fallback); }));
 		_adaptiveEnabled = Value("resolutionControl", 1.f) == 0.f && !hdr && !_sparseProcessing;
@@ -90,12 +84,7 @@ public:
 		_libraryInfo = filter->LibraryInfo();
 		filter->SetHdrBoundary(_hdrBoundary);
 		_filter = std::move(filter);
-		if (stackLayers) {
-			_failure.operation = "Initialize DLSSNR async stacking resources";
-			_stacking = std::make_unique<DLSSNRStacking>();
-			if (!_stacking->Initialize(resources, input, _rawOutput.get(), output, stackLayers, antiFlicker, hdr,
-				Value("antiFlickerTimeMs", DLSSNR_ANTI_FLICKER_TIME_DEFAULT_MS))) return false;
-		} else if (antiFlicker) {
+		if (antiFlicker) {
 			_failure.operation = "Initialize DLSSNR anti-flicker resources";
 			_temporal = std::make_unique<DLSSNRTemporal>();
 			const auto& primary = settings.front();
@@ -107,7 +96,7 @@ public:
 				recoverNvidiaHistory)) return false;
 		}
 		ConfigureDetail();
-		if (_adaptiveEnabled && !_stacking) {
+		if (_adaptiveEnabled) {
 			const auto active = _adaptive.Active();
 			const uint32_t warmFull = active.full < 100 ? active.full+5 : active.full-5;
 			_startupWarmPending = _filter->PrewarmResolution(resources, input,
@@ -135,11 +124,6 @@ public:
 	}
 	bool Draw(const NativeEffectDrawContext& context) noexcept override {
 		if (!_filter) return false;
-		_stackAdvanced = false;
-		// An edit/idle refresh can use the last published result. Another NGX
-		// evaluation on the same source would add a duplicate observation.
-		if (_stacking && _stackFrame && (!context.isNewCaptureFrame || context.frameId == _stackFrame))
-			return _processing;
 		if (_startupWarmPending) {
 			_startupWarmPending = false;
 			if (!_filter->WarmPreparedResolution(context))
@@ -152,7 +136,6 @@ public:
 			_resolutionProposed = _resolutionPreparing = false;
 			_resolutionChanged = true;
 			if (_temporal) _temporal->Reset();
-			if (_stacking) _stacking->Reset();
 			Logger::Get().Info(fmt::format(
 				"DLSSNR adaptive switch: full={}->{} targetFps={:.3f} prepareMs={:.3f} retirementPending=true",
 				old.full, _adaptive.Active().full,
@@ -166,24 +149,19 @@ public:
 			// history. The enhancement pool uses a distinct generation after commit.
 			_resolutionChanged = false;
 		}
-		chain.output = _temporal || _stacking ? _rawOutput.get() : context.output;
-		if (_stacking && _stackFrame && chain.previousCaptureFrameId != _stackFrame)
-			chain.inputHistoryReset = true;
-		const bool drew = _stacking
-			? _filter->DrawStacked(chain, context.output, *_stacking, DebugEnabled())
-			: _filter->Draw(chain);
+		chain.output = _temporal ? _rawOutput.get() : context.output;
+		const bool drew = _filter->Draw(chain);
 		if (!drew) {
 			_processing = false;
 			if (_failure.operation.empty()) _failure = _filter->GetDlssNrFailure();
 			if (_temporal) _temporal->Reset();
-			if (_stacking) _stacking->Reset();
 			return false;
 		}
 		_processing = _filter->IsHealthy();
 		if (!_filter->IsHealthy()) {
 			if (_failure.operation.empty()) _failure = _filter->GetDlssNrFailure();
 			if (_temporal) _temporal->Reset();
-			if (_count > 1 || _stacking) return false;
+			if (_count > 1) return false;
 		}
 		auto targetContext = _filter->OutputDrawContext(chain);
 		targetContext.output = context.output;
@@ -200,11 +178,6 @@ public:
 			if (_failure.operation.empty()) _failure = { DlssNrStage::Evaluate, DlssNrReason::Unknown, DlssNrCodeKind::None, 0, "Anti-flicker processing" };
 		}
 		if (success && _processing) {
-			if (_stacking) {
-				_stackFrame = context.frameId;
-				_stackAdvanced = true;
-				++_stackRevision;
-			}
 			_failure = {};
 			if (_adaptiveEnabled) _visibleResolution = _adaptive.Active();
 			if (targetContext.isNewCaptureFrame) {
@@ -217,12 +190,10 @@ public:
 		return success;
 	}
 	NativeEffectDrawContext OutputDrawContext(const NativeEffectDrawContext& context) const noexcept override {
-		auto target = _filter ? _filter->OutputDrawContext(context) : context;
-		if (_stacking) target.isNewCaptureFrame = _stackAdvanced;
-		return target;
+		return _filter ? _filter->OutputDrawContext(context) : context;
 	}
 	uint64_t OutputContentVersion() const noexcept override {
-		return _stacking ? _stackRevision : _sparseProcessing ? _outputContentVersion : 0;
+		return _sparseProcessing ? _outputContentVersion : 0;
 	}
 	const std::string& LibraryInfo() const noexcept { return _libraryInfo; }
 	DlssNrFailure GetDlssNrFailure() const override { return _failure; }
@@ -317,11 +288,9 @@ public:
 		}
 		_option = option;
 		if (_temporal && activeEdit) _temporal->Reset();
-		if (_stacking && activeEdit) _stacking->Reset();
 		_forceOutputVersion |= activeEdit;
 		const float timeMs = Value("antiFlickerTimeMs", DLSSNR_ANTI_FLICKER_TIME_DEFAULT_MS);
 		if (_temporal) _temporal->SetTimeConstant(timeMs);
-		if (_stacking) _stacking->SetTimeConstant(timeMs);
 		ConfigureDetail();
 		return true;
 	}
@@ -445,9 +414,6 @@ private:
 	int _count = 0;
 	winrt::com_ptr<ID3D11Texture2D> _rawOutput;
 	std::unique_ptr<DLSSNRTemporal> _temporal;
-	std::unique_ptr<DLSSNRStacking> _stacking;
-	uint64_t _stackFrame = 0, _stackRevision = 0;
-	bool _stackAdvanced = false;
 	std::unique_ptr<DLSSNRFilter> _filter;
 	DLSSNRAdaptiveResolution _adaptive;
 	DLSSNRAdaptiveResolution::Resolution _visibleResolution;

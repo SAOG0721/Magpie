@@ -145,17 +145,6 @@ struct DLSSNRTemporal {
 		++draws; lastContext = context; context.output->value = raw->value; return true;
 	}
 };
-struct DLSSNRStacking {
-	inline static int initializedLayers = 0, resets = 0;
-	inline static std::vector<uint64_t> inferenceFrames;
-	inline static std::vector<bool> historyResets;
-	bool Initialize(DeviceResources&, ID3D11Texture2D*, ID3D11Texture2D*,
-		ID3D11Texture2D*, int layers, int, bool, float) {
-		initializedLayers = layers; return true;
-	}
-	void Reset() { ++resets; }
-	void SetTimeConstant(float) {}
-};
 struct Logger {
 	static Logger& Get() { static Logger value; return value; }
 	void Info(std::string_view) {}
@@ -274,14 +263,6 @@ struct DLSSNRFilter {
 		for (size_t i = 0; i < settings.size(); ++i) settings[i] = DLSSNRPassOption(option, static_cast<int>(i + 1));
 		return true;
 	}
-	bool DrawStacked(const NativeEffectDrawContext& context, ID3D11Texture2D* output,
-		DLSSNRStacking&, bool) {
-		DLSSNRStacking::inferenceFrames.push_back(context.frameId);
-		DLSSNRStacking::historyResets.push_back(context.inputHistoryReset);
-		if (!Draw(context)) return false;
-		output->value = context.output->value;
-		return true;
-	}
 	bool Draw(const NativeEffectDrawContext& context) {
 		operations.push_back("draw");
 		if (failDraw) return false;
@@ -331,14 +312,6 @@ int main() {
 		assert(IsEffectParameterVisible("DLSSNR\\DLSSNR_AI_Filter", "pass3_intensity", get) == (count >= 3));
 		assert(IsEffectParameterVisible("Custom", "pass3_intensity", get));
 	}
-	option.parameters["processingMode"] = float(DLSSNRProcessingMode::AsyncStacking);
-	for (int layers : {2, 3, 4, 5}) {
-		option.parameters["multiPass"] = float(layers);
-		assert(IsEffectParameterVisible("DLSSNR\\DLSSNR_AI_Filter", "intensity", get));
-		assert(!IsEffectParameterVisible("DLSSNR\\DLSSNR_AI_Filter", "pass2_intensity", get));
-		assert(!IsEffectParameterVisible("DLSSNR\\DLSSNR_AI_Filter", "pass3_intensity", get));
-	}
-	option.parameters.erase("processingMode");
 	option.parameters["multiPass"] = 3;
 	option.parameters["pass2_intensity"] = 2;
 	option.parameters["pass3_intensity"] = 3;
@@ -460,38 +433,7 @@ int main() {
 		assert(DLSSNRFilter::initializedPercents==std::vector<uint32_t>(3,percent));
 		assert(!DLSSNRFilter::foregroundTimingRequested);
 	}
-	for (int layers : {2,3,4,5}) {
-		EffectOption stacked{{{"processingMode",4.f},{"opticalFlowMethod",1.f},{"antiFlicker",2.f},
-			{"multiPass",float(layers)},{"intensity",2.f},{"pass2_intensity",9.f},{"resolutionControl",0.f}}};
-		DLSSNRStacking::inferenceFrames.clear();
-		DLSSNRStacking::historyResets.clear();
-		DLSSNRMultiPass chain;
-		const int prewarms=DLSSNRFilter::prewarmCalls;
-		assert(chain.Initialize(resources,core,&input,&output,stacked,false));
-		assert(DLSSNRStacking::initializedLayers==layers && DLSSNRFilter::featureCount==1);
-		assert(DLSSNRFilter::prewarmCalls==prewarms && chain.GetFrameGuidanceRequirements().HasMotion());
-		assert(chain.GetParameterApplyMode("multiPass")==EffectParameterApplyMode::RestartRequired);
-		NativeEffectDrawContext first{&input,&output,10};
-		assert(chain.Draw(first) && output.value==2 && chain.OutputContentVersion()==1);
-		assert(chain.OutputDrawContext(first).isNewCaptureFrame);
-		assert(chain.Draw(first) && chain.OutputContentVersion()==1);
-		assert(!chain.OutputDrawContext(first).isNewCaptureFrame);
-		const int resets=DLSSNRStacking::resets;
-		stacked.parameters["intensity"]=1;
-		assert(chain.ApplyLiveParameters(stacked,std::array{std::string("intensity")}));
-		assert(DLSSNRStacking::resets==resets+1);
-		first.isNewCaptureFrame=false;
-		assert(chain.Draw(first) && output.value==2);
-		NativeEffectDrawContext next{&input,&output,12};
-		next.previousCaptureFrameId=10;
-		assert(chain.Draw(next) && output.value==1 && chain.OutputContentVersion()==2);
-		NativeEffectDrawContext gap{&input,&output,20};
-		gap.previousCaptureFrameId=19;
-		assert(chain.Draw(gap) && chain.OutputContentVersion()==3);
-		assert((DLSSNRStacking::inferenceFrames==std::vector<uint64_t>{10,12,20}));
-		assert((DLSSNRStacking::historyResets==std::vector<bool>{false,false,true}));
-	}
-	for (const float retired : {2.f,3.f}) {
+	for (const float retired : {2.f, 3.f, 4.f}) {
 		EffectOption unsupported{{{"processingMode",retired}}};
 		DLSSNRMultiPass chain;
 		assert(!chain.Initialize(resources,core,&input,&output,unsupported,false));

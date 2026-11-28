@@ -2668,7 +2668,6 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_processingMode_Description" xml:space="preserve"><value>Every Frame runs NR on each new capture. Alternating Frames runs NR at the selected interval and reuses the enhancement between updates.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualTransfer_Description" xml:space="preserve"><value>Reuses the historical frame’s NR correction at the same position, or aligns it with optical flow.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>Select AMD Optical Flow or NVIDIA Optical Flow to use this option.</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_StackingAntiFlickerRequired" xml:space="preserve"><value>Async Stacking requires an anti-flicker mode.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration" xml:space="preserve"><value>Select compatible processing, Multi Pass, anti-flicker and optical-flow options.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Label" xml:space="preserve"><value>Model Preset</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Option_0" xml:space="preserve"><value>Automatic (DLL Default)</value></data>

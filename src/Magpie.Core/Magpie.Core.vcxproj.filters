@@ -409,8 +409,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="DLSSNRPerformanceShader.h"><Filter>Render</Filter></ClInclude>
-    <ClInclude Include="DLSSNRStacking.h"><Filter>Render</Filter></ClInclude>
-    <ClInclude Include="DLSSNRStackingShader.h"><Filter>Render</Filter></ClInclude>
     <ClInclude Include="DLSSNRLocalHistoryShader.h"><Filter>Render</Filter></ClInclude>
     <ClInclude Include="DLSSNRPerformance.inl"><Filter>Render</Filter></ClInclude>
     <ClInclude Include="include\DLSSNRPerformanceParameters.h"><Filter>Include</Filter></ClInclude>
