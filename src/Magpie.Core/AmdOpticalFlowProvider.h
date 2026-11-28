@@ -28,6 +28,8 @@ public:
 	void Reset(FrameGuidanceResetReason reason) noexcept override;
 	bool Resize(FrameGuidanceExtent sourceExtent) noexcept override;
 	OpticalFlowInitializationError InitializationError() const noexcept override;
+	double LastGpuMilliseconds() const noexcept override;
+	uint64_t LastGpuSampleCount() const noexcept override;
 	void SetHdrProtocol(const AmdOpticalFlowHdrProtocol& protocol) noexcept { _hdrProtocol = protocol; }
 
 private:

@@ -216,6 +216,10 @@ bool HdrSurfaceAdapter::Initialize(
 	DeviceResources& deviceResources,
 	BackendDescriptorStore& descriptorStore
 ) noexcept {
+	if (_shader && _constants &&
+		_deviceResources == &deviceResources && _descriptorStore == &descriptorStore) {
+		return true;
+	}
 	_deviceResources = &deviceResources;
 	_descriptorStore = &descriptorStore;
 	winrt::com_ptr<ID3DBlob> blob;

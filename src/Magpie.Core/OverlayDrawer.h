@@ -163,6 +163,7 @@ private:
 	bool _DrawProfiler(const EffectsProfilerSnapshot& profile, uint32_t fps, int& itemId) noexcept;
 	bool _BeginProfilerWindow() noexcept;
 	bool _DrawProfilerHeader(const char* label, bool& expanded) noexcept;
+	bool _DrawSettingsGearButton(const char* buttonId, float scale) noexcept;
 	bool _DrawProfilerGraphs(const EffectsProfilerSnapshot& profile) noexcept;
 	void _DrawProfilerGraph(const ProfilerHistory::Plot& plot, int metric, bool available) noexcept;
 	bool _DrawEffectParameters(int& itemId) noexcept;

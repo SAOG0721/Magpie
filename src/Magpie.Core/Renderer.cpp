@@ -5075,10 +5075,12 @@ void Renderer::_CompleteBackendFrame(
 		}
 	}
 
-	if (_effectsProfiler.IsProfiling() && _frameGuidanceService.IsInitialized() && _frameGuidanceService.LastGpuSample() > 0) {
+	if (_effectsProfiler.IsProfiling()) {
 		const auto flowReqs = CollectFrameGuidanceRequirements(_nativeEffectBackends, _dlssFrameGenerator.get(), _proxyMotionRequest);
 		const auto preferred = flowReqs.PreferredMotion();
-		if (preferred.method != OpticalFlowMethod::None) {
+		if (preferred.method == OpticalFlowMethod::None) {
+			_effectsProfiler.SetOpticalFlowTiming(OpticalFlowMethod::None, 0.0f);
+		} else if (_frameGuidanceService.IsInitialized() && _frameGuidanceService.LastGpuSample() > 0) {
 			_effectsProfiler.SetOpticalFlowTiming(preferred.method, static_cast<float>(_frameGuidanceService.LastGpuMilliseconds()));
 		}
 	}

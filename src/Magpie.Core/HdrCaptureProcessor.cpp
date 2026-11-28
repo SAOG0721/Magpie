@@ -13,6 +13,17 @@ HdrCaptureProcessor::~HdrCaptureProcessor() noexcept {
 }
 
 namespace {
+bool CanZeroCopyAliasCanonical(
+	const D3D11_TEXTURE2D_DESC& sourceDesc,
+	const HdrTransformParameters& parameters,
+	const HdrTransformConstants& constants
+) noexcept {
+	return sourceDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+		(sourceDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0 &&
+		constants.inputTransfer == 1 && constants.outputTransfer == 1 &&
+		std::abs(constants.exposure - 1.0f) < 1e-6f && parameters.preserveAlpha;
+}
+
 constexpr char HLSL[] = R"(
 cbuffer Transform : register(b0) {
     float exposure;
@@ -158,16 +169,26 @@ bool HdrCaptureProcessor::Process(ID3D11Texture2D* source, const HdrFrameMetadat
 	const HdrTransformParameters parameters = HdrColorTransform::ForFrame(normalizedMetadata.color);
 	const HdrTransformConstants constants = HdrColorTransform::PrepareConstants(
 		parameters, normalizedMetadata.color.transfer, HdrTransferFunction::Linear);
-	if (sourceDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
-		(sourceDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0 &&
-		constants.inputTransfer == 1 && constants.outputTransfer == 1 &&
-		std::abs(constants.exposure - 1.0f) < 1e-6f && parameters.preserveAlpha) {
-		if (_canonical && !_canonicalAliased && _descriptorStore) {
-			_descriptorStore->RemoveCache(_canonical.get());
+	if (CanZeroCopyAliasCanonical(sourceDesc, parameters, constants)) {
+		if (!_canonical || _canonicalAliased) {
+			_canonical.copy_from(source);
+			_canonicalUav = nullptr;
+			_canonicalAliased = true;
+		} else {
+			// Keep the existing owned canonical texture alive so downstream
+			// EffectDrawer SRVs remain valid without ever removing their cache.
+			D3D11_TEXTURE2D_DESC currentDesc{};
+			_canonical->GetDesc(&currentDesc);
+			if (currentDesc.Width != sourceDesc.Width || currentDesc.Height != sourceDesc.Height) {
+				if (!_EnsureResources(sourceDesc)) {
+					Logger::Get().Error(fmt::format(
+						"HDR capture processor canonical resize failed: size={}x{}",
+						sourceDesc.Width, sourceDesc.Height));
+					return false;
+				}
+			}
+			_deviceResources->GetD3DDC()->CopyResource(_canonical.get(), source);
 		}
-		_canonical.copy_from(source);
-		_canonicalUav = nullptr;
-		_canonicalAliased = true;
 		_metadata = normalizedMetadata;
 		_metadata.sourceFormat = sourceDesc.Format;
 		_metadata.stage = HdrFrameStage::CanonicalInput;
@@ -236,9 +257,6 @@ bool HdrCaptureProcessor::Prepare(
 	if (!_deviceResources || !sourceTexture) return false;
 	D3D11_TEXTURE2D_DESC sourceDesc{};
 	sourceTexture->GetDesc(&sourceDesc);
-	if (!_EnsureResources(sourceDesc)) return false;
-	const float clearValue[4]{};
-	_deviceResources->GetD3DDC()->ClearUnorderedAccessViewFloat(_canonicalUav, clearValue);
 	_metadata = {};
 	_metadata.width = sourceDesc.Width;
 	_metadata.height = sourceDesc.Height;
@@ -257,6 +275,21 @@ bool HdrCaptureProcessor::Prepare(
 		_lastAssumption = "Capture API did not provide a source color description; using default SDR.";
 	} else if (_metadata.color.isInferred) {
 		_lastAssumption = "Source color description inferred from the target monitor; capture API metadata was unavailable.";
+	}
+	const HdrTransformParameters parameters = HdrColorTransform::ForFrame(_metadata.color);
+	const HdrTransformConstants constants = HdrColorTransform::PrepareConstants(
+		parameters, _metadata.color.transfer, HdrTransferFunction::Linear);
+	if (CanZeroCopyAliasCanonical(sourceDesc, parameters, constants)) {
+		if (_canonical && !_canonicalAliased && _descriptorStore) {
+			_descriptorStore->RemoveCache(_canonical.get());
+		}
+		_canonical.copy_from(sourceTexture);
+		_canonicalUav = nullptr;
+		_canonicalAliased = true;
+	} else {
+		if (!_EnsureResources(sourceDesc)) return false;
+		const float clearValue[4]{};
+		_deviceResources->GetD3DDC()->ClearUnorderedAccessViewFloat(_canonicalUav, clearValue);
 	}
 	_metadata.valid = true;
 	_metadata.stage = HdrFrameStage::CanonicalInput;

@@ -78,6 +78,7 @@ private:
 		const FrameGuidanceFrame& frame,
 		const FrameGuidanceRequirements& requirements
 	) noexcept;
+	IMotionVectorProvider* _ActiveMotionProvider() const noexcept;
 	void _RollbackInitialization() noexcept;
 
 	DeviceResources* _resources = nullptr;

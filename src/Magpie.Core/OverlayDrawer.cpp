@@ -1087,7 +1087,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 8.0f * toolbarScale, 0.0f });
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, { 1.0f, 1.0f });
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, geometry.rounding);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 
 	_isToolbarItemActive = false;
 	_isToolbarDragHovered = false;
@@ -1100,13 +1100,26 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		ImGuiWindowFlags_NoResize |
 		ImGuiWindowFlags_NoScrollbar |
 		ImGuiWindowFlags_NoScrollWithMouse |
-		ImGuiWindowFlags_NoSavedSettings))
+		ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_NoBackground))
 	{
 		ImGui::SetWindowFontScale(toolbarScale / _dpiScale);
 		// All toolbar input is client input; background dragging moves this bar.
 		_isCursorOnCaptionArea = false;
-		_stagedToolbarRect = ImVec4(rect.x, std::max(0.f, rect.y),
-			rect.x + rect.width, std::min(viewport.y, rect.y + rect.height));
+		const bool dragging = _toolbarPlacement.IsDragging();
+		const ImVec2 bgMin{ rect.x, dragging ? rect.y : std::max(0.0f, rect.y) };
+		const ImVec2 bgMax{ rect.x + rect.width, dragging ? (rect.y + rect.height) : std::min(viewport.y, rect.y + rect.height) };
+		_stagedToolbarRect = ImVec4(bgMin.x, bgMin.y, bgMax.x, bgMax.y);
+		auto* toolbarDraw = ImGui::GetWindowDrawList();
+		if (!dragging) {
+			// Clip docked toolbar cleanly to DestRect so top/bottom overhang never bleeds into letterbox bars.
+			toolbarDraw->PushClipRect({ 0.0f, 0.0f }, viewport, false);
+		}
+		const ImDrawFlags bgRoundFlags = dragging
+			? ImDrawFlags_RoundCornersAll
+			: (bottom ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersBottom);
+		toolbarDraw->AddRectFilled(bgMin, bgMax, ImGui::GetColorU32(ImGuiCol_WindowBg), geometry.rounding, bgRoundFlags);
+		toolbarDraw->AddRect(bgMin, bgMax, ImGui::GetColorU32(ImGuiCol_Border), geometry.rounding, bgRoundFlags, 1.0f);
 		auto recordButton = [&] {
 			const auto min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
 			_stagedToolbarButtons.emplace_back(min.x, min.y, max.x, max.y);
@@ -1128,7 +1141,6 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.10f));
 		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 1.0f, 1.0f, 0.06f));
 
-		auto* toolbarDraw = ImGui::GetWindowDrawList();
 		const uint8_t alpha255 = uint8_t(std::lround(std::clamp(_lastToolbarAlpha, 0.0f, 1.0f) * 255.0f));
 		const ImU32 dividerCol = IM_COL32(255, 255, 255, uint8_t(std::lround(36.0f * _lastToolbarAlpha)));
 		const ImU32 gripCol = IM_COL32(255, 255, 255, uint8_t(std::lround(72.0f * _lastToolbarAlpha)));
@@ -1552,6 +1564,9 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 
 		ImGui::PopStyleColor(3);
 		ImGui::PopStyleVar(6);
+		if (!dragging) {
+			toolbarDraw->PopClipRect();
+		}
 	} else {
 		_isCursorOnCaptionArea = false;
 	}
@@ -1593,12 +1608,12 @@ void OverlayDrawer::_DrawToolbarDockHints(const ToolbarGeometry& geometry) noexc
 
 	if (target) {
 		const auto preview = _toolbarPlacement.Preview(geometry);
-		drawList->AddRectFilled({ preview.x, preview.y },
-			{ preview.x + preview.width, preview.y + preview.height },
-			IM_COL32(76, 194, 255, 36), geometry.rounding);
-		drawList->AddRect({ preview.x, preview.y },
-			{ preview.x + preview.width, preview.y + preview.height },
-			IM_COL32(76, 194, 255, 220), geometry.rounding, 0, 1.5f * geometry.scale);
+		const ImVec2 pMin{ preview.x, std::max(0.0f, preview.y) };
+		const ImVec2 pMax{ preview.x + preview.width, std::min(geometry.viewportHeight, preview.y + preview.height) };
+		const ImDrawFlags roundFlags = *target == ToolbarDock::Top
+			? ImDrawFlags_RoundCornersBottom : ImDrawFlags_RoundCornersTop;
+		drawList->AddRectFilled(pMin, pMax, IM_COL32(76, 194, 255, 36), geometry.rounding, roundFlags);
+		drawList->AddRect(pMin, pMax, IM_COL32(76, 194, 255, 220), geometry.rounding, roundFlags, 1.5f * geometry.scale);
 	}
 }
 
@@ -2064,142 +2079,49 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 
 	bool needRedraw = zoomChanged;
 	const ImGuiStyle& style = ImGui::GetStyle();
-
-	// Mode banner (auto-height wrapping + optional [Preview] switch)
-	if (_parameterFocusSwitchingEnabled) {
-		const ImVec4 bannerBg = editingActive
-			? ImVec4(0.00f, 0.47f, 0.83f, 0.28f)
-			: ImVec4(0.20f, 0.21f, 0.24f, 0.55f);
-		ImGui::PushStyleColor(ImGuiCol_ChildBg, bannerBg);
-		ImGui::BeginChild("##modeBanner", ImVec2(0.0f, 0.0f),
-			ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders,
-			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-			(editingActive ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs));
-		const std::string& previewBtnText = _GetResourceString(L"Overlay_Parameters_PreviewButton");
-		const float bannerStartX = ImGui::GetCursorPosX();
-		const float bannerAvailW = ImGui::GetContentRegionAvail().x;
-		const float previewBtnW = editingActive
-			? (ImGui::CalcTextSize(previewBtnText.c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x)
-			: 0.0f;
-		const float textWrapW = std::max(40.0f * parameterScale, bannerAvailW - previewBtnW);
-		ImGui::PushTextWrapPos(bannerStartX + textWrapW);
-		ImGui::TextColored(editingActive ? ImVec4(0.30f, 0.76f, 1.0f, 1.0f) : ImVec4(0.76f, 0.78f, 0.82f, 1.0f),
-			"%s", _GetResourceString(editingActive ? L"Overlay_Parameters_EditBanner" : L"Overlay_Parameters_PreviewBanner").c_str());
-		ImGui::PopTextWrapPos();
-		if (editingActive) {
-			ImGui::SameLine(0.0f, 0.0f);
-			ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), bannerStartX + bannerAvailW - previewBtnW + style.ItemSpacing.x));
-			if (ImGui::SmallButton((previewBtnText + "##switchPreview").c_str())) {
-				_SetParameterPanelState(ParameterPanelState::Preview, true, "banner button");
-				needRedraw = true;
-			}
-		}
-		ImGui::EndChild();
-		ImGui::PopStyleColor();
-	}
-
-	if (_parameterFocusFailed) ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_Parameters_FocusFailed").c_str());
-
-	if (!renderer.MotionConfigurationNotice().empty()) {
-		ImGui::TextWrapped("%s", StrHelper::UTF16ToUTF8(renderer.MotionConfigurationNotice()).c_str());
-		ImGui::Separator();
-	}
-
-	// Preserve pipeline order for effect tabs, disambiguate duplicate names.
-	std::vector<size_t> orderedEffects;
-	orderedEffects.reserve(configuredEffectCount);
-	std::map<std::string, int> displayNameCounts;
-	for (size_t i = 0; i < configuredEffectCount; ++i) {
-		if (!descriptions[i]->params.empty()) {
-			orderedEffects.push_back(i);
-			++displayNameCounts[std::string(GetEffectDisplayName(*descriptions[i]))];
-		}
-	}
-	std::map<std::string, int> displayNameSeen;
-
-	// Fixed Tab Bar ABOVE scrolling content region + right-aligned Settings gear matching Profiler
-	std::optional<size_t> selectedEffectIdx;
-	bool selectedFrameRefresh = false;
 	bool openParamSettings = false;
-	const float gearBtnSize = std::ceil(ImGui::GetFrameHeight());
-	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(0.0f, 0.0f));
-	if (ImGui::BeginTable("##paramTabHeader", 2,
-		ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_NoPadInnerX | ImGuiTableFlags_SizingFixedFit)) {
-		ImGui::TableSetupColumn("tabs", ImGuiTableColumnFlags_WidthStretch);
-		ImGui::TableSetupColumn("gear", ImGuiTableColumnFlags_WidthFixed, gearBtnSize + style.ItemSpacing.x);
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		if (ImGui::BeginTabBar("##effectParamTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
-			for (const size_t effectIdx : orderedEffects) {
-				const EffectDesc& description = *descriptions[effectIdx];
-				const std::string fullName(GetEffectDisplayName(description));
-				const int totalOfKind = displayNameCounts[fullName];
-				const int ordinal = ++displayNameSeen[fullName];
-				std::string tabText = ConciseEffectTabName(description.name, fullName);
-				if (totalOfKind > 1) tabText += " #" + std::to_string(ordinal);
-				if (effectHasPendingRestart(effectIdx)) tabText += " \xE2\x97\x8F";
-				const std::string tabId = "fx_" + std::to_string(effectIdx) + "_" + description.name;
-				const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
-				ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
-					? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-				const bool active = ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags);
-				if (ImGui::IsItemHovered() && tabText != fullName) {
-					_imguiImpl.Tooltip(fullName.c_str(), parameterScale);
-				}
-				if (active) {
-					_activeParameterTabId = tabId;
-					if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
-					selectedEffectIdx = effectIdx;
-					ImGui::EndTabItem();
+
+	// Single-row compact top utility bar matching Profiler's header geometry:
+	// [Mode status / Header] ... [Preview] [Settings Gear]
+	{
+		const float topRowStartX = ImGui::GetCursorPosX();
+		const float topRowAvailW = ImGui::GetContentRegionAvail().x;
+		const float gearBtnSize = std::ceil(ImGui::GetFrameHeight());
+		const float rightEdge = topRowStartX + topRowAvailW;
+		if (_parameterFocusSwitchingEnabled) {
+			const std::string& previewBtnText = _GetResourceString(L"Overlay_Parameters_PreviewButton");
+			const float previewBtnW = editingActive
+				? (ImGui::CalcTextSize(previewBtnText.c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x)
+				: 0.0f;
+			const float rightClusterW = previewBtnW + gearBtnSize + style.ItemSpacing.x;
+			const float textWrapW = std::max(40.0f * parameterScale, topRowAvailW - rightClusterW);
+			ImGui::AlignTextToFramePadding();
+			ImGui::PushTextWrapPos(topRowStartX + textWrapW);
+			ImGui::TextColored(
+				editingActive ? ImVec4(0.30f, 0.76f, 1.0f, 1.0f) : ImVec4(0.76f, 0.78f, 0.82f, 1.0f),
+				"%s",
+				_GetResourceString(editingActive ? L"Overlay_Parameters_EditBanner" : L"Overlay_Parameters_PreviewBanner").c_str());
+			ImGui::PopTextWrapPos();
+			if (editingActive) {
+				ImGui::SameLine(0.0f, 0.0f);
+				ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), rightEdge - gearBtnSize - previewBtnW));
+				if (ImGui::SmallButton((previewBtnText + "##switchPreview").c_str())) {
+					_SetParameterPanelState(ParameterPanelState::Preview, true, "banner button");
+					needRedraw = true;
 				}
 			}
-			{
-				std::string tabText = _GetResourceString(L"FrameRefresh/Header");
-				if (frameSyncChangeCount() > 0) tabText += " \xE2\x97\x8F";
-				const std::string tabId = "frame_refresh";
-				const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
-				ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
-					? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-				if (ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags)) {
-					_activeParameterTabId = tabId;
-					if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
-					selectedFrameRefresh = true;
-					ImGui::EndTabItem();
-				}
-			}
-			_restoreParameterTab = false;
-			ImGui::EndTabBar();
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), rightEdge - gearBtnSize));
+		} else {
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled("%s", _GetResourceString(L"Overlay_Toolbar_EffectParameters").c_str());
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), rightEdge - gearBtnSize));
 		}
-		ImGui::TableNextColumn();
-		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + style.ItemSpacing.x);
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-		if (ImGui::Button("##paramSettingsBtn", ImVec2(gearBtnSize, gearBtnSize))) {
+		if (_DrawSettingsGearButton("##paramSettingsBtn", parameterScale)) {
 			openParamSettings = true;
 		}
-		ImGui::PopStyleVar();
-		ImGui::PopStyleColor();
-		{
-			const ImVec2 bMin = ImGui::GetItemRectMin();
-			const ImVec2 bMax = ImGui::GetItemRectMax();
-			const std::string gearIcon = IconLabel(OverlayHelper::SegoeIcons::Settings);
-			const float iconSize = std::max(10.0f, ImGui::GetFontSize() * 0.85f);
-			ImFont* iconFont = _fontIcons ? _fontIcons : ImGui::GetFont();
-			const ImVec2 glyphSz = iconFont->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, gearIcon.c_str());
-			const ImVec2 glyphPos{
-				std::floor(bMin.x + (bMax.x - bMin.x - glyphSz.x) * 0.5f),
-				std::floor(bMin.y + (bMax.y - bMin.y - glyphSz.y) * 0.5f)
-			};
-			const bool hovered = ImGui::IsItemHovered();
-			ImGui::GetWindowDrawList()->AddText(iconFont, iconSize, glyphPos,
-				ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), gearIcon.c_str());
-			if (hovered) {
-				_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Profiler_Settings").c_str(), parameterScale);
-			}
-		}
-		ImGui::EndTable();
 	}
-	ImGui::PopStyleVar();
 	if (openParamSettings) {
 		ImGui::OpenPopup("##paramSettingsPopup");
 	}
@@ -2243,6 +2165,72 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Panel_OpacityHdrHint").c_str(), parameterScale);
 		}
 		ImGui::EndPopup();
+	}
+	ImGui::Separator();
+
+	if (_parameterFocusFailed) ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_Parameters_FocusFailed").c_str());
+
+	if (!renderer.MotionConfigurationNotice().empty()) {
+		ImGui::TextWrapped("%s", StrHelper::UTF16ToUTF8(renderer.MotionConfigurationNotice()).c_str());
+		ImGui::Separator();
+	}
+
+	// Preserve pipeline order for effect tabs, disambiguate duplicate names.
+	std::vector<size_t> orderedEffects;
+	orderedEffects.reserve(configuredEffectCount);
+	std::map<std::string, int> displayNameCounts;
+	for (size_t i = 0; i < configuredEffectCount; ++i) {
+		if (!descriptions[i]->params.empty()) {
+			orderedEffects.push_back(i);
+			++displayNameCounts[std::string(GetEffectDisplayName(*descriptions[i]))];
+		}
+	}
+	std::map<std::string, int> displayNameSeen;
+
+	// Full-width Tab Bar placed slightly below the top utility bar with zero right-edge truncation
+	ImGui::Dummy({ 0.0f, 3.0f * parameterScale });
+	std::optional<size_t> selectedEffectIdx;
+	bool selectedFrameRefresh = false;
+	if (ImGui::BeginTabBar("##effectParamTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+		for (const size_t effectIdx : orderedEffects) {
+			const EffectDesc& description = *descriptions[effectIdx];
+			const std::string fullName(GetEffectDisplayName(description));
+			const int totalOfKind = displayNameCounts[fullName];
+			const int ordinal = ++displayNameSeen[fullName];
+			std::string tabText = ConciseEffectTabName(description.name, fullName);
+			if (totalOfKind > 1) tabText += " #" + std::to_string(ordinal);
+			if (effectHasPendingRestart(effectIdx)) tabText += " \xE2\x97\x8F";
+			const std::string tabId = "fx_" + std::to_string(effectIdx) + "_" + description.name;
+			const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
+			ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
+				? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			const bool active = ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags);
+			if (ImGui::IsItemHovered() && tabText != fullName) {
+				_imguiImpl.Tooltip(fullName.c_str(), parameterScale);
+			}
+			if (active) {
+				_activeParameterTabId = tabId;
+				if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
+				selectedEffectIdx = effectIdx;
+				ImGui::EndTabItem();
+			}
+		}
+		{
+			std::string tabText = _GetResourceString(L"FrameRefresh/Header");
+			if (frameSyncChangeCount() > 0) tabText += " \xE2\x97\x8F";
+			const std::string tabId = "frame_refresh";
+			const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
+			ImGuiTabItemFlags flags = (_restoreParameterTab && _activeParameterTabId == tabId)
+				? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			if (ImGui::BeginTabItem(tabLabel.c_str(), nullptr, flags)) {
+				_activeParameterTabId = tabId;
+				if (flags & ImGuiTabItemFlags_SetSelected) _restoreParameterTab = false;
+				selectedFrameRefresh = true;
+				ImGui::EndTabItem();
+			}
+		}
+		_restoreParameterTab = false;
+		ImGui::EndTabBar();
 	}
 
 	bool hasInvalidDlssNrConfig = false;
@@ -3620,6 +3608,32 @@ bool OverlayDrawer::_DrawProfilerHeader(const char* label, bool& expanded) noexc
 	return open;
 }
 
+bool OverlayDrawer::_DrawSettingsGearButton(const char* buttonId, float scale) noexcept {
+	const float gearBtnSize = std::ceil(ImGui::GetFrameHeight());
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+	const bool clicked = ImGui::Button(buttonId, ImVec2(gearBtnSize, gearBtnSize));
+	ImGui::PopStyleVar();
+	ImGui::PopStyleColor();
+	const ImVec2 bMin = ImGui::GetItemRectMin();
+	const ImVec2 bMax = ImGui::GetItemRectMax();
+	const std::string gearIcon = IconLabel(OverlayHelper::SegoeIcons::Settings);
+	const float iconSize = std::max(10.0f, ImGui::GetFontSize() * 0.85f);
+	ImFont* iconFont = _fontIcons ? _fontIcons : ImGui::GetFont();
+	const ImVec2 glyphSz = iconFont->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, gearIcon.c_str());
+	const ImVec2 glyphPos{
+		std::floor(bMin.x + (bMax.x - bMin.x - glyphSz.x) * 0.5f),
+		std::floor(bMin.y + (bMax.y - bMin.y - glyphSz.y) * 0.5f)
+	};
+	const bool hovered = ImGui::IsItemHovered();
+	ImGui::GetWindowDrawList()->AddText(iconFont, iconSize, glyphPos,
+		ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), gearIcon.c_str());
+	if (hovered) {
+		_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Profiler_Settings").c_str(), scale);
+	}
+	return clicked;
+}
+
 bool OverlayDrawer::_BeginProfilerWindow() noexcept {
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	const ImVec2 displaySize = vp->WorkSize;
@@ -3833,30 +3847,8 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			ImGui::SameLine(0.0f, 0.0f);
 			ImGui::SetCursorPosX(rightEdge - gearBtnSize);
 		}
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-		if (ImGui::Button("##profSettingsBtn", ImVec2(gearBtnSize, gearBtnSize))) {
+		if (_DrawSettingsGearButton("##profSettingsBtn", profilerScale)) {
 			ImGui::OpenPopup("##profSettingsPopup");
-		}
-		ImGui::PopStyleVar();
-		ImGui::PopStyleColor();
-		{
-			const ImVec2 bMin = ImGui::GetItemRectMin();
-			const ImVec2 bMax = ImGui::GetItemRectMax();
-			const std::string gearIcon = IconLabel(OverlayHelper::SegoeIcons::Settings);
-			const float iconSize = std::max(10.0f, ImGui::GetFontSize() * 0.85f);
-			ImFont* iconFont = _fontIcons ? _fontIcons : ImGui::GetFont();
-			const ImVec2 glyphSz = iconFont->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, gearIcon.c_str());
-			const ImVec2 glyphPos{
-				std::floor(bMin.x + (bMax.x - bMin.x - glyphSz.x) * 0.5f),
-				std::floor(bMin.y + (bMax.y - bMin.y - glyphSz.y) * 0.5f)
-			};
-			const bool hovered = ImGui::IsItemHovered();
-			ImGui::GetWindowDrawList()->AddText(iconFont, iconSize, glyphPos,
-				ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), gearIcon.c_str());
-			if (hovered) {
-				_imguiImpl.Tooltip(_GetResourceString(L"Overlay_Profiler_Settings").c_str(), profilerScale);
-			}
 		}
 		if (ImGui::BeginPopup("##profSettingsPopup")) {
 			ImGui::TextDisabled("%s", _GetResourceString(L"Overlay_Profiler_Zoom").c_str());

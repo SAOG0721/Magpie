@@ -32,7 +32,10 @@ static bool ClearEffectTexture(
 }
 
 EffectDrawer::~EffectDrawer() {
-	// [0] 为输入，由前一个 EffectDrawer 管理
+	// [0] 若为别名输入，由前一个 EffectDrawer 或捕获源管理；自建输入则需清理缓存
+	if (!_textures.empty() && _textures[0] && !_inputAliased && _descriptorStore) {
+		_descriptorStore->RemoveCache(_textures[0].get());
+	}
 	const uint32_t textureCount = (uint32_t)_textures.size();
 	for (uint32_t i = 1; i < textureCount; ++i) {
 		_descriptorStore->RemoveCache(_textures[i].get());
@@ -118,6 +121,7 @@ bool EffectDrawer::Initialize(
 	_hdrInputSource = *inOutTexture;
 	if (!_hdrEnabled || directHdrAlias) {
 		_textures[0].copy_from(*inOutTexture);
+		_inputAliased = true;
 	} else {
 		_textures[0] = DirectXHelper::CreateTexture2D(
 			deviceResources.GetD3DDevice(), effectInputFormat,
@@ -127,6 +131,7 @@ bool EffectDrawer::Initialize(
 			Logger::Get().Error("创建 HDR 效果输入纹理失败");
 			return false;
 		}
+		_inputAliased = false;
 	}
 
 	// 创建效果内部输出纹理；HDR 模式另建 canonical FP16 输出。
@@ -370,16 +375,26 @@ bool EffectDrawer::ResizeTextures(
 		effectInputFormat == DXGI_FORMAT_R16G16B16A16_FLOAT &&
 		effectOutputFormat == DXGI_FORMAT_R16G16B16A16_FLOAT;
 	if (!_hdrEnabled || directHdrAlias) {
-		if (*inOutTexture != _textures[0].get()) {
+		if (!_inputAliased && _textures[0]) {
+			_descriptorStore->RemoveCache(_textures[0].get());
 			_textures[0].copy_from(*inOutTexture);
+			_inputAliased = true;
+			anyChange = true;
+		} else if (*inOutTexture != _textures[0].get()) {
+			_textures[0].copy_from(*inOutTexture);
+			_inputAliased = true;
 			anyChange = true;
 		}
 	} else {
+		if (!_hdrSurfaceAdapter.Initialize(deviceResources, *_descriptorStore)) {
+			Logger::Get().Error("调整尺寸时初始化 HDR 效果边界适配器失败");
+			return false;
+		}
 		D3D11_TEXTURE2D_DESC currentInput{};
 		if (_textures[0]) _textures[0]->GetDesc(&currentInput);
-		if (!_textures[0] || currentInput.Format != effectInputFormat ||
+		if (_inputAliased || !_textures[0] || currentInput.Format != effectInputFormat ||
 			currentInput.Width != inputDesc.Width || currentInput.Height != inputDesc.Height) {
-			if (_textures[0]) _descriptorStore->RemoveCache(_textures[0].get());
+			if (_textures[0] && !_inputAliased) _descriptorStore->RemoveCache(_textures[0].get());
 			_textures[0] = DirectXHelper::CreateTexture2D(
 				deviceResources.GetD3DDevice(), effectInputFormat,
 				inputDesc.Width, inputDesc.Height,
@@ -388,6 +403,7 @@ bool EffectDrawer::ResizeTextures(
 				Logger::Get().Error("调整 HDR 效果输入纹理失败");
 				return false;
 			}
+			_inputAliased = false;
 			anyChange = true;
 		}
 	}

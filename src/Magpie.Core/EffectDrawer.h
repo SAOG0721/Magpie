@@ -138,6 +138,7 @@ private:
 	winrt::com_ptr<ID3D11Texture2D> _hdrOutput;
 	ID3D11Texture2D* _hdrInputSource = nullptr;
 	bool _hdrEnabled = false;
+	bool _inputAliased = false;
 	HdrComponentStage _component;
 	HdrTransformParameters _componentTransform;
 	std::unique_ptr<OKLabRuntime> _oklab;

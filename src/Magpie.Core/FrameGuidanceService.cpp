@@ -517,11 +517,26 @@ struct FrameGuidanceService::GpuTiming {
 	}
 };
 
+IMotionVectorProvider* FrameGuidanceService::_ActiveMotionProvider() const noexcept {
+	if (_selectedMotionRequest.method == OpticalFlowMethod::None) return nullptr;
+	const auto it = std::ranges::find(_providers, _selectedMotionRequest, &ProviderEntry::request);
+	return (it != _providers.end() && it->ready) ? it->provider.get() : nullptr;
+}
+
 double FrameGuidanceService::LastGpuMilliseconds() const noexcept {
+	if (const auto* provider = _ActiveMotionProvider()) {
+		const double providerMs = provider->LastGpuMilliseconds();
+		if (providerMs >= 0.0) return providerMs;
+	}
 	return _gpuTiming ? _gpuTiming->milliseconds : 0;
 }
 
 uint64_t FrameGuidanceService::LastGpuSample() const noexcept {
+	if (const auto* provider = _ActiveMotionProvider()) {
+		if (provider->LastGpuMilliseconds() >= 0.0) {
+			return provider->LastGpuSampleCount();
+		}
+	}
 	return _gpuTiming ? _gpuTiming->sample : 0;
 }
 
@@ -849,7 +864,9 @@ const FrameGuidanceView& FrameGuidanceService::_Produce(
 	const FrameGuidanceRequirements& requirements
 ) noexcept {
 	auto* dc = _resources->GetD3DDC();
-	auto* timing = _gpuTiming ? _gpuTiming->Begin(dc, frame) : nullptr;
+	const auto* activeProvider = _ActiveMotionProvider();
+	const bool providerHasOwnTiming = activeProvider && activeProvider->LastGpuMilliseconds() >= 0.0;
+	auto* timing = (_gpuTiming && !providerHasOwnTiming) ? _gpuTiming->Begin(dc, frame) : nullptr;
 	auto endTiming = wil::scope_exit([&] { GpuTiming::End(dc, timing); });
 	if (!_hasLoggedRequirements || requirements != _lastLoggedRequirements) {
 		Logger::Get().Info(fmt::format("Frame Guidance selected shared provider: method={} quality={} instances={}",

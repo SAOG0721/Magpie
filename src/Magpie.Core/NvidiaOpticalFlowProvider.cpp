@@ -210,6 +210,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 			slot.pending = false;
 		}
 		gpuTimingWindow = {};
+		recentGpuTiming.Reset();
 		nextGpuQuerySlot = 0;
 		gpuTimingSampleCount = 0;
 		gpuTimingAvailable = false;
@@ -258,16 +259,19 @@ struct NvidiaOpticalFlowProvider::Impl {
 			if (!ready) continue;
 			slot.pending = false;
 			if (disjoint.Disjoint || !disjoint.Frequency || end < start) continue;
-			gpuTimingWindow.Add(
-				double(end - start) * 1000.0 / double(disjoint.Frequency));
+			const double sampleMs = double(end - start) * 1000.0 / double(disjoint.Frequency);
+			gpuTimingWindow.Add(sampleMs);
+			recentGpuTiming.Add(sampleMs);
 			++gpuTimingSampleCount;
-			if (gpuTimingSampleCount <= 4 || gpuTimingSampleCount % 120 == 0) {
-				const NvofTimingSummary timing = gpuTimingWindow.Summarize();
-				Logger::Get().Info(fmt::format(
-					"Frame Guidance NVOF GPU interval: profile={} samples={} avg={:.3f} ms "
-					"p95={:.3f} ms p99={:.3f} ms max={:.3f} ms",
-					profileLabel, timing.count, timing.average, timing.p95,
-					timing.p99, timing.maximum));
+			if constexpr (NativeBackendTiming::Enabled) {
+				if (gpuTimingSampleCount <= 4 || gpuTimingSampleCount % 120 == 0) {
+					const NvofTimingSummary timing = gpuTimingWindow.Summarize();
+					Logger::Get().Info(fmt::format(
+						"Frame Guidance NVOF GPU interval: profile={} samples={} avg={:.3f} ms "
+						"p95={:.3f} ms p99={:.3f} ms max={:.3f} ms",
+						profileLabel, timing.count, timing.average, timing.p95,
+						timing.p99, timing.maximum));
+				}
 			}
 		}
 	}
@@ -525,7 +529,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		if (status != NV_OF_SUCCESS || !CreateTextures() || !CreatePostProcess()) {
 			return false;
 		}
-		gpuTimingAvailable = NativeBackendTiming::Enabled && CreateGpuTimingQueries();
+		gpuTimingAvailable = CreateGpuTimingQueries();
 		if constexpr (NativeBackendTiming::Enabled) {
 			if (!gpuTimingAvailable) {
 				Logger::Get().Warn(
@@ -620,8 +624,31 @@ struct NvidiaOpticalFlowProvider::Impl {
 	winrt::com_ptr<ID3D11UnorderedAccessView> confidenceUav;
 	winrt::com_ptr<ID3D11ComputeShader> densifyShader;
 	winrt::com_ptr<ID3D11Buffer> paramsBuffer;
+	struct TrimmedMean8 {
+		std::array<double, 8> samples{};
+		uint32_t count = 0;
+		uint32_t next = 0;
+		void Reset() noexcept { count = 0; next = 0; }
+		void Add(double ms) noexcept {
+			if (!std::isfinite(ms) || ms < 0.0 || ms > 250.0) return;
+			samples[next] = ms;
+			next = (next + 1) % uint32_t(samples.size());
+			if (count < uint32_t(samples.size())) ++count;
+		}
+		double Mean() const noexcept {
+			if (count == 0) return 0.0;
+			double sum = 0.0, minVal = samples[0], maxVal = samples[0];
+			for (uint32_t i = 0; i < count; ++i) {
+				sum += samples[i];
+				if (samples[i] < minVal) minVal = samples[i];
+				if (samples[i] > maxVal) maxVal = samples[i];
+			}
+			return count >= 4 ? (sum - minVal - maxVal) / double(count - 2) : sum / double(count);
+		}
+	};
 	std::array<GpuQuerySlot, GPU_QUERY_SLOT_COUNT> gpuQuerySlots;
 	NvofTimingWindow gpuTimingWindow;
+	TrimmedMean8 recentGpuTiming;
 	FrameGuidanceExtent extent{};
 	FrameGuidanceResetReason resetReason = FrameGuidanceResetReason::Initialize;
 	uint32_t nextGpuQuerySlot = 0;
@@ -796,6 +823,15 @@ NvidiaOpticalFlowProvider::InitializationError() const noexcept {
 	return _impl->initializationError;
 }
 
+double NvidiaOpticalFlowProvider::LastGpuMilliseconds() const noexcept {
+	if (!_impl || !_impl->gpuTimingAvailable) return -1.0;
+	return _impl->recentGpuTiming.Mean();
+}
+
+uint64_t NvidiaOpticalFlowProvider::LastGpuSampleCount() const noexcept {
+	return _impl ? _impl->gpuTimingSampleCount : 0;
+}
+
 }
 
 #else
@@ -821,6 +857,8 @@ OpticalFlowInitializationError
 NvidiaOpticalFlowProvider::InitializationError() const noexcept {
 	return _impl->initializationError;
 }
+double NvidiaOpticalFlowProvider::LastGpuMilliseconds() const noexcept { return -1.0; }
+uint64_t NvidiaOpticalFlowProvider::LastGpuSampleCount() const noexcept { return 0; }
 
 }
 
