@@ -76,6 +76,21 @@ float mod289(float x)  { return x - floor(x / 289.0) * 289.0; }
 float permute(float x) { return mod289((34.0*x + 1.0) * x); }
 float rand(float x)    { return frac(x / 41.0); }
 
+#ifdef MP_HDR_COMPATIBILITY
+float3 DbHdrToWork(float3 c)
+{
+    float3 a = abs(c);
+    return sign(c) * sqrt(a / (1.0 + a));
+}
+
+float3 DbWorkToHdr(float3 y)
+{
+    float3 clamped = clamp(y, -0.9995, 0.9995);
+    float3 u = clamped * clamped;
+    return sign(clamped) * (u / max(1.0 - u, 1e-4));
+}
+#endif
+
 // Helper: Calculate a stochastic approximation of the avg color around a pixel
 float3 average(float2 pos, float r, inout float h)
 {
@@ -92,6 +107,12 @@ float3 average(float2 pos, float r, inout float h)
     ref[1] = INPUT.SampleLevel(sam, pos + float2(-o.y,  o.x), 0).rgb;
     ref[2] = INPUT.SampleLevel(sam, pos + float2(-o.x, -o.y), 0).rgb;
     ref[3] = INPUT.SampleLevel(sam, pos + float2( o.y, -o.x), 0).rgb;
+#ifdef MP_HDR_COMPATIBILITY
+    ref[0] = DbHdrToWork(ref[0]);
+    ref[1] = DbHdrToWork(ref[1]);
+    ref[2] = DbHdrToWork(ref[2]);
+    ref[3] = DbHdrToWork(ref[3]);
+#endif
 
     // Return the (normalized) average
     return (ref[0] + ref[1] + ref[2] + ref[3])/4.0;
@@ -105,6 +126,9 @@ float4 Pass1(float2 pos)
 
     // Sample the source pixel
     float3 col = INPUT.SampleLevel(sam1, pos, 0).rgb;
+#ifdef MP_HDR_COMPATIBILITY
+    col = DbHdrToWork(col);
+#endif
 
 #ifdef MP_INLINE_PARAMS
     [unroll]
@@ -124,5 +148,8 @@ float4 Pass1(float2 pos)
     noise.z = rand(h); h = permute(h);
     col += (grain/8192.0) * (noise - 0.5);
 
+#ifdef MP_HDR_COMPATIBILITY
+    col = DbWorkToHdr(col);
+#endif
     return float4(col, 1.0);
 }

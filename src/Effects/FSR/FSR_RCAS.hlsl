@@ -40,7 +40,17 @@ SamplerState sam;
 // This is set at the limit of providing unnatural results for sharpening.
 #define FSR_RCAS_LIMIT (0.25-(1.0/16.0))
 
-#ifdef MP_FP16
+#ifdef MP_HDR_COMPATIBILITY
+float3 RcasHdrToWork(float3 c) {
+	return c / (1.0 + abs(c));
+}
+
+float3 RcasWorkToHdr(float3 y) {
+	return y / max(1.0 - abs(y), 1e-4);
+}
+#endif
+
+#if defined(MP_FP16) && !defined(MP_HDR_COMPATIBILITY)
 
 void FsrRcasHx2(
 	out MF2 pixR,
@@ -154,12 +164,21 @@ float3 FsrRcasF(float3 b, float3 d, float3 e, float3 f, float3 h) {
 	// Immediate constants for peak range.
 	float2 peakC = { 1.0, -1.0 * 4.0 };
 	// Limiters, these need to be high precision RCPs.
+#ifdef MP_HDR_COMPATIBILITY
+	float hitMinR = min(mn4R, eR) * rcp(max(4.0 * mx4R, 1e-6));
+	float hitMinG = min(mn4G, eG) * rcp(max(4.0 * mx4G, 1e-6));
+	float hitMinB = min(mn4B, eB) * rcp(max(4.0 * mx4B, 1e-6));
+	float hitMaxR = (peakC.x - max(mx4R, eR)) * rcp(min(4.0 * mn4R + peakC.y, -1e-6));
+	float hitMaxG = (peakC.x - max(mx4G, eG)) * rcp(min(4.0 * mn4G + peakC.y, -1e-6));
+	float hitMaxB = (peakC.x - max(mx4B, eB)) * rcp(min(4.0 * mn4B + peakC.y, -1e-6));
+#else
 	float hitMinR = min(mn4R, eR) * rcp(4.0 * mx4R);
 	float hitMinG = min(mn4G, eG) * rcp(4.0 * mx4G);
 	float hitMinB = min(mn4B, eB) * rcp(4.0 * mx4B);
 	float hitMaxR = (peakC.x - max(mx4R, eR)) * rcp(4.0 * mn4R + peakC.y);
 	float hitMaxG = (peakC.x - max(mx4G, eG)) * rcp(4.0 * mn4G + peakC.y);
 	float hitMaxB = (peakC.x - max(mx4B, eB)) * rcp(4.0 * mn4B + peakC.y);
+#endif
 	float lobeR = max(-hitMinR, hitMaxR);
 	float lobeG = max(-hitMinG, hitMaxG);
 	float lobeB = max(-hitMinB, hitMaxB);
@@ -176,7 +195,11 @@ float3 FsrRcasF(float3 b, float3 d, float3 e, float3 f, float3 h) {
 		(lobe * bB + lobe * dB + lobe * hB + lobe * fB + eB) * rcpL
 	};
 
+#ifdef MP_HDR_COMPATIBILITY
+	return RcasWorkToHdr(clamp(c, -0.9999, 0.9999));
+#else
 	return c;
+#endif
 }
 
 #endif
@@ -194,16 +217,27 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 	for (uint i = 1; i < 3; ++i) {
 		[unroll]
 		for (uint j = 0; j < 4; ++j) {
+#ifdef MP_HDR_COMPATIBILITY
+			src[i][j] = RcasHdrToWork(INPUT.Load(int3(gxy.x + i - 1, gxy.y + j - 1, 0)).rgb);
+#else
 			src[i][j] = INPUT.Load(int3(gxy.x + i - 1, gxy.y + j - 1, 0)).rgb;
+#endif
 		}
 	}
 
+#ifdef MP_HDR_COMPATIBILITY
+	src[0][1] = RcasHdrToWork(INPUT.Load(int3(gxy.x - 1, gxy.y, 0)).rgb);
+	src[0][2] = RcasHdrToWork(INPUT.Load(int3(gxy.x - 1, gxy.y + 1, 0)).rgb);
+	src[3][1] = RcasHdrToWork(INPUT.Load(int3(gxy.x + 2, gxy.y, 0)).rgb);
+	src[3][2] = RcasHdrToWork(INPUT.Load(int3(gxy.x + 2, gxy.y + 1, 0)).rgb);
+#else
 	src[0][1] = INPUT.Load(int3(gxy.x - 1, gxy.y, 0)).rgb;
 	src[0][2] = INPUT.Load(int3(gxy.x - 1, gxy.y + 1, 0)).rgb;
 	src[3][1] = INPUT.Load(int3(gxy.x + 2, gxy.y, 0)).rgb;
 	src[3][2] = INPUT.Load(int3(gxy.x + 2, gxy.y + 1, 0)).rgb;
+#endif
 
-#ifdef MP_FP16
+#if defined(MP_FP16) && !defined(MP_HDR_COMPATIBILITY)
 	MF2 pixR, pixG, pixB;
 	const MF s = (MF)sharpness;
 	FsrRcasHx2(pixR, pixG, pixB, src[1][0], src[0][1], src[1][1], src[2][1], src[1][2], src[2][0], src[1][1], src[2][1], src[3][1], src[2][2], s);

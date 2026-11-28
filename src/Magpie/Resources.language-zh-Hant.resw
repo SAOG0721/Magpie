@@ -3724,4 +3724,28 @@
   <data name="Overlay_Profiler_FGGeneratedShort" xml:space="preserve">
     <value>補幀 {}</value>
   </data>
+  <data name="ScalingModes_EffectHdrUnsupportedBadge.Text" xml:space="preserve">
+    <value>此效果器不支援 HDR，需要新增 HDR 相容效果器</value>
+  </data>
+  <data name="ScalingModes_HdrSdrEffectsWarning.Title" xml:space="preserve">
+    <value>Windows HDR 已開啟，目前效果組包含不支援原生 HDR 的效果器</value>
+  </data>
+  <data name="ScalingModes_HdrSdrEffectsWarning.Message" xml:space="preserve">
+    <value>未包裹 HDR 相容轉換層時，不支援原生 HDR 的效果器無法正確處理 HDR 畫面。可點擊右側按鈕自動在其前後插入 HDR → SDR 與 SDR → HDR 相容層。</value>
+  </data>
+  <data name="ScalingModes_AutoWrapHdrButton.Content" xml:space="preserve">
+    <value>自動包裹 HDR 相容層</value>
+  </data>
+  <data name="ScalingModes_HdrTopologyError.Title" xml:space="preserve">
+    <value>HDR 轉換鏈設定有誤</value>
+  </data>
+  <data name="EffectPicker_HdrNativeBadge" xml:space="preserve">
+    <value>原生 HDR</value>
+  </data>
+  <data name="EffectPicker_SdrOnlyBadge" xml:space="preserve">
+    <value>僅 SDR</value>
+  </data>
+  <data name="EffectPicker_HdrUnsupportedDetailNote" xml:space="preserve">
+    <value>⚠ 此效果器不支援原生 HDR。在 Windows HDR 開啟時使用，需要在其前後新增「HDR → SDR」與「SDR → HDR」相容效果器。</value>
+  </data>
 </root>

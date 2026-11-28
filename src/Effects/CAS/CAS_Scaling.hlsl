@@ -33,7 +33,17 @@ Texture2D OUTPUT;
 #define min3(x, y, z) (min(x, min(y, z)))
 #define max3(x, y, z) (max(x, max(y, z)))
 
-#ifdef MP_FP16
+#ifdef MP_HDR_COMPATIBILITY
+float3 CasHdrToWork(float3 c) {
+	return c / (1.0 + abs(c));
+}
+
+float3 CasWorkToHdr(float3 y) {
+	return y / max(1.0 - abs(y), 1e-4);
+}
+#endif
+
+#if defined(MP_FP16) && !defined(MP_HDR_COMPATIBILITY)
 
 MF2 MF2_x(MF1 a) { return MF2(a, a); }
 #define MF2_(a) MF2_x(MF1(a))
@@ -379,6 +389,24 @@ float3 CasFilter(uint2 ip, float4 const0, float peak) {
 	float2 fp = floor(pp);
 	pp -= fp;
 	int2 sp = int2(fp);
+#ifdef MP_HDR_COMPATIBILITY
+	float3 a = CasHdrToWork(INPUT.Load(int3(sp + int2(-1, -1), 0)).rgb);
+	float3 b = CasHdrToWork(INPUT.Load(int3(sp + int2(0, -1), 0)).rgb);
+	float3 e = CasHdrToWork(INPUT.Load(int3(sp + int2(-1, 0), 0)).rgb);
+	float3 f = CasHdrToWork(INPUT.Load(int3(sp, 0)).rgb);
+	float3 c = CasHdrToWork(INPUT.Load(int3(sp + int2(1, -1), 0)).rgb);
+	float3 d = CasHdrToWork(INPUT.Load(int3(sp + int2(2, -1), 0)).rgb);
+	float3 g = CasHdrToWork(INPUT.Load(int3(sp + int2(1, 0), 0)).rgb);
+	float3 h = CasHdrToWork(INPUT.Load(int3(sp + int2(2, 0), 0)).rgb);
+	float3 i = CasHdrToWork(INPUT.Load(int3(sp + int2(-1, 1), 0)).rgb);
+	float3 j = CasHdrToWork(INPUT.Load(int3(sp + int2(0, 1), 0)).rgb);
+	float3 m = CasHdrToWork(INPUT.Load(int3(sp + int2(-1, 2), 0)).rgb);
+	float3 n = CasHdrToWork(INPUT.Load(int3(sp + int2(0, 2), 0)).rgb);
+	float3 k = CasHdrToWork(INPUT.Load(int3(sp + int2(1, 1), 0)).rgb);
+	float3 l = CasHdrToWork(INPUT.Load(int3(sp + int2(2, 1), 0)).rgb);
+	float3 o = CasHdrToWork(INPUT.Load(int3(sp + int2(1, 2), 0)).rgb);
+	float3 p = CasHdrToWork(INPUT.Load(int3(sp + int2(2, 2), 0)).rgb);
+#else
 	float3 a = INPUT.Load(int3(sp + int2(-1, -1), 0)).rgb;
 	float3 b = INPUT.Load(int3(sp + int2(0, -1), 0)).rgb;
 	float3 e = INPUT.Load(int3(sp + int2(-1, 0), 0)).rgb;
@@ -395,6 +423,7 @@ float3 CasFilter(uint2 ip, float4 const0, float peak) {
 	float3 l = INPUT.Load(int3(sp + int2(2, 1), 0)).rgb;
 	float3 o = INPUT.Load(int3(sp + int2(1, 2), 0)).rgb;
 	float3 p = INPUT.Load(int3(sp + int2(2, 2), 0)).rgb;
+#endif
 
 	// Soft min and max.
 	// These are 2.0x bigger (factored out the extra multiply).
@@ -499,6 +528,20 @@ float3 CasFilter(uint2 ip, float4 const0, float peak) {
 	mxkB = mxkB + mxkB2;
 #endif
 	// Smooth minimum distance to signal limit divided by smooth max.
+#ifdef MP_HDR_COMPATIBILITY
+	float rcpMfR = rcp(max(mxfR, 1e-6));
+	float rcpMfG = rcp(max(mxfG, 1e-6));
+	float rcpMfB = rcp(max(mxfB, 1e-6));
+	float rcpMgR = rcp(max(mxgR, 1e-6));
+	float rcpMgG = rcp(max(mxgG, 1e-6));
+	float rcpMgB = rcp(max(mxgB, 1e-6));
+	float rcpMjR = rcp(max(mxjR, 1e-6));
+	float rcpMjG = rcp(max(mxjG, 1e-6));
+	float rcpMjB = rcp(max(mxjB, 1e-6));
+	float rcpMkR = rcp(max(mxkR, 1e-6));
+	float rcpMkG = rcp(max(mxkG, 1e-6));
+	float rcpMkB = rcp(max(mxkB, 1e-6));
+#else
 	float rcpMfR = rcp(mxfR);
 	float rcpMfG = rcp(mxfG);
 	float rcpMfB = rcp(mxfB);
@@ -511,6 +554,7 @@ float3 CasFilter(uint2 ip, float4 const0, float peak) {
 	float rcpMkR = rcp(mxkR);
 	float rcpMkG = rcp(mxkG);
 	float rcpMkB = rcp(mxkB);
+#endif
 
 #ifdef CAS_BETTER_DIAGONALS
 	float ampfR = saturate(min(mnfR, 2.0 - mxfR) * rcpMfR);
@@ -629,11 +673,20 @@ float3 CasFilter(uint2 ip, float4 const0, float peak) {
 	// Using green coef only, depending on dead code removal to strip out the extra overhead.
 	float rcpWG = rcp(2.0 * qbeG + 2.0 * qchG + 2.0 * qinG + 2.0 * qloG + qfG + qgG + qjG + qkG);
 
+#ifdef MP_HDR_COMPATIBILITY
+	float3 filtered = clamp(float3(
+		(b.r * qbeG + e.r * qbeG + c.r * qchG + h.r * qchG + i.r * qinG + n.r * qinG + l.r * qloG + o.r * qloG + f.r * qfG + g.r * qgG + j.r * qjG + k.r * qkG) * rcpWG,
+		(b.g * qbeG + e.g * qbeG + c.g * qchG + h.g * qchG + i.g * qinG + n.g * qinG + l.g * qloG + o.g * qloG + f.g * qfG + g.g * qgG + j.g * qjG + k.g * qkG) * rcpWG,
+		(b.b * qbeG + e.b * qbeG + c.b * qchG + h.b * qchG + i.b * qinG + n.b * qinG + l.b * qloG + o.b * qloG + f.b * qfG + g.b * qgG + j.b * qjG + k.b * qkG) * rcpWG
+	), -0.9999, 0.9999);
+	return CasWorkToHdr(filtered);
+#else
 	return float3(
 		saturate((b.r * qbeG + e.r * qbeG + c.r * qchG + h.r * qchG + i.r * qinG + n.r * qinG + l.r * qloG + o.r * qloG + f.r * qfG + g.r * qgG + j.r * qjG + k.r * qkG) * rcpWG),
 		saturate((b.g * qbeG + e.g * qbeG + c.g * qchG + h.g * qchG + i.g * qinG + n.g * qinG + l.g * qloG + o.g * qloG + f.g * qfG + g.g * qgG + j.g * qjG + k.g * qkG) * rcpWG),
 		saturate((b.b * qbeG + e.b * qbeG + c.b * qchG + h.b * qchG + i.b * qinG + n.b * qinG + l.b * qloG + o.b * qloG + f.b * qfG + g.b * qgG + j.b * qjG + k.b * qkG) * rcpWG)
 	);
+#endif
 }
 
 #endif
@@ -652,7 +705,7 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 
 	const MF peak = MF(-rcp(lerp(8.0, 5.0, sharpness)));
 
-#ifdef MP_FP16
+#if defined(MP_FP16) && !defined(MP_HDR_COMPATIBILITY)
 	const float offset = 8 / GetScale().x;
 
 	MF2 pixR, pixG, pixB;

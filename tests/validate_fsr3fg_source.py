@@ -69,7 +69,7 @@ for language in ("zh-Hans", "en-US"):
     entries = [e for e in catalog["effects"] if e["id"] == ID]
     check(len(entries) == 1, f"unique {language} FSR entry")
     check({e['id'] for e in catalog['effects']} == source_ids, f"{language} catalog covers installed effects")
-    check(entries[0]["level"] == "advanced" and "SDR" in entries[0]["summary"], f"{language} experimental SDR scope")
+    check(entries[0]["level"] == "advanced" and "SDR" in entries[0]["summary"] and "HDR" in entries[0]["summary"], f"{language} experimental SDR/HDR scope")
     resource = ET.fromstring(read(f"src/Magpie/Resources.language-{language}.resw"))
     keys = [n.get("name") for n in resource.findall("data")]
     check(len(keys) == len(set(keys)), f"{language} resource keys unique")

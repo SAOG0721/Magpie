@@ -29,20 +29,24 @@ HdrFormatRoute MakeSdrFallback(
     };
 }
 
-HdrFormatRoute MakeCasFp16() {
+HdrFormatRoute MakeDirectFp16(
+    std::string_view effect,
+    std::string_view option,
+    HdrAlphaMode alpha = HdrAlphaMode::ForceOpaque
+) {
     return HdrFormatRoute{
-        .effectId = "CAS",
-        .optionId = "fp16-conditional",
+        .effectId = std::string(effect),
+        .optionId = std::string(option),
         .inputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT,
         .outputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT,
         .inputTransfer = HdrTransferFunction::Linear,
         .outputTransfer = HdrTransferFunction::Linear,
         .inputRange = HdrColorRange::SceneLinear,
         .outputRange = HdrColorRange::SceneLinear,
-        .alphaMode = HdrAlphaMode::ForceOpaque,
+        .alphaMode = alpha,
         .evidenceLevel = HdrEvidenceLevel::ReferenceImplementation,
-        .hdrNative = false,
-        .adapterProfile = HdrAdapterProfile::ConditionalFP16,
+        .hdrNative = true,
+        .adapterProfile = HdrAdapterProfile::DirectFP16,
         .defaultForHdr = true,
         .defaultForSdr = false,
     };
@@ -58,23 +62,35 @@ bool IsGroupA(std::string_view effect) noexcept {
 
 GroupAHdrEffectDescription GetGroupAHdrEffectDescription(
 	std::string_view effectName,
-	int casFormatOption
+	int /*casFormatOption*/
 ) {
 	if (effectName == "CAS") {
 		HdrFormatRoutes routes;
-		// The production CAS CSO is compiled from the declared R8 texture
-		// contract. Keep HDR on the paired SDR adapter until a separately
-		// compiled FP16 CAS variant exists; changing the runtime surface alone
-		// would bind a route-incompatible UAV/SRV pair.
-		routes.push_back(MakeSdrFallback("CAS", "r8-sdr", DXGI_FORMAT_R8G8B8A8_UNORM));
+		routes.push_back(MakeDirectFp16("CAS", "linear-fp16"));
 		return {
 			.routes = std::move(routes),
-			.auxiliaryResources = "none; RGB input/output, alpha forced opaque",
-			.evidence = casFormatOption == 1
-				? "CAS FP16 request held behind a separately compiled variant; using declared R8 path"
-				: "Current Magpie CAS shader uses the declared R8 path",
+			.auxiliaryResources = "none; reversible linear scRGB FP16 HDR path",
+			.evidence = "CAS shader uses reversible HDR tone-domain compression under MP_HDR_COMPATIBILITY",
 		};
-    }
+	}
+	if (effectName == "FXAA") {
+		HdrFormatRoutes routes;
+		routes.push_back(MakeDirectFp16("FXAA", "linear-fp16"));
+		return {
+			.routes = std::move(routes),
+			.auxiliaryResources = "none; perceptual luma edge detection with linear RGB blend",
+			.evidence = "FXAA shader uses perceptual HDR luma under MP_HDR_COMPATIBILITY",
+		};
+	}
+	if (effectName == "MLAA") {
+		HdrFormatRoutes routes;
+		routes.push_back(MakeDirectFp16("MLAA", "linear-fp16", HdrAlphaMode::Preserve));
+		return {
+			.routes = std::move(routes),
+			.auxiliaryResources = "edgeMask R8G8_UNORM; edgeCounts R8G8B8A8_UNORM",
+			.evidence = "MLAA shader uses perceptual HDR luma under MP_HDR_COMPATIBILITY",
+		};
+	}
 
     if (!IsGroupA(effectName)) {
         return {};

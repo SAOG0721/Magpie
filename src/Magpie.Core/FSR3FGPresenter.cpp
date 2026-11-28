@@ -22,7 +22,11 @@
 
 namespace Magpie {
 static constexpr uint32_t BUFFER_COUNT = 3;
-static constexpr DXGI_FORMAT COLOR_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+static constexpr DXGI_FORMAT HDR_COLOR_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
+static constexpr DXGI_FORMAT LDR_COLOR_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+static DXGI_FORMAT ColorFormat(bool hdr) noexcept {
+	return hdr ? HDR_COLOR_FORMAT : LDR_COLOR_FORMAT;
+}
 static std::atomic<bool> restartRequired = false;
 
 struct FSR3FGPresenter::Impl {
@@ -79,6 +83,7 @@ struct FSR3FGPresenter::Impl {
 	ffxContext fgContext = nullptr, swapchainContext = nullptr;
 	uint64_t fgVersionId = 0, swapchainVersionId = 0;
 	uint32_t width = 0, height = 0;
+	bool hdrEnabled = false;
 	RECT generationRect{};
 	FSR3FGHistory history;
 	FSR3FGMotionAdmission motionAdmission;
@@ -201,7 +206,7 @@ static bool CreateSharedColor(FSR3FGPresenter::Impl& impl) noexcept {
 	desc.Height = impl.height;
 	desc.MipLevels = 1;
 	desc.ArraySize = 1;
-	desc.Format = COLOR_FORMAT;
+	desc.Format = ColorFormat(impl.hdrEnabled);
 	desc.SampleDesc.Count = 1;
 	desc.Usage = D3D11_USAGE_DEFAULT;
 	desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
@@ -441,7 +446,7 @@ bool FSR3FGPresenter::_ResizeOverlaySurface() noexcept {
 		hr = impl.overlayDCompSurface->Resize(impl.width, impl.height);
 	} else {
 		hr = impl.overlayDCompDevice->CreateVirtualSurface(
-			impl.width, impl.height, COLOR_FORMAT,
+			impl.width, impl.height, ColorFormat(impl.hdrEnabled),
 			DXGI_ALPHA_MODE_PREMULTIPLIED, impl.overlayDCompSurface.put());
 		if (SUCCEEDED(hr)) {
 			hr = impl.overlayDCompVisual->SetContent(impl.overlayDCompSurface.get());
@@ -517,12 +522,11 @@ static bool CreateFGContext(FSR3FGPresenter::Impl& impl) noexcept {
 	create.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION;
 	create.displaySize = { impl.width, impl.height };
 	create.maxRenderSize = create.displaySize;
-	create.backBufferFormat = ffxApiGetSurfaceFormatDX12(COLOR_FORMAT);
-	// Forward finite depth (1 == far plane), no jitter, no async compute, SDR.
+	create.backBufferFormat = ffxApiGetSurfaceFormatDX12(ColorFormat(impl.hdrEnabled));
+	// Forward finite depth (1 == far plane), no jitter, no async compute.
+	create.flags = impl.hdrEnabled ? FFX_FRAMEGENERATION_ENABLE_HIGH_DYNAMIC_RANGE : 0u;
 #ifdef _DEBUG
-	create.flags = FFX_FRAMEGENERATION_ENABLE_DEBUG_CHECKING;
-#else
-	create.flags = 0;
+	create.flags |= FFX_FRAMEGENERATION_ENABLE_DEBUG_CHECKING;
 #endif
 	ffxCreateBackendDX12Desc backend{};
 	backend.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
@@ -561,6 +565,13 @@ static ffxReturnCode_t GenerateFrame(ffxDispatchDescFrameGeneration* desc, void*
 		return impl.callbackResult = FFX_API_RETURN_ERROR_PARAMETER;
 	}
 	desc->reset = desc->reset || impl.decision.reset != 0;
+	if (impl.hdrEnabled) {
+		desc->backbufferTransferFunction = FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SCRGB;
+		desc->minMaxLuminance[0] = 0.0f;
+		desc->minMaxLuminance[1] = 1000.0f;
+	} else {
+		desc->backbufferTransferFunction = FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB;
+	}
 	const bool reset = desc->reset;
 	auto* cmdList = static_cast<ID3D12GraphicsCommandList*>(desc->commandList);
 	const bool recordGenTs = !reset && cmdList && impl.timestampHeap12 && impl.timestampReadback12 &&
@@ -596,11 +607,8 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		Logger::Get().Error("FSR3FG requires a full Magpie restart after incomplete SDK teardown");
 		return false;
 	}
-	if (ScalingWindow::Get().Options().IsHdrCompatibilityEnabled()) {
-		Logger::Get().Error("FSR3FG currently supports SDR only; HDR acceptance is pending");
-		return false;
-	}
 	std::unique_ptr<Impl, ImplDeleter> impl(new Impl());
+	impl->hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled();
 	impl->hwnd = hwndAttach;
 	impl->device11 = _deviceResources->GetD3DDevice();
 	impl->context11 = _deviceResources->GetD3DDC();
@@ -625,6 +633,12 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		if (FAILED(impl->device12->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) ||
 			!(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) ||
 			!(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)) return impl->Fail("required UAV format unsupported");
+	}
+	if (impl->hdrEnabled) {
+		D3D12_FEATURE_DATA_FORMAT_SUPPORT support{ DXGI_FORMAT_R16G16B16A16_FLOAT };
+		if (FAILED(impl->device12->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) ||
+			!(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) ||
+			!(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)) return impl->Fail("required HDR FP16 UAV format unsupported");
 	}
 	// D3D11 and D3D12 are explicitly created on the same selected adapter.
 	const LUID luid = impl->device12->GetAdapterLuid();
@@ -683,7 +697,7 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	DXGI_SWAP_CHAIN_DESC1 swapDesc{};
 	_VRRPathAvailable(true);
 	swapDesc.Width = impl->width; swapDesc.Height = impl->height;
-	swapDesc.Format = COLOR_FORMAT;
+	swapDesc.Format = ColorFormat(impl->hdrEnabled);
 	swapDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 	swapDesc.BufferCount = BUFFER_COUNT;
 	swapDesc.SampleDesc.Count = 1;
@@ -709,16 +723,17 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	if (FAILED(hr)) return impl->Fail("query actual swapchain", hr);
 	_vrr.Created(actual.Flags);
 	_BindVRRSwapChain(impl->swapChain.get());
-	hr = impl->swapChain->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+	hr = impl->swapChain->SetColorSpace1(
+		impl->hdrEnabled ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
 	if (SUCCEEDED(hr)) hr = impl->swapChain->SetMaximumFrameLatency(1);
-	if (FAILED(hr)) return impl->Fail("configure SDR swapchain", hr);
+	if (FAILED(hr)) return impl->Fail(impl->hdrEnabled ? "configure HDR swapchain" : "configure SDR swapchain", hr);
 	impl->frameLatencyWaitableObject.reset(impl->swapChain->GetFrameLatencyWaitableObject());
 	if (!impl->frameLatencyWaitableObject) return impl->Fail("get frame latency event");
 	const HRESULT association = impl->factory->MakeWindowAssociation(hwndAttach, DXGI_MWA_NO_ALT_ENTER);
 	_vrr.AltEnterDisabled(SUCCEEDED(association));
 	if (!CreateSizeDependentResources(*impl) || !CreateMotionShader(*impl) || !CreateFGContext(*impl)) return false;
-	Logger::Get().Info(fmt::format("FSR3FG initialized: {}x{} SDR/RGBA8, fixed 2x, FG=3.1.6 id={:#x}, swapchain=3.1.7 id={:#x}, adapter={:x}:{:x} LUID={:x}:{:x}, externalMotion={}, forward flat depth=1, virtual camera, asyncCompute=false; image-only experimental inputs",
-		impl->width, impl->height, impl->fgVersionId, impl->swapchainVersionId,
+	Logger::Get().Info(fmt::format("FSR3FG initialized: {}x{} {}, fixed 2x, FG=3.1.6 id={:#x}, swapchain=3.1.7 id={:#x}, adapter={:x}:{:x} LUID={:x}:{:x}, externalMotion={}, forward flat depth=1, virtual camera, asyncCompute=false; image-only experimental inputs",
+		impl->width, impl->height, impl->hdrEnabled ? "HDR/RGBA16F" : "SDR/RGBA8", impl->fgVersionId, impl->swapchainVersionId,
 		adapter.VendorId, adapter.DeviceId, uint32_t(luid.HighPart), luid.LowPart, true));
 	_impl = std::move(impl);
 	return _ResizeOverlaySurface();
@@ -992,8 +1007,9 @@ bool FSR3FGPresenter::OnResize() noexcept {
 	impl.sourceMotion = {};
 	impl.frameLatencyGate.Reset(); impl.frameLatencyWaitableObject.reset();
 	_RefreshVRREnvironment(true);
-	HRESULT hr = impl.swapChain->ResizeBuffers(BUFFER_COUNT, size.cx, size.cy, COLOR_FORMAT, _vrr.ResizeFlags());
-	if (SUCCEEDED(hr)) hr = impl.swapChain->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+	HRESULT hr = impl.swapChain->ResizeBuffers(BUFFER_COUNT, size.cx, size.cy, ColorFormat(impl.hdrEnabled), _vrr.ResizeFlags());
+	if (SUCCEEDED(hr)) hr = impl.swapChain->SetColorSpace1(
+		impl.hdrEnabled ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
 	if (FAILED(hr)) return impl.Fail("resize proxy buffers", hr);
 	impl.width = uint32_t(size.cx); impl.height = uint32_t(size.cy);
 	impl.generationRect = { 0, 0, size.cx, size.cy };

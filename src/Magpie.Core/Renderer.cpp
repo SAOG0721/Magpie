@@ -5,6 +5,7 @@
 #include "GpuFenceWait.h"
 #include "DlssnrAutoHdr.h"
 #include "DLSSNRParameters.h"
+#include "HdrEffectCapability.h"
 #include "RTXVideoParameters.h"
 #include "FrameTrace.h"
 #include "VRRPerformance.h"
@@ -152,26 +153,10 @@ static HdrFormatRoutes GetHdrRoutesForEffect(
 	if (effect.name == "Bicubic") {
 		return EffectProtocolC::Bicubic();
 	}
-	if (effect.name == "OKLabImageAdjustment") {
-		auto route = EffectProtocolC::ConditionalFp16Route("OKLabImageAdjustment", "linear-scrgb", HdrAlphaMode::Preserve);
-		route.adapterProfile = HdrAdapterProfile::DirectFP16;
-		route.hdrNative = true;
-		route.defaultForHdr = true;
-		return { route };
-	}
 	const size_t separator = effect.name.find('\\');
 	const std::string_view group = separator == std::string::npos
 		? std::string_view(effect.name)
 		: std::string_view(effect.name).substr(0, separator);
-	int casFormatOption = 0;
-	if (group == "Anime4K" || group == "CAS" || group == "CRT" ||
-		group == "CuNNy" || group == "CuNNy2" || group == "Diagnostics" ||
-		group == "FSRCNNX" || group == "FXAA" || group == "MLAA") {
-		if (const auto it = effect.parameters.find("hdrFormat"); it != effect.parameters.end()) {
-			casFormatOption = static_cast<int>(std::lround(it->second));
-		}
-		return GetGroupAHdrRoutes(group, casFormatOption);
-	}
 	if (group == "DLSSNR") {
 		return GetGroupBHdrRoutes(group, dlssnrAutoHdr, 1.0f);
 	}
@@ -191,6 +176,39 @@ static HdrFormatRoutes GetHdrRoutesForEffect(
 	if (effect.name == NVIDIA_VFX_VFG_ID) return EffectProtocolC::FrameGenerationMarker("NvidiaVFX");
 	if (group == "DLSSFG" || group == "XeSSFG" || group == "FSR3FG") {
 		return EffectProtocolC::FrameGenerationMarker(group);
+	}
+	if (group == "XeSS") {
+		return EffectProtocolC::XeSS();
+	}
+	if (ClassifyEffectHdrCapability(effect.name) == EffectHdrCapability::NativeHdr) {
+		const bool preserveAlpha =
+			effect.name == "OKLabImageAdjustment" ||
+			effect.name == "MLAA\\MLAA" ||
+			effect.name == "Pixel Art\\Pixellate" ||
+			effect.name == "Pixel Art\\MMPX" ||
+			effect.name == "Pixel Art\\SharpBilinear" ||
+			effect.name == "Bilinear" ||
+			effect.name == "Nearest" ||
+			effect.name == "Lanczos" ||
+			effect.name == "Jinc" ||
+			effect.name == "FrameRate_Filter" ||
+			effect.name == "Utility\\FrameRate_Filter";
+		auto route = EffectProtocolC::ConditionalFp16Route(
+			effect.name, "linear-scrgb",
+			preserveAlpha ? HdrAlphaMode::Preserve : HdrAlphaMode::ForceOpaque);
+		route.adapterProfile = HdrAdapterProfile::DirectFP16;
+		route.hdrNative = true;
+		route.defaultForHdr = true;
+		return { route };
+	}
+	int casFormatOption = 0;
+	if (group == "Anime4K" || group == "CAS" || group == "CRT" ||
+		group == "CuNNy" || group == "CuNNy2" || group == "Diagnostics" ||
+		group == "FSRCNNX" || group == "FXAA" || group == "MLAA") {
+		if (const auto it = effect.parameters.find("hdrFormat"); it != effect.parameters.end()) {
+			casFormatOption = static_cast<int>(std::lround(it->second));
+		}
+		return GetGroupAHdrRoutes(group, casFormatOption);
 	}
 	return EffectProtocolC::GetGroupCHdrRoutes(group);
 }
@@ -499,15 +517,6 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 	}
 	_isXeSSFrameGenerationActive = xessVariant.has_value();
 	if (_isFSR3FrameGenerationActive) {
-		const auto& options = ScalingWindow::Get().Options();
-		if (options.IsHdrCompatibilityEnabled() || std::ranges::any_of(effects, [](const auto& effect) {
-			return effect.name == "Color\\SDR_to_HDR" || effect.name == "Color\\HDR_to_SDR" ||
-				effect.name == "RTXVideo\\RTXVideo_HDR" || effect.name == "NvidiaVFX\\TrueHDR";
-		})) {
-			_backendInitContext = "FSR 3 FG currently supports SDR only. Remove HDR components and disable HDR compatibility.";
-			Logger::Get().Error(_backendInitContext);
-			return ScalingError::FSR3FGHdrUnsupported;
-		}
 		const auto incompatible = std::ranges::find_if(effects, [](const auto& effect) {
 			return !SupportsFSR3FGExternalMotion(effect.name);
 		});

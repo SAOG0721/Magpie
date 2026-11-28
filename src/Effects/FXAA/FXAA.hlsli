@@ -72,7 +72,12 @@ FXAA_SUBPIX_CAP - Insures fine detail is not completely removed.
 // skipping normalization and tossing out blue.
 // FxaaLuma() will range 0.0 to 2.963210702.
 float FxaaLuma(float3 rgb) {
+#ifdef MP_HDR_COMPATIBILITY
+	float l = max(rgb.y * (0.587 / 0.299) + rgb.x, 0.0);
+	return sqrt(l / (1.0 + l)) * 2.963210702;
+#else
 	return rgb.y * (0.587 / 0.299) + rgb.x;
+#endif
 }
 
 float3 FxaaLerp3(float3 a, float3 b, float amountOfA) {

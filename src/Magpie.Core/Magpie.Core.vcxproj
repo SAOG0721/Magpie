@@ -66,6 +66,8 @@
     <ClInclude Include="OverlayColor.h" />
     <ClInclude Include="HdrDisplayPreflight.h" />
     <ClInclude Include="include\HdrComponents.h" />
+    <ClInclude Include="include\HdrDisplayStatus.h" />
+    <ClInclude Include="include\HdrEffectCapability.h" />
     <ClInclude Include="HdrEffectBoundary.h" />
     <ClInclude Include="DlssnrAutoHdr.h" />
     <ClInclude Include="include\RTXVideoParameters.h" />

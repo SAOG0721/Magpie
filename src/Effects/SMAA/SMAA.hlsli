@@ -365,6 +365,16 @@ void SMAAMovc(bool4 cond, inout float4 variable, float4 value) {
  * IMPORTANT NOTICE: luma edge detection requires gamma-corrected colors, and
  * thus 'colorTex' should be a non-sRGB texture.
  */
+float SMAALuma(float3 rgb) {
+	float l = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+#ifdef MP_HDR_COMPATIBILITY
+	l = max(l, 0.0);
+	return sqrt(l / (1.0 + l));
+#else
+	return l;
+#endif
+}
+
 float2 SMAALumaEdgeDetectionPS(float2 texcoord, Texture2D<float4> colorTex) {
 	float4 offset[3];
 	offset[0] = mad(SMAA_RT_METRICS.xyxy, float4(-1.0, 0.0, 0.0, -1.0), texcoord.xyxy);
@@ -375,11 +385,10 @@ float2 SMAALumaEdgeDetectionPS(float2 texcoord, Texture2D<float4> colorTex) {
 	float2 threshold = float2(SMAA_THRESHOLD, SMAA_THRESHOLD);
 
 	// Calculate lumas:
-	float3 weights = float3(0.2126, 0.7152, 0.0722);
-	float L = dot(SMAASamplePoint(colorTex, texcoord).rgb, weights);
+	float L = SMAALuma(SMAASamplePoint(colorTex, texcoord).rgb);
 
-	float Lleft = dot(SMAASamplePoint(colorTex, offset[0].xy).rgb, weights);
-	float Ltop = dot(SMAASamplePoint(colorTex, offset[0].zw).rgb, weights);
+	float Lleft = SMAALuma(SMAASamplePoint(colorTex, offset[0].xy).rgb);
+	float Ltop = SMAALuma(SMAASamplePoint(colorTex, offset[0].zw).rgb);
 
 	// We do the usual threshold:
 	float4 delta;
@@ -391,16 +400,16 @@ float2 SMAALumaEdgeDetectionPS(float2 texcoord, Texture2D<float4> colorTex) {
 		return float2(0, 0);	// 不使用 discard
 	} else {
 		// Calculate right and bottom deltas:
-		float Lright = dot(SMAASamplePoint(colorTex, offset[1].xy).rgb, weights);
-		float Lbottom = dot(SMAASamplePoint(colorTex, offset[1].zw).rgb, weights);
+		float Lright = SMAALuma(SMAASamplePoint(colorTex, offset[1].xy).rgb);
+		float Lbottom = SMAALuma(SMAASamplePoint(colorTex, offset[1].zw).rgb);
 		delta.zw = abs(L - float2(Lright, Lbottom));
 
 		// Calculate the maximum delta in the direct neighborhood:
 		float2 maxDelta = max(delta.xy, delta.zw);
 
 		// Calculate left-left and top-top deltas:
-		float Lleftleft = dot(SMAASamplePoint(colorTex, offset[2].xy).rgb, weights);
-		float Ltoptop = dot(SMAASamplePoint(colorTex, offset[2].zw).rgb, weights);
+		float Lleftleft = SMAALuma(SMAASamplePoint(colorTex, offset[2].xy).rgb);
+		float Ltoptop = SMAALuma(SMAASamplePoint(colorTex, offset[2].zw).rgb);
 		delta.zw = abs(float2(Lleft, Ltop) - float2(Lleftleft, Ltoptop));
 
 		// Calculate the final maximum delta:

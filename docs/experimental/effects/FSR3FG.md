@@ -44,6 +44,29 @@ For fixed 2x SDR generation, the group can contain the entries below. This list 
 | 旧版限帧 ID / Legacy limiter ID | `Utility\FrameRate_Filter` |
 | FSR EASU | `FSR\FSR_EASU` |
 | FSR RCAS | `FSR\FSR_RCAS` |
+| Jinc | `Jinc` |
+| HDR → SDR | `Color\HDR_to_SDR` |
+| SDR → HDR | `Color\SDR_to_HDR` |
+| RTX Video HDR | `RTXVideo\RTXVideo_HDR` |
+| OKLab Image Adjustment | `OKLabImageAdjustment` |
+| Image Adjustment | `ImageAdjustment` |
+| CAS | `CAS\CAS` |
+| CAS Scaling | `CAS\CAS_Scaling` |
+| SSimDownscaler | `SSimDownscaler` |
+| Deband | `Deband` |
+| SGSR | `SGSR` |
+| LCAS | `Sharpen\LCAS` |
+| LumaSharpen | `Sharpen\LumaSharpen` |
+| AdaptiveSharpen | `Sharpen\AdaptiveSharpen` |
+| FineSharp | `Sharpen\FineSharp` |
+| FXAA Medium | `FXAA\FXAA_Medium` |
+| FXAA High | `FXAA\FXAA_High` |
+| FXAA Ultra | `FXAA\FXAA_Ultra` |
+| MLAA | `MLAA\MLAA` |
+| SMAA Low | `SMAA\SMAA_Low` |
+| SMAA Medium | `SMAA\SMAA_Medium` |
+| SMAA High | `SMAA\SMAA_High` |
+| SMAA Ultra | `SMAA\SMAA_Ultra` |
 <!-- fsr3fg-supported-effects:end -->
 
 初次设置、共用帧率选项和颜色组合见[内置效果使用说明](../../Built-in%20effects.md#current-branch-setup)。

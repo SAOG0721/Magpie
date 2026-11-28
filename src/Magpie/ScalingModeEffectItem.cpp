@@ -21,6 +21,7 @@
 #include "StrHelper.h"
 #include "NvidiaVfxParameterPolicy.h"
 #include "EffectParameterLocalization.h"
+#include "HdrEffectCapability.h"
 
 using namespace Magpie;
 
@@ -50,6 +51,8 @@ ScalingModeEffectItem::ScalingModeEffectItem(uint32_t scalingModeIdx, uint32_t e
 		});
 
 	_effectInfo = data.isRecoveryInvalid ? nullptr : EffectsService::Get().GetEffect(data.name);
+	_isNativeHdrEffect = _effectInfo &&
+		ClassifyEffectHdrCapability(std::wstring_view(data.name)) == EffectHdrCapability::NativeHdr;
 
 	if (_effectInfo) {
 		_name = EffectCatalog::Get().DisplayName(data.name);
@@ -468,6 +471,14 @@ bool ScalingModeEffectItem::CanDrag() const noexcept {
 
 	const ScalingMode& mode = ScalingModesService::Get().GetScalingMode(_scalingModeIdx);
 	return !mode.hdrMigrationInvalid && mode.effects.size() > 1;
+}
+
+void ScalingModeEffectItem::SetHdrWarning(bool show) {
+	if (_IsRemoved() || _showHdrWarning == show) {
+		return;
+	}
+	_showHdrWarning = show;
+	RaisePropertyChanged(L"ShowHdrWarning");
 }
 
 void ScalingModeEffectItem::RefreshDragState() {

@@ -67,7 +67,12 @@ Texture2D edgeCounts;
 static const uint MAX_EDGE_LENGTH = 7;
 
 float Luma(float3 color) {
+#ifdef MP_HDR_COMPATIBILITY
+	float l = max(dot(color, float3(0.2126, 0.7152, 0.0722)), 0.0);
+	return sqrt(l / (1.0 + l));
+#else
 	return dot(color, float3(0.2126, 0.7152, 0.0722));
+#endif
 }
 
 int2 ClampPos(int2 p) {

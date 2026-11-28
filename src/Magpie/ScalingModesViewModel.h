@@ -22,6 +22,8 @@ struct ScalingModesViewModel : ScalingModesViewModelT<ScalingModesViewModel>,
 
 	void AddScalingMode();
 
+	void RefreshHdrStatus();
+
 private:
 	fire_and_forget _AddScalingModes(
 		bool isInitialExpanded = false,

@@ -31,6 +31,12 @@ struct ScalingModeItem : ScalingModeItemT<ScalingModeItem>,
 
 	bool HasUnkownEffects() const noexcept;
 	bool HasNameConflict() const noexcept;
+	bool HasHdrSdrEffectsWarning() const noexcept { return !_IsRemoved() && _hasHdrSdrEffectsWarning; }
+	bool HasHdrTopologyError() const noexcept { return !_IsRemoved() && _hasHdrTopologyError; }
+	hstring HdrTopologyErrorMessage() const noexcept { return _IsRemoved() ? hstring{} : _hdrTopologyErrorMessage; }
+	void WrapSdrEffectsWithHdrCompatibility();
+	void RefreshHdrStatus();
+	void RefreshHdrStatus(bool windowsHdrActive);
 	hstring RenameProblem() const noexcept { return _renameProblem; }
 	bool HasRenameProblem() const noexcept { return !_renameProblem.empty(); }
 
@@ -109,11 +115,13 @@ private:
 	::Magpie::Event<::Magpie::EffectAddedWay>::EventRevoker _scalingModeAddedRevoker;
 	::Magpie::Event<uint32_t, uint32_t>::EventRevoker _scalingModeMovedRevoker;
 	::Magpie::Event<>::EventRevoker _scalingModeNamesChangedRevoker;
+	::Magpie::Event<uint32_t, uint32_t>::EventRevoker _effectParamsChangedRevoker;
 	IObservableVector<IInspectable>::VectorChanged_revoker _effectsChangedRevoker;
 
 	hstring _renameText;
 	hstring _renameProblem;
 	std::wstring_view _trimedRenameText;
+	hstring _hdrTopologyErrorMessage;
 	
 	IVector<IInspectable> _linkedProfiles{ nullptr };
 
@@ -121,6 +129,8 @@ private:
 	bool _isRenameButtonEnabled = false;
 	bool _isInitialExpanded = false;
 	bool _shouldAutoRename = false;
+	bool _hasHdrSdrEffectsWarning = false;
+	bool _hasHdrTopologyError = false;
 };
 
 }

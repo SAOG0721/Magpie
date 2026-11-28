@@ -111,9 +111,19 @@ constexpr bool SupportsFSR3FGExternalMotion(std::string_view name) noexcept {
 		name == "XeSS\\XeSS_SR" || name == "DLSSNR\\DLSSNR_AI_Filter" ||
 		name == "RTXVideo\\RTXVideo_VSR" || name == "NvidiaVFX\\Upscale" ||
 		name == "NIS\\NIS" || name == "NIS\\NVSharpen" ||
-		name == "Bilinear" || name == "Bicubic" || name == "Lanczos" ||
+		name == "Bilinear" || name == "Bicubic" || name == "Lanczos" || name == "Jinc" ||
 		name == "Nearest" || name == "FrameRate_Filter" || name == "Utility\\FrameRate_Filter" ||
-		name == "FSR\\FSR_EASU" || name == "FSR\\FSR_RCAS";
+		name == "FSR\\FSR_EASU" || name == "FSR\\FSR_RCAS" ||
+		name == "Color\\HDR_to_SDR" || name == "Color\\SDR_to_HDR" || name == "RTXVideo\\RTXVideo_HDR" ||
+		name == "OKLabImageAdjustment" || name == "ImageAdjustment" ||
+		name == "CAS\\CAS" || name == "CAS\\CAS_Scaling" ||
+		name == "SSimDownscaler" || name == "Deband" || name == "SGSR" ||
+		name == "Sharpen\\LCAS" || name == "Sharpen\\LumaSharpen" ||
+		name == "Sharpen\\AdaptiveSharpen" || name == "Sharpen\\FineSharp" ||
+		name == "FXAA\\FXAA_Medium" || name == "FXAA\\FXAA_High" || name == "FXAA\\FXAA_Ultra" ||
+		name == "MLAA\\MLAA" ||
+		name == "SMAA\\SMAA_Low" || name == "SMAA\\SMAA_Medium" ||
+		name == "SMAA\\SMAA_High" || name == "SMAA\\SMAA_Ultra";
 }
 
 }

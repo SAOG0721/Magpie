@@ -11,6 +11,10 @@ namespace Magpie {
 
         Boolean HasUnkownEffects { get; };
         Boolean HasNameConflict { get; };
+        Boolean HasHdrSdrEffectsWarning { get; };
+        Boolean HasHdrTopologyError { get; };
+        String HdrTopologyErrorMessage { get; };
+        void WrapSdrEffectsWithHdrCompatibility();
         IObservableVector<IInspectable> Effects { get; };
 
         String RenameText;

@@ -80,14 +80,36 @@ float2 edgeDirection(float4 left, float4 right)
     return dir;
 }
 
+#ifdef MP_HDR_COMPATIBILITY
+float4 SgsrHdrToWork4(float4 c) {
+    return c / (1.0 + abs(c));
+}
+
+float3 SgsrHdrToWork3(float3 c) {
+    return c / (1.0 + abs(c));
+}
+
+float3 SgsrWorkToHdr(float3 y) {
+    return y / max(1.0 - abs(y), 1e-4);
+}
+#endif
+
 float4 SGSRH(float2 p)
 {
+#ifdef MP_HDR_COMPATIBILITY
+    return SgsrHdrToWork4(INPUT.GatherGreen(sam, p));
+#else
     return INPUT.GatherGreen(sam, p);
+#endif
 }
 
 float4 SGSRRGBH(float2 p)
 {
-    return INPUT.SampleLevel(sam, p, 0);
+    float4 c = INPUT.SampleLevel(sam, p, 0);
+#ifdef MP_HDR_COMPATIBILITY
+    c.xyz = SgsrHdrToWork3(c.xyz);
+#endif
+    return c;
 }
 
 float3 SgsrYuvH(float2 uv, float4 con1)
@@ -154,9 +176,15 @@ float3 SgsrYuvH(float2 uv, float4 con1)
 
         float deltaY = finalY - pix_G;
 
+#ifdef MP_HDR_COMPATIBILITY
+        pix = clamp(pix+deltaY, -0.9999, 0.9999);
+    }
+    return SgsrWorkToHdr(pix);
+#else
         pix = saturate(pix+deltaY);
     }
     return pix;
+#endif
 }
 
 MF4 Pass1(float2 texCoord)

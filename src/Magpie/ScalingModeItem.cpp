@@ -15,6 +15,9 @@
 #include "App.h"
 #include "ScalingModeEffectItem.h"
 #include "ScalingOptions.h"
+#include "HdrComponents.h"
+#include "HdrDisplayStatus.h"
+#include "HdrEffectCapability.h"
 #include "RootPage.h"
 
 using namespace ::Magpie;
@@ -55,6 +58,12 @@ ScalingModeItem::ScalingModeItem(
 		auto_revoke, std::bind_front(&ScalingModeItem::_ScalingModesService_Moved, this));
 	_scalingModeNamesChangedRevoker = ScalingModesService::Get().ScalingModeNamesChanged(
 		auto_revoke, std::bind_front(&ScalingModeItem::_ScalingModesService_NamesChanged, this));
+	_effectParamsChangedRevoker = ScalingModesService::Get().EffectParametersChanged(
+		auto_revoke, [this](uint32_t mode, uint32_t) {
+			if (!_IsRemoved() && mode == _index) {
+				RefreshHdrStatus();
+			}
+		});
 
 	ScalingMode& data = _Data();
 	{
@@ -67,6 +76,7 @@ ScalingModeItem::ScalingModeItem(
 	}
 	_effectsChangedRevoker = _effects.VectorChanged(
 		auto_revoke, { this, &ScalingModeItem::_Effects_VectorChanged });
+	RefreshHdrStatus();
 }
 
 void ScalingModeItem::_Index(uint32_t value) noexcept {
@@ -161,6 +171,7 @@ void ScalingModeItem::_Effects_VectorChanged(IObservableVector<IInspectable> con
 	}
 
 	RaisePropertyChanged(L"Description");
+	RefreshHdrStatus();
 	AppSettings::Get().SaveAsync();
 }
 
@@ -185,6 +196,7 @@ void ScalingModeItem::_ScalingModeEffectItem_Removed(uint32_t index) {
 	_RefreshEffectDragState();
 
 	RaisePropertyChanged(L"HasUnkownEffects");
+	RefreshHdrStatus();
 
 	AppSettings::Get().SaveAsync();
 }
@@ -227,6 +239,7 @@ void ScalingModeItem::AddEffect(const hstring& fullName) {
 	_isMovingEffects = true;
 
 	_RefreshEffectDragState();
+	RefreshHdrStatus();
 
 	AppSettings::Get().SaveAsync();
 }
@@ -318,6 +331,174 @@ bool ScalingModeItem::HasUnkownEffects() const noexcept {
 
 bool ScalingModeItem::HasNameConflict() const noexcept {
 	return !_IsRemoved() && ScalingModesService::Get().HasNameConflict(_index);
+}
+
+void ScalingModeItem::RefreshHdrStatus() {
+	RefreshHdrStatus(::Magpie::IsAnyHdrMonitorActive());
+}
+
+void ScalingModeItem::RefreshHdrStatus(bool windowsHdrActive) {
+	if (_IsRemoved()) {
+		return;
+	}
+
+	auto updateState = [&](bool sdrWarning, bool topoError, hstring topoMsg) {
+		if (_hasHdrSdrEffectsWarning != sdrWarning) {
+			_hasHdrSdrEffectsWarning = sdrWarning;
+			RaisePropertyChanged(L"HasHdrSdrEffectsWarning");
+		}
+		if (_hasHdrTopologyError != topoError) {
+			_hasHdrTopologyError = topoError;
+			RaisePropertyChanged(L"HasHdrTopologyError");
+		}
+		if (_hdrTopologyErrorMessage != topoMsg) {
+			_hdrTopologyErrorMessage = std::move(topoMsg);
+			RaisePropertyChanged(L"HdrTopologyErrorMessage");
+		}
+	};
+
+	const ScalingMode& data = _Data();
+	if (data.hdrMigrationInvalid || data.effects.empty()) {
+		for (const IInspectable& item : _effects) {
+			GetEffectItemImpl(item).SetHdrWarning(false);
+		}
+		updateState(false, false, {});
+		return;
+	}
+
+	std::vector<EffectOption> opts;
+	opts.reserve(data.effects.size());
+	for (const EffectItem& effect : data.effects) {
+		opts.push_back(static_cast<EffectOption>(effect));
+	}
+
+	const HdrComponentPlan plan = BuildHdrComponentPlan(opts, data.legacyHdrCaptureIntent);
+	std::vector<bool> inHdr(opts.size(), false);
+	bool hasTopologyError = false;
+	hstring topologyErrorMsg;
+
+	if (plan.enabled) {
+		if (plan.error != HdrComponentError::None) {
+			hasTopologyError = true;
+			const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+			const wchar_t* resKey = L"Message_HdrComponentInvalidParameters";
+			switch (plan.error) {
+			case HdrComponentError::ExpectedHdr: resKey = L"Message_HdrComponentExpectedHdr"; break;
+			case HdrComponentError::ExpectedSdr: resKey = L"Message_HdrComponentExpectedSdr"; break;
+			case HdrComponentError::MissingPair: resKey = L"Message_HdrComponentMissingPair"; break;
+			default: break;
+			}
+			std::wstring msg(loader.GetString(resKey));
+			if (const size_t nl = msg.find(L'\n'); nl != std::wstring::npos) {
+				msg.resize(nl);
+			}
+			topologyErrorMsg = hstring(msg);
+		}
+		for (size_t i = 0; i < plan.stages.size() && i < inHdr.size(); ++i) {
+			inHdr[i] = plan.stages[i].inputHdr;
+		}
+	} else if (windowsHdrActive) {
+		std::fill(inHdr.begin(), inHdr.end(), true);
+	}
+
+	bool anySdrWarning = false;
+	const uint32_t uiCount = _effects.Size();
+	for (uint32_t i = 0; i < uiCount; ++i) {
+		const bool warn = (i < opts.size()) &&
+			inHdr[i] &&
+			EffectsService::Get().GetEffect(data.effects[i].name) != nullptr &&
+			ClassifyEffectHdrCapability(opts[i].name) == EffectHdrCapability::SdrOnly;
+		GetEffectItemImpl(_effects.GetAt(i)).SetHdrWarning(warn);
+		anySdrWarning |= warn;
+	}
+
+	updateState(!hasTopologyError && anySdrWarning, hasTopologyError, std::move(topologyErrorMsg));
+}
+
+void ScalingModeItem::WrapSdrEffectsWithHdrCompatibility() {
+	if (_IsRemoved() || _Data().hdrMigrationInvalid) {
+		return;
+	}
+	if (!EffectsService::Get().GetEffect(L"Color\\HDR_to_SDR") ||
+		!EffectsService::Get().GetEffect(L"Color\\SDR_to_HDR")) {
+		return;
+	}
+
+	ScalingMode& data = _Data();
+	std::vector<EffectOption> opts;
+	opts.reserve(data.effects.size());
+	for (const EffectItem& effect : data.effects) {
+		opts.push_back(static_cast<EffectOption>(effect));
+	}
+
+	const bool windowsHdrActive = ::Magpie::IsAnyHdrMonitorActive();
+	const HdrComponentPlan plan = BuildHdrComponentPlan(opts, data.legacyHdrCaptureIntent);
+	if (plan.enabled && plan.error != HdrComponentError::None) {
+		return;
+	}
+
+	std::vector<bool> inHdr(opts.size(), false);
+	if (plan.enabled) {
+		for (size_t i = 0; i < plan.stages.size() && i < inHdr.size(); ++i) {
+			inHdr[i] = plan.stages[i].inputHdr;
+		}
+	} else if (windowsHdrActive) {
+		std::fill(inHdr.begin(), inHdr.end(), true);
+	}
+
+	std::vector<EffectHdrCapability> caps;
+	caps.reserve(opts.size());
+	for (size_t i = 0; i < opts.size(); ++i) {
+		if (EffectsService::Get().GetEffect(data.effects[i].name) == nullptr) {
+			caps.push_back(EffectHdrCapability::NativeHdr);
+		} else {
+			caps.push_back(ClassifyEffectHdrCapability(opts[i].name));
+		}
+	}
+
+	const std::vector<SdrWrapSpan> spans = ComputeUnwrappedSdrSpans(caps, inHdr);
+	if (spans.empty()) {
+		return;
+	}
+
+	std::vector<EffectItem> updated;
+	updated.reserve(data.effects.size() + spans.size() * 2);
+	size_t spanIdx = 0;
+	for (size_t i = 0; i < data.effects.size(); ++i) {
+		if (spanIdx < spans.size() && i == spans[spanIdx].start) {
+			EffectItem hdrToSdr;
+			hdrToSdr.name = L"Color\\HDR_to_SDR";
+			hdrToSdr.parameters[L"mode"] = 0.0f;
+			updated.push_back(std::move(hdrToSdr));
+		}
+		updated.push_back(std::move(data.effects[i]));
+		if (spanIdx < spans.size() && i == spans[spanIdx].end) {
+			EffectItem sdrToHdr;
+			sdrToHdr.name = L"Color\\SDR_to_HDR";
+			sdrToHdr.parameters[L"mode"] = 0.0f;
+			updated.push_back(std::move(sdrToHdr));
+			++spanIdx;
+		}
+	}
+
+	data.effects = std::move(updated);
+
+	_isMovingEffects = false;
+	for (const IInspectable& item : _effects) {
+		GetEffectItemImpl(item).EffectIdx(std::numeric_limits<uint32_t>::max());
+	}
+	_effects.Clear();
+	for (uint32_t i = 0; i < data.effects.size(); ++i) {
+		_effects.Append(*_CreateScalingModeEffectItem(_index, i));
+	}
+	_isMovingEffects = true;
+
+	_RefreshEffectDragState();
+	RaisePropertyChanged(L"Description");
+	RaisePropertyChanged(L"CanReorderEffects");
+	RaisePropertyChanged(L"HasUnkownEffects");
+	RefreshHdrStatus(windowsHdrActive);
+	AppSettings::Get().SaveAsync();
 }
 
 void ScalingModeItem::RenameText(const hstring& value) noexcept {
@@ -427,6 +608,7 @@ void ScalingModeItem::Detach() noexcept {
 	_scalingModeAddedRevoker.Revoke();
 	_scalingModeMovedRevoker.Revoke();
 	_scalingModeNamesChangedRevoker.Revoke();
+	_effectParamsChangedRevoker.Revoke();
 }
 
 ScalingMode& ScalingModeItem::_Data() noexcept {

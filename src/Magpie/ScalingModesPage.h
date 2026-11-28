@@ -13,6 +13,7 @@ namespace winrt::Magpie::implementation {
 
 struct ScalingModesPage : ScalingModesPageT<ScalingModesPage> {
 	ScalingModesPage();
+	void Page_Loaded(IInspectable const&, RoutedEventArgs const&);
 	void RevealIssueTarget(const ::Magpie::IssueContext& context);
 
 	winrt::Magpie::ScalingModesViewModel ViewModel() const noexcept {

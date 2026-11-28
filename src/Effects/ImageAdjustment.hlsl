@@ -131,6 +131,26 @@ float3 HSVtoRGB(float3 c) {
 float4 Pass1(float2 pos) {
 	float3 color = INPUT.SampleLevel(sam, pos, 0).rgb;
 
+#ifdef MP_HDR_COMPATIBILITY
+	// Preserve unbounded linear scRGB highlights and wide-gamut values when neutral.
+	if (saturation != 1.0 || luminance != 1.0) {
+		float3 hsv = RGBtoHSV(max(color, 0.0));
+		hsv.y = saturate(hsv.y * saturation);
+		hsv.z *= luminance;
+		color = HSVtoRGB(hsv);
+	}
+
+	// contrast and brightness (pivoted around linear 18% gray)
+	color = (color - 0.18) * contrast + 0.18 + brightBoost;
+
+	// black level
+	color = (color - blackLevel) / max(1.0 - blackLevel, 1e-4);
+
+	// gamma correction (sign-preserving, unbounded)
+	color = sign(color) * pow(abs(color), targetGamma / monitorGamma);
+
+	color *= float3(r, g, b);
+#else
     // saturation and luminance
 	color = saturate(HSVtoRGB(RGBtoHSV(color) * float3(1.0, saturation, luminance)));
 
@@ -145,6 +165,7 @@ float4 Pass1(float2 pos) {
 	color = pow(color, targetGamma / monitorGamma);
 
     color *= float3(r, g, b);
+#endif
 
 	return float4(color, 1);
 }

@@ -68,7 +68,11 @@ inline HdrFormatRoutes NNEDI3() {
 }
 
 inline HdrFormatRoutes PixelArt() {
-	return { SdrRoute("Pixel Art", "rgb-thresholds", DXGI_FORMAT_R8G8B8A8_UNORM) };
+	HdrFormatRoute route = ConditionalFp16Route("Pixel Art", "linear-fp16", HdrAlphaMode::Preserve);
+	route.adapterProfile = HdrAdapterProfile::DirectFP16;
+	route.hdrNative = true;
+	route.defaultForHdr = true;
+	return { route };
 }
 
 inline HdrFormatRoutes RAVU() {
@@ -101,11 +105,19 @@ inline HdrFormatRoutes RTXVideoHdr() {
 }
 
 inline HdrFormatRoutes Sharpen() {
-	return { SdrRoute("Sharpen", "normalized-rgb", DXGI_FORMAT_R8G8B8A8_UNORM) };
+	HdrFormatRoute route = ConditionalFp16Route("Sharpen", "linear-fp16");
+	route.adapterProfile = HdrAdapterProfile::DirectFP16;
+	route.hdrNative = true;
+	route.defaultForHdr = true;
+	return { route };
 }
 
 inline HdrFormatRoutes SMAA() {
-	return { SdrRoute("SMAA", "rgba-edge-blend", DXGI_FORMAT_R8G8B8A8_UNORM) };
+	HdrFormatRoute route = ConditionalFp16Route("SMAA", "linear-fp16");
+	route.adapterProfile = HdrAdapterProfile::DirectFP16;
+	route.hdrNative = true;
+	route.defaultForHdr = true;
+	return { route };
 }
 
 inline HdrFormatRoutes Xbrz() {
@@ -204,11 +216,22 @@ inline HdrFormatRoutes DLSSFG() {
 }
 
 inline HdrFormatRoutes FSR3FG() {
-	HdrFormatRoute route = SdrRoute("FSR3FG", "SDR-R8G8B8A8", DXGI_FORMAT_R8G8B8A8_UNORM);
-	route.evidenceLevel = HdrEvidenceLevel::PublicApiContract;
-	route.adapterProfile = HdrAdapterProfile::PresentationTerminal;
-	route.defaultForHdr = false;
-	return { route };
+	return { HdrFormatRoute{
+		.effectId = "FSR3FG",
+		.optionId = "scRGB-R16G16B16A16_FLOAT",
+		.inputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT,
+		.outputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT,
+		.inputTransfer = HdrTransferFunction::Linear,
+		.outputTransfer = HdrTransferFunction::Linear,
+		.inputRange = HdrColorRange::SceneLinear,
+		.outputRange = HdrColorRange::SceneLinear,
+		.alphaMode = HdrAlphaMode::ForceOpaque,
+		.evidenceLevel = HdrEvidenceLevel::PublicApiContract,
+		.hdrNative = true,
+		.adapterProfile = HdrAdapterProfile::PresentationTerminal,
+		.defaultForHdr = true,
+		.defaultForSdr = false
+	} };
 }
 
 inline HdrFormatRoutes NvidiaOpticalFlow() {

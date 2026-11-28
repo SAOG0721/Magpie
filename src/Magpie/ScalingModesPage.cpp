@@ -34,6 +34,10 @@ namespace winrt::Magpie::implementation {
 ScalingModesPage::ScalingModesPage() {
 }
 
+void ScalingModesPage::Page_Loaded(IInspectable const&, RoutedEventArgs const&) {
+	_viewModel->RefreshHdrStatus();
+}
+
 void ScalingModesPage::ParameterCheckboxRow_SizeChanged(IInspectable const& sender, SizeChangedEventArgs const&) {
 	const auto row = sender.as<Grid>();
 	// x:Load can leave the optional companion uncreated. Inspect realized
@@ -622,6 +626,7 @@ void ScalingModesPage::ParameterAnchor_Click(IInspectable const& sender, RoutedE
 
 void ScalingModesPage::AddEffectButton_Click(IInspectable const& sender, RoutedEventArgs const&) {
 	try {
+		_viewModel->RefreshHdrStatus();
 		if (!_effectPicker) _BuildEffectPicker();
 		const auto btn = sender.as<Button>();
 		_pickerMode = btn.Tag().as<winrt::Magpie::ScalingModeItem>();

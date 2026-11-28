@@ -5,6 +5,8 @@
 #include "EffectsService.h"
 #include "EffectPickerLayout.h"
 #include "ScalingModeEffectItem.h"
+#include "HdrDisplayStatus.h"
+#include "HdrEffectCapability.h"
 #include "App.h"
 #include "CommonSharedConstants.h"
 #include "MainWindow.h"
@@ -591,6 +593,7 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 
 	const Brush selectedBrush = GetPickerSelectedBrush(*this);
 	const auto transparentBrush = Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Colors::Transparent());
+	const bool windowsHdrActive = IsAnyHdrMonitorActive();
 
 	for (const auto& entry : tree.rows) {
 		PickerRow row;
@@ -654,6 +657,18 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 					L"NVIDIA RTX",
 					Windows::UI::ColorHelper::FromArgb(255, 195, 230, 175),
 					Windows::UI::ColorHelper::FromArgb(36, 118, 185, 0)));
+			}
+			const auto hdrCap = ClassifyEffectHdrCapability(std::wstring_view(entry.effectId));
+			if (hdrCap == EffectHdrCapability::NativeHdr) {
+				labelRow.Children().Append(MakePickerBadge(
+					PickerString(L"EffectPicker_HdrNativeBadge"),
+					Windows::UI::ColorHelper::FromArgb(255, 130, 230, 220),
+					Windows::UI::ColorHelper::FromArgb(42, 0, 175, 165)));
+			} else if (hdrCap == EffectHdrCapability::SdrOnly && windowsHdrActive) {
+				labelRow.Children().Append(MakePickerBadge(
+					PickerString(L"EffectPicker_SdrOnlyBadge"),
+					Windows::UI::ColorHelper::FromArgb(255, 255, 210, 120),
+					Windows::UI::ColorHelper::FromArgb(50, 255, 165, 0)));
 			}
 		}
 		text.Children().Append(labelRow);
@@ -801,6 +816,13 @@ void ScalingModesPage::_ShowEffectPickerDetails(std::wstring_view key) {
 		if (_pickerMode) {
 			const auto problem = get_self<ScalingModeItem>(_pickerMode)->EffectAddProblem(hstring(row.effectId));
 			if (!problem.empty()) text = std::wstring(problem) + L"\n\n" + text;
+		}
+		if (ClassifyEffectHdrCapability(std::wstring_view(row.effectId)) == EffectHdrCapability::SdrOnly &&
+			IsAnyHdrMonitorActive()) {
+			const auto hdrNote = PickerString(L"EffectPicker_HdrUnsupportedDetailNote");
+			if (!hdrNote.empty()) {
+				text += L"\n\n" + hdrNote;
+			}
 		}
 	}
 	_SetEffectPickerDetails(row.name, text);

@@ -51,6 +51,19 @@ SamplerState sam;
 // Colour to greyscale, fast approx gamma
 float CtG(float3 RGB) { return  sqrt((1.0f / 3.0f) * ((RGB * RGB).r + (RGB * RGB).g + (RGB * RGB).b)); }
 
+#ifdef MP_HDR_COMPATIBILITY
+float3 AsHdrToWork(float3 c) {
+	float3 a = abs(c);
+	return sign(c) * sqrt(a / (1.0 + a));
+}
+
+float3 AsWorkToHdr(float3 y) {
+	float3 clamped = clamp(y, -0.9995, 0.9995);
+	float3 u = clamped * clamped;
+	return sign(clamped) * (u / max(1.0 - u, 1e-4));
+}
+#endif
+
 
 void Pass1(uint2 blockStart, uint3 threadId) {
 	uint2 gxy = (Rmp8x8(threadId.x) << 1) + blockStart;
@@ -80,6 +93,16 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 
 			// w z
 			// x y
+#ifdef MP_HDR_COMPATIBILITY
+			src[i][j].rgb = AsHdrToWork(float3(sr.w, sg.w, sb.w));
+			src[i][j].w = CtG(src[i][j].rgb);
+			src[i][j + 1].rgb = AsHdrToWork(float3(sr.x, sg.x, sb.x));
+			src[i][j + 1].w = CtG(src[i][j + 1].rgb);
+			src[i + 1][j].rgb = AsHdrToWork(float3(sr.z, sg.z, sb.z));
+			src[i + 1][j].w = CtG(src[i + 1][j].rgb);
+			src[i + 1][j + 1].rgb = AsHdrToWork(float3(sr.y, sg.y, sb.y));
+			src[i + 1][j + 1].w = CtG(src[i + 1][j + 1].rgb);
+#else
 			src[i][j].rgb = float3(sr.w, sg.w, sb.w);
 			src[i][j].w = CtG(src[i][j].rgb);
 			src[i][j + 1].rgb = float3(sr.x, sg.x, sb.x);
@@ -88,6 +111,7 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 			src[i + 1][j].w = CtG(src[i + 1][j].rgb);
 			src[i + 1][j + 1].rgb = float3(sr.y, sg.y, sb.y);
 			src[i + 1][j + 1].w = CtG(src[i + 1][j + 1].rgb);
+#endif
 		}
 	}
 
@@ -207,7 +231,11 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 			sharpdiff = lerp((tanh((max(sharpdiff, 0.0)) * nmax_scale) / nmax_scale), (max(sharpdiff, 0.0)), L_comp_ratio)
 				+ lerp((tanh((min(sharpdiff, 0.0)) * nmin_scale) / nmin_scale), (min(sharpdiff, 0.0)), D_comp_ratio);
 
+#ifdef MP_HDR_COMPATIBILITY
+			OUTPUT[destPos] = float4(AsWorkToHdr(src[i + 3][j + 3].rgb + sharpdiff), 1);
+#else
 			OUTPUT[destPos] = float4(src[i + 3][j + 3].rgb + sharpdiff, 1);
+#endif
 		}
 	}
 }

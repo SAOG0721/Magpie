@@ -81,6 +81,16 @@ struct ScalingModeEffectItem : ScalingModeEffectItemT<ScalingModeEffectItem>,
 
 	bool CanDrag() const noexcept;
 
+	bool ShowHdrWarning() const noexcept {
+		return !_IsRemoved() && _showHdrWarning;
+	}
+
+	bool IsNativeHdrEffect() const noexcept {
+		return !_IsRemoved() && _isNativeHdrEffect;
+	}
+
+	void SetHdrWarning(bool show);
+
 	void RefreshDragState();
 
 	::Magpie::Event<uint32_t> Removed;
@@ -100,6 +110,8 @@ private:
 
 	bool _lastNvidiaVfxSameSize = false;
 	bool _refreshingScalingTypes = false;
+	bool _showHdrWarning = false;
+	bool _isNativeHdrEffect = false;
 	com_ptr<EffectParametersViewModel> _parametersViewModel;
 	::Magpie::Event<uint32_t, uint32_t>::EventRevoker _parameterChangedRevoker;
 };

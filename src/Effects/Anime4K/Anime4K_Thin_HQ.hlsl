@@ -67,7 +67,12 @@ SamplerState sam1;
 //!NUM_THREADS 64
 
 float GetLuma(float3 rgb) {
+#ifdef MP_HDR_COMPATIBILITY
+	float l = max(dot(float3(0.299, 0.587, 0.114), rgb), 0.0);
+	return sqrt(l / (1.0 + l));
+#else
 	return dot(float3(0.299, 0.587, 0.114), rgb);
+#endif
 }
 
 void Pass1(uint2 blockStart, uint3 threadId) {

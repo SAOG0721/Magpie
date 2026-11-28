@@ -82,6 +82,13 @@ SamplerState sam;
 #define RGBtoYUV(Kb,Kr) float3x3(float3(Kr, 1 - Kr - Kb, Kb), float3(-Kr, Kr + Kb - 1, 1 - Kb) / (2*(1 - Kb)), float3(1 - Kr, Kr + Kb - 1, -Kb) / (2*(1 - Kr)))
 static const float3x3 RGBtoYUV = GetInputSize().y <= 576 ? RGBtoYUV(0.114, 0.299) : RGBtoYUV(0.0722, 0.2126);
 
+#ifdef MP_HDR_COMPATIBILITY
+float3 FsHdrToWork(float3 c) {
+	float3 a = abs(c);
+	return sign(c) * sqrt(a / (1.0 + a));
+}
+#endif
+
 void Pass1(uint2 blockStart, uint3 threadId) {
 	uint2 gxy = (Rmp8x8(threadId.x) << 1) + blockStart;
 	uint2 inputSize = GetInputSize();
@@ -104,10 +111,17 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 
 			// w z
 			// x y
+#ifdef MP_HDR_COMPATIBILITY
+			src[i][j] = mul(RGBtoYUV, FsHdrToWork(float3(sr.w, sg.w, sb.w))) + float3(0, 0.5, 0.5);
+			src[i][j + 1] = mul(RGBtoYUV, FsHdrToWork(float3(sr.x, sg.x, sb.x))) + float3(0, 0.5, 0.5);
+			src[i + 1][j] = mul(RGBtoYUV, FsHdrToWork(float3(sr.z, sg.z, sb.z))) + float3(0, 0.5, 0.5);
+			src[i + 1][j + 1] = mul(RGBtoYUV, FsHdrToWork(float3(sr.y, sg.y, sb.y))) + float3(0, 0.5, 0.5);
+#else
 			src[i][j] = mul(RGBtoYUV, float3(sr.w, sg.w, sb.w)) + float3(0, 0.5, 0.5);
 			src[i][j + 1] = mul(RGBtoYUV, float3(sr.x, sg.x, sb.x)) + float3(0, 0.5, 0.5);
 			src[i + 1][j] = mul(RGBtoYUV, float3(sr.z, sg.z, sb.z)) + float3(0, 0.5, 0.5);
 			src[i + 1][j + 1] = mul(RGBtoYUV, float3(sr.y, sg.y, sb.y)) + float3(0, 0.5, 0.5);
+#endif
 		}
 	}
 
@@ -392,6 +406,14 @@ void Pass4(uint2 blockStart, uint3 threadId) {
 #define YUVtoRGB(Kb,Kr) float3x3(float3(1, 0, 2*(1 - Kr)), float3(Kb + Kr - 1, 2*(1 - Kb)*Kb, 2*Kr*(1 - Kr)) / (Kb + Kr - 1), float3(1, 2*(1 - Kb),0))
 static const float3x3 YUVtoRGB = GetInputSize().y <= 576 ? YUVtoRGB(0.114, 0.299) : YUVtoRGB(0.0722, 0.2126);
 
+#ifdef MP_HDR_COMPATIBILITY
+float3 FsWorkToHdr(float3 y) {
+	float3 clamped = clamp(y, -0.9995, 0.9995);
+	float3 u = clamped * clamped;
+	return sign(clamped) * (u / max(1.0 - u, 1e-4));
+}
+#endif
+
 
 void Pass5(uint2 blockStart, uint3 threadId) {
 	uint2 gxy = (Rmp8x8(threadId.x) << 1) + blockStart;
@@ -441,7 +463,11 @@ void Pass5(uint2 blockStart, uint3 threadId) {
 			float edge = abs(src[i][j - 1].x + src[i - 1][j].x + src[i + 1][j].x + src[i][j + 1].x - 4 * o.x);
 			o.x = lerp(o.a, o.x, xstr * (1 - saturate(edge * xrep)));
 
+#ifdef MP_HDR_COMPATIBILITY
+			OUTPUT[destPos] = float4(FsWorkToHdr(mul(YUVtoRGB, o.xyz - float3(0.0, 0.5, 0.5))), 1);
+#else
 			OUTPUT[destPos] = float4(mul(YUVtoRGB, o.xyz - float3(0.0, 0.5, 0.5)), 1);
+#endif
 		}
 	}
 }

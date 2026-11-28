@@ -46,7 +46,12 @@ SamplerState sam;
 #define GETOFFSET(i) int2(int(i % KERNELSIZE) - KERNELHALFSIZE, int(i / KERNELSIZE) - KERNELHALFSIZE)
 
 float get_luma(float3 rgba) {
+#ifdef MP_HDR_COMPATIBILITY
+	float l = max(dot(float3(0.299, 0.587, 0.114), rgba), 0.0);
+	return sqrt(l / (1.0 + l));
+#else
 	return dot(float3(0.299, 0.587, 0.114), rgba);
+#endif
 }
 
 float gaussian(float x, float s, float m) {
@@ -97,7 +102,11 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 
 			float vc = src[KERNELHALFSIZE + i][KERNELHALFSIZE + j].a;
 
+#ifdef MP_HDR_COMPATIBILITY
+			float is = pow(max(vc, 0.0) + 0.0001, INTENSITY_POWER_CURVE) * INTENSITY_SIGMA;
+#else
 			float is = pow(vc + 0.0001, INTENSITY_POWER_CURVE) * INTENSITY_SIGMA;
+#endif
 			float ss = SPATIAL_SIGMA;
 
 			[unroll]

@@ -104,7 +104,11 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 
 			float3 vc = src[KERNELHALFSIZE + i][KERNELHALFSIZE + j].rgb;
 
+#ifdef MP_HDR_COMPATIBILITY
+			float3 rcpIs = rcp(pow(max(vc, 0.0) + 0.0001, INTENSITY_POWER_CURVE) * INTENSITY_SIGMA);
+#else
 			float3 rcpIs = rcp(pow(vc + 0.0001, INTENSITY_POWER_CURVE) * INTENSITY_SIGMA);
+#endif
 			float rcpSs = rcp(SPATIAL_SIGMA);
 
 			[unroll]

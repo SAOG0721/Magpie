@@ -40,7 +40,17 @@ SamplerState sam;
 #define min3(x, y, z) (min(x, min(y, z)))
 #define max3(x, y, z) (max(x, max(y, z)))
 
-#ifdef MP_FP16
+#ifdef MP_HDR_COMPATIBILITY
+float3 CasHdrToWork(float3 c) {
+	return c / (1.0 + abs(c));
+}
+
+float3 CasWorkToHdr(float3 y) {
+	return y / max(1.0 - abs(y), 1e-4);
+}
+#endif
+
+#if defined(MP_FP16) && !defined(MP_HDR_COMPATIBILITY)
 
 void CasFilterH(
 	// Output values are for 2 8x8 tiles in a 16x8 region.
@@ -184,9 +194,15 @@ MF3 CasFilter(MF3 src[4][4], uint2 pos, MF peak) {
 #endif
 	// Smooth minimum distance to signal limit divided by smooth max.
 
+#ifdef MP_HDR_COMPATIBILITY
+	MF rcpMR = rcp(max(mxR, (MF)1e-6));
+	MF rcpMG = rcp(max(mxG, (MF)1e-6));
+	MF rcpMB = rcp(max(mxB, (MF)1e-6));
+#else
 	MF rcpMR = rcp(mxR);
 	MF rcpMG = rcp(mxG);
 	MF rcpMB = rcp(mxB);
+#endif
 
 #ifdef CAS_BETTER_DIAGONALS
 	MF ampR = saturate(min(mnR, 2.0 - mxR) * rcpMR);
@@ -213,11 +229,20 @@ MF3 CasFilter(MF3 src[4][4], uint2 pos, MF peak) {
 	// Using green coef only, depending on dead code removal to strip out the extra overhead.
 	MF rcpWeight = rcp(1.0 + 4.0 * wG);
 
+#ifdef MP_HDR_COMPATIBILITY
+	MF3 filtered = clamp(MF3(
+		(b.r * wG + d.r * wG + f.r * wG + h.r * wG + e.r) * rcpWeight,
+		(b.g * wG + d.g * wG + f.g * wG + h.g * wG + e.g) * rcpWeight,
+		(b.b * wG + d.b * wG + f.b * wG + h.b * wG + e.b) * rcpWeight
+	), -0.9999, 0.9999);
+	return CasWorkToHdr(filtered);
+#else
 	return MF3(
 		saturate((b.r * wG + d.r * wG + f.r * wG + h.r * wG + e.r) * rcpWeight),
 		saturate((b.g * wG + d.g * wG + f.g * wG + h.g * wG + e.g) * rcpWeight),
 		saturate((b.b * wG + d.b * wG + f.b * wG + h.b * wG + e.b) * rcpWeight)
 	);
+#endif
 }
 
 #endif
@@ -246,16 +271,23 @@ void Pass1(uint2 blockStart, uint3 threadId) {
 
 			// w z
 			// x y
+#ifdef MP_HDR_COMPATIBILITY
+			src[i][j] = CasHdrToWork(float3(sr.w, sg.w, sb.w));
+			src[i][j + 1] = CasHdrToWork(float3(sr.x, sg.x, sb.x));
+			src[i + 1][j] = CasHdrToWork(float3(sr.z, sg.z, sb.z));
+			src[i + 1][j + 1] = CasHdrToWork(float3(sr.y, sg.y, sb.y));
+#else
 			src[i][j] = MF3(sr.w, sg.w, sb.w);
 			src[i][j + 1] = MF3(sr.x, sg.x, sb.x);
 			src[i + 1][j] = MF3(sr.z, sg.z, sb.z);
 			src[i + 1][j + 1] = MF3(sr.y, sg.y, sb.y);
+#endif
 		}
 	}
 
 	const MF peak = -rcp(lerp(8.0, 5.0, (MF)sharpness));
 
-#ifdef MP_FP16
+#if defined(MP_FP16) && !defined(MP_HDR_COMPATIBILITY)
 	MF2 pixR, pixG, pixB;
 	CasFilterH(pixR, pixG, pixB, src, 0, peak);
 

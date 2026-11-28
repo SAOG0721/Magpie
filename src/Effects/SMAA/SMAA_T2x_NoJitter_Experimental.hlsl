@@ -46,13 +46,13 @@ Texture2D blendTex;
 //!TEXTURE
 //!WIDTH INPUT_WIDTH
 //!HEIGHT INPUT_HEIGHT
-//!FORMAT R8G8B8A8_UNORM
+//!FORMAT R16G16B16A16_FLOAT
 Texture2D currentTex;
 
 //!TEXTURE
 //!WIDTH INPUT_WIDTH
 //!HEIGHT INPUT_HEIGHT
-//!FORMAT R8G8B8A8_UNORM
+//!FORMAT R16G16B16A16_FLOAT
 Texture2D historyTex;
 
 //!TEXTURE
@@ -143,7 +143,11 @@ float4 Pass4(float2 pos) {
 
 	float4 history = historyTex.SampleLevel(PointSampler, pos, 0);
 	history.rgb = clamp(history.rgb, neighborhoodMin, neighborhoodMax);
+#ifdef MP_HDR_COMPATIBILITY
+	float3 difference = abs(history.rgb / (1.0 + abs(history.rgb)) - current.rgb / (1.0 + abs(current.rgb)));
+#else
 	float3 difference = abs(history.rgb - current.rgb);
+#endif
 	float maxDifference = max(difference.r, max(difference.g, difference.b));
 	float confidence = saturate(1.0 - maxDifference * historyRejection);
 	float validHistory = step(0.5, history.a);

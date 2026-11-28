@@ -85,7 +85,15 @@ HdrFormatRoutes GetGroupBHdrRoutes(
 	}
 
 	if (effectGroup == "FSR") {
-		return { MakeSdr("FSR", "sdr-srgb") };
+		return { MakeRoute("FSR", "hdr-linear-fp16",
+			DXGI_FORMAT_R16G16B16A16_FLOAT,
+			DXGI_FORMAT_R16G16B16A16_FLOAT,
+			HdrAdapterProfile::DirectFP16,
+			HdrTransferFunction::Linear,
+			HdrTransferFunction::Linear,
+			HdrColorRange::SceneLinear,
+			HdrColorRange::SceneLinear,
+			HdrEvidenceLevel::ReferenceImplementation, true) };
 	}
 
 	return {};

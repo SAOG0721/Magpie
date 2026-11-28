@@ -10,6 +10,7 @@
 #include "Logger.h"
 #include "ScalingMode.h"
 #include "ScalingModeItem.h"
+#include "HdrDisplayStatus.h"
 #include "ToastService.h"
 #include "Win32Helper.h"
 #include "ErrorService.h"
@@ -38,6 +39,15 @@ ScalingModesViewModel::ScalingModesViewModel() {
 		auto_revoke, [this] { RaisePropertyChanged(L"HasDuplicateNames"); });
 	_scalingModesResetRevoker = ScalingModesService::Get().ScalingModesReset(
 		auto_revoke, std::bind_front(&ScalingModesViewModel::_ScalingModesService_Reset, this));
+}
+
+void ScalingModesViewModel::RefreshHdrStatus() {
+	const bool windowsHdrActive = ::Magpie::IsAnyHdrMonitorActive();
+	for (const IInspectable& item : _scalingModes) {
+		if (const auto modeItem = item.try_as<winrt::Magpie::ScalingModeItem>()) {
+			get_self<ScalingModeItem>(modeItem)->RefreshHdrStatus(windowsHdrActive);
+		}
+	}
 }
 
 static std::optional<std::filesystem::path> OpenFileDialogForJson(

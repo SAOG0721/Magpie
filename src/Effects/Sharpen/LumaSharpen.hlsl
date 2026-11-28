@@ -84,11 +84,20 @@ SamplerState sam;
   //#define CoefLuma float3(0.299, 0.587, 0.114)       // BT.601 luma coefficient (SD Television)
   //#define CoefLuma float3(1.0/3.0, 1.0/3.0, 1.0/3.0) // Equal weight coefficient
 
+float3 SampleWork(float2 uv) {
+	float3 c = INPUT.SampleLevel(sam, uv, 0).rgb;
+#ifdef MP_HDR_COMPATIBILITY
+	return c / (1.0 + abs(c));
+#else
+	return c;
+#endif
+}
+
 float4 Pass1(float2 pos) {
 	float2 BUFFER_PIXEL_SIZE = GetInputPt();
 
 	// -- Get the original pixel --
-	float3 ori = INPUT.SampleLevel(sam, pos, 0).rgb; // ori = original pixel
+	float3 ori = SampleWork(pos); // ori = original pixel
 
 	// -- Combining the strength and luma multipliers --
 	float3 sharp_strength_luma = (CoefLuma * sharpStrength); //I'll be combining even more multipliers with it later on
@@ -109,8 +118,8 @@ float4 Pass1(float2 pos) {
 		//   [ 2/9, 8/9, 2/9]  =  [ 2 , 8 , 2 ]
 		//   [    , 2/9, 1/9]     [   , 2 , 1 ]
 
-		blur_ori = INPUT.SampleLevel(sam, pos + (BUFFER_PIXEL_SIZE / 3.0) * offsetBias, 0).rgb;  // North West
-		blur_ori += INPUT.SampleLevel(sam, pos + (-BUFFER_PIXEL_SIZE / 3.0) * offsetBias, 0).rgb; // South East
+		blur_ori = SampleWork(pos + (BUFFER_PIXEL_SIZE / 3.0) * offsetBias);  // North West
+		blur_ori += SampleWork(pos + (-BUFFER_PIXEL_SIZE / 3.0) * offsetBias); // South East
 
 		//blur_ori += tex2D(ReShade::BackBuffer, tex + (BUFFER_PIXEL_SIZE / 3.0) * offsetBias); // North East
 		//blur_ori += tex2D(ReShade::BackBuffer, tex + (-BUFFER_PIXEL_SIZE / 3.0) * offsetBias); // South West
@@ -127,10 +136,10 @@ float4 Pass1(float2 pos) {
 		//   [ .50,   1, .50]  =  [ 2 , 4 , 2 ]
 		//   [ .25, .50, .25]     [ 1 , 2 , 1 ]
 
-		blur_ori = INPUT.SampleLevel(sam, pos + float2(BUFFER_PIXEL_SIZE.x, -BUFFER_PIXEL_SIZE.y) * 0.5 * offsetBias, 0).rgb; // South East
-		blur_ori += INPUT.SampleLevel(sam, pos - BUFFER_PIXEL_SIZE * 0.5 * offsetBias, 0).rgb;  // South West
-		blur_ori += INPUT.SampleLevel(sam, pos + BUFFER_PIXEL_SIZE * 0.5 * offsetBias, 0).rgb; // North East
-		blur_ori += INPUT.SampleLevel(sam, pos - float2(BUFFER_PIXEL_SIZE.x, -BUFFER_PIXEL_SIZE.y) * 0.5 * offsetBias, 0).rgb; // North West
+		blur_ori = SampleWork(pos + float2(BUFFER_PIXEL_SIZE.x, -BUFFER_PIXEL_SIZE.y) * 0.5 * offsetBias); // South East
+		blur_ori += SampleWork(pos - BUFFER_PIXEL_SIZE * 0.5 * offsetBias);  // South West
+		blur_ori += SampleWork(pos + BUFFER_PIXEL_SIZE * 0.5 * offsetBias); // North East
+		blur_ori += SampleWork(pos - float2(BUFFER_PIXEL_SIZE.x, -BUFFER_PIXEL_SIZE.y) * 0.5 * offsetBias); // North West
 
 		blur_ori *= 0.25;  // ( /= 4) Divide by the number of texture fetches
 	}
@@ -144,10 +153,10 @@ float4 Pass1(float2 pos) {
 		//   [ 4 ,16 ,24 ,16 ,   ]
 		//   [   ,   , 6 , 4 ,   ]
 
-		blur_ori = INPUT.SampleLevel(sam, pos + BUFFER_PIXEL_SIZE * float2(0.4, -1.2) * offsetBias, 0).rgb;  // South South East
-		blur_ori += INPUT.SampleLevel(sam, pos - BUFFER_PIXEL_SIZE * float2(1.2, 0.4) * offsetBias, 0).rgb; // West South West
-		blur_ori += INPUT.SampleLevel(sam, pos + BUFFER_PIXEL_SIZE * float2(1.2, 0.4) * offsetBias, 0).rgb; // East North East
-		blur_ori += INPUT.SampleLevel(sam, pos - BUFFER_PIXEL_SIZE * float2(0.4, -1.2) * offsetBias, 0).rgb; // North North West
+		blur_ori = SampleWork(pos + BUFFER_PIXEL_SIZE * float2(0.4, -1.2) * offsetBias);  // South South East
+		blur_ori += SampleWork(pos - BUFFER_PIXEL_SIZE * float2(1.2, 0.4) * offsetBias); // West South West
+		blur_ori += SampleWork(pos + BUFFER_PIXEL_SIZE * float2(1.2, 0.4) * offsetBias); // East North East
+		blur_ori += SampleWork(pos - BUFFER_PIXEL_SIZE * float2(0.4, -1.2) * offsetBias); // North North West
 
 		blur_ori *= 0.25;  // ( /= 4) Divide by the number of texture fetches
 
@@ -161,10 +170,10 @@ float4 Pass1(float2 pos) {
 		//   [ .50,    , .50]  =  [ 1 ,   , 1 ]
 		//   [ .50, .50, .50]     [ 1 , 1 , 1 ]
 
-		blur_ori = INPUT.SampleLevel(sam, pos + float2(0.5 * BUFFER_PIXEL_SIZE.x, -BUFFER_PIXEL_SIZE.y * offsetBias), 0).rgb;  // South South East
-		blur_ori += INPUT.SampleLevel(sam, pos + float2(offsetBias * -BUFFER_PIXEL_SIZE.x, 0.5 * -BUFFER_PIXEL_SIZE.y), 0).rgb; // West South West
-		blur_ori += INPUT.SampleLevel(sam, pos + float2(offsetBias * BUFFER_PIXEL_SIZE.x, 0.5 * BUFFER_PIXEL_SIZE.y), 0).rgb; // East North East
-		blur_ori += INPUT.SampleLevel(sam, pos + float2(0.5 * -BUFFER_PIXEL_SIZE.x, BUFFER_PIXEL_SIZE.y * offsetBias), 0).rgb; // North North West
+		blur_ori = SampleWork(pos + float2(0.5 * BUFFER_PIXEL_SIZE.x, -BUFFER_PIXEL_SIZE.y * offsetBias));  // South South East
+		blur_ori += SampleWork(pos + float2(offsetBias * -BUFFER_PIXEL_SIZE.x, 0.5 * -BUFFER_PIXEL_SIZE.y)); // West South West
+		blur_ori += SampleWork(pos + float2(offsetBias * BUFFER_PIXEL_SIZE.x, 0.5 * BUFFER_PIXEL_SIZE.y)); // East North East
+		blur_ori += SampleWork(pos + float2(0.5 * -BUFFER_PIXEL_SIZE.x, BUFFER_PIXEL_SIZE.y * offsetBias)); // North North West
 
 		//blur_ori += (2 * ori); // Probably not needed. Only serves to lessen the effect.
 
@@ -208,5 +217,10 @@ float4 Pass1(float2 pos) {
 	//	outputcolor = saturate(0.5 + (sharp_luma * 4.0)).rrr;
 	//}
 
+#ifdef MP_HDR_COMPATIBILITY
+	outputcolor = clamp(outputcolor, -0.9999, 0.9999);
+	return float4(outputcolor / max(1.0 - abs(outputcolor), 1e-4), 1);
+#else
 	return float4(saturate(outputcolor), 1);
+#endif
 }

@@ -5,8 +5,27 @@
       xmlns:local="using:Magpie"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+      Loaded="Page_Loaded"
       mc:Ignorable="d">
 	<Page.Resources>
+		<ResourceDictionary>
+			<ResourceDictionary.ThemeDictionaries>
+				<ResourceDictionary x:Key="Default">
+					<SolidColorBrush x:Key="HdrWarningBadgeBackgroundBrush" Color="#26FFB900" />
+					<SolidColorBrush x:Key="HdrWarningBadgeBorderBrush" Color="#66FFB900" />
+					<SolidColorBrush x:Key="HdrWarningBadgeForegroundBrush" Color="#FFFFD666" />
+				</ResourceDictionary>
+				<ResourceDictionary x:Key="Light">
+					<SolidColorBrush x:Key="HdrWarningBadgeBackgroundBrush" Color="#249D5D00" />
+					<SolidColorBrush x:Key="HdrWarningBadgeBorderBrush" Color="#559D5D00" />
+					<SolidColorBrush x:Key="HdrWarningBadgeForegroundBrush" Color="#FF8A4B00" />
+				</ResourceDictionary>
+				<ResourceDictionary x:Key="HighContrast">
+					<SolidColorBrush x:Key="HdrWarningBadgeBackgroundBrush" Color="Transparent" />
+					<SolidColorBrush x:Key="HdrWarningBadgeBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+					<SolidColorBrush x:Key="HdrWarningBadgeForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+				</ResourceDictionary>
+			</ResourceDictionary.ThemeDictionaries>
 		<Style x:Key="ScalingModesHeaderButtonStyle" TargetType="Button"
 		       BasedOn="{StaticResource DefaultButtonStyle}">
 			<Setter Property="MinWidth" Value="0" />
@@ -1199,6 +1218,7 @@
                 </Grid>
             </Grid>
         </DataTemplate>
+		</ResourceDictionary>
 	</Page.Resources>
 	<local:PageFrame x:Uid="ScalingModes_PageFrame">
 		<local:PageFrame.HeaderAction>
@@ -1440,10 +1460,38 @@
 									</ListView.Resources>
 									<ListView.ItemTemplate>
 										<DataTemplate x:DataType="local:ScalingModeEffectItem">
-											<local:SettingsCard Header="{x:Bind Name}"
-											                    Description="{x:Bind CardDescription, Mode=OneWay}"
+											<local:SettingsCard Description="{x:Bind CardDescription, Mode=OneWay}"
 											                    Loaded="EffectSettingsCard_Loaded"
 											                    Style="{StaticResource DefaultSettingsExpanderItemStyle}">
+												<local:SettingsCard.Header>
+													<local:WrapPanel Orientation="Horizontal"
+													                 HorizontalSpacing="8"
+													                 VerticalSpacing="4">
+														<TextBlock VerticalAlignment="Center"
+														           Text="{x:Bind Name}" />
+														<Border Padding="7,2,7,3"
+														        VerticalAlignment="Center"
+														        Background="{ThemeResource HdrWarningBadgeBackgroundBrush}"
+														        BorderBrush="{ThemeResource HdrWarningBadgeBorderBrush}"
+														        BorderThickness="1"
+														        CornerRadius="4"
+														        Visibility="{x:Bind ShowHdrWarning, Mode=OneWay}">
+															<local:SimpleStackPanel VerticalAlignment="Center"
+															                        Orientation="Horizontal"
+															                        Spacing="5">
+																<FontIcon VerticalAlignment="Center"
+																          FontSize="11"
+																          Foreground="{ThemeResource HdrWarningBadgeForegroundBrush}"
+																          Glyph="&#xE7BA;" />
+																<TextBlock x:Uid="ScalingModes_EffectHdrUnsupportedBadge"
+																           VerticalAlignment="Center"
+																           FontSize="11"
+																           FontWeight="SemiBold"
+																           Foreground="{ThemeResource HdrWarningBadgeForegroundBrush}" />
+															</local:SimpleStackPanel>
+														</Border>
+													</local:WrapPanel>
+												</local:SettingsCard.Header>
 												<local:SimpleStackPanel Orientation="Horizontal">
 													<local:SimpleStackPanel.Resources>
 														<Style BasedOn="{StaticResource DefaultButtonStyle}"
@@ -1612,6 +1660,26 @@
 									              IsClosable="False"
 									              IsOpen="{x:Bind HasUnkownEffects, Mode=OneWay}"
 									              Severity="Warning" />
+									<muxc:InfoBar x:Uid="ScalingModes_HdrSdrEffectsWarning"
+									              MinHeight="0"
+									              BorderThickness="0,0,0,0"
+									              CornerRadius="0"
+									              IsClosable="False"
+									              IsOpen="{x:Bind HasHdrSdrEffectsWarning, Mode=OneWay}"
+									              Severity="Warning">
+										<muxc:InfoBar.ActionButton>
+											<Button x:Uid="ScalingModes_AutoWrapHdrButton"
+											        Click="{x:Bind WrapSdrEffectsWithHdrCompatibility}" />
+										</muxc:InfoBar.ActionButton>
+									</muxc:InfoBar>
+									<muxc:InfoBar x:Uid="ScalingModes_HdrTopologyError"
+									              MinHeight="0"
+									              BorderThickness="0,0,0,0"
+									              CornerRadius="0"
+									              IsClosable="False"
+									              IsOpen="{x:Bind HasHdrTopologyError, Mode=OneWay}"
+									              Message="{x:Bind HdrTopologyErrorMessage, Mode=OneWay}"
+									              Severity="Error" />
 								</local:SimpleStackPanel>
 							</local:SettingsExpander.ItemsHeader>
 							<local:SettingsExpander.ItemsFooter>

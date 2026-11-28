@@ -13,6 +13,7 @@
 #include "EffectParameterValue.h"
 #include "DLSSNRPerformanceParameters.h"
 #include "HdrDisplayPreflight.h"
+#include "HdrEffectCapability.h"
 #include "Win32Helper.h"
 #include "WindowHelper.h"
 #include <dbt.h>
@@ -653,6 +654,37 @@ void ScalingWindow::Start(HWND hwndSrc, ScalingOptions&& options) noexcept {
 	// Retired profile flags cannot enable HDR. Explicit conversion components
 	// derive capture/output domains for this session and every parameter restart.
 	options.hdrComponents = BuildHdrComponentPlan(options.effects, options.legacyHdrCaptureIntent);
+	// Pure native HDR->HDR auto-activation: when Windows HDR is active on both
+	// source and output monitor(s), Graphics Capture is used, no explicit HDR
+	// conversion components are present, and every effect in the chain supports
+	// native linear scRGB FP16 HDR, run directly in native HDR->HDR without
+	// requiring manual HDR_to_SDR / SDR_to_HDR bridges.
+	if (!options.hdrComponents.enabled &&
+		options.captureMethod == CaptureMethod::GraphicsCapture &&
+		AreAllEffectsNativeHdr(options.effects)) {
+		bool hdrMonitorsReady = false;
+		if (options.monitorCapture.has_value()) {
+			const auto monitors = Win32Helper::GetDisplayMonitors();
+			const auto* srcMon = Win32Helper::FindDisplayMonitor(monitors, options.monitorCapture->sourceDeviceId);
+			const auto* dstMon = Win32Helper::FindDisplayMonitor(monitors, options.monitorCapture->outputDeviceId);
+			hdrMonitorsReady = srcMon && dstMon &&
+				IsHdrMonitorActive(srcMon->handle) &&
+				IsHdrMonitorActive(dstMon->handle);
+		} else if (hwndSrc) {
+			auto candidate = BuildHdrComponentPlan(options.effects, true);
+			options.hdrComponents = candidate;
+			hdrMonitorsReady = CheckHdrComponentPrerequisites(hwndSrc, options) == ScalingError::NoError;
+			if (!hdrMonitorsReady) {
+				options.hdrComponents = {};
+			}
+		}
+		if (hdrMonitorsReady) {
+			if (!options.hdrComponents.enabled) {
+				options.hdrComponents = BuildHdrComponentPlan(options.effects, true);
+			}
+			Logger::Get().Info("Auto-activated native HDR->HDR pipeline (Windows HDR active, all effects HDR-native)");
+		}
+	}
 	if (!IsValidFrameSyncMode(options.frameSyncMode)) options.frameSyncMode = FrameSyncMode::FrontEdge;
 	options.IsHdrCompatibilityEnabled(options.hdrComponents.enabled && options.hdrComponents.outputHdr);
 	options.Log();

@@ -30,6 +30,9 @@ namespace Magpie {
 
 		Boolean CanDrag { get; };
 
+		Boolean ShowHdrWarning { get; };
+		Boolean IsNativeHdrEffect { get; };
+
 		void RefreshDragState();
 	}
 }
