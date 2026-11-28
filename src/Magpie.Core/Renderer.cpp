@@ -708,6 +708,7 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 			return ScalingError::OverlayInitFailed;
 		}
 		_cursorDrawer.SetDisplayRate(_presentationRefreshRate.load(std::memory_order_acquire));
+		_cursorDrawer.SetSharedSwapChainFrameGen(_hasFrameGeneration && _presenter && !_presenter->HasIndependentOverlay());
 	}
 	if (!_overlayDrawer.Initialize(_frontendResources, overlayOptions)) {
 		Logger::Get().Error("初始化 OverlayDrawer 失败");
@@ -4347,10 +4348,7 @@ void Renderer::_UpdateFrameRateLimits() noexcept {
 		_runtimeEffectOptions,
 		[](const EffectOption& effect) { return IsFrameGenerationEffect(effect.name); });
 	_existingBaseFrameRateLimit.store(maxFrameRate.value_or(0.0f), std::memory_order_release);
-	const float minFrameRate =
-		(options.IsBenchmarkMode() ? std::numeric_limits<float>::max() :
-			std::min(options.minFrameRate, _frameSyncEnabled
-				? float(_FrameSyncFrameRate()) : maxFrameRate.value_or(options.minFrameRate)));
+	const float benchmarkMinRate = options.IsBenchmarkMode() ? std::numeric_limits<float>::max() : 0.0f;
 	if (_frameSyncEnabled) Logger::Get().Info(fmt::format(
 		"Frame sync effective base target: {:.3f} FPS (existingLimit={:.3f})",
 		_FrameSyncFrameRate(), maxFrameRate.value_or(0.0f)));
@@ -4368,11 +4366,12 @@ void Renderer::_UpdateFrameRateLimits() noexcept {
 		_appliedFrameSyncBackend == FrameSyncBackend::XeLL || _appliedFrameSyncBackend == FrameSyncBackend::Reflex;
 	const std::optional<float> fallbackLimit = _frameSyncEnabled ?
 		std::optional<float>(float(_FrameSyncFrameRate())) : maxFrameRate;
-	// FG idle replay belongs to presentation, not capture/effects. Do not force
-	// old captures through motion estimation or temporal generation.
-	_idleRedrawRate.store(useFrameGeneration ? std::min(double(minFrameRate),
-		_presentationRefreshRate.load(std::memory_order_acquire)) : 0, std::memory_order_release);
-	_stepTimer.Initialize(useFrameGeneration ? 0.0f : minFrameRate, consumerPacing ? std::nullopt : fallbackLimit,
+	// FG idle replay belongs to presentation, not capture/effects. Keep a lightweight
+	// automatic 30 FPS frontend replay after 500ms idle when FG is active; non-FG stays
+	// truly idle (0 FPS) unless benchmark mode is enabled.
+	_idleRedrawRate.store(useFrameGeneration ? std::min(30.0,
+		_presentationRefreshRate.load(std::memory_order_acquire)) : 0.0, std::memory_order_release);
+	_stepTimer.Initialize(useFrameGeneration ? 0.0f : benchmarkMinRate, consumerPacing ? std::nullopt : fallbackLimit,
 		_appliedFrameSyncBackend == FrameSyncBackend::Async || _appliedFrameSyncBackend == FrameSyncBackend::Reflex);
 
 	_baseFrameRateLimit = _frameSyncEnabled ? _FrameSyncFrameRate() : maxFrameRate.value_or(0.0f);

@@ -16,13 +16,13 @@ enum class CursorSupplementMode : uint32_t { Auto, Custom };
 struct FrameRefreshSettings {
 	static constexpr int MinimumEditedRate = 15;
 	static constexpr int MaximumEditedRate = 360;
-	ContentFrameRateMode contentMode = ContentFrameRateMode::Custom;
+	ContentFrameRateMode contentMode = ContentFrameRateMode::Source;
 	float contentRate = 60.0f;
 	FrameSyncMode pacing = FrameSyncMode::FrontEdge;
 	CursorRefreshMode cursorMode = CursorRefreshMode::Supplement;
 	CursorSupplementMode cursorSupplement = CursorSupplementMode::Custom;
-	float cursorRate = 60.0f;
-	bool idleEnabled = true;
+	float cursorRate = 120.0f;
+	bool idleEnabled = false;
 	float idleRate = 30.0f;
 	// Explicit per-profile opt-in. Do not migrate the dormant global vrr field.
 	bool vrrEnabled = false;
@@ -141,8 +141,14 @@ void ApplyFrameRefreshSettings(Options& options, const FrameRefreshSettings& set
 	options.frontEdgeSyncFrameRate = sync.frameRate;
 	options.frameSyncMode = sync.mode;
 	options.maxFrameRate = effective.ContentLimit();
-	options.minFrameRate = effective.idleEnabled ? effective.idleRate : 0;
-	options.cursorRefresh = effective.Cursor();
+	// Idle redraw and cursor refresh are managed automatically by the renderer/cursor policy.
+	options.minFrameRate = 0.0f;
+	options.cursorRefresh = CursorRefreshSettings{
+		.preferOriginalFrames = true,
+		.minimumRefreshEnabled = true,
+		.minimumRefreshRate = 120.0f,
+		.automaticRefreshRate = false
+	};
 }
 
 }

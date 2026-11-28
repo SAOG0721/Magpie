@@ -2019,10 +2019,10 @@
   <data name="FrameRefresh_Cursor.Description" xml:space="preserve"><value>设置光标的刷新策略。</value></data>
   <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>选择自动或自定义光标刷新率（仅在独立刷新或补充模式下生效）</value></data>
   <data name="FrameRefresh_CursorRate.Description" xml:space="preserve"><value>设置光标补充刷新的目标最低帧率。</value></data>
-  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>节奏控制方式、重复帧检测、空闲重绘与光标刷新策略</value></data>
+  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>节奏控制方式与重复帧检测</value></data>
   <data name="FrameRefresh_Idle.Description" xml:space="preserve"><value>画面静止时的最低重绘帧率；启用插帧约 0.5 秒无新画面后仅复用缓存，不额外插帧</value></data>
   <data name="FrameRefresh_IdleRate.Description" xml:space="preserve"><value>设置空闲重绘的目标帧率。</value></data>
-  <data name="FrameRefresh_Reset.Description" xml:space="preserve"><value>恢复内容 60、光标补充 60、空闲重绘 30 FPS，节奏方式为 Front Edge。</value></data>
+  <data name="FrameRefresh_Reset.Description" xml:space="preserve"><value>恢复刷新默认设置（跟随源窗口帧率、动态重复帧检测、Front Edge 节奏）。</value></data>
   <data name="FrameRefresh_Content_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>内容帧率</value></data>
   <data name="FrameRefresh_Pacing_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>节奏控制方式</value></data>
   <data name="FrameRefresh_ContentRate_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>目标基础帧率</value></data>
@@ -3815,5 +3815,35 @@
   </data>
   <data name="EffectPicker_HdrUnsupportedDetailNote" xml:space="preserve">
     <value>⚠ 该效果器不支持原生 HDR。在 Windows HDR 开启时使用，需要在其前后添加「HDR → SDR」和「SDR → HDR」兼容效果器。</value>
+  </data>
+  <data name="Home_CaptureSource_SameDisplayTag" xml:space="preserve">
+    <value>原屏覆盖</value>
+  </data>
+  <data name="ScalingMode_Default_VideoUpscaling" xml:space="preserve">
+    <value>视频超分（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
+    <value>视频 / 2D 游戏超分（N 卡）</value>
+  </data>
+  <data name="ScalingMode_Default_2DGames" xml:space="preserve">
+    <value>2D 游戏 / GalGame（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_AnimeDebandDenoise" xml:space="preserve">
+    <value>番剧去色带降噪（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_FrameGenXeSS" xml:space="preserve">
+    <value>补帧 · XeSS（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_FrameGenVFG" xml:space="preserve">
+    <value>补帧 · VFG（N 卡）</value>
+  </data>
+  <data name="ScalingMode_Default_DLSS5" xml:space="preserve">
+    <value>3D 游戏 / 动漫 · DLSS 5（N 卡）</value>
+  </data>
+  <data name="ScalingMode_Default_RetroCRT" xml:space="preserve">
+    <value>复古 CRT（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_OKLab" xml:space="preserve">
+    <value>OKLab 实时调色（通用）</value>
   </data>
 </root>

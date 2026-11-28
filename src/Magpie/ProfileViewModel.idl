@@ -82,15 +82,6 @@ namespace Magpie {
 		String RtssStatusGlyph { get; };
 		Boolean IsRtssBusy { get; };
 		Int32 FrameSyncModeIndex;
-		Int32 CursorRefreshModeIndex;
-		Int32 CursorStrategyIndex;
-		Int32 CursorSupplementModeIndex;
-		Double CursorSupplementRate;
-		Boolean ShowCursorSupplement { get; };
-		Boolean ShowCursorSupplementRate { get; };
-		Int32 IdleRedrawModeIndex;
-		Double IdleRedrawRate;
-		Boolean ShowIdleRedrawRate { get; };
 		Int32 DuplicateFrameDetectionMode;
 		String AdvancedFrameRefreshSummary { get; };
 		Boolean ShowFrameRefreshNotice { get; };

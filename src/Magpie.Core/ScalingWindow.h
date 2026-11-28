@@ -191,6 +191,7 @@ private:
 	ScalingError _InitializeRenderer(bool& rendererInitializationFailed) noexcept;
 	void _CheckMonitorLayout() noexcept;
 	void _UpdateMonitorCaptureHitTest() noexcept;
+	void _EnsureMonitorCaptureTopmost(std::chrono::steady_clock::time_point now) noexcept;
 	void _BeginDestroy(HWND window) noexcept;
 	void _FinishDestroy() noexcept;
 	void _HideOutputForSourceTransition() noexcept;
@@ -295,6 +296,9 @@ private:
 	HMONITOR _outputMonitor = nullptr;
 	RECT _monitorCaptureRect{};
 	bool _monitorLayoutDirty = false;
+	HWND _lastMonitorForeground = nullptr;
+	std::chrono::steady_clock::time_point _monitorTopmostRecheckUntil{};
+	std::chrono::steady_clock::time_point _nextMonitorTopmostCheck{};
 	SourceWindowCoordinator _sourceCoordinator;
 	ScalingWindowRetirement _retirement;
 	unsigned _windowCallbackDepth = 0;

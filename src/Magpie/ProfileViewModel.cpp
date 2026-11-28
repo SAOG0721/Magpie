@@ -813,15 +813,6 @@ void ProfileViewModel::_NotifyFrameRefreshChanged() {
 	RaisePropertyChanged(L"FrameSyncModeIndex");
 	RaisePropertyChanged(L"IsContentPacingEnabled");
 	RaisePropertyChanged(L"ShowContentFrameRate");
-	RaisePropertyChanged(L"CursorRefreshModeIndex");
-	RaisePropertyChanged(L"CursorStrategyIndex");
-	RaisePropertyChanged(L"CursorSupplementModeIndex");
-	RaisePropertyChanged(L"CursorSupplementRate");
-	RaisePropertyChanged(L"ShowCursorSupplement");
-	RaisePropertyChanged(L"ShowCursorSupplementRate");
-	RaisePropertyChanged(L"IdleRedrawModeIndex");
-	RaisePropertyChanged(L"IdleRedrawRate");
-	RaisePropertyChanged(L"ShowIdleRedrawRate");
 	RaisePropertyChanged(L"DuplicateFrameDetectionMode");
 	RaisePropertyChanged(L"AdvancedFrameRefreshSummary");
 	RaisePropertyChanged(L"FrameRefreshNotice");
@@ -1091,86 +1082,8 @@ void ProfileViewModel::FrameSyncModeIndex(int32_t value) {
 	_NotifyFrameRefreshChanged();
 }
 
-int32_t ProfileViewModel::CursorRefreshModeIndex() const noexcept { return int32_t(_data->frameRefresh.cursorMode); }
-void ProfileViewModel::CursorRefreshModeIndex(int32_t value) {
-	if (value < 0 || value > 2) return;
-	const auto next = CursorRefreshMode(value);
-	if (_data->frameRefresh.cursorMode == next) return;
-	_data->frameRefresh.cursorMode = next;
-	_data->frameRefresh.CursorEdited();
-	_SaveFrameRefresh();
-	_NotifyFrameRefreshChanged();
-}
-
-int32_t ProfileViewModel::CursorStrategyIndex() const noexcept {
-	switch (_data->frameRefresh.cursorMode) {
-	case CursorRefreshMode::Responsive: return 0;
-	case CursorRefreshMode::OriginalOnly: return 1;
-	case CursorRefreshMode::Supplement:
-	default:
-		return _data->frameRefresh.cursorSupplement == CursorSupplementMode::Auto ? 2 : 3;
-	}
-}
-void ProfileViewModel::CursorStrategyIndex(int32_t value) {
-	if (value < 0 || value > 3) return;
-	auto nextMode = CursorRefreshMode::Supplement;
-	auto nextSup = _data->frameRefresh.cursorSupplement;
-	if (value == 0) nextMode = CursorRefreshMode::Responsive;
-	else if (value == 1) nextMode = CursorRefreshMode::OriginalOnly;
-	else if (value == 2) nextSup = CursorSupplementMode::Auto;
-	else nextSup = CursorSupplementMode::Custom;
-	if (_data->frameRefresh.cursorMode == nextMode &&
-		_data->frameRefresh.cursorSupplement == nextSup) return;
-	_data->frameRefresh.cursorMode = nextMode;
-	_data->frameRefresh.cursorSupplement = nextSup;
-	_data->frameRefresh.CursorEdited();
-	_SaveFrameRefresh();
-	_NotifyFrameRefreshChanged();
-}
-
-int32_t ProfileViewModel::CursorSupplementModeIndex() const noexcept { return int32_t(_data->frameRefresh.cursorSupplement); }
-void ProfileViewModel::CursorSupplementModeIndex(int32_t value) {
-	if (value < 0 || value > 1) return;
-	const auto next = CursorSupplementMode(value);
-	if (_data->frameRefresh.cursorSupplement == next) return;
-	_data->frameRefresh.cursorSupplement = next;
-	_SaveFrameRefresh();
-	_NotifyFrameRefreshChanged();
-}
-
-double ProfileViewModel::CursorSupplementRate() const noexcept { return double(_data->frameRefresh.cursorRate); }
-void ProfileViewModel::CursorSupplementRate(double value) {
-	const auto next = FrameRefreshSettings::ValidateEditedRate(value, 60);
-	if (_data->frameRefresh.cursorRate == next) return;
-	_data->frameRefresh.cursorRate = next;
-	_SaveFrameRefresh();
-	_NotifyFrameRefreshChanged();
-}
-
-int32_t ProfileViewModel::IdleRedrawModeIndex() const noexcept { return int32_t(_data->frameRefresh.idleEnabled); }
-void ProfileViewModel::IdleRedrawModeIndex(int32_t value) {
-	if (value < 0 || value > 1) return;
-	const auto next = bool(value);
-	if (_data->frameRefresh.idleEnabled == next) return;
-	_data->frameRefresh.idleEnabled = next;
-	_SaveFrameRefresh();
-	_NotifyFrameRefreshChanged();
-}
-
-double ProfileViewModel::IdleRedrawRate() const noexcept { return double(_data->frameRefresh.idleRate); }
-void ProfileViewModel::IdleRedrawRate(double value) {
-	const auto next = FrameRefreshSettings::ValidateEditedRate(value, 30);
-	if (_data->frameRefresh.idleRate == next) return;
-	_data->frameRefresh.idleRate = next;
-	_SaveFrameRefresh();
-	_NotifyFrameRefreshChanged();
-}
-
 bool ProfileViewModel::IsContentPacingEnabled() const noexcept { return _data->frameRefresh.contentMode != ContentFrameRateMode::Source; }
 bool ProfileViewModel::ShowContentFrameRate() const noexcept { return _data->frameRefresh.contentMode == ContentFrameRateMode::Custom; }
-bool ProfileViewModel::ShowCursorSupplement() const noexcept { return _data->frameRefresh.cursorMode == CursorRefreshMode::Supplement; }
-bool ProfileViewModel::ShowCursorSupplementRate() const noexcept { return ShowCursorSupplement() && _data->frameRefresh.cursorSupplement == CursorSupplementMode::Custom; }
-bool ProfileViewModel::ShowIdleRedrawRate() const noexcept { return _data->frameRefresh.idleEnabled; }
 int32_t ProfileViewModel::DuplicateFrameDetectionMode() const noexcept {
 	return int32_t(_data->duplicateFrameDetectionMode);
 }
@@ -1204,37 +1117,11 @@ hstring ProfileViewModel::AdvancedFrameRefreshSummary() const {
 			fr.pacing == FrameSyncMode::Async ? L"FrameSync_Mode_Async/Content" : L"FrameSync_Mode_Reflex/Content";
 		parts.emplace_back(loader.GetString(pacingKey));
 	}
-	if (_data->duplicateFrameDetectionMode != ::Magpie::DuplicateFrameDetectionMode::Never) {
+	if (_data->duplicateFrameDetectionMode != ::Magpie::DuplicateFrameDetectionMode::Dynamic) {
 		const wchar_t* dupKey = _data->duplicateFrameDetectionMode == ::Magpie::DuplicateFrameDetectionMode::Always
 			? L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Always/Content"
-			: L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Dynamic/Content";
+			: L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Never/Content";
 		parts.emplace_back(loader.GetString(dupKey));
-	}
-	if (fr.idleEnabled != defaults.idleEnabled || (fr.idleEnabled && fr.idleRate != defaults.idleRate)) {
-		if (!fr.idleEnabled) {
-			parts.emplace_back(fmt::format(L"{}: {}",
-				std::wstring_view(loader.GetString(L"FrameRefresh_Idle/Header")),
-				std::wstring_view(loader.GetString(L"FrameRefresh_Off/Content"))));
-		} else {
-			parts.emplace_back(fmt::format(
-				fmt::runtime(std::wstring_view(loader.GetString(L"FrameRefresh_AdvancedSummary_Idle"))),
-				static_cast<int>(std::lround(fr.idleRate))));
-		}
-	}
-	if (fr.cursorMode != defaults.cursorMode ||
-		(fr.cursorMode == CursorRefreshMode::Supplement &&
-			(fr.cursorSupplement != defaults.cursorSupplement || fr.cursorRate != defaults.cursorRate))) {
-		if (fr.cursorMode == CursorRefreshMode::Responsive) {
-			parts.emplace_back(loader.GetString(L"FrameRefresh_Responsive/Content"));
-		} else if (fr.cursorMode == CursorRefreshMode::OriginalOnly) {
-			parts.emplace_back(loader.GetString(L"FrameRefresh_OriginalOnly/Content"));
-		} else if (fr.cursorSupplement == CursorSupplementMode::Auto) {
-			parts.emplace_back(loader.GetString(L"FrameRefresh_SupplementAuto/Content"));
-		} else {
-			parts.emplace_back(fmt::format(L"{} ({} FPS)",
-				std::wstring_view(loader.GetString(L"FrameRefresh_SupplementCustom/Content")),
-				static_cast<int>(std::lround(fr.cursorRate))));
-		}
 	}
 	if (parts.empty()) {
 		return loader.GetString(L"FrameRefresh_AdvancedSummary_Default");
@@ -1254,17 +1141,12 @@ hstring ProfileViewModel::FrameRefreshNotice() const noexcept {
 	const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
 	const auto s = EffectiveFrameRefreshSettings(_data->frameRefresh, false);
 	std::wstring text;
-	if (s.legacyContentLimit > 0 || s.legacySourceTarget >= 0 || s.legacyLimiterOnly || s.legacyResponsiveMinimum) {
+	if (s.legacyContentLimit > 0 || s.legacySourceTarget >= 0 || s.legacyLimiterOnly) {
 		text += loader.GetString(L"FrameRefresh_LegacyNotice");
 	}
 	if (s.legacyContentLimit > 0) {
 		text += L"\n";
 		text += fmt::format(fmt::runtime(std::wstring_view(loader.GetString(L"FrameRefresh_LegacyCapNotice"))), s.legacyContentLimit);
-	}
-	if (s.idleEnabled && ((s.contentMode == ContentFrameRateMode::Custom && s.idleRate > s.contentRate) ||
-		(s.legacyContentLimit > 0 && s.idleRate > s.legacyContentLimit))) {
-		if (!text.empty()) text += L"\n";
-		text += loader.GetString(L"FrameRefresh_IdleLimitNotice");
 	}
 	if (_ShowRtssSyncedRate() && !IsRtssSyncAvailable()) {
 		if (!text.empty()) text += L"\n";
@@ -1275,7 +1157,7 @@ hstring ProfileViewModel::FrameRefreshNotice() const noexcept {
 void ProfileViewModel::ResetFrameRefresh() {
 	_data->frameRefresh = {};
 	_data->rtss = {};
-	_data->duplicateFrameDetectionMode = ::Magpie::DuplicateFrameDetectionMode::Never;
+	_data->duplicateFrameDetectionMode = ::Magpie::DuplicateFrameDetectionMode::Dynamic;
 	_NotifyFrameRefreshChanged();
 	_LoadRtssPreview();
 	ProfileService::Get().RtssSettingsChanged.Invoke(*_data);

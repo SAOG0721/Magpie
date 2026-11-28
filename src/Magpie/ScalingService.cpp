@@ -240,16 +240,12 @@ static ManualCaptureResolution ResolveManualCapture(
 			return result;
 		}
 		if (!output) {
-			const auto canProject = [input](const Win32Helper::DisplayMonitorInfo& display) {
-				return !Win32Helper::IsRectOverlap(input->rect, display.rect);
-			};
-			const auto* preferred = result.profile->multiMonitorUsage == MultiMonitorUsage::Specific
-				? Win32Helper::FindDisplayMonitor(displays, result.profile->preferredMonitorId) : nullptr;
-			const HMONITOR mainUI = MonitorFromWindow(App::Get().MainWindow().Handle(), MONITOR_DEFAULTTONULL);
-			const auto main = std::ranges::find(displays, mainUI, &Win32Helper::DisplayMonitorInfo::handle);
-			if (preferred && canProject(*preferred)) output = preferred;
-			else if (main != displays.end() && canProject(*main)) output = &*main;
-			else {
+			if (Win32Helper::GetOSVersion().Is20H1OrNewer()) {
+				output = input;
+			} else {
+				const auto canProject = [input](const Win32Helper::DisplayMonitorInfo& display) {
+					return !Win32Helper::IsRectOverlap(input->rect, display.rect);
+				};
 				const auto other = std::ranges::find_if(displays, canProject);
 				output = other == displays.end() ? input : &*other;
 			}

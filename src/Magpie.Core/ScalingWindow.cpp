@@ -510,6 +510,9 @@ ScalingError ScalingWindow::_StartMonitorCapture(bool& rendererInitializationFai
 	_captureMonitor = source->handle;
 	_outputMonitor = output->handle;
 	_monitorCaptureRect = source->rect;
+	_lastMonitorForeground = nullptr;
+	_monitorTopmostRecheckUntil = {};
+	_nextMonitorTopmostCheck = {};
 	_windowRect = _rendererRect = output->rect;
 	_topBorderThicknessInClient = 0;
 	_nonTopBorderThicknessInClient = 0;
@@ -757,6 +760,72 @@ void ScalingWindow::_UpdateMonitorCaptureHitTest() noexcept {
 	}
 }
 
+static bool IsMonitorCaptureShellOverlayWindow(HWND hwnd) noexcept {
+	wchar_t className[64]{};
+	const int len = GetClassNameW(hwnd, className, ARRAYSIZE(className));
+	if (len <= 0) return false;
+	const std::wstring_view cls(className, size_t(len));
+	return cls == L"MultitaskingViewFrame" ||
+		cls == L"XamlExplorerHostIslandWindow" ||
+		cls == L"TaskListThumbnailWnd" ||
+		cls == L"ForegroundStaging" ||
+		cls == L"Windows.UI.Core.CoreWindow" ||
+		cls == L"Shell_TrayWnd" ||
+		cls == L"Shell_SecondaryTrayWnd" ||
+		cls == L"NotifyIconOverflowWindow" ||
+		cls == L"Progman" ||
+		cls == L"WorkerW" ||
+		cls == L"tooltips_class32" ||
+		cls == L"#32768" ||
+		cls == L"IME" ||
+		cls == L"MSCTFIME UI";
+}
+
+void ScalingWindow::_EnsureMonitorCaptureTopmost(std::chrono::steady_clock::time_point now) noexcept {
+	if (!Handle() || _isDestroying || _isFirstFrame || HasPendingSourceTransition() ||
+		_options.IsDebugMode() || _options.IsTopmostDisabled() || !IsWindowVisible(Handle())) {
+		return;
+	}
+	const HWND hwndFore = Win32Helper::GetRealForegroundWindow();
+	if (hwndFore != _lastMonitorForeground) {
+		_lastMonitorForeground = hwndFore;
+		_monitorTopmostRecheckUntil = now + 1500ms;
+	}
+	if (now > _monitorTopmostRecheckUntil && now < _nextMonitorTopmostCheck) {
+		return;
+	}
+	_nextMonitorTopmostCheck = now + 250ms;
+
+	bool needsRestore = !IsTopmostWindow(Handle());
+	if (!needsRestore) {
+		const DWORD selfPid = GetCurrentProcessId();
+		HWND prev = GetWindow(Handle(), GW_HWNDPREV);
+		for (int steps = 0; prev && steps < 64; ++steps, prev = GetWindow(prev, GW_HWNDPREV)) {
+			if (!IsWindowVisible(prev) || IsIconic(prev)) continue;
+			DWORD pid = 0;
+			GetWindowThreadProcessId(prev, &pid);
+			if (pid == selfPid) continue;
+			DWORD cloaked = 0;
+			if (SUCCEEDED(DwmGetWindowAttribute(prev, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) {
+				continue;
+			}
+			if (IsMonitorCaptureShellOverlayWindow(prev)) continue;
+			RECT rc{};
+			if (!GetWindowRect(prev, &rc)) continue;
+			RECT intersection{};
+			if (IntersectRect(&intersection, &rc, &_windowRect)) {
+				needsRestore = true;
+				break;
+			}
+		}
+	}
+
+	if (needsRestore) {
+		SetWindowPos(Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
+		SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
+	}
+}
+
 void ScalingWindow::_BeginDestroy(HWND window) noexcept {
 	if (!_retirement.Begin(window, reinterpret_cast<LONG_PTR>(this))) return;
 	_isDestroying = true;
@@ -806,6 +875,7 @@ void ScalingWindow::PollSourceState() noexcept {
 	const auto now = std::chrono::steady_clock::now();
 	if (IsMonitorCapture()) {
 		_UpdateMonitorCaptureHitTest();
+		_EnsureMonitorCaptureTopmost(now);
 		if (Handle() && !HasPendingSourceTransition() && (_monitorLayoutDirty || now >= _nextSourceStateCheck)) {
 			_nextSourceStateCheck = now + 250ms;
 			_CheckMonitorLayout();
@@ -1038,6 +1108,9 @@ void ScalingWindow::CleanAfterSrcRepositioned() noexcept {
 	_captureMonitor = nullptr;
 	_outputMonitor = nullptr;
 	_monitorLayoutDirty = false;
+	_lastMonitorForeground = nullptr;
+	_monitorTopmostRecheckUntil = {};
+	_nextMonitorTopmostCheck = {};
 	_lastWindowedRendererWidth = 0;
 	_isSrcRepositioning = false;
 }
@@ -1195,6 +1268,15 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 		case WM_CREATE:
 			timeBeginPeriod(1);
 			return SetLayeredWindowAttributes(Handle(), 0, 255, LWA_ALPHA) ? 0 : -1;
+		case WM_WINDOWPOSCHANGING: {
+			WINDOWPOS& windowPos = *(WINDOWPOS*)lParam;
+			if (!(windowPos.flags & SWP_NOZORDER) && !_options.IsDebugMode() && !_options.IsTopmostDisabled()) {
+				if (windowPos.hwndInsertAfter != HWND_TOP) {
+					windowPos.hwndInsertAfter = HWND_TOPMOST;
+				}
+			}
+			return 0;
+		}
 		case WM_DISPLAYCHANGE:
 			_monitorLayoutDirty = true;
 			return 0;
@@ -2115,6 +2197,11 @@ bool ScalingWindow::_ShowMonitorCapture() noexcept {
 	if (HasPendingSourceTransition()) return false;
 	if (SetWindowPos(Handle(), HWND_TOPMOST, 0, 0, 0, 0,
 		SWP_SHOWWINDOW | SWP_NO_ACTIVATE_MOVE_SIZE) && IsWindowVisible(Handle())) {
+		if (!_options.IsDebugMode() && !_options.IsTopmostDisabled()) {
+			SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
+		}
+		_lastMonitorForeground = Win32Helper::GetRealForegroundWindow();
+		_monitorTopmostRecheckUntil = std::chrono::steady_clock::now() + 1500ms;
 		return true;
 	}
 	const DWORD error = GetLastError();

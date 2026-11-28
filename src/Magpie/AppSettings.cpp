@@ -919,6 +919,18 @@ std::string AppSettings::_Serialize(const _AppSettingsData& data) {
 	writer.EndObject();
 	writer.EndObject();
 
+	writer.Key("monitorCapture");
+	writer.StartObject();
+	writer.Key("sourceId");
+	writer.String(StrHelper::UTF16ToUTF8(data._lastMonitorCaptureSourceId).c_str());
+	writer.Key("outputId");
+	writer.String(StrHelper::UTF16ToUTF8(data._lastMonitorCaptureOutputId).c_str());
+	writer.Key("sameDisplay");
+	writer.Bool(data._lastMonitorCaptureSameDisplay);
+	writer.Key("scalingModeName");
+	writer.String(StrHelper::UTF16ToUTF8(data._lastMonitorCaptureScalingModeName).c_str());
+	writer.EndObject();
+
 	writer.EndObject();
 
 	return { json.GetString(), json.GetLength() };
@@ -1057,12 +1069,19 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 		_updateCheckDate = system_clock::time_point(system_clock::duration(d));
 	}
 	{
-		uint32_t duplicateFrameDetectionMode = (uint32_t)DuplicateFrameDetectionMode::Never;
+		uint32_t duplicateFrameDetectionMode = (uint32_t)DuplicateFrameDetectionMode::Dynamic;
 		JsonHelper::ReadUInt(root, "duplicateFrameDetectionMode", duplicateFrameDetectionMode);
 		if (duplicateFrameDetectionMode > 2) {
-			duplicateFrameDetectionMode = (uint32_t)DuplicateFrameDetectionMode::Never;
+			duplicateFrameDetectionMode = (uint32_t)DuplicateFrameDetectionMode::Dynamic;
 		}
 		legacyDefaults.duplicateFrameDetectionMode = (::Magpie::DuplicateFrameDetectionMode)duplicateFrameDetectionMode;
+	}
+	if (auto mcNode = root.FindMember("monitorCapture"); mcNode != root.MemberEnd() && mcNode->value.IsObject()) {
+		const auto mcObj = mcNode->value.GetObj();
+		JsonHelper::ReadString(mcObj, "sourceId", _lastMonitorCaptureSourceId);
+		JsonHelper::ReadString(mcObj, "outputId", _lastMonitorCaptureOutputId);
+		JsonHelper::ReadBool(mcObj, "sameDisplay", _lastMonitorCaptureSameDisplay);
+		JsonHelper::ReadString(mcObj, "scalingModeName", _lastMonitorCaptureScalingModeName);
 	}
 	JsonHelper::ReadBool(root, "enableStatisticsForDynamicDetection", _isStatisticsForDynamicDetectionEnabled);
 	JsonHelper::ReadBool(root, "simpleFrameRefresh", legacyDefaults.simpleFrameRefresh);
@@ -1557,74 +1576,128 @@ void AppSettings::_SetDefaultShortcuts() noexcept {
 	}
 }
 
+static std::wstring LoadDefaultScalingModeName(const wchar_t* resKey, const wchar_t* fallback) noexcept {
+	try {
+		const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+		const hstring value = loader.GetString(resKey);
+		if (!value.empty()) {
+			return std::wstring(value);
+		}
+	} catch (...) {
+	}
+	return fallback;
+}
+
+void AppSettings::SetLastMonitorCapture(
+	std::wstring sourceId,
+	std::wstring outputId,
+	bool sameDisplay,
+	std::wstring scalingModeName
+) noexcept {
+	if (_lastMonitorCaptureSourceId == sourceId &&
+		_lastMonitorCaptureOutputId == outputId &&
+		_lastMonitorCaptureSameDisplay == sameDisplay &&
+		_lastMonitorCaptureScalingModeName == scalingModeName) {
+		return;
+	}
+	_lastMonitorCaptureSourceId = std::move(sourceId);
+	_lastMonitorCaptureOutputId = std::move(outputId);
+	_lastMonitorCaptureSameDisplay = sameDisplay;
+	_lastMonitorCaptureScalingModeName = std::move(scalingModeName);
+	SaveAsync();
+}
+
 void AppSettings::_SetDefaultScalingModes() noexcept {
-	_scalingModes.resize(6);
+	_scalingModes.resize(9);
 
-	// Lanczos
+	// 0. Video Upscaling (Universal)
 	{
-		auto& lanczos = _scalingModes[0];
-		lanczos.name = L"Lanczos";
+		auto& mode = _scalingModes[0];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_VideoUpscaling", L"Video Upscaling (Universal)");
+		mode.effects.resize(3);
+		mode.effects[0].name = L"FSRCNNX\\FSRCNNX";
+		mode.effects[1].name = L"Lanczos";
+		mode.effects[1].scalingType = ::Magpie::ScalingType::Fit;
+		mode.effects[2].name = L"Sharpen\\AdaptiveSharpen";
+		mode.effects[2].parameters[L"curveHeight"] = 0.55f;
+	}
+	// 1. Video / 2D Upscaling (NVIDIA)
+	{
+		auto& mode = _scalingModes[1];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_Video2DNvidia", L"Video / 2D Upscaling (NVIDIA)");
+		auto& vsr = mode.effects.emplace_back();
+		vsr.name = L"RTXVideo\\RTXVideo_VSR";
+		vsr.parameters[L"category"] = 0.0f;
+		vsr.parameters[L"strength"] = 2.0f;
+		vsr.scalingType = ::Magpie::ScalingType::Fit;
+	}
+	// 2. 2D Games / GalGame (Universal)
+	{
+		auto& mode = _scalingModes[2];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_2DGames", L"2D Games / GalGame (Universal)");
+		mode.effects.resize(2);
+		mode.effects[0].name = L"CuNNy2\\CuNNy-4x16-NVL";
+		mode.effects[1].name = L"Lanczos";
+		mode.effects[1].scalingType = ::Magpie::ScalingType::Fit;
+	}
+	// 3. Anime Deband & Denoise (Universal)
+	{
+		auto& mode = _scalingModes[3];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_AnimeDebandDenoise", L"Anime Deband & Denoise (Universal)");
+		mode.effects.resize(4);
+		mode.effects[0].name = L"Deband";
+		mode.effects[1].name = L"Anime4K\\Anime4K_Restore_VL";
+		mode.effects[2].name = L"Anime4K\\Anime4K_Upscale_GAN_x2_M";
+		mode.effects[3].name = L"Lanczos";
+		mode.effects[3].scalingType = ::Magpie::ScalingType::Fit;
+	}
+	// 4. Frame Gen · XeSS (Universal)
+	{
+		auto& mode = _scalingModes[4];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_FrameGenXeSS", L"Frame Gen · XeSS (Universal)");
+		mode.effects.emplace_back().name = L"XeSSFG\\XeSS_FrameGeneration";
+	}
+	// 5. Frame Gen · VFG (NVIDIA)
+	{
+		auto& mode = _scalingModes[5];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_FrameGenVFG", L"Frame Gen · VFG (NVIDIA)");
+		auto& vfg = mode.effects.emplace_back();
+		vfg.name = L"NvidiaVFX\\VFG";
+		vfg.parameters[L"multiplier"] = 2.0f;
+		vfg.parameters[L"model"] = 1.0f;
+		vfg.parameters[L"automaticShotDetection"] = 1.0f;
+	}
+	// 6. 3D Games / Anime · DLSS 5 (NVIDIA)
+	{
+		auto& mode = _scalingModes[6];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_DLSS5", L"3D Games / Anime · DLSS 5 (NVIDIA)");
+		auto& dlssNr = mode.effects.emplace_back();
+		dlssNr.name = L"DLSSNR\\DLSSNR_AI_Filter";
+		dlssNr.parameters[L"resolutionControl"] = 0.f;
+		dlssNr.parameters[L"__dlssnrModeVersion"] = DLSSNR_MODE_VERSION;
+	}
+	// 7. Retro CRT (Universal)
+	{
+		auto& mode = _scalingModes[7];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_RetroCRT", L"Retro CRT (Universal)");
+		auto& crt = mode.effects.emplace_back();
+		crt.name = L"CRT\\CRT_Lottes";
+		crt.scalingType = ::Magpie::ScalingType::Fit;
+	}
+	// 8. OKLab Color Adjustment (Universal)
+	{
+		auto& mode = _scalingModes[8];
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_OKLab", L"OKLab Color Adjustment (Universal)");
+		mode.effects.emplace_back().name = L"OKLabImageAdjustment";
+	}
 
-		auto& lanczosEffect = lanczos.effects.emplace_back();
-		lanczosEffect.name = L"Lanczos";
-		lanczosEffect.scalingType = ::Magpie::ScalingType::Fit;
-	}
-	// FSR
-	{
-		auto& fsr = _scalingModes[1];
-		fsr.name = L"FSR";
-
-		fsr.effects.resize(2);
-		auto& easu = fsr.effects[0];
-		easu.name = L"FSR\\FSR_EASU";
-		easu.scalingType = ::Magpie::ScalingType::Fit;
-		auto& rcas = fsr.effects[1];
-		rcas.name = L"FSR\\FSR_RCAS";
-		rcas.parameters[L"sharpness"] = 0.87f;
-	}
-	// RTX Video VSR Ultra
-	{
-		auto& vsrUltra = _scalingModes[2];
-		vsrUltra.name = L"RTX Video VSR Ultra";
-		vsrUltra.effects.resize(2);
-		vsrUltra.effects[0].name = L"FrameRate_Filter";
-		auto& vsrEffect = vsrUltra.effects[1];
-		vsrEffect.name = L"RTXVideo\\RTXVideo_VSR";
-		vsrEffect.parameters[L"strength"] = 1.0f;
-		vsrEffect.scalingType = ::Magpie::ScalingType::Fit;
-	}
-	// DLSS Frame Generation
-	{
-		auto& dlssFg = _scalingModes[3];
-		dlssFg.name = L"DLSSFG";
-		dlssFg.effects.resize(2);
-		dlssFg.effects[0].name = L"FrameRate_Filter";
-		dlssFg.effects[1].name = L"DLSSFG\\DLSS_FrameGeneration";
-	}
-	// XeSS Frame Generation
-	{
-		auto& xessFg = _scalingModes[4];
-		xessFg.name = L"XeSSFG";
-		xessFg.effects.resize(2);
-		xessFg.effects[0].name = L"FrameRate_Filter";
-		xessFg.effects[1].name = L"XeSSFG\\XeSS_FrameGeneration";
-	}
-	// DLSS Ray Reconstruction
-	{
-		auto& dlssNr = _scalingModes[5];
-		dlssNr.name = L"DLSSNR";
-		dlssNr.effects.resize(1);
-		dlssNr.effects[0].name = L"DLSSNR\\DLSSNR_AI_Filter";
-		dlssNr.effects[0].parameters[L"resolutionControl"] = 0.f;
-		dlssNr.effects[0].parameters[L"__dlssnrModeVersion"] = DLSSNR_MODE_VERSION;
-	}
-
-	// 全局缩放模式默认为 Lanczos
+	// 全局缩放模式默认为第 0 项（通用视频超分，所有显卡可用）
 	_defaultProfile.scalingMode = 0;
 }
 
 void AppSettings::ResetScalingModes() noexcept {
 	_scalingModes.clear();
+	_lastMonitorCaptureScalingModeName.clear();
 	for (Profile& profile : _profiles) {
 		// 自定义配置在原缩放模式被删除后回退到全局默认值。
 		profile.scalingMode = -1;

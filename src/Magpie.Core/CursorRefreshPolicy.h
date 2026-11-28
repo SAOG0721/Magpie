@@ -38,11 +38,19 @@ public:
 	}
 	void SetDisplayRate(double displayRate) noexcept {
 		if (!(displayRate >= 1.0 && displayRate <= 1000.0)) displayRate = 60.0;
-		const double rate = std::min<double>(
-			_settings.automaticRefreshRate ? displayRate :
-				CursorRefreshSettings::ValidateRate(_settings.minimumRefreshRate), displayRate);
-		_interval = std::chrono::duration_cast<std::chrono::nanoseconds>(
-			std::chrono::duration<double>(1.0 / rate));
+		_displayRate = displayRate;
+		const double smoothRate = std::min<double>(
+			_settings.automaticRefreshRate ? _displayRate :
+				CursorRefreshSettings::ValidateRate(_settings.minimumRefreshRate), _displayRate);
+		_smoothInterval = std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::duration<double>(1.0 / smoothRate));
+		const double sharedFgActiveRate = std::min<double>(60.0, _displayRate);
+		_sharedFgActiveInterval = std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::duration<double>(1.0 / sharedFgActiveRate));
+		_interval = _smoothInterval;
+	}
+	void SetSharedSwapChainFrameGen(bool sharedFg) noexcept {
+		_sharedSwapChainFg = sharedFg;
 	}
 	void ResetVisual() noexcept {
 		_started = _hasPublished = _prepared = false;
@@ -50,7 +58,12 @@ public:
 	}
 	void ObserveContent(CursorContentIdentity identity, bool generated) noexcept {
 		// Generated images may carry the same capture ID as the later original.
-		if (!generated && identity.frameId) _availableOriginal = identity;
+		if (!generated && identity.frameId) {
+			if (identity != _availableOriginal) {
+				_lastContentTime = Clock::now();
+			}
+			_availableOriginal = identity;
+		}
 	}
 	bool HasNewOriginal() const noexcept {
 		return _availableOriginal.frameId && _availableOriginal != _committedOriginal;
@@ -60,7 +73,7 @@ public:
 	}
 	bool MinimumDue(const CursorVisualState& state, Clock::time_point now) const noexcept {
 		return Changed(state) && _settings.minimumRefreshEnabled &&
-			(!_started || now - _lastPublished >= _interval);
+			(!_started || now - _lastPublished >= _CurrentInterval(now));
 	}
 	bool Transition(const CursorVisualState& state) const noexcept {
 		// Visibility and cursor ownership must not leave a stale or double cursor.
@@ -94,15 +107,23 @@ public:
 		if (_hasPublished && !Changed(state)) _committedOriginal = _availableOriginal;
 	}
 	std::chrono::nanoseconds PollInterval(Clock::time_point now) const noexcept {
-		auto interval = std::min(_interval, std::chrono::nanoseconds(std::chrono::milliseconds(8)));
+		const auto curInterval = _CurrentInterval(now);
+		auto interval = std::min(curInterval, std::chrono::nanoseconds(std::chrono::milliseconds(8)));
 		if (_settings.minimumRefreshEnabled && _started) {
 			const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
-				_lastPublished + _interval - now);
+				_lastPublished + curInterval - now);
 			if (remaining > std::chrono::nanoseconds::zero()) interval = std::min(interval, remaining);
 		}
 		return interval;
 	}
 private:
+	std::chrono::nanoseconds _CurrentInterval(Clock::time_point now) const noexcept {
+		if (_sharedSwapChainFg && _lastContentTime != Clock::time_point{} &&
+			(now - _lastContentTime) < std::chrono::milliseconds(250)) {
+			return _sharedFgActiveInterval;
+		}
+		return _smoothInterval;
+	}
 	bool Changed(const CursorVisualState& state) const noexcept {
 		return !_hasPublished || !state.SameImage(_published) || Transition(state);
 	}
@@ -114,7 +135,12 @@ private:
 	CursorContentIdentity _availableOriginal{}, _committedOriginal{}, _pendingOriginal{};
 	CursorVisualState _published{}, _pending{};
 	Clock::time_point _lastPublished{};
-	std::chrono::nanoseconds _interval{16'666'666};
+	Clock::time_point _lastContentTime{};
+	double _displayRate = 60.0;
+	bool _sharedSwapChainFg = false;
+	std::chrono::nanoseconds _interval{ 8'333'333 };
+	std::chrono::nanoseconds _smoothInterval{ 8'333'333 };
+	std::chrono::nanoseconds _sharedFgActiveInterval{ 16'666'666 };
 	bool _hasPublished = false, _started = false, _prepared = false;
 };
 

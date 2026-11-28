@@ -14,6 +14,7 @@ public:
 
 	bool Initialize(DeviceResources& deviceResources) noexcept;
 	void SetDisplayRate(double value) noexcept { _refreshPolicy.SetDisplayRate(value); }
+	void SetSharedSwapChainFrameGen(bool sharedFg) noexcept { _refreshPolicy.SetSharedSwapChainFrameGen(sharedFg); }
 	void ResetVisual() noexcept { _refreshPolicy.ResetVisual(); }
 	std::chrono::nanoseconds PollInterval() const noexcept {
 		return _refreshPolicy.PollInterval(std::chrono::steady_clock::now());

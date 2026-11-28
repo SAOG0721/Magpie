@@ -2019,10 +2019,10 @@ Saved to: {}</value>
   <data name="FrameRefresh_Cursor.Description" xml:space="preserve"><value>Choose how the cursor refreshes.</value></data>
   <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>Choose automatic or custom cursor refresh rate (used in independent or supplemental modes)</value></data>
   <data name="FrameRefresh_CursorRate.Description" xml:space="preserve"><value>Sets the target minimum rate for supplemental cursor refresh.</value></data>
-  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>Pacing method, duplicate frame detection, idle redraw, and cursor refresh strategy</value></data>
+  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>Pacing mode and duplicate frame detection</value></data>
   <data name="FrameRefresh_Idle.Description" xml:space="preserve"><value>Minimum redraw rate while the image is static; with frame generation, cached output is reused after ~0.5 s without generating extra frames</value></data>
   <data name="FrameRefresh_IdleRate.Description" xml:space="preserve"><value>Sets the target rate for idle redraw.</value></data>
-  <data name="FrameRefresh_Reset.Description" xml:space="preserve"><value>Restores content 60, supplemental cursor 60, idle redraw 30 FPS, and Front Edge.</value></data>
+  <data name="FrameRefresh_Reset.Description" xml:space="preserve"><value>Restore default refresh settings (follow source frame rate, dynamic duplicate frame detection, Front Edge pacing).</value></data>
   <data name="FrameRefresh_Content_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Content frame rate</value></data>
   <data name="FrameRefresh_Pacing_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Pacing method</value></data>
   <data name="FrameRefresh_ContentRate_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Target base frame rate</value></data>
@@ -3815,5 +3815,35 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="EffectPicker_HdrUnsupportedDetailNote" xml:space="preserve">
     <value>⚠ This effect does not support native HDR. When Windows HDR is active, wrap it with "HDR → SDR" and "SDR → HDR" compatibility effects.</value>
+  </data>
+  <data name="Home_CaptureSource_SameDisplayTag" xml:space="preserve">
+    <value>Same display</value>
+  </data>
+  <data name="ScalingMode_Default_VideoUpscaling" xml:space="preserve">
+    <value>Video Upscaling (Universal)</value>
+  </data>
+  <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
+    <value>Video / 2D Upscaling (NVIDIA)</value>
+  </data>
+  <data name="ScalingMode_Default_2DGames" xml:space="preserve">
+    <value>2D Games / GalGame (Universal)</value>
+  </data>
+  <data name="ScalingMode_Default_AnimeDebandDenoise" xml:space="preserve">
+    <value>Anime Deband &amp; Denoise (Universal)</value>
+  </data>
+  <data name="ScalingMode_Default_FrameGenXeSS" xml:space="preserve">
+    <value>Frame Gen · XeSS (Universal)</value>
+  </data>
+  <data name="ScalingMode_Default_FrameGenVFG" xml:space="preserve">
+    <value>Frame Gen · VFG (NVIDIA)</value>
+  </data>
+  <data name="ScalingMode_Default_DLSS5" xml:space="preserve">
+    <value>3D Games / Anime · DLSS 5 (NVIDIA)</value>
+  </data>
+  <data name="ScalingMode_Default_RetroCRT" xml:space="preserve">
+    <value>Retro CRT (Universal)</value>
+  </data>
+  <data name="ScalingMode_Default_OKLab" xml:space="preserve">
+    <value>OKLab Color Adjustment (Universal)</value>
   </data>
 </root>

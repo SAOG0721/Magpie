@@ -504,9 +504,12 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		std::vector<CaptureSourceRow> allDisplays = GetCaptureDisplays();
 		std::vector<const CaptureSourceRow*> filteredRows;
 
+		auto& settings = AppSettings::Get();
 		bool isDisplayTab = allWindows.empty();
 		HWND selectedHwnd = nullptr;
-		std::wstring selectedDisplayId;
+		std::wstring selectedDisplayId = settings.LastMonitorCaptureSourceId();
+		bool followSameDisplay = settings.LastMonitorCaptureSameDisplay();
+		std::wstring selectedOutputDisplayId = settings.LastMonitorCaptureOutputId();
 		std::optional<bool> windowedOverride;
 		bool suppressSelection = false;
 		bool suppressModeToggle = false;
@@ -670,15 +673,30 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		ComboBox effectGroupCombo;
 		effectGroupCombo.Header(box_value(loader.GetString(L"Home_CaptureSource_EffectGroup")));
 		effectGroupCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
-		const auto& scalingModes = AppSettings::Get().ScalingModes();
+		const auto& scalingModes = settings.ScalingModes();
 		for (const auto& sm : scalingModes) {
 			effectGroupCombo.Items().Append(box_value(hstring(sm.name)));
 		}
-		const int defaultScalingMode = ProfileService::Get().DefaultProfile().scalingMode;
-		if (defaultScalingMode >= 0 && size_t(defaultScalingMode) < scalingModes.size()) {
-			effectGroupCombo.SelectedIndex(defaultScalingMode);
-		} else if (!scalingModes.empty()) {
-			effectGroupCombo.SelectedIndex(0);
+		int initialScalingMode = -1;
+		const std::wstring& lastModeName = settings.LastMonitorCaptureScalingModeName();
+		if (!lastModeName.empty()) {
+			for (size_t i = 0; i < scalingModes.size(); ++i) {
+				if (scalingModes[i].name == lastModeName) {
+					initialScalingMode = static_cast<int>(i);
+					break;
+				}
+			}
+		}
+		if (initialScalingMode < 0) {
+			const int defaultScalingMode = ProfileService::Get().DefaultProfile().scalingMode;
+			if (defaultScalingMode >= 0 && size_t(defaultScalingMode) < scalingModes.size()) {
+				initialScalingMode = defaultScalingMode;
+			} else if (!scalingModes.empty()) {
+				initialScalingMode = 0;
+			}
+		}
+		if (initialScalingMode >= 0) {
+			effectGroupCombo.SelectedIndex(initialScalingMode);
 		}
 		const auto effectComboOpened = effectGroupCombo.DropDownOpened(auto_revoke,
 			[](const auto& s, const auto&) { ControlHelper::ComboBox_DropDownOpened(s); });
@@ -689,13 +707,44 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		const auto outputOpened = outputCombo.DropDownOpened(auto_revoke,
 			[](const auto& s, const auto&) { ControlHelper::ComboBox_DropDownOpened(s); });
 
+		const std::wstring sameDisplayTag(loader.GetString(L"Home_CaptureSource_SameDisplayTag"));
 		auto populateOutputCombo = [&]() {
 			outputCombo.Items().Clear();
-			outputCombo.Items().Append(box_value(loader.GetString(L"Home_CaptureSource_Auto")));
 			for (const auto& display : allDisplays) {
-				outputCombo.Items().Append(box_value(display.name + L" · " + display.detail));
+				std::wstring label = std::wstring(display.name) + L" · " + std::wstring(display.detail);
+				if (!selectedDisplayId.empty() && display.displayId == selectedDisplayId && !sameDisplayTag.empty()) {
+					label += L" (" + sameDisplayTag + L")";
+				}
+				outputCombo.Items().Append(box_value(hstring(label)));
 			}
-			outputCombo.SelectedIndex(0);
+			if (allDisplays.empty()) {
+				selectedOutputDisplayId.clear();
+				return;
+			}
+			const std::wstring& targetId = followSameDisplay ? selectedDisplayId : selectedOutputDisplayId;
+			int selIdx = -1;
+			if (!targetId.empty()) {
+				for (size_t i = 0; i < allDisplays.size(); ++i) {
+					if (allDisplays[i].displayId == targetId) {
+						selIdx = static_cast<int>(i);
+						break;
+					}
+				}
+			}
+			if (selIdx < 0 && !selectedDisplayId.empty()) {
+				for (size_t i = 0; i < allDisplays.size(); ++i) {
+					if (allDisplays[i].displayId == selectedDisplayId) {
+						selIdx = static_cast<int>(i);
+						followSameDisplay = true;
+						break;
+					}
+				}
+			}
+			if (selIdx < 0) {
+				selIdx = 0;
+			}
+			outputCombo.SelectedIndex(selIdx);
+			selectedOutputDisplayId = allDisplays[selIdx].displayId;
 		};
 		populateOutputCombo();
 
@@ -750,8 +799,8 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			ManualCaptureOptions opts{};
 			if (isDisplayTab) {
 				const int outIdx = outputCombo.SelectedIndex();
-				if (outIdx > 0 && size_t(outIdx - 1) < allDisplays.size()) {
-					opts.outputDisplayId = allDisplays[outIdx - 1].displayId;
+				if (outIdx >= 0 && size_t(outIdx) < allDisplays.size()) {
+					opts.outputDisplayId = allDisplays[outIdx].displayId;
 				}
 				const int modeIdx = effectGroupCombo.SelectedIndex();
 				if (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size()) {
@@ -900,8 +949,12 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				emptyText.Visibility(Visibility::Collapsed);
 				if (restoreIdx < 0) restoreIdx = 0;
 				listView.SelectedIndex(restoreIdx);
-				if (isDisplayTab) selectedDisplayId = filteredRows[restoreIdx]->displayId;
-				else selectedHwnd = filteredRows[restoreIdx]->hwnd;
+				if (isDisplayTab) {
+					selectedDisplayId = filteredRows[restoreIdx]->displayId;
+					populateOutputCombo();
+				} else {
+					selectedHwnd = filteredRows[restoreIdx]->hwnd;
+				}
 			}
 			suppressSelection = false;
 			updatePreview();
@@ -926,7 +979,6 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			if (isDisplayTab) return;
 			isDisplayTab = true;
 			updateTabHeaderState();
-			outputCombo.SelectedIndex(0);
 			rebuildList();
 		});
 		const auto identifyRevoker = identifyButton.Click(auto_revoke, [&](const auto&, const auto&) {
@@ -953,7 +1005,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 					if (selectedDisplayId != filteredRows[idx]->displayId) {
 						selectedDisplayId = filteredRows[idx]->displayId;
 						suppressSelection = true;
-						outputCombo.SelectedIndex(0); // auto-reset output display when changing source display
+						populateOutputCombo();
 						suppressSelection = false;
 					}
 				} else {
@@ -985,7 +1037,14 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			if (!suppressSelection) updatePreview();
 		});
 		const auto outputRevoker = outputCombo.SelectionChanged(auto_revoke, [&](const auto&, const auto&) {
-			if (!suppressSelection) updatePreview();
+			if (!suppressSelection) {
+				const int outIdx = outputCombo.SelectedIndex();
+				if (outIdx >= 0 && size_t(outIdx) < allDisplays.size()) {
+					selectedOutputDisplayId = allDisplays[outIdx].displayId;
+					followSameDisplay = (selectedOutputDisplayId == selectedDisplayId);
+				}
+				updatePreview();
+			}
 		});
 		const auto rootRevoker = xamlRoot.Changed(auto_revoke, sizeDialog);
 
@@ -995,7 +1054,20 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		const auto result = co_await ContentDialogHelper::ShowAsync(dialog);
 		if (result != ContentDialogResult::Primary && !activatedByDoubleClick) co_return;
 		const ManualCaptureSource* source = currentSource();
-		if (source && service.StartManualCapture(*source, currentOptions())) {
+		const ManualCaptureOptions opts = currentOptions();
+		if (source && service.StartManualCapture(*source, opts)) {
+			if (isDisplayTab) {
+				std::wstring modeName;
+				if (opts.scalingModeOverride && *opts.scalingModeOverride >= 0 &&
+					size_t(*opts.scalingModeOverride) < scalingModes.size()) {
+					modeName = scalingModes[*opts.scalingModeOverride].name;
+				}
+				AppSettings::Get().SetLastMonitorCapture(
+					selectedDisplayId,
+					std::wstring(opts.outputDisplayId),
+					opts.outputDisplayId == selectedDisplayId,
+					std::move(modeName));
+			}
 			_UpdateCaptureSourceCard();
 		} else {
 			CaptureSourceCard().Description(box_value(loader.GetString(L"Home_CaptureSource_StartFailed")));

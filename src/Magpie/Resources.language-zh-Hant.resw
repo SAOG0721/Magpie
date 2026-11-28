@@ -1969,10 +1969,10 @@
   <data name="FrameRefresh_Cursor.Description" xml:space="preserve"><value>設置光標的刷新策略。</value></data>
   <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>選擇自動或自訂游標重新整理率（僅於獨立重新整理或補充模式生效）</value></data>
   <data name="FrameRefresh_CursorRate.Description" xml:space="preserve"><value>設定游標補充更新的目標最低影格率。</value></data>
-  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>節奏控制方式、重複影格偵測、閒置重繪與游標重新整理策略</value></data>
+  <data name="FrameRefresh_Advanced.Description" xml:space="preserve"><value>節奏控制方式與重複影格偵測</value></data>
   <data name="FrameRefresh_Idle.Description" xml:space="preserve"><value>畫面靜止時的最低重繪影格率；啟用補幀約 0.5 秒無新畫面後僅重複使用快取，不額外補幀</value></data>
   <data name="FrameRefresh_IdleRate.Description" xml:space="preserve"><value>設定閒置重繪的目標影格率。</value></data>
-  <data name="FrameRefresh_Reset.Description" xml:space="preserve"><value>還原內容 60、游標補充 60、閒置重繪 30 FPS，節奏方式為 Front Edge。</value></data>
+  <data name="FrameRefresh_Reset.Description" xml:space="preserve"><value>還原重新整理預設設定（跟隨來源視窗影格率、動態重複影格偵測、Front Edge 節奏）。</value></data>
   <data name="FrameRefresh_Content_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>內容影格率</value></data>
   <data name="FrameRefresh_Pacing_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>節奏控制方式</value></data>
   <data name="FrameRefresh_ContentRate_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>目標基礎影格率</value></data>
@@ -3754,5 +3754,35 @@
   </data>
   <data name="EffectPicker_HdrUnsupportedDetailNote" xml:space="preserve">
     <value>⚠ 此效果器不支援原生 HDR。在 Windows HDR 開啟時使用，需要在其前後新增「HDR → SDR」與「SDR → HDR」相容效果器。</value>
+  </data>
+  <data name="Home_CaptureSource_SameDisplayTag" xml:space="preserve">
+    <value>原螢幕覆蓋</value>
+  </data>
+  <data name="ScalingMode_Default_VideoUpscaling" xml:space="preserve">
+    <value>影片超解析度（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
+    <value>影片 / 2D 遊戲超解析度（NVIDIA）</value>
+  </data>
+  <data name="ScalingMode_Default_2DGames" xml:space="preserve">
+    <value>2D 遊戲 / GalGame（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_AnimeDebandDenoise" xml:space="preserve">
+    <value>動畫去色帶降噪（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_FrameGenXeSS" xml:space="preserve">
+    <value>補幀 · XeSS（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_FrameGenVFG" xml:space="preserve">
+    <value>補幀 · VFG（NVIDIA）</value>
+  </data>
+  <data name="ScalingMode_Default_DLSS5" xml:space="preserve">
+    <value>3D 遊戲 / 動畫 · DLSS 5（NVIDIA）</value>
+  </data>
+  <data name="ScalingMode_Default_RetroCRT" xml:space="preserve">
+    <value>復古 CRT（通用）</value>
+  </data>
+  <data name="ScalingMode_Default_OKLab" xml:space="preserve">
+    <value>OKLab 即時調色（通用）</value>
   </data>
 </root>

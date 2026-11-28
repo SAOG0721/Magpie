@@ -165,7 +165,7 @@ struct Profile {
 
 	uint32_t scalingFlags = ScalingFlags::AdjustCursorSpeed | ScalingFlags::AllowScalingMaximized;
 
-	DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Never;
+	DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Dynamic;
 	bool isStopEffectsOnTaskSwitchEnabled = false;
 
 	bool isPackaged = false;

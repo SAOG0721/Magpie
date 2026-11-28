@@ -63,6 +63,10 @@ struct _AppSettingsData {
 	::Magpie::ScreenshotContent _screenshotContent = ::Magpie::ScreenshotContent::OutputOnly;
 
 	OverlayOptions _overlayOptions;
+	std::wstring _lastMonitorCaptureSourceId;
+	std::wstring _lastMonitorCaptureOutputId;
+	bool _lastMonitorCaptureSameDisplay = true;
+	std::wstring _lastMonitorCaptureScalingModeName;
 	
 	bool _isPortableMode = false;
 	bool _isAlwaysRunAsAdmin = true;
@@ -338,6 +342,29 @@ public:
 		return _overlayOptions;
 	}
 
+	const std::wstring& LastMonitorCaptureSourceId() const noexcept {
+		return _lastMonitorCaptureSourceId;
+	}
+
+	const std::wstring& LastMonitorCaptureOutputId() const noexcept {
+		return _lastMonitorCaptureOutputId;
+	}
+
+	bool LastMonitorCaptureSameDisplay() const noexcept {
+		return _lastMonitorCaptureSameDisplay;
+	}
+
+	const std::wstring& LastMonitorCaptureScalingModeName() const noexcept {
+		return _lastMonitorCaptureScalingModeName;
+	}
+
+	void SetLastMonitorCapture(
+		std::wstring sourceId,
+		std::wstring outputId,
+		bool sameDisplay,
+		std::wstring scalingModeName
+	) noexcept;
+
 	Event<AppTheme> ThemeChanged;
 	Event<winrt::Magpie::ShortcutAction> ShortcutChanged;
 	Event<uint32_t> CountdownSecondsChanged;
@@ -350,7 +377,7 @@ private:
 		bool allowScalingMaximized = true;
 		bool simulateExclusiveFullscreen = false;
 		bool stopEffectsOnTaskSwitch = false;
-		DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Never;
+		DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Dynamic;
 		bool simpleFrameRefresh = true;
 		FrameSyncSettings frameSync{};
 		float idle = 10.0f;

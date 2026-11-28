@@ -1442,9 +1442,9 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		const std::string sepText = " \xC2\xB7 ";
 		const std::string gpuPrefix = "GPU ";
 		const std::string gpuValText = gpuPct >= 0 ? fmt::format("{}%", gpuPct) : std::string{};
-		const ImVec4 gpuColor = gpuPct >= 95
+		const ImVec4 gpuColor = gpuPct >= 90
 			? ImVec4(0.92f, 0.34f, 0.34f, 1.0f)
-			: gpuPct >= 85
+			: gpuPct >= 80
 				? ImVec4(0.95f, 0.71f, 0.22f, 1.0f)
 				: ImVec4(0.30f, 0.76f, 1.00f, 1.0f);
 
@@ -2405,13 +2405,6 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		};
 		static constexpr const wchar_t* contentKeys[]{ L"FrameRefresh_Source/Content", L"FrameRefresh_Custom/Content" };
 		static constexpr const wchar_t* pacingKeys[]{ L"FrameSync_Mode_FrontEdge/Content", L"FrameSync_Mode_Async/Content", L"FrameSync_Mode_Reflex/Content" };
-		static constexpr const wchar_t* cursorStrategyKeys[]{
-			L"FrameRefresh_Responsive/Content",
-			L"FrameRefresh_OriginalOnly/Content",
-			L"FrameRefresh_SupplementAuto/Content",
-			L"FrameRefresh_SupplementCustom/Content"
-		};
-		static constexpr const wchar_t* idleKeys[]{ L"FrameRefresh_Off/Content", L"FrameRefresh_Custom/Content" };
 		int contentMode = _draftFrameRefresh.contentMode == ContentFrameRateMode::Custom ? 1 : 0;
 		if (refreshChoice("##contentMode", L"FrameRefresh_Content/Header", contentMode, contentKeys)) {
 			_draftFrameRefresh.contentMode = contentMode == 1 ? ContentFrameRateMode::Custom : ContentFrameRateMode::Source;
@@ -2424,33 +2417,11 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		if (_draftFrameRefresh.contentMode == ContentFrameRateMode::Custom &&
 			rate("##contentRate", L"FrameRefresh_ContentRate/Header", _draftFrameRefresh.contentRate))
 			_draftFrameRefresh.ContentEdited();
-		int cursorStrategy = _draftFrameRefresh.cursorMode == CursorRefreshMode::Responsive ? 0
-			: _draftFrameRefresh.cursorMode == CursorRefreshMode::OriginalOnly ? 1
-			: (_draftFrameRefresh.cursorSupplement == CursorSupplementMode::Auto ? 2 : 3);
-		if (refreshChoice("##cursorMode", L"FrameRefresh_Cursor/Header", cursorStrategy, cursorStrategyKeys)) {
-			if (cursorStrategy == 0) {
-				_draftFrameRefresh.cursorMode = CursorRefreshMode::Responsive;
-			} else if (cursorStrategy == 1) {
-				_draftFrameRefresh.cursorMode = CursorRefreshMode::OriginalOnly;
-			} else {
-				_draftFrameRefresh.cursorMode = CursorRefreshMode::Supplement;
-				_draftFrameRefresh.cursorSupplement = cursorStrategy == 2
-					? CursorSupplementMode::Auto : CursorSupplementMode::Custom;
-			}
-			_draftFrameRefresh.CursorEdited();
-		}
-		if (_draftFrameRefresh.cursorMode == CursorRefreshMode::Supplement &&
-			_draftFrameRefresh.cursorSupplement == CursorSupplementMode::Custom &&
-			rate("##cursorRate", L"FrameRefresh_CursorRate/Header", _draftFrameRefresh.cursorRate))
-			_draftFrameRefresh.CursorEdited();
-		refreshChoice("##idleMode", L"FrameRefresh_Idle/Header", _draftFrameRefresh.idleEnabled, idleKeys);
-		if (_draftFrameRefresh.idleEnabled)
-			rate("##idleRate", L"FrameRefresh_IdleRate/Header", _draftFrameRefresh.idleRate);
 		layout.Item("vrr");
 		if (ParameterCheckbox(_GetResourceString(L"FrameRefresh_VRR/Header").c_str(), &_draftFrameRefresh.vrrEnabled))
 			parameterEdited = needRedraw = true;
 		layout.Group("legacy");
-		if (_draftFrameRefresh.legacyContentLimit > 0 || _draftFrameRefresh.legacySourceTarget >= 0 || _draftFrameRefresh.legacyLimiterOnly || _draftFrameRefresh.legacyResponsiveMinimum)
+		if (_draftFrameRefresh.legacyContentLimit > 0 || _draftFrameRefresh.legacySourceTarget >= 0 || _draftFrameRefresh.legacyLimiterOnly)
 			ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_LegacyNotice").c_str());
 		if (_draftFrameRefresh.legacyContentLimit > 0) ImGui::TextWrapped("%s", fmt::format(
 			fmt::runtime(_GetResourceString(L"FrameRefresh_LegacyCapNotice")), _draftFrameRefresh.legacyContentLimit).c_str());
@@ -4397,8 +4368,8 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		ImGui::TableNextRow();
 		// Usage %
 		const float usageVal = gpuTel.usagePercent.value_or(-1.0f);
-		const ImU32 usageCol = usageVal >= 95.0f ? IM_COL32(235, 87, 87, 235) :
-			usageVal >= 85.0f ? IM_COL32(242, 180, 56, 235) : IM_COL32(76, 194, 255, 230);
+		const ImU32 usageCol = usageVal >= 90.0f ? IM_COL32(235, 87, 87, 235) :
+			usageVal >= 80.0f ? IM_COL32(242, 180, 56, 235) : IM_COL32(76, 194, 255, 230);
 		drawMiniMetric(_GetResourceString(L"Overlay_Profiler_GpuUsage").c_str(),
 			usageVal >= 0.0f ? fmt::format("{:.0f}%", usageVal) : "--",
 			usageVal >= 0.0f ? usageVal / 100.0f : 0.0f, usageCol, {});
