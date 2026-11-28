@@ -11,7 +11,116 @@
 namespace Magpie {
 #ifdef MP_ENABLE_NVIDIA_VFX
 struct NvidiaVfxFrameGenerator::Impl {
+	struct CudaEventTimingRing {
+		using EventCreateFn = int(WINAPI*)(void**, unsigned);
+		using EventDestroyFn = int(WINAPI*)(void*);
+		using EventRecordFn = int(WINAPI*)(void*, void*);
+		using EventQueryFn = int(WINAPI*)(void*);
+		using EventElapsedFn = int(WINAPI*)(float*, void*, void*);
+
+		struct Slot {
+			void* start = nullptr;
+			void* end = nullptr;
+			bool pending = false;
+		};
+
+		std::array<Slot, 8> slots{};
+		std::array<double, 8> samples{};
+		uint32_t sampleCount = 0;
+		uint32_t sampleNext = 0;
+		EventCreateFn createFn = nullptr;
+		EventDestroyFn destroyFn = nullptr;
+		EventRecordFn recordFn = nullptr;
+		EventQueryFn queryFn = nullptr;
+		EventElapsedFn elapsedFn = nullptr;
+
+		void Resolve() noexcept {
+			if (createFn) return;
+			HMODULE nvcuda = GetModuleHandleW(L"nvcuda.dll");
+			if (!nvcuda) return;
+			createFn = reinterpret_cast<EventCreateFn>(GetProcAddress(nvcuda, "cuEventCreate"));
+			destroyFn = reinterpret_cast<EventDestroyFn>(GetProcAddress(nvcuda, "cuEventDestroy_v2"));
+			recordFn = reinterpret_cast<EventRecordFn>(GetProcAddress(nvcuda, "cuEventRecord"));
+			queryFn = reinterpret_cast<EventQueryFn>(GetProcAddress(nvcuda, "cuEventQuery"));
+			elapsedFn = reinterpret_cast<EventElapsedFn>(GetProcAddress(nvcuda, "cuEventElapsedTime"));
+		}
+
+		void Destroy() noexcept {
+			if (!destroyFn) return;
+			for (auto& slot : slots) {
+				if (slot.start) { destroyFn(slot.start); slot.start = nullptr; }
+				if (slot.end) { destroyFn(slot.end); slot.end = nullptr; }
+				slot.pending = false;
+			}
+		}
+
+		void Poll() noexcept {
+			if (!queryFn || !elapsedFn) return;
+			for (auto& slot : slots) {
+				if (!slot.pending) continue;
+				const int ready = queryFn(slot.end);
+				if (ready == 600) continue; // CUDA_ERROR_NOT_READY: non-blocking poll
+				slot.pending = false;
+				float elapsedMs = 0.0f;
+				if (ready == 0 && elapsedFn(&elapsedMs, slot.start, slot.end) == 0 &&
+					std::isfinite(elapsedMs) && elapsedMs >= 0.0f && elapsedMs < 250.0f) {
+					samples[sampleNext] = double(elapsedMs);
+					sampleNext = (sampleNext + 1) % uint32_t(samples.size());
+					if (sampleCount < uint32_t(samples.size())) ++sampleCount;
+				}
+			}
+		}
+
+		int Begin(CUstream stream) noexcept {
+			Resolve();
+			Poll();
+			if (!createFn || !destroyFn || !recordFn || !queryFn || !elapsedFn) return -1;
+			for (size_t i = 0; i < slots.size(); ++i) {
+				auto& slot = slots[i];
+				if (slot.pending) continue;
+				if (!slot.start && (createFn(&slot.start, 0) != 0 || createFn(&slot.end, 0) != 0)) {
+					if (slot.start) { destroyFn(slot.start); slot.start = nullptr; }
+					if (slot.end) { destroyFn(slot.end); slot.end = nullptr; }
+					return -1;
+				}
+				if (recordFn(slot.start, stream) != 0) return -1;
+				return int(i);
+			}
+			return -1;
+		}
+
+		void End(int ticket, CUstream stream) noexcept {
+			if (ticket < 0 || !recordFn) return;
+			auto& slot = slots[size_t(ticket)];
+			if (recordFn(slot.end, stream) == 0) {
+				slot.pending = true;
+			}
+		}
+
+		double TrimmedMeanMs() const noexcept {
+			if (sampleCount == 0) return 0.0;
+			double sum = 0.0, minVal = samples[0], maxVal = samples[0];
+			for (uint32_t i = 0; i < sampleCount; ++i) {
+				sum += samples[i];
+				if (samples[i] < minVal) minVal = samples[i];
+				if (samples[i] > maxVal) maxVal = samples[i];
+			}
+			return sampleCount >= 4
+				? (sum - minVal - maxVal) / double(sampleCount - 2)
+				: sum / double(sampleCount);
+		}
+	};
+
+	~Impl() {
+		NvidiaVfxContextScope scope(session.Context());
+		if (scope) {
+			session.Synchronize();
+			vfgGpuTiming.Destroy();
+		}
+	}
+
 	NvidiaVfxSession session;
+	CudaEventTimingRing vfgGpuTiming;
 	DeviceResources* resources = nullptr;
 	winrt::com_ptr<ID3D11Texture2D> generated;
 	winrt::com_ptr<ID3D11ComputeShader> compareShader;
@@ -55,7 +164,9 @@ struct NvidiaVfxFrameGenerator::Impl {
 		ID3D11UnorderedAccessView* uav = differenceView.get();
 		dc->CSSetShader(compareShader.get(), nullptr, 0);
 		dc->CSSetShaderResources(0, 2, views); dc->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		dc->Dispatch((textureDesc.Width + 7) / 8, (textureDesc.Height + 7) / 8, 1);
+		const uint32_t sampleWidth = (textureDesc.Width + 3u) / 4u;
+		const uint32_t sampleHeight = (textureDesc.Height + 3u) / 4u;
+		dc->Dispatch((sampleWidth + 7u) / 8u, (sampleHeight + 7u) / 8u, 1u);
 		comparisonTimings.End(dc, gpuTicket);
 		dc->ClearState(); dc->CopyResource(differenceReadback.get(), difference.get());
 		D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -125,9 +236,10 @@ groupshared uint groupDifferent;
     if (localIndex == 0) groupDifferent = 0;
     GroupMemoryBarrierWithGroupSync();
     uint w,h; current.GetDimensions(w,h);
+    uint2 pos = id.xy * 4u;
     // Edge threads must reach both barriers even when outside the texture.
-    if (id.x < w && id.y < h &&
-        any(generated.Load(int3(id.xy,0)) != current.Load(int3(id.xy,0)))) {
+    if (pos.x < w && pos.y < h &&
+        any(generated.Load(int3(pos,0)) != current.Load(int3(pos,0)))) {
         InterlockedOr(groupDifferent, 1u);
     }
     GroupMemoryBarrierWithGroupSync();
@@ -174,22 +286,23 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 		identity.captureSequence == old.captureSequence && identity.resourceGeneration == old.resourceGeneration &&
 		identity.historyRevision == old.historyRevision;
 	bool interpolationSucceeded = true;
-	double frameVfxMs = 0.0;
 	uint32_t frameGenerated = 0;
 	if (pair && _impl->consecutiveFailures < 3) {
 		interpolationSucceeded = NvidiaVfxSucceeded(NvVFX_SetImage(s.effect, NVVFX_INPUT_IMAGE_0, &previous), "VFG bind A") &&
 			NvidiaVfxSucceeded(NvVFX_SetImage(s.effect, NVVFX_INPUT_IMAGE_1, &current), "VFG bind B") &&
 			NvidiaVfxSucceeded(NvVFX_SetU32(s.effect, NVVFXVIDEOFRAMEGENERATION_SHOT_CHANGE, 0), "VFG clear ShotChange");
 		for (uint32_t index = 1; interpolationSucceeded && index < _settings.multiplier; ++index) {
-			const auto vfgStart = std::chrono::steady_clock::now();
+			const int timingTicket = _impl->vfgGpuTiming.Begin(s.stream);
 			interpolationSucceeded = NvidiaVfxSucceeded(NvVFX_SetU32(s.effect, NVVFXVIDEOFRAMEGENERATION_FRAME_INDEX, index), "VFG FrameIndex") &&
 				s.Run("VFG Run");
+			if (interpolationSucceeded) {
+				_impl->vfgGpuTiming.End(timingTicket, s.stream);
+			}
 			// The exact first-output comparison still needs its D3D texture.
 			// Otherwise an adjacent CUDA consumer can read the SDK output directly.
 			if (interpolationSucceeded && (!publishCuda || (index == 1 && _settings.automaticShotDetection)))
 				interpolationSucceeded = s.Export(s.output, _impl->generated.get());
 			if (interpolationSucceeded) {
-				frameVfxMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - vfgStart).count();
 				++frameGenerated;
 			}
 			if (!interpolationSucceeded) break;
@@ -210,7 +323,11 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 		Logger::Get().Warn("Nvidia VFX VFG failed; publishing the real frame through the same post-processing stage");
 	} else if (pair && _impl->consecutiveFailures < 3) _impl->consecutiveFailures = 0;
 	if (frameGenerated > 0 && interpolationSucceeded) {
-		_impl->lastGpuMs.store(static_cast<float>(frameVfxMs), std::memory_order_relaxed);
+		_impl->vfgGpuTiming.Poll();
+		const double perSubFrameMs = _impl->vfgGpuTiming.TrimmedMeanMs();
+		if (perSubFrameMs > 0.0) {
+			_impl->lastGpuMs.store(static_cast<float>(perSubFrameMs * double(frameGenerated)), std::memory_order_relaxed);
+		}
 		_impl->lastGeneratedCount.store(frameGenerated, std::memory_order_relaxed);
 	}
 	if (!publishOutput(input, current, _settings.multiplier)) { _impl->hasPrevious = false; return false; }

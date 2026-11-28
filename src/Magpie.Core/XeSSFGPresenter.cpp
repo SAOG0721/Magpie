@@ -107,12 +107,14 @@ struct XeSSFGPresenter::Impl {
 	winrt::com_ptr<IDXGISwapChain4> swapChain;
 	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> backBuffers;
 
-	winrt::com_ptr<ID3D11Texture2D> color11;
-	winrt::com_ptr<ID3D11RenderTargetView> colorRtv11;
-	winrt::com_ptr<ID3D12Resource> color12;
-	winrt::com_ptr<ID3D11Texture2D> motion11;
-	winrt::com_ptr<ID3D11UnorderedAccessView> motionUav11;
-	winrt::com_ptr<ID3D12Resource> motion12;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> color11;
+	std::array<winrt::com_ptr<ID3D11RenderTargetView>, BUFFER_COUNT> colorRtv11;
+	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> color12;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> motion11;
+	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, BUFFER_COUNT> motionUav11;
+	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> motion12;
+	std::array<uint64_t, BUFFER_COUNT> slotFenceValues{};
+	uint32_t activeSlot = 0;
 	winrt::com_ptr<ID3D12Resource> zeroMotion12;
 	winrt::com_ptr<ID3D12Resource> flatDepth12;
 	winrt::com_ptr<ID3D12DescriptorHeap> clearHeap12;
@@ -223,34 +225,38 @@ static bool CreateSharedColor(XeSSFGPresenter::Impl& impl) noexcept {
 	desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 	desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 
-	HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.color11.put());
-	if (SUCCEEDED(hr)) {
-		hr = impl.device11->CreateRenderTargetView(
-			impl.color11.get(), nullptr, impl.colorRtv11.put());
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG D3D11 output texture failed", hr);
-		return false;
-	}
+	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
+		HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.color11[i].put());
+		if (SUCCEEDED(hr)) {
+			hr = impl.device11->CreateRenderTargetView(
+				impl.color11[i].get(), nullptr, impl.colorRtv11[i].put());
+		}
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create XeSSFG D3D11 output texture failed", hr);
+			return false;
+		}
 
-	winrt::com_ptr<IDXGIResource1> dxgiResource;
-	hr = impl.color11->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Query XeSSFG shared output resource failed", hr);
-		return false;
+		winrt::com_ptr<IDXGIResource1> dxgiResource;
+		hr = impl.color11[i]->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Query XeSSFG shared output resource failed", hr);
+			return false;
+		}
+		HANDLE rawHandle = nullptr;
+		hr = dxgiResource->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawHandle);
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create XeSSFG shared output handle failed", hr);
+			return false;
+		}
+		wil::unique_handle handle(rawHandle);
+		hr = impl.device12->OpenSharedHandle(handle.get(), IID_PPV_ARGS(impl.color12[i].put()));
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Open XeSSFG shared output in D3D12 failed", hr);
+			return false;
+		}
 	}
-	HANDLE rawHandle = nullptr;
-	hr = dxgiResource->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawHandle);
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG shared output handle failed", hr);
-		return false;
-	}
-	wil::unique_handle handle(rawHandle);
-	hr = impl.device12->OpenSharedHandle(handle.get(), IID_PPV_ARGS(impl.color12.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Open XeSSFG shared output in D3D12 failed", hr);
-		return false;
-	}
+	impl.slotFenceValues = {};
+	impl.activeSlot = 0;
 	return true;
 }
 
@@ -268,31 +274,33 @@ static bool CreateSharedMotion(XeSSFGPresenter::Impl& impl) noexcept {
 	desc.Usage = D3D11_USAGE_DEFAULT;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
-	HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.motion11.put());
-	if (SUCCEEDED(hr)) {
-		hr = impl.device11->CreateUnorderedAccessView(
-			impl.motion11.get(), nullptr, impl.motionUav11.put());
-	}
-	winrt::com_ptr<IDXGIResource1> dxgiResource;
-	if (SUCCEEDED(hr)) {
-		hr = impl.motion11->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
-	}
-	HANDLE rawHandle = nullptr;
-	if (SUCCEEDED(hr)) {
-		hr = dxgiResource->CreateSharedHandle(
-			nullptr, GENERIC_ALL, nullptr, &rawHandle);
-	}
-	wil::unique_handle handle(rawHandle);
-	if (SUCCEEDED(hr)) {
-		hr = impl.device12->OpenSharedHandle(
-			handle.get(), IID_PPV_ARGS(impl.motion12.put()));
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG D3D11/D3D12 motion interop failed", hr);
-		return false;
-	}
 	static constexpr float ZERO[4]{};
-	impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11.get(), ZERO);
+	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
+		HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.motion11[i].put());
+		if (SUCCEEDED(hr)) {
+			hr = impl.device11->CreateUnorderedAccessView(
+				impl.motion11[i].get(), nullptr, impl.motionUav11[i].put());
+		}
+		winrt::com_ptr<IDXGIResource1> dxgiResource;
+		if (SUCCEEDED(hr)) {
+			hr = impl.motion11[i]->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
+		}
+		HANDLE rawHandle = nullptr;
+		if (SUCCEEDED(hr)) {
+			hr = dxgiResource->CreateSharedHandle(
+				nullptr, GENERIC_ALL, nullptr, &rawHandle);
+		}
+		wil::unique_handle handle(rawHandle);
+		if (SUCCEEDED(hr)) {
+			hr = impl.device12->OpenSharedHandle(
+				handle.get(), IID_PPV_ARGS(impl.motion12[i].put()));
+		}
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create XeSSFG D3D11/D3D12 motion interop failed", hr);
+			return false;
+		}
+		impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11[i].get(), ZERO);
+	}
 	return true;
 }
 
@@ -408,12 +416,14 @@ static bool CreateSizeDependentResources(XeSSFGPresenter::Impl& impl) noexcept {
 
 static void ReleaseSizeDependentResources(XeSSFGPresenter::Impl& impl) noexcept {
 	impl.backBuffers = {};
-	impl.colorRtv11 = nullptr;
-	impl.color11 = nullptr;
-	impl.color12 = nullptr;
-	impl.motionUav11 = nullptr;
-	impl.motion11 = nullptr;
-	impl.motion12 = nullptr;
+	impl.colorRtv11 = {};
+	impl.color11 = {};
+	impl.color12 = {};
+	impl.motionUav11 = {};
+	impl.motion11 = {};
+	impl.motion12 = {};
+	impl.slotFenceValues = {};
+	impl.activeSlot = 0;
 	impl.zeroMotion12 = nullptr;
 	impl.flatDepth12 = nullptr;
 	impl.clearHeap12 = nullptr;
@@ -766,7 +776,8 @@ void XeSSFGPresenter::SetFrameGuidance(
 	impl.guidanceFrameId = frameId;
 	impl.externalMotionValid = false;
 	impl.externalMotionReset = true;
-	if (!motion || !impl.motion11 || !impl.motionUav11 || frameId == 0 ||
+	const uint32_t slot = impl.activeSlot;
+	if (!motion || !impl.motion11[slot] || !impl.motionUav11[slot] || frameId == 0 ||
 		frameId <= impl.lastSubmittedGuidanceFrameId) {
 		return;
 	}
@@ -791,14 +802,20 @@ void XeSSFGPresenter::SetFrameGuidance(
 		return;
 	}
 
+	if (impl.slotFenceValues[slot] > 0) {
+		if (FAILED(impl.context11->Wait(impl.fence11.get(), impl.slotFenceValues[slot]))) {
+			return;
+		}
+		impl.slotFenceValues[slot] = 0;
+	}
 	if (destinationRect.left != 0 || destinationRect.top != 0 ||
 		static_cast<UINT>(destinationRect.right) != impl.width ||
 		static_cast<UINT>(destinationRect.bottom) != impl.height) {
 		static constexpr float ZERO[4]{};
-		impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11.get(), ZERO);
+		impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11[slot].get(), ZERO);
 	}
 	impl.context11->CopySubresourceRegion(
-		impl.motion11.get(), 0,
+		impl.motion11[slot].get(), 0,
 		static_cast<UINT>(destinationRect.left),
 		static_cast<UINT>(destinationRect.top), 0,
 		motion, 0, nullptr);
@@ -862,7 +879,7 @@ bool XeSSFGPresenter::BeginIdleFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 
 bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset, bool idle) noexcept {
-	if (!_impl || _impl->fatal || !_impl->color11 || !_impl->colorRtv11) {
+	if (!_impl || _impl->fatal || !_impl->color11[0] || !_impl->colorRtv11[0]) {
 		return false;
 	}
 	Impl& impl = *_impl;
@@ -905,9 +922,18 @@ bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 	impl.xellWaitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - sleepStart).count();
 	xellAddMarkerData(impl.xell, impl.frameId, XELL_INPUT_SAMPLE);
 	xellAddMarkerData(impl.xell, impl.frameId, XELL_SIMULATION_START);
+	const uint32_t slot = impl.activeSlot;
+	if (impl.slotFenceValues[slot] > 0) {
+		const HRESULT waitHr = impl.context11->Wait(impl.fence11.get(), impl.slotFenceValues[slot]);
+		if (FAILED(waitHr)) {
+			return impl.Fail("XeSSFG slot fence wait failed", waitHr);
+		}
+		impl.slotFenceValues[slot] = 0;
+	}
+	impl.context11->DiscardView(impl.colorRtv11[slot].get());
 	drawOffset = {};
-	frameTex = impl.color11;
-	frameRtv = impl.colorRtv11;
+	frameTex = impl.color11[slot];
+	frameRtv = impl.colorRtv11[slot];
 	return true;
 }
 
@@ -1049,10 +1075,11 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 	}
 	if (FAILED(hr)) return impl.Fail("XeSSFG frame resource command failed", hr);
 
+	const uint32_t slot = impl.activeSlot;
 	D3D12_RESOURCE_BARRIER barriers[2]{};
 	barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 	barriers[0].Transition = {
-		impl.color12.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+		impl.color12[slot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
 		D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE
 	};
 	barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -1062,7 +1089,7 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 	};
 	impl.commandList12->ResourceBarrier(2, barriers);
 	impl.commandList12->CopyResource(
-		impl.backBuffers[bufferIndex].get(), impl.color12.get());
+		impl.backBuffers[bufferIndex].get(), impl.color12[slot].get());
 	for (D3D12_RESOURCE_BARRIER& barrier : barriers) {
 		std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
 	}
@@ -1084,7 +1111,7 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 		motion.validity = XEFG_SWAPCHAIN_RV_UNTIL_NEXT_PRESENT;
 		motion.resourceSize = { impl.width, impl.height };
 		motion.pResource = impl.externalMotionValid ?
-			impl.motion12.get() : impl.zeroMotion12.get();
+			impl.motion12[slot].get() : impl.zeroMotion12.get();
 		motion.incomingState = impl.externalMotionValid ?
 			D3D12_RESOURCE_STATE_COMMON :
 			D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -1237,16 +1264,16 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 	}
 	const uint64_t copyDone = ++impl.fenceValue;
 	HRESULT syncResult = impl.queue12->Signal(impl.fence12.get(), copyDone);
-	if (SUCCEEDED(syncResult)) syncResult = impl.context11->Wait(impl.fence11.get(), copyDone);
 	if (FAILED(syncResult)) {
 		Logger::Get().ComError("XeSSFG post-present input synchronization failed", syncResult);
 		impl.resetHistory = true;
 		return impl.Fail("XeSSFG post-present synchronization failed", syncResult);
 	}
+	impl.slotFenceValues[slot] = copyDone;
 	impl.allocatorFenceValues[bufferIndex] = copyDone;
 
 	if (waitForGpu && !WaitForFence(impl, copyDone)) return impl.Fail("XeSSFG post-present fence timed out");
-	impl.context11->DiscardView(impl.colorRtv11.get());
+	impl.activeSlot = (slot + 1) % BUFFER_COUNT;
 	if (!impl.idlePresentation && impl.externalMotionValid) {
 		impl.lastSubmittedGuidanceFrameId = impl.guidanceFrameId;
 	}
@@ -1273,7 +1300,7 @@ bool XeSSFGPresenter::OnResize() noexcept {
 	impl.frameGenerationEnabled = false;
 	impl.timing.Reset();
 	if (impl.compatibility.Patched()) impl.compatibility.Reset();
-	if (!WaitForQueue(impl)) {
+	if (FAILED(_WaitForGpu()) || !WaitForQueue(impl)) {
 		return false;
 	}
 	ReleaseSizeDependentResources(impl);

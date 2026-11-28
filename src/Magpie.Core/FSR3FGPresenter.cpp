@@ -45,10 +45,13 @@ struct FSR3FGPresenter::Impl {
 	winrt::com_ptr<ID3D12GraphicsCommandList> commandList12;
 	winrt::com_ptr<IDXGISwapChain4> swapChain;
 	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> backBuffers;
-	winrt::com_ptr<ID3D11Texture2D> color11, motion11;
-	winrt::com_ptr<ID3D11RenderTargetView> colorRtv11;
-	winrt::com_ptr<ID3D11UnorderedAccessView> motionUav11;
-	winrt::com_ptr<ID3D12Resource> color12, motion12, zeroMotion12, flatDepth12;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> color11, motion11;
+	std::array<winrt::com_ptr<ID3D11RenderTargetView>, BUFFER_COUNT> colorRtv11;
+	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, BUFFER_COUNT> motionUav11;
+	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> color12, motion12;
+	std::array<uint64_t, BUFFER_COUNT> slotFenceValues{};
+	uint32_t activeSlot = 0;
+	winrt::com_ptr<ID3D12Resource> zeroMotion12, flatDepth12;
 	winrt::com_ptr<ID3D12DescriptorHeap> clearHeap12, clearCpuHeap12;
 	winrt::com_ptr<ID3D11ComputeShader> motionShader11;
 	winrt::com_ptr<ID3D11Buffer> motionConstants11;
@@ -212,34 +215,38 @@ static bool CreateSharedColor(FSR3FGPresenter::Impl& impl) noexcept {
 	desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 	desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 
-	HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.color11.put());
-	if (SUCCEEDED(hr)) {
-		hr = impl.device11->CreateRenderTargetView(
-			impl.color11.get(), nullptr, impl.colorRtv11.put());
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create FSR3FG D3D11 output texture failed", hr);
-		return false;
-	}
+	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
+		HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.color11[i].put());
+		if (SUCCEEDED(hr)) {
+			hr = impl.device11->CreateRenderTargetView(
+				impl.color11[i].get(), nullptr, impl.colorRtv11[i].put());
+		}
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create FSR3FG D3D11 output texture failed", hr);
+			return false;
+		}
 
-	winrt::com_ptr<IDXGIResource1> dxgiResource;
-	hr = impl.color11->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Query FSR3FG shared output resource failed", hr);
-		return false;
+		winrt::com_ptr<IDXGIResource1> dxgiResource;
+		hr = impl.color11[i]->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Query FSR3FG shared output resource failed", hr);
+			return false;
+		}
+		HANDLE rawHandle = nullptr;
+		hr = dxgiResource->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawHandle);
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create FSR3FG shared output handle failed", hr);
+			return false;
+		}
+		wil::unique_handle handle(rawHandle);
+		hr = impl.device12->OpenSharedHandle(handle.get(), IID_PPV_ARGS(impl.color12[i].put()));
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Open FSR3FG shared output in D3D12 failed", hr);
+			return false;
+		}
 	}
-	HANDLE rawHandle = nullptr;
-	hr = dxgiResource->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawHandle);
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create FSR3FG shared output handle failed", hr);
-		return false;
-	}
-	wil::unique_handle handle(rawHandle);
-	hr = impl.device12->OpenSharedHandle(handle.get(), IID_PPV_ARGS(impl.color12.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Open FSR3FG shared output in D3D12 failed", hr);
-		return false;
-	}
+	impl.slotFenceValues = {};
+	impl.activeSlot = 0;
 	return true;
 }
 
@@ -257,31 +264,33 @@ static bool CreateSharedMotion(FSR3FGPresenter::Impl& impl) noexcept {
 	desc.Usage = D3D11_USAGE_DEFAULT;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
-	HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.motion11.put());
-	if (SUCCEEDED(hr)) {
-		hr = impl.device11->CreateUnorderedAccessView(
-			impl.motion11.get(), nullptr, impl.motionUav11.put());
-	}
-	winrt::com_ptr<IDXGIResource1> dxgiResource;
-	if (SUCCEEDED(hr)) {
-		hr = impl.motion11->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
-	}
-	HANDLE rawHandle = nullptr;
-	if (SUCCEEDED(hr)) {
-		hr = dxgiResource->CreateSharedHandle(
-			nullptr, GENERIC_ALL, nullptr, &rawHandle);
-	}
-	wil::unique_handle handle(rawHandle);
-	if (SUCCEEDED(hr)) {
-		hr = impl.device12->OpenSharedHandle(
-			handle.get(), IID_PPV_ARGS(impl.motion12.put()));
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create FSR3FG D3D11/D3D12 motion interop failed", hr);
-		return false;
-	}
 	static constexpr float ZERO[4]{};
-	impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11.get(), ZERO);
+	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
+		HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.motion11[i].put());
+		if (SUCCEEDED(hr)) {
+			hr = impl.device11->CreateUnorderedAccessView(
+				impl.motion11[i].get(), nullptr, impl.motionUav11[i].put());
+		}
+		winrt::com_ptr<IDXGIResource1> dxgiResource;
+		if (SUCCEEDED(hr)) {
+			hr = impl.motion11[i]->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
+		}
+		HANDLE rawHandle = nullptr;
+		if (SUCCEEDED(hr)) {
+			hr = dxgiResource->CreateSharedHandle(
+				nullptr, GENERIC_ALL, nullptr, &rawHandle);
+		}
+		wil::unique_handle handle(rawHandle);
+		if (SUCCEEDED(hr)) {
+			hr = impl.device12->OpenSharedHandle(
+				handle.get(), IID_PPV_ARGS(impl.motion12[i].put()));
+		}
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create FSR3FG D3D11/D3D12 motion interop failed", hr);
+			return false;
+		}
+		impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11[i].get(), ZERO);
+	}
 	return true;
 }
 
@@ -405,12 +414,14 @@ static bool CreateSizeDependentResources(FSR3FGPresenter::Impl& impl) noexcept {
 
 static void ReleaseSizeDependentResources(FSR3FGPresenter::Impl& impl) noexcept {
 	impl.backBuffers = {};
-	impl.colorRtv11 = nullptr;
-	impl.color11 = nullptr;
-	impl.color12 = nullptr;
-	impl.motionUav11 = nullptr;
-	impl.motion11 = nullptr;
-	impl.motion12 = nullptr;
+	impl.colorRtv11 = {};
+	impl.color11 = {};
+	impl.color12 = {};
+	impl.motionUav11 = {};
+	impl.motion11 = {};
+	impl.motion12 = {};
+	impl.slotFenceValues = {};
+	impl.activeSlot = 0;
 	impl.zeroMotion12 = nullptr;
 	impl.flatDepth12 = nullptr;
 	impl.clearHeap12 = nullptr;
@@ -790,8 +801,17 @@ void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFra
 			impl.sourceMotion.SameDevice()), hr);
 		return;
 	}
+	const uint32_t slot = impl.activeSlot;
+	if (impl.slotFenceValues[slot] > 0) {
+		const HRESULT waitHr = impl.context11->Wait(impl.fence11.get(), impl.slotFenceValues[slot]);
+		if (FAILED(waitHr)) {
+			impl.Fail("FSR3FG motion slot fence wait", waitHr);
+			return;
+		}
+		impl.slotFenceValues[slot] = 0;
+	}
 	RemapFSR3FGMotion(impl.context11, impl.motionShader11.get(), impl.motionConstants11.get(),
-		impl.sourceMotion, impl.motionUav11.get(), uint32_t(rect.right - rect.left), uint32_t(rect.bottom - rect.top));
+		impl.sourceMotion, impl.motionUav11[slot].get(), uint32_t(rect.right - rect.left), uint32_t(rect.bottom - rect.top));
 	impl.externalMotionValid = true;
 	impl.externalMotionReset = requiresHistoryReset;
 }
@@ -824,7 +844,13 @@ bool FSR3FGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& tex,
 	}
 	impl.capacityWaitStarted = {};
 	if (result != WAIT_OBJECT_0) return impl.Fail("frame capacity wait failed");
-	tex = impl.color11; rtv = impl.colorRtv11; offset = {};
+	const uint32_t slot = impl.activeSlot;
+	if (impl.slotFenceValues[slot] > 0) {
+		const HRESULT waitHr = impl.context11->Wait(impl.fence11.get(), impl.slotFenceValues[slot]);
+		if (FAILED(waitHr)) return impl.Fail("color slot fence wait", waitHr);
+		impl.slotFenceValues[slot] = 0;
+	}
+	tex = impl.color11[slot]; rtv = impl.colorRtv11[slot]; offset = {};
 	return true;
 }
 bool FSR3FGPresenter::WaitForFrameCapacity(DWORD timeout) noexcept {
@@ -898,20 +924,21 @@ bool FSR3FGPresenter::EndFrame(bool waitForGpu) noexcept {
 	hr = impl.allocators12[index]->Reset();
 	if (SUCCEEDED(hr)) hr = impl.commandList12->Reset(impl.allocators12[index].get(), nullptr);
 	if (FAILED(hr)) return impl.Fail("reset command list", hr);
+	const uint32_t slot = impl.activeSlot;
 	D3D12_RESOURCE_BARRIER barriers[2]{};
 	barriers[0].Type = barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-	barriers[0].Transition = { impl.color12.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+	barriers[0].Transition = { impl.color12[slot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
 		D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE };
 	barriers[1].Transition = { impl.backBuffers[index].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
 		D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST };
 	impl.commandList12->ResourceBarrier(2, barriers);
-	impl.commandList12->CopyResource(impl.backBuffers[index].get(), impl.color12.get());
+	impl.commandList12->CopyResource(impl.backBuffers[index].get(), impl.color12[slot].get());
 	for (auto& barrier : barriers) std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
 	impl.commandList12->ResourceBarrier(2, barriers);
 	if (!impl.idlePresentation) {
 		D3D12_RESOURCE_BARRIER motionBarrier{};
 		motionBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		motionBarrier.Transition = { impl.motion12.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+		motionBarrier.Transition = { impl.motion12[slot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
 			D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE };
 		if (impl.externalMotionValid) impl.commandList12->ResourceBarrier(1, &motionBarrier);
 		ffxDispatchDescFrameGenerationPrepareV2 prepare{};
@@ -927,7 +954,7 @@ bool FSR3FGPresenter::EndFrame(bool waitForGpu) noexcept {
 		prepare.viewSpaceToMetersFactor = 1.0f;
 		prepare.cameraUp[1] = 1.0f; prepare.cameraRight[0] = 1.0f; prepare.cameraForward[2] = 1.0f;
 		prepare.depth = ffxApiGetResourceDX12(impl.flatDepth12.get());
-		prepare.motionVectors = ffxApiGetResourceDX12(impl.externalMotionValid ? impl.motion12.get() : impl.zeroMotion12.get());
+		prepare.motionVectors = ffxApiGetResourceDX12(impl.externalMotionValid ? impl.motion12[slot].get() : impl.zeroMotion12.get());
 		const bool recordPrepTs = impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
 		const uint32_t baseQuery = index * 4u;
 		if (recordPrepTs) {
@@ -959,10 +986,11 @@ bool FSR3FGPresenter::EndFrame(bool waitForGpu) noexcept {
 	// game queue. Async compute is disabled; SDK-owned color buffers persist
 	// for the SDK's asynchronous present worker independently.
 	const uint64_t done = ++impl.fenceValue;
-	HRESULT sync = impl.queue12->Signal(impl.fence12.get(), done);
-	if (SUCCEEDED(sync)) sync = impl.context11->Wait(impl.fence11.get(), done);
+	const HRESULT sync = impl.queue12->Signal(impl.fence12.get(), done);
 	if (FAILED(sync)) return impl.Fail("D3D12 to D3D11 fence handoff", sync);
+	impl.slotFenceValues[slot] = done;
 	impl.allocatorFenceValues[index] = done;
+	impl.activeSlot = (slot + 1) % BUFFER_COUNT;
 	if (waitForGpu && !WaitForFence(impl, done)) return false;
 	if (FAILED(hr)) return impl.Fail("proxy Present", hr);
 	if (!impl.Check(impl.callbackResult, "frame-generation callback")) return false;

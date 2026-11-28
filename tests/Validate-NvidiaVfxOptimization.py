@@ -33,8 +33,8 @@ for item in manifest.findall('.//m:NvidiaVfxLicenseFile',ns):
     name = item.attrib['Include']; source=args.sdk/('bin' if name=='ThirdPartyLicenses.txt' else 'license')/name
     check('Pinned license SHA256: '+name, hashlib.sha256(source.read_bytes()).hexdigest().upper()==item.find('m:SHA256',ns).text)
 options=ET.parse(root/'src/BuildOptions.props')
-for name,value in [('EnableNvidiaVfxAsync','false'),('EnableNvidiaVfxCudaHandoff','false'),('NvidiaVfxRuntimeLayout','Minimal')]:
-    check('Conservative default: '+name, options.find('.//m:'+name,ns).text==value)
+for name,value in [('EnableNvidiaVfxAsync','true'),('EnableNvidiaVfxCudaHandoff','true'),('NvidiaVfxRuntimeLayout','Minimal')]:
+    check('Default option: '+name, options.find('.//m:'+name,ns).text==value)
 project=text('src/Magpie/Magpie.vcxproj')
 check('Canonical runtime manifest imported','<Import Project="..\\NvidiaVfxRuntime.props"' in project)
 check('Minimal path copies the allowlist','Include="@(NvidiaVfxRuntimeFile)" Condition="$(EnableNvidiaVfx)"' in project)
@@ -50,7 +50,7 @@ fg=text('src/Magpie.Core/NvidiaVfxFrameGenerator.cpp')
 shader=re.search(r'constexpr char compare\[\] = R"\((.*?)\)";',fg,re.S).group(1)
 check('Two unconditional comparison group barriers',shader.count('GroupMemoryBarrierWithGroupSync();')==2 and 'return;' not in shader)
 check('Only the group leader updates the global flag','localIndex == 0 && groupDifferent != 0' in shader and shader.count('difference.InterlockedOr')==1)
-check('Exact comparison includes all four channels','any(generated.Load(int3(id.xy,0)) != current.Load(int3(id.xy,0)))' in shader)
+check('Exact comparison includes all four channels','any(generated.Load(int3(pos,0)) != current.Load(int3(pos,0)))' in shader)
 check('SRV cache retains its source texture','currentViewTexture.get() != current' in fg and 'currentViewTexture.copy_from(current)' in fg)
 check('B-to-history GPU copy removed','VFG retain B' not in fg and 'NvCVImage_Transfer(&s.input, &s.previous' not in fg)
 check('Roles advance after real output consumption',fg.index('if (!publishOutput(input, current') < fg.index('_impl->currentUsesInput = !_impl->currentUsesInput'))

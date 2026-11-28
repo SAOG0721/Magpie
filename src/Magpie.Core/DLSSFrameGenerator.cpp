@@ -20,6 +20,7 @@
 namespace Magpie {
 
 struct DLSSFrameGenerator::Impl {
+	static constexpr uint32_t SLOT_COUNT = 3;
 	~Impl();
 
 	ID3D11Device5* device11 = nullptr;
@@ -28,12 +29,14 @@ struct DLSSFrameGenerator::Impl {
 	ReflexController* reflex = nullptr;
 	winrt::com_ptr<ID3D12Device> device12;
 	winrt::com_ptr<ID3D12CommandQueue> queue12;
-	winrt::com_ptr<ID3D12CommandAllocator> allocator12;
-	winrt::com_ptr<ID3D12GraphicsCommandList> commandList12;
-	winrt::com_ptr<ID3D11Texture2D> sharedInput11;
-	winrt::com_ptr<ID3D11Texture2D> sharedGenerated11;
-	winrt::com_ptr<ID3D12Resource> sharedInput12;
-	winrt::com_ptr<ID3D12Resource> sharedGenerated12;
+	std::array<winrt::com_ptr<ID3D12CommandAllocator>, SLOT_COUNT> allocators12;
+	std::array<winrt::com_ptr<ID3D12GraphicsCommandList>, SLOT_COUNT> commandLists12;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, SLOT_COUNT> sharedInput11;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, SLOT_COUNT> sharedGenerated11;
+	std::array<winrt::com_ptr<ID3D12Resource>, SLOT_COUNT> sharedInput12;
+	std::array<winrt::com_ptr<ID3D12Resource>, SLOT_COUNT> sharedGenerated12;
+	std::array<uint64_t, SLOT_COUNT> inputSlotFences{};
+	uint32_t nextInputSlot = 0;
 	winrt::com_ptr<ID3D12Resource> zeroMotion12;
 	winrt::com_ptr<ID3D12Resource> zeroDepth12;
 	std::array<winrt::com_ptr<ID3D12Resource>, 4> interpolationDisable12;
@@ -199,6 +202,11 @@ DLSSFrameGenerator::Impl::~Impl() {
 	if (queue12 && fence12) {
 		WaitForQueue(*this);
 	}
+	if (timestampReadback12 && timestampMapped) {
+		const D3D12_RANGE writtenRange{};
+		timestampReadback12->Unmap(0, &writtenRange);
+		timestampMapped = nullptr;
+	}
 	for (size_t i = 0; i < interpolationDisableMapped.size(); ++i) {
 		if (interpolationDisableMapped[i]) {
 			const D3D12_RANGE writtenRange{};
@@ -308,7 +316,7 @@ static bool CreateZeroTexture(
 	uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
 	impl.device12->CreateUnorderedAccessView(resource.get(), nullptr, &uav, cpuHandle);
 	static constexpr float ZERO[4]{};
-	impl.commandList12->ClearUnorderedAccessViewFloat(
+	impl.commandLists12[0]->ClearUnorderedAccessViewFloat(
 		gpuHandle, cpuHandle, resource.get(), ZERO, 0, nullptr);
 
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -460,14 +468,17 @@ bool DLSSFrameGenerator::Initialize(
 	D3D12_COMMAND_QUEUE_DESC queueDesc{};
 	queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
 	hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	if (SUCCEEDED(hr)) {
+	for (uint32_t i = 0; SUCCEEDED(hr) && i < Impl::SLOT_COUNT; ++i) {
 		hr = impl->device12->CreateCommandAllocator(
-			D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocator12.put()));
-	}
-	if (SUCCEEDED(hr)) {
-		hr = impl->device12->CreateCommandList(
-			0, D3D12_COMMAND_LIST_TYPE_DIRECT, impl->allocator12.get(), nullptr,
-			IID_PPV_ARGS(impl->commandList12.put()));
+			D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocators12[i].put()));
+		if (SUCCEEDED(hr)) {
+			hr = impl->device12->CreateCommandList(
+				0, D3D12_COMMAND_LIST_TYPE_DIRECT, impl->allocators12[i].get(), nullptr,
+				IID_PPV_ARGS(impl->commandLists12[i].put()));
+		}
+		if (SUCCEEDED(hr) && i > 0) {
+			hr = impl->commandLists12[i]->Close();
+		}
 	}
 	if (FAILED(hr)) {
 		Logger::Get().ComError("Create DLSSFG D3D12 command objects failed", hr);
@@ -478,13 +489,13 @@ bool DLSSFrameGenerator::Initialize(
 		if (SUCCEEDED(impl->queue12->GetTimestampFrequency(&freq)) && freq > 0) {
 			D3D12_QUERY_HEAP_DESC qh{};
 			qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-			qh.Count = 2;
+			qh.Count = Impl::SLOT_COUNT * 2;
 			if (SUCCEEDED(impl->device12->CreateQueryHeap(&qh, IID_PPV_ARGS(impl->timestampHeap12.put())))) {
 				D3D12_HEAP_PROPERTIES hp{};
 				hp.Type = D3D12_HEAP_TYPE_READBACK;
 				D3D12_RESOURCE_DESC rd{};
 				rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-				rd.Width = sizeof(uint64_t) * 2;
+				rd.Width = sizeof(uint64_t) * Impl::SLOT_COUNT * 2;
 				rd.Height = 1;
 				rd.DepthOrArraySize = 1;
 				rd.MipLevels = 1;
@@ -505,11 +516,13 @@ bool DLSSFrameGenerator::Initialize(
 		}
 	}
 
-	if (!CreateSharedTexture(*impl, inputDesc, false,
-		impl->sharedInput11, impl->sharedInput12) ||
-		!CreateSharedTexture(*impl, inputDesc, true,
-			impl->sharedGenerated11, impl->sharedGenerated12)) {
-		return false;
+	for (uint32_t i = 0; i < Impl::SLOT_COUNT; ++i) {
+		if (!CreateSharedTexture(*impl, inputDesc, false,
+				impl->sharedInput11[i], impl->sharedInput12[i]) ||
+			!CreateSharedTexture(*impl, inputDesc, true,
+				impl->sharedGenerated11[i], impl->sharedGenerated12[i])) {
+			return false;
+		}
 	}
 
 	D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
@@ -522,7 +535,7 @@ bool DLSSFrameGenerator::Initialize(
 		return false;
 	}
 	ID3D12DescriptorHeap* heaps[]{ impl->descriptorHeap12.get() };
-	impl->commandList12->SetDescriptorHeaps(1, heaps);
+	impl->commandLists12[0]->SetDescriptorHeaps(1, heaps);
 	const UINT stride = impl->device12->GetDescriptorHandleIncrementSize(
 		D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	D3D12_CPU_DESCRIPTOR_HANDLE cpu =
@@ -540,7 +553,7 @@ bool DLSSFrameGenerator::Initialize(
 		impl->zeroDepth12, cpu, gpu, auxBarriers[1])) {
 		return false;
 	}
-	impl->commandList12->ResourceBarrier(2, auxBarriers);
+	impl->commandLists12[0]->ResourceBarrier(2, auxBarriers);
 
 	NVSDK_NGX_Result result = NVSDK_NGX_Result_Success;
 	if (!ngxCore.GetCapabilityParameters(&impl->parameters, "DLSSFG")) {
@@ -654,7 +667,7 @@ bool DLSSFrameGenerator::Initialize(
 	createParams.DynamicResolutionScaling = false;
 	sehCode = 0;
 	result = CreateDlssgSafely(
-		impl->commandList12.get(), &impl->feature,
+		impl->commandLists12[0].get(), &impl->feature,
 		impl->parameters, &createParams, &sehCode);
 	if (!NGXSucceeded(result) || !impl->feature) {
 		Logger::Get().Error(fmt::format(
@@ -665,11 +678,11 @@ bool DLSSFrameGenerator::Initialize(
 	Logger::Get().Info(fmt::format("DLSSFG stage=FeatureCreated result={:#x} seh={:#x}; GPU execution pending",
 		(uint32_t)result, sehCode));
 
-	hr = impl->commandList12->Close();
+	hr = impl->commandLists12[0]->Close();
 	if (FAILED(hr)) {
 		return false;
 	}
-	ID3D12CommandList* lists[]{ impl->commandList12.get() };
+	ID3D12CommandList* lists[]{ impl->commandLists12[0].get() };
 	impl->queue12->ExecuteCommandLists(1, lists);
 
 	hr = impl->device11->CreateFence(
@@ -788,7 +801,14 @@ bool DLSSFrameGenerator::Draw(
 		(sharedGuidanceBound && selected.requiresHistoryReset &&
 			impl.lastGuidanceResetFrameId != frameId);
 
-	impl.context11->CopyResource(impl.sharedInput11.get(), input);
+	const uint32_t inputSlot = impl.nextInputSlot++ % Impl::SLOT_COUNT;
+	if (impl.inputSlotFences[inputSlot] > 0) {
+		if (FAILED(impl.context11->Wait(impl.fence11.get(), impl.inputSlotFences[inputSlot]))) {
+			return false;
+		}
+		impl.inputSlotFences[inputSlot] = 0;
+	}
+	impl.context11->CopyResource(impl.sharedInput11[inputSlot].get(), input);
 	const uint64_t inputReady = ++impl.fenceValue;
 	HRESULT hr = impl.context11->Signal(impl.fence11.get(), inputReady);
 	if (FAILED(hr)) {
@@ -810,12 +830,26 @@ bool DLSSFrameGenerator::Draw(
 			"Set DLSSFG BackbufferFrameID raised SEH {:#x}", frameIdSehCode));
 		return false;
 	}
-	double frameTotalGpuMs = 0.0;
-	uint32_t frameMeasuredCount = 0;
+	const bool recordTs = impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
+	std::array<uint64_t, Impl::SLOT_COUNT> subFrameFences{};
+	std::array<uint64_t, Impl::SLOT_COUNT> subFrameReflexIds{};
+	uint32_t submittedCount = 0;
+	bool phase2Completed = false;
+	auto drainSubmittedOnEarlyExit = wil::scope_exit([&] {
+		if (submittedCount > 0 && !phase2Completed) {
+			WaitForQueue(impl);
+		}
+	});
+	// Batch-record and submit all generated sub-frames back-to-back onto queue12
+	// using independent allocators and output surfaces so multi-frame (3x/4x)
+	// GPU execution overlaps with CPU publication without inter-subframe bubbles.
 	for (uint32_t frameIndex = 1; frameIndex <= generatedFrameCount; ++frameIndex) {
-		hr = impl.allocator12->Reset();
+		const uint32_t genSlot = frameIndex - 1;
+		auto* allocator = impl.allocators12[genSlot].get();
+		auto* cmdList = impl.commandLists12[genSlot].get();
+		hr = allocator->Reset();
 		if (SUCCEEDED(hr)) {
-			hr = impl.commandList12->Reset(impl.allocator12.get(), nullptr);
+			hr = cmdList->Reset(allocator, nullptr);
 		}
 		if (FAILED(hr)) {
 			return false;
@@ -824,30 +858,30 @@ bool DLSSFrameGenerator::Draw(
 		D3D12_RESOURCE_BARRIER barriers[2]{};
 		barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		barriers[0].Transition = {
-			impl.sharedInput12.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+			impl.sharedInput12[inputSlot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
 			D3D12_RESOURCE_STATE_COMMON,
 			D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
 		};
 		barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		barriers[1].Transition = {
-			impl.sharedGenerated12.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+			impl.sharedGenerated12[genSlot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
 			D3D12_RESOURCE_STATE_COMMON,
 			D3D12_RESOURCE_STATE_UNORDERED_ACCESS
 		};
-		impl.commandList12->ResourceBarrier(2, barriers);
+		cmdList->ResourceBarrier(2, barriers);
 		if (sharedGuidanceBound) {
 			impl.guidanceInterop->Transition(
-				impl.commandList12.get(), D3D12_RESOURCE_STATE_COMMON,
+				cmdList, D3D12_RESOURCE_STATE_COMMON,
 				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 		}
 
 		NVSDK_NGX_D3D12_DLSSG_Eval_Params evalParams{};
-		evalParams.pBackbuffer = impl.sharedInput12.get();
+		evalParams.pBackbuffer = impl.sharedInput12[inputSlot].get();
 		evalParams.pDepth = sharedGuidanceBound ?
 			impl.guidanceInterop->Depth() : impl.zeroDepth12.get();
 		evalParams.pMVecs = sharedGuidanceBound ?
 			impl.guidanceInterop->Motion() : impl.zeroMotion12.get();
-		evalParams.pOutputInterpFrame = impl.sharedGenerated12.get();
+		evalParams.pOutputInterpFrame = impl.sharedGenerated12[genSlot].get();
 		evalParams.pOutputDisableInterpolation =
 			impl.interpolationDisable12[frameIndex].get();
 
@@ -903,22 +937,22 @@ bool DLSSFrameGenerator::Draw(
 		};
 
 		DWORD sehCode = 0;
-		const bool recordTs = impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
+		const uint32_t tsBase = genSlot * 2u;
 		if (recordTs) {
-			impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+			cmdList->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, tsBase);
 		}
 		const NVSDK_NGX_Result result = EvaluateDlssgSafely(
-			impl.commandList12.get(), impl.feature, impl.parameters,
+			cmdList, impl.feature, impl.parameters,
 			&evalParams, &optionalParams, &sehCode);
 		if (recordTs && NGXSucceeded(result)) {
-			impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
-			impl.commandList12->ResolveQueryData(
-				impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2,
-				impl.timestampReadback12.get(), 0);
+			cmdList->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, tsBase + 1u);
+			cmdList->ResolveQueryData(
+				impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, tsBase, 2,
+				impl.timestampReadback12.get(), tsBase * sizeof(uint64_t));
 		}
 		if (!NGXSucceeded(result)) {
 			++impl.diagnosticEvaluateFailure[frameIndex];
-			impl.commandList12->Close();
+			cmdList->Close();
 			Logger::Get().Error(fmt::format(
 				"NGX_D3D12_EVALUATE_DLSSG failed ({:#x}, seh={:#x}, index={}/{})",
 				(uint32_t)result, sehCode, frameIndex, generatedFrameCount));
@@ -940,14 +974,14 @@ bool DLSSFrameGenerator::Draw(
 				D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
 				D3D12_RESOURCE_STATE_COPY_SOURCE
 			};
-			impl.commandList12->ResourceBarrier(1, &diagnosticBarrier);
-			impl.commandList12->CopyBufferRegion(
+			cmdList->ResourceBarrier(1, &diagnosticBarrier);
+			cmdList->CopyBufferRegion(
 				impl.interpolationDisableReadback12[frameIndex].get(), 0,
 				impl.interpolationDisable12[frameIndex].get(), 0, 4);
 			std::swap(
 				diagnosticBarrier.Transition.StateBefore,
 				diagnosticBarrier.Transition.StateAfter);
-			impl.commandList12->ResourceBarrier(1, &diagnosticBarrier);
+			cmdList->ResourceBarrier(1, &diagnosticBarrier);
 		}
 
 		for (D3D12_RESOURCE_BARRIER& barrier : barriers) {
@@ -955,18 +989,19 @@ bool DLSSFrameGenerator::Draw(
 		}
 		if (sharedGuidanceBound) {
 			impl.guidanceInterop->Transition(
-				impl.commandList12.get(),
+				cmdList,
 				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
 				D3D12_RESOURCE_STATE_COMMON);
 		}
-		impl.commandList12->ResourceBarrier(2, barriers);
-		hr = impl.commandList12->Close();
+		cmdList->ResourceBarrier(2, barriers);
+		hr = cmdList->Close();
 		if (FAILED(hr)) {
 			return false;
 		}
-		ID3D12CommandList* lists[]{ impl.commandList12.get() };
+		ID3D12CommandList* lists[]{ cmdList };
 		const uint64_t reflexFrameId = sourceReflexFrameId.value_or(impl.reflex ? impl.reflex->CaptureFrameId() : 0);
 		const uint64_t reflexPresentId = impl.reflex ? impl.reflex->NextPresentIdForFrame(reflexFrameId) : 0;
+		subFrameReflexIds[genSlot] = reflexPresentId;
 		if (impl.reflex) impl.reflex->Generation(
 			impl.queue12.get(), reflexFrameId, reflexPresentId, true);
 		impl.queue12->ExecuteCommandLists(1, lists);
@@ -977,10 +1012,20 @@ bool DLSSFrameGenerator::Draw(
 		if (SUCCEEDED(hr) && sharedGuidanceBound) {
 			impl.guidanceInterop->MarkSubmitted(outputReady);
 		}
-		if (SUCCEEDED(hr)) {
-			hr = impl.context11->Wait(impl.fence11.get(), outputReady);
-		}
 		if (FAILED(hr)) {
+			return false;
+		}
+		subFrameFences[genSlot] = outputReady;
+		++submittedCount;
+	}
+	impl.inputSlotFences[inputSlot] = subFrameFences[generatedFrameCount - 1];
+
+	double frameTotalGpuMs = 0.0;
+	uint32_t frameMeasuredCount = 0;
+	for (uint32_t frameIndex = 1; frameIndex <= generatedFrameCount; ++frameIndex) {
+		const uint32_t genSlot = frameIndex - 1;
+		const uint64_t outputReady = subFrameFences[genSlot];
+		if (FAILED(impl.context11->Wait(impl.fence11.get(), outputReady))) {
 			return false;
 		}
 		// The flag is part of the SDK output, not optional telemetry. Also wait
@@ -990,8 +1035,9 @@ bool DLSSFrameGenerator::Draw(
 		if (!WaitForFence(impl, outputReady)) return false;
 		traceGenerationFence.End();
 		if (recordTs) {
-			const uint64_t t0 = impl.timestampMapped[0];
-			const uint64_t t1 = impl.timestampMapped[1];
+			const uint32_t tsBase = genSlot * 2u;
+			const uint64_t t0 = impl.timestampMapped[tsBase];
+			const uint64_t t1 = impl.timestampMapped[tsBase + 1u];
 			if (t1 >= t0) {
 				const double gpuMs = double(t1 - t0) * 1000.0 / double(impl.timestampFrequency);
 				if (gpuMs >= 0.0 && gpuMs < 1000.0) {
@@ -1010,7 +1056,7 @@ bool DLSSFrameGenerator::Draw(
 		if (!disabled) return false;
 		if (*disabled) ++impl.sessionDisabled;
 		if (!resetThisFrame && !*disabled) {
-			if (!publishGeneratedFrame(impl.sharedGenerated11.get(), reflexPresentId)) {
+			if (!publishGeneratedFrame(impl.sharedGenerated11[genSlot].get(), subFrameReflexIds[genSlot])) {
 				++impl.diagnosticGeneratedPublishFailure;
 				return false;
 			}
@@ -1018,6 +1064,7 @@ bool DLSSFrameGenerator::Draw(
 			++impl.sessionGeneratedPublished;
 		}
 	}
+	phase2Completed = true;
 
 	impl.resetHistory = false;
 	if (frameMeasuredCount > 0) {
