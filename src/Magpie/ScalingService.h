@@ -158,6 +158,7 @@ private:
 		bool active = false;
 		bool isRollback = false;
 		bool isMonitorCapture = false;
+		bool preserveOriginalProfile = false;
 		bool windowedMode = false;
 		HWND hwndSource = nullptr;
 		std::optional<MonitorCaptureTarget> monitorCapture;
@@ -180,7 +181,10 @@ private:
 	Event<winrt::Magpie::ShortcutAction>::EventRevoker _toolbarShortcutsChangedRevoker;
 	Event<Profile&>::EventRevoker _frameSyncChangedRevoker;
 	Event<Profile&>::EventRevoker _rtssChangedRevoker;
+	Event<uint32_t, uint32_t>::EventRevoker _scalingModeMovedRevoker;
 	std::weak_ptr<const uint8_t> _activeFrameSyncProfile;
+	int _activeSessionRuntimeModeIdx = -1;
+	int _activeSessionCurrentModeIdx = -1;
 
 	std::chrono::steady_clock::time_point _timerStartTimePoint;
 
@@ -190,6 +194,7 @@ private:
 	HWND _hwndCurSrc = NULL;
 	bool _isManualCaptureActive = false;
 	bool _isManualMonitorCapture = false;
+	bool _isManualCaptureScalingModeOverridden = false;
 	ActiveManualCaptureInfo _activeManualCapture;
 	// Task switching requires an explicit user start, even for automatic profiles.
 	bool _isAutoScaleSuspended = false;
@@ -197,6 +202,7 @@ private:
 		HWND hwnd = nullptr;
 		DWORD processId = 0;
 		std::weak_ptr<const uint8_t> profileIdentity;
+		std::optional<int> scalingModeOverride;
 		bool isWindowedMode = false;
 		std::chrono::steady_clock::time_point focusedSince{};
 	};

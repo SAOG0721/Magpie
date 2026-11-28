@@ -363,7 +363,10 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 	c.device11 = full.device11; c.context11 = full.context11; c.shaders = full.shaders;
 	c.sourceWidth = full.sourceWidth; c.sourceHeight = full.sourceHeight;
 	c.width = full.width; c.height = full.height;
+	c.experimentalHdrPath = full.experimentalHdrPath; c.hdrPeakScale = full.hdrPeakScale;
 	c.useResolutionScaling = true; c.convertInputToRgba = full.convertInputToRgba;
+	const DXGI_FORMAT referenceFormat = full.experimentalHdrPath ?
+		DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
 	_failure.operation = "Create DLSSNR performance snapshots";
 	if (!p.generated.Create(c.device11, c.width, c.height, DXGI_FORMAT_R16G16B16A16_FLOAT) ||
 		!p.validity.Create(c.device11, c.width, c.height, DXGI_FORMAT_R8_UNORM) ||
@@ -374,20 +377,20 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 		!p.zeroConfidence.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R8_UNORM, true)) return false;
 	for (auto& slot : p.results) {
 		if (!slot.enhancement.Create(c.device11, c.width, c.height, DXGI_FORMAT_R16G16B16A16_FLOAT) ||
-			!slot.reference.Create(c.device11, c.width, c.height, DXGI_FORMAT_R8G8B8A8_UNORM)) return false;
+			!slot.reference.Create(c.device11, c.width, c.height, referenceFormat)) return false;
 	}
 	if (FAILED(c.device11->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(p.poolFence.put())))) return false;
 	D3D11_TEXTURE2D_DESC latestDesc{}; input->GetDesc(&latestDesc);
 	latestDesc.Usage = D3D11_USAGE_DEFAULT; latestDesc.CPUAccessFlags = latestDesc.MiscFlags = 0;
 	latestDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 	if (FAILED(c.device11->CreateTexture2D(&latestDesc, nullptr, p.latestInput.put()))) return false;
-	if (p.recoverNvidiaResidual && !_settings.experimentalHdr.enabled &&
+	if (p.recoverNvidiaResidual &&
 		(c.width != c.sourceWidth || c.height != c.sourceHeight) &&
 		FAILED(c.device11->CreateShaderResourceView(p.latestInput.get(), nullptr, p.latestInputSrv.put()))) return false;
 	const float zero[4]{};
 	c.context11->ClearUnorderedAccessViewFloat(p.zeroMotion.uav.get(), zero);
 	c.context11->ClearUnorderedAccessViewFloat(p.zeroConfidence.uav.get(), zero);
-	c.sharedInput11 = DirectXHelper::CreateTexture2D(c.device11, DXGI_FORMAT_R8G8B8A8_UNORM,
+	c.sharedInput11 = DirectXHelper::CreateTexture2D(c.device11, referenceFormat,
 		c.width, c.height, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 	c.sharedOutput11 = p.generated.texture;
 	D3D11_TEXTURE2D_DESC outputDesc{}; output->GetDesc(&outputDesc);
@@ -515,6 +518,7 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 	Performance::Constants values{c.width, c.height, c.sourceWidth, c.sourceHeight};
 	values.processingMode = uint32_t(_settings.processingMode);
 	values.recoverNvidiaResidual = p.recoverNvidiaResidual;
+	values.hdr = full.experimentalHdrPath ? 1u : 0u;
 
 	ServiceAsync();
 	if (full.disabled) return false;
@@ -627,6 +631,9 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 			dc->CopyResource(sample.buffer.get(), p.invalid.get()); dc->End(sample.done.get());
 			sample.pending = true; break;
 		}
+	}
+	if (c.experimentalHdrPath && context.inputMetadata.valid) {
+		c.hdrPeakScale = ComputeHdrPeakScale(context.inputMetadata.color);
 	}
 	if (!CompositeResidual(c, context.output, p.generated.srv.get(), _settings)) return fail("DLSSNR current residual composition");
 	full.foregroundTimer.EndSection(dc);

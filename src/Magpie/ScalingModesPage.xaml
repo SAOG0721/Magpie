@@ -291,7 +291,6 @@
 			<Setter Property="BorderThickness" Value="0" />
 			<Setter Property="Padding" Value="0" />
 			<Setter Property="MinHeight" Value="40" />
-			<Setter Property="Height" Value="40" />
 			<Setter Property="HorizontalAlignment" Value="Stretch" />
 			<Setter Property="HorizontalContentAlignment" Value="Stretch" />
 			<Setter Property="VerticalContentAlignment" Value="Stretch" />
@@ -420,7 +419,7 @@
 		</DataTemplate>
 		<DataTemplate x:Key="EffectParametersFlyout"
                       x:DataType="local:EffectParametersViewModel">
-            <Grid MaxHeight="{x:Bind ContentMaxHeight, Mode=OneWay}" MaxWidth="{x:Bind ContentWidth, Mode=OneWay}"
+            <Grid MaxHeight="{x:Bind ContentMaxHeight, Mode=OneWay}"
                   HorizontalAlignment="Left" VerticalAlignment="Top">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -1262,7 +1261,7 @@
                                                 PointerPressed="{x:Bind OKWheelPressed}" PointerMoved="{x:Bind OKWheelMoved}"
                                                 PointerReleased="{x:Bind OKWheelReleased}" PointerCanceled="{x:Bind OKWheelReleased}"
                                                 PointerCaptureLost="{x:Bind OKWheelReleased}" DoubleTapped="{x:Bind OKWheelDoubleTapped}">
-                                            <Image Source="{x:Bind OKWheelImage, Mode=OneTime}" Width="200" Height="200" IsHitTestVisible="False" />
+                                            <Image Source="{x:Bind OKWheelImage, Mode=OneWay}" Width="200" Height="200" IsHitTestVisible="False" />
                                             <Ellipse Width="200" Height="200" Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" IsHitTestVisible="False" />
                                             <Line X1="92" Y1="100" X2="108" Y2="100" Stroke="White" StrokeThickness="1" Opacity="0.7" IsHitTestVisible="False" />
                                             <Line X1="100" Y1="92" X2="100" Y2="108" Stroke="White" StrokeThickness="1" Opacity="0.7" IsHitTestVisible="False" />
@@ -1483,7 +1482,8 @@
 					<DataTemplate x:DataType="local:ScalingModeItem">
 						<local:SettingsExpander Description="{x:Bind Description, Mode=OneWay}"
 						                        Header="{x:Bind Name, Mode=OneWay}"
-						                        IsExpanded="{x:Bind IsInitialExpanded, Mode=OneTime}">
+						                        IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+						                        IsWrapEnabled="True">
 							<local:SimpleStackPanel Orientation="Horizontal"
 							                        Spacing="4">
 								<local:SimpleStackPanel.Resources>
@@ -1507,11 +1507,12 @@
 												<TextBlock x:Uid="ScalingModes_DeleteFlyout_Title"
 												           Margin="0,0,0,15"
 												           FontWeight="SemiBold"
-												           TextWrapping="WrapWholeWords" />
+												           TextWrapping="Wrap" />
 												<local:SimpleStackPanel Margin="0,0,0,10"
 												                        Spacing="8">
 													<TextBlock x:Uid="ScalingModes_DeleteFlyout_Description" />
-													<ListView ItemsSource="{x:Bind LinkedProfiles, Mode=OneTime}"
+													<ListView MaxHeight="240"
+													          ItemsSource="{x:Bind LinkedProfiles, Mode=OneTime}"
 													          SelectionMode="None">
 														<ListView.ItemsPanel>
 															<ItemsPanelTemplate>
@@ -1575,7 +1576,6 @@
 											<local:SimpleStackPanel>
 											<TextBlock x:Uid="ScalingModes_RenameFlyout_Title" />
 											<TextBox Width="280"
-											         Height="32"
 											         Margin="0,8,0,20"
 											         KeyDown="{x:Bind RenameTextBox_KeyDown}"
 											         Loaded="RenameTextBox_Loaded"
@@ -1608,16 +1608,20 @@
 								      Width="36"
 								      Height="36"
 								      Background="Transparent"
+								      IsDoubleTapEnabled="False"
 								      IsHitTestVisible="{x:Bind CanDrag, Mode=OneWay}"
+								      IsRightTapEnabled="False"
+								      IsTapEnabled="False"
+								      ManipulationMode="None"
 								      PointerCanceled="ReorderHandle_PointerCanceled"
 								      PointerCaptureLost="ReorderHandle_PointerCaptureLost"
 								      PointerMoved="ReorderHandle_PointerMoved"
 								      PointerPressed="ReorderHandle_PointerPressed"
 								      PointerReleased="ReorderHandle_PointerReleased"
-								      Tag="{x:Bind}">
+								      Tag="{x:Bind}"
+								      Visibility="{x:Bind CanDrag, Mode=OneWay}">
 									<FontIcon IsHitTestVisible="False"
-									          Glyph="&#xE700;"
-									          Visibility="{x:Bind CanDrag, Mode=OneWay}" />
+									          Glyph="&#xE700;" />
 								</Grid>
 							</local:SimpleStackPanel>
 							<local:SettingsExpander.Items>
@@ -1649,6 +1653,7 @@
 									<ListView.ItemTemplate>
 										<DataTemplate x:DataType="local:ScalingModeEffectItem">
 											<local:SettingsCard Description="{x:Bind CardDescription, Mode=OneWay}"
+											                    IsWrapEnabled="True"
 											                    Loaded="EffectSettingsCard_Loaded"
 											                    Style="{StaticResource DefaultSettingsExpanderItemStyle}">
 												<local:SettingsCard.Header>
@@ -1721,7 +1726,7 @@
 																				       TargetType="TextBlock">
 																					<Setter Property="FontSize" Value="12" />
 																					<Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-																					<Setter Property="TextWrapping" Value="WrapWholeWords" />
+																					<Setter Property="TextWrapping" Value="Wrap" />
 																				</Style>
 																			</ComboBox.Resources>
 																			<ComboBox.ItemTemplate>
@@ -1819,16 +1824,20 @@
 													      Height="36"
 													      Margin="4,0,0,0"
 													      Background="Transparent"
+													      IsDoubleTapEnabled="False"
 													      IsHitTestVisible="{x:Bind CanDrag, Mode=OneWay}"
+													      IsRightTapEnabled="False"
+													      IsTapEnabled="False"
+													      ManipulationMode="None"
 													      PointerCanceled="ReorderHandle_PointerCanceled"
 													      PointerCaptureLost="ReorderHandle_PointerCaptureLost"
 													      PointerMoved="ReorderHandle_PointerMoved"
 													      PointerPressed="ReorderHandle_PointerPressed"
 													      PointerReleased="ReorderHandle_PointerReleased"
-													      Tag="{x:Bind}">
+													      Tag="{x:Bind}"
+													      Visibility="{x:Bind CanDrag, Mode=OneWay}">
 														<FontIcon IsHitTestVisible="False"
-														          Glyph="&#xE700;"
-														          Visibility="{x:Bind CanDrag, Mode=OneWay}" />
+														          Glyph="&#xE700;" />
 													</Grid>
 												</local:SimpleStackPanel>
 											</local:SettingsCard>
@@ -1871,9 +1880,10 @@
 								</local:SimpleStackPanel>
 							</local:SettingsExpander.ItemsHeader>
 							<local:SettingsExpander.ItemsFooter>
-								<local:SettingsCard Style="{StaticResource DefaultSettingsExpanderItemStyle}">
+								<local:SettingsCard IsWrapEnabled="True"
+								                    Style="{StaticResource DefaultSettingsExpanderItemStyle}">
 									<local:SettingsCard.Description>
-										<local:SimpleStackPanel Margin="-40,0,0,-20">
+										<local:SimpleStackPanel>
 											<TextBlock x:Uid="ScalingModes_DragToReorder"
 											           Visibility="{x:Bind CanReorderEffects, Mode=OneWay}" />
 										</local:SimpleStackPanel>

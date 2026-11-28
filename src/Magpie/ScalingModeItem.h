@@ -23,6 +23,17 @@ struct ScalingModeItem : ScalingModeItemT<ScalingModeItem>,
 		return _isInitialExpanded;
 	}
 
+	bool IsExpanded() const noexcept {
+		return _isExpanded;
+	}
+
+	void IsExpanded(bool value) noexcept {
+		if (_isExpanded != value) {
+			_isExpanded = value;
+			RaisePropertyChanged(L"IsExpanded");
+		}
+	}
+
 	hstring Name() const noexcept;
 
 	void Name(const hstring& value) noexcept;
@@ -128,6 +139,7 @@ private:
 	bool _isMovingEffects = true;
 	bool _isRenameButtonEnabled = false;
 	bool _isInitialExpanded = false;
+	bool _isExpanded = false;
 	bool _shouldAutoRename = false;
 	bool _hasHdrSdrEffectsWarning = false;
 	bool _hasHdrTopologyError = false;

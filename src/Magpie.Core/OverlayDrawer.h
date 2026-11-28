@@ -195,6 +195,7 @@ private:
 	void _SyncGpuTelemetryActive() noexcept;
 
 	OverlayOptions* _overlayOptions = nullptr;
+	ImGuiStyle _baseStyle{};
 	float _dpiScale = 1.0f;
 
 	ImFont* _fontUI = nullptr; // 普通 UI 文字

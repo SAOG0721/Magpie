@@ -618,6 +618,11 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 	void MatchDisplayWhite();
 
 	void UpdateLayoutSize(double availableWidth, double availableHeight);
+	void RefreshChainState() {
+		if (_IsRemoved()) return;
+		_RefreshConditionalVisibility();
+		_RefreshVisibleGroups();
+	}
 
 private:
 	bool _IsRemoved() const noexcept;

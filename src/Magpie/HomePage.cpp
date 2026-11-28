@@ -18,6 +18,7 @@
 #include "StrHelper.h"
 #include "Win32Helper.h"
 #include "WindowHelper.h"
+#include "WrapPanel.h"
 #include "XamlHelper.h"
 #include <dwmapi.h>
 #include <shellscalingapi.h>
@@ -44,6 +45,28 @@ struct CaptureSourceRow {
 	std::wstring displayId;
 	std::wstring displayBadgeNumber;
 };
+
+static std::wstring StripTrailingColon(std::wstring_view text) {
+	while (!text.empty() && (text.back() == L':' || text.back() == L'：' || text.back() == L' ')) {
+		text.remove_suffix(1);
+	}
+	return std::wstring(text);
+}
+
+static FrameworkElement FindNamedVisualChild(DependencyObject const& root, std::wstring_view name) {
+	if (!root) return nullptr;
+	const int count = Media::VisualTreeHelper::GetChildrenCount(root);
+	for (int i = 0; i < count; ++i) {
+		auto child = Media::VisualTreeHelper::GetChild(root, i);
+		if (auto fe = child.try_as<FrameworkElement>(); fe && fe.Name() == name) {
+			return fe;
+		}
+		if (auto found = FindNamedVisualChild(child, name)) {
+			return found;
+		}
+	}
+	return nullptr;
+}
 
 static std::wstring FormatRefreshRate(double hz) {
 	if (!std::isfinite(hz) || hz <= 0.5) return {};
@@ -656,10 +679,11 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		listContainer.Children().Append(listView);
 		listContainer.Children().Append(emptyText);
 
-		// Window mode controls
+		// Window mode controls (Column 1 on Windows tab)
 		TextBlock windowModeLabel;
-		windowModeLabel.Text(loader.GetString(L"Home_CaptureSource_LaunchMode"));
-		windowModeLabel.VerticalAlignment(VerticalAlignment::Center);
+		windowModeLabel.Text(hstring(StripTrailingColon(loader.GetString(L"Home_CaptureSource_LaunchMode"))));
+		windowModeLabel.FontSize(14);
+		windowModeLabel.Margin(Thickness{ 0, 0, 0, 8 });
 		RadioButton fullscreenRadio, windowedRadio;
 		fullscreenRadio.GroupName(L"CaptureMode");
 		windowedRadio.GroupName(L"CaptureMode");
@@ -668,16 +692,32 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		fullscreenRadio.Content(box_value(loader.GetString(L"Home_CaptureSource_Fullscreen")));
 		windowedRadio.Content(box_value(loader.GetString(L"Home_CaptureSource_Windowed")));
 
-		StackPanel windowModePanel;
-		windowModePanel.Orientation(Orientation::Horizontal);
-		windowModePanel.Spacing(12);
-		windowModePanel.Children().Append(windowModeLabel);
-		windowModePanel.Children().Append(fullscreenRadio);
-		windowModePanel.Children().Append(windowedRadio);
+		winrt::Magpie::WrapPanel windowRadiosPanel;
+		windowRadiosPanel.HorizontalSpacing(12);
+		windowRadiosPanel.VerticalSpacing(4);
+		windowRadiosPanel.Children().Append(fullscreenRadio);
+		windowRadiosPanel.Children().Append(windowedRadio);
 
-		// Display options: Effect group + Output display
+		TextBlock windowOutputText;
+		windowOutputText.FontSize(12);
+		windowOutputText.Opacity(0.72);
+		windowOutputText.TextWrapping(TextWrapping::Wrap);
+		windowOutputText.MaxLines(2);
+		windowOutputText.TextTrimming(TextTrimming::CharacterEllipsis);
+		windowOutputText.Margin(Thickness{ 0, 4, 0, 0 });
+		windowOutputText.Visibility(Visibility::Collapsed);
+		Automation::AutomationProperties::SetLiveSetting(windowOutputText, Automation::Peers::AutomationLiveSetting::Polite);
+
+		StackPanel windowLaunchPanel;
+		windowLaunchPanel.VerticalAlignment(VerticalAlignment::Top);
+		windowLaunchPanel.Children().Append(windowModeLabel);
+		windowLaunchPanel.Children().Append(windowRadiosPanel);
+		windowLaunchPanel.Children().Append(windowOutputText);
+
+		// Shared Effect group selector (Column 0 on both tabs)
 		ComboBox effectGroupCombo;
 		effectGroupCombo.Header(box_value(loader.GetString(L"Home_CaptureSource_EffectGroup")));
+		effectGroupCombo.PlaceholderText(loader.GetString(L"Profile_General_ScalingMode_None"));
 		effectGroupCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
 		const auto& scalingModes = settings.ScalingModes();
 		for (const auto& sm : scalingModes) {
@@ -689,27 +729,47 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			}
 			effectGroupCombo.Items().Append(item);
 		}
-		int initialScalingMode = -1;
+		int displayScalingModeIdx = -1;
 		const std::wstring& lastModeName = settings.LastMonitorCaptureScalingModeName();
 		if (!lastModeName.empty()) {
 			for (size_t i = 0; i < scalingModes.size(); ++i) {
 				if (scalingModes[i].name == lastModeName) {
-					initialScalingMode = static_cast<int>(i);
+					displayScalingModeIdx = static_cast<int>(i);
 					break;
 				}
 			}
 		}
-		if (initialScalingMode < 0) {
+		if (displayScalingModeIdx < 0) {
 			const int defaultScalingMode = ProfileService::Get().DefaultProfile().scalingMode;
 			if (defaultScalingMode >= 0 && size_t(defaultScalingMode) < scalingModes.size()) {
-				initialScalingMode = defaultScalingMode;
+				displayScalingModeIdx = defaultScalingMode;
 			} else if (!scalingModes.empty()) {
-				initialScalingMode = 0;
+				displayScalingModeIdx = 0;
 			}
 		}
-		if (initialScalingMode >= 0) {
-			effectGroupCombo.SelectedIndex(initialScalingMode);
-		}
+		std::optional<int> windowScalingModeOverride;
+		bool suppressEffectCombo = false;
+		auto syncEffectGroupCombo = [&]() {
+			suppressEffectCombo = true;
+			if (isDisplayTab) {
+				effectGroupCombo.SelectedIndex(
+					displayScalingModeIdx >= 0 && size_t(displayScalingModeIdx) < scalingModes.size()
+					? displayScalingModeIdx : -1);
+			} else {
+				int targetIdx = -1;
+				if (windowScalingModeOverride) {
+					targetIdx = *windowScalingModeOverride;
+				} else if (selectedHwnd) {
+					if (const Profile* prof = ProfileService::Get().GetProfileForWindow(selectedHwnd, false)) {
+						targetIdx = prof->scalingMode;
+					}
+				}
+				effectGroupCombo.SelectedIndex(
+					targetIdx >= 0 && size_t(targetIdx) < scalingModes.size() ? targetIdx : -1);
+			}
+			effectGroupCombo.IsEnabled(!scalingModes.empty());
+			suppressEffectCombo = false;
+		};
 		const auto effectComboOpened = effectGroupCombo.DropDownOpened(auto_revoke,
 			[](const auto& s, const auto&) { ControlHelper::ComboBox_DropDownOpened(s); });
 
@@ -785,17 +845,28 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 
 		outputCombo.VerticalAlignment(VerticalAlignment::Top);
 
-		Grid displayOptionsGrid;
-		displayOptionsGrid.ColumnSpacing(12);
+		Grid optionsGrid;
+		optionsGrid.ColumnSpacing(12);
+		optionsGrid.RowSpacing(8);
 		ColumnDefinition dcol0, dcol1;
 		dcol0.Width(GridLengthHelper::FromValueAndType(1.2, GridUnitType::Star));
 		dcol1.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
-		displayOptionsGrid.ColumnDefinitions().Append(dcol0);
-		displayOptionsGrid.ColumnDefinitions().Append(dcol1);
+		optionsGrid.ColumnDefinitions().Append(dcol0);
+		optionsGrid.ColumnDefinitions().Append(dcol1);
+		RowDefinition drow0, drow1;
+		drow0.Height(GridLengthHelper::Auto());
+		drow1.Height(GridLengthHelper::Auto());
+		optionsGrid.RowDefinitions().Append(drow0);
+		optionsGrid.RowDefinitions().Append(drow1);
 		Grid::SetColumn(effectGroupPanel, 0);
+		Grid::SetRow(effectGroupPanel, 0);
 		Grid::SetColumn(outputCombo, 1);
-		displayOptionsGrid.Children().Append(effectGroupPanel);
-		displayOptionsGrid.Children().Append(outputCombo);
+		Grid::SetRow(outputCombo, 0);
+		Grid::SetColumn(windowLaunchPanel, 1);
+		Grid::SetRow(windowLaunchPanel, 0);
+		optionsGrid.Children().Append(effectGroupPanel);
+		optionsGrid.Children().Append(outputCombo);
+		optionsGrid.Children().Append(windowLaunchPanel);
 
 		MUXC::InfoBar blockerInfoBar;
 		blockerInfoBar.IsClosable(false);
@@ -803,26 +874,26 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		blockerInfoBar.IsOpen(false);
 		blockerInfoBar.Visibility(Visibility::Collapsed);
 
-		TextBlock summaryText;
-		summaryText.TextWrapping(TextWrapping::Wrap);
-		summaryText.Opacity(0.85);
-		Automation::AutomationProperties::SetLiveSetting(summaryText, Automation::Peers::AutomationLiveSetting::Polite);
-
 		StackPanel content;
 		content.Spacing(12);
 		content.Children().Append(headerPanel);
 		content.Children().Append(listContainer);
-		content.Children().Append(windowModePanel);
-		content.Children().Append(displayOptionsGrid);
+		content.Children().Append(optionsGrid);
 		content.Children().Append(blockerInfoBar);
-		content.Children().Append(summaryText);
+
+		ScrollViewer contentScroll;
+		contentScroll.HorizontalScrollMode(ScrollMode::Disabled);
+		contentScroll.HorizontalScrollBarVisibility(ScrollBarVisibility::Disabled);
+		contentScroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+		contentScroll.ZoomMode(ZoomMode::Disabled);
+		contentScroll.Content(content);
 
 		ContentDialog dialog;
 		dialog.XamlRoot(xamlRoot);
 		dialog.Language(Language());
 		dialog.RequestedTheme(ActualTheme());
 		dialog.Title(box_value(loader.GetString(L"Home_CaptureSource/Header")));
-		dialog.Content(content);
+		dialog.Content(contentScroll);
 		dialog.CloseButtonText(loader.GetString(L"ShortcutDialog_Cancel"));
 		dialog.PrimaryButtonText(loader.GetString(L"Home_CaptureSource_Enable"));
 		dialog.DefaultButton(ContentDialogButton::Primary);
@@ -844,24 +915,50 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				}
 			} else {
 				opts.windowedOverride = windowedOverride;
+				opts.scalingModeOverride = windowScalingModeOverride;
 			}
 			return opts;
 		};
 
 		auto updateListHeight = [&]() {
-			const double dialogMaxH = std::clamp(xamlRoot.Size().Height - 48.0, 480.0, 900.0);
-			const double footerBudget = isDisplayTab ? 108.0 : 92.0;
+			const double dialogMaxH = std::clamp(xamlRoot.Size().Height - 32.0, 240.0, 900.0);
+			const bool stackedOptions = content.Width() < 520.0;
+			const double footerBudget = stackedOptions ? 188.0 : (!isDisplayTab && content.Width() < 460.0 ? 144.0 : 108.0);
 			const double infoBarBudget = blockerInfoBar.IsOpen() ? 68.0 : 0.0;
-			const double reserved = 176.0 + 86.0 + 44.0 + footerBudget + infoBarBudget;
-			listContainer.Height(std::clamp(dialogMaxH - reserved, 180.0, 500.0));
+			const double reserved = 176.0 + 86.0 + 36.0 + footerBudget + infoBarBudget;
+			listContainer.Height(std::clamp(dialogMaxH - reserved, 110.0, 500.0));
+		};
+
+		auto updateOptionsLayout = [&]() {
+			const bool stacked = content.Width() < 520.0;
+			if (stacked) {
+				dcol0.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+				dcol1.Width(GridLengthHelper::FromPixels(0));
+				Grid::SetColumn(effectGroupPanel, 0);
+				Grid::SetRow(effectGroupPanel, 0);
+				Grid::SetColumn(outputCombo, 0);
+				Grid::SetRow(outputCombo, 1);
+				Grid::SetColumn(windowLaunchPanel, 0);
+				Grid::SetRow(windowLaunchPanel, 1);
+			} else {
+				dcol0.Width(GridLengthHelper::FromValueAndType(1.2, GridUnitType::Star));
+				dcol1.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+				Grid::SetColumn(effectGroupPanel, 0);
+				Grid::SetRow(effectGroupPanel, 0);
+				Grid::SetColumn(outputCombo, 1);
+				Grid::SetRow(outputCombo, 0);
+				Grid::SetColumn(windowLaunchPanel, 1);
+				Grid::SetRow(windowLaunchPanel, 0);
+			}
 		};
 
 		auto updatePreview = [&]() {
 			const ManualCaptureSource* source = currentSource();
-			windowModePanel.Visibility(!isDisplayTab && source ? Visibility::Visible : Visibility::Collapsed);
-			displayOptionsGrid.Visibility(isDisplayTab && source ? Visibility::Visible : Visibility::Collapsed);
+			optionsGrid.Visibility(source ? Visibility::Visible : Visibility::Collapsed);
+			outputCombo.Visibility(isDisplayTab && source ? Visibility::Visible : Visibility::Collapsed);
+			windowLaunchPanel.Visibility(!isDisplayTab && source ? Visibility::Visible : Visibility::Collapsed);
 
-			if (isDisplayTab && source) {
+			if (source) {
 				const int modeIdx = effectGroupCombo.SelectedIndex();
 				if (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size()) {
 					const std::wstring chain = FormatScalingModeEffects(scalingModes[modeIdx].effects);
@@ -878,11 +975,13 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 					ToolTipService::SetToolTip(effectGroupCombo, nullptr);
 				}
 
-				const int outIdx = outputCombo.SelectedIndex();
-				if (outIdx >= 0 && size_t(outIdx) < allDisplays.size()) {
-					ToolTipService::SetToolTip(outputCombo, box_value(hstring(formatFullDisplayLabel(allDisplays[outIdx]))));
-				} else {
-					ToolTipService::SetToolTip(outputCombo, nullptr);
+				if (isDisplayTab) {
+					const int outIdx = outputCombo.SelectedIndex();
+					if (outIdx >= 0 && size_t(outIdx) < allDisplays.size()) {
+						ToolTipService::SetToolTip(outputCombo, box_value(hstring(formatFullDisplayLabel(allDisplays[outIdx]))));
+					} else {
+						ToolTipService::SetToolTip(outputCombo, nullptr);
+					}
 				}
 			} else {
 				effectChainPreviewText.Visibility(Visibility::Collapsed);
@@ -891,7 +990,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			if (!source) {
 				blockerInfoBar.IsOpen(false);
 				blockerInfoBar.Visibility(Visibility::Collapsed);
-				summaryText.Visibility(Visibility::Collapsed);
+				windowOutputText.Visibility(Visibility::Collapsed);
 				dialog.IsPrimaryButtonEnabled(false);
 				updateListHeight();
 				return;
@@ -912,19 +1011,20 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				blockerInfoBar.Title(BlockReasonText(loader, preview.blockReason));
 				blockerInfoBar.Visibility(Visibility::Visible);
 				blockerInfoBar.IsOpen(true);
-				summaryText.Visibility(Visibility::Collapsed);
+				windowOutputText.Visibility(Visibility::Collapsed);
 			} else {
 				blockerInfoBar.IsOpen(false);
 				blockerInfoBar.Visibility(Visibility::Collapsed);
 				if (isDisplayTab) {
-					summaryText.Visibility(Visibility::Collapsed);
+					windowOutputText.Visibility(Visibility::Collapsed);
 				} else {
-					summaryText.Visibility(Visibility::Visible);
 					std::wstring outputText(loader.GetString(preview.windowed ? L"Home_CaptureSource_Windowed" : L"Home_CaptureSource_Fullscreen"));
 					if (!preview.outputDisplay.empty()) outputText += L"  ->  " + preview.outputDisplay;
-					summaryText.Text(hstring(fmt::format(L"{}: {}  ·  {}: {}",
-						std::wstring_view(loader.GetString(L"Home_CaptureSource_EffectGroup")), preview.effectGroup,
-						std::wstring_view(loader.GetString(L"Home_CaptureSource_Output")), outputText)));
+					const hstring fullOutput(fmt::format(L"{}: {}",
+						std::wstring_view(loader.GetString(L"Home_CaptureSource_Output")), outputText));
+					windowOutputText.Text(fullOutput);
+					ToolTipService::SetToolTip(windowOutputText, box_value(fullOutput));
+					windowOutputText.Visibility(Visibility::Visible);
 				}
 			}
 			updateListHeight();
@@ -1043,23 +1143,39 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 					selectedDisplayId = filteredRows[restoreIdx]->displayId;
 					populateOutputCombo();
 				} else {
+					const HWND prevHwnd = selectedHwnd;
 					selectedHwnd = filteredRows[restoreIdx]->hwnd;
+					if (prevHwnd != selectedHwnd) {
+						windowedOverride.reset();
+						windowScalingModeOverride.reset();
+					}
 				}
 			}
+			syncEffectGroupCombo();
 			suppressSelection = false;
 			updatePreview();
 		};
 
+		FrameworkElement dialogBackground{ nullptr };
 		const auto sizeDialog = [&](const auto&, const auto&) {
 			const double rootW = xamlRoot.Size().Width;
 			const double rootH = xamlRoot.Size().Height;
-			const double dialogMaxW = std::clamp(rootW - 48.0, 420.0, 800.0);
-			const double dialogMaxH = std::clamp(rootH - 48.0, 480.0, 900.0);
+			const double dialogMaxW = std::clamp(rootW - 48.0, 320.0, 800.0);
+			const double dialogMaxH = std::clamp(rootH - 32.0, 240.0, 900.0);
 			dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(dialogMaxW));
 			dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(dialogMaxH));
-			content.Width(std::max(360.0, dialogMaxW - 56.0));
+			if (dialogBackground) {
+				dialogBackground.MaxWidth(dialogMaxW);
+				dialogBackground.MaxHeight(dialogMaxH);
+			}
+			content.Width(std::max(272.0, dialogMaxW - 56.0));
+			updateOptionsLayout();
 			updateListHeight();
 		};
+		const auto dialogOpenedRevoker = dialog.Opened(auto_revoke, [&](const auto&, const auto&) {
+			dialogBackground = FindNamedVisualChild(dialog, L"BackgroundElement");
+			sizeDialog(nullptr, nullptr);
+		});
 
 		auto clearSearchIfNeeded = [&]() {
 			if (!searchBox.Text().empty()) {
@@ -1076,6 +1192,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			clearSearchIfNeeded();
 			updateTabHeaderState();
 			windowedOverride.reset();
+			windowScalingModeOverride.reset();
 			rebuildList();
 		});
 		const auto dispTabRevoker = displaysTab.Click(auto_revoke, [&](const auto&, const auto&) {
@@ -1115,6 +1232,8 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				} else {
 					selectedHwnd = filteredRows[idx]->hwnd;
 					windowedOverride.reset();
+					windowScalingModeOverride.reset();
+					syncEffectGroupCombo();
 				}
 			}
 			updatePreview();
@@ -1130,7 +1249,14 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			updatePreview();
 		});
 		const auto effectRevoker = effectGroupCombo.SelectionChanged(auto_revoke, [&](const auto&, const auto&) {
-			if (!suppressSelection) updatePreview();
+			if (suppressSelection || suppressEffectCombo) return;
+			const int modeIdx = effectGroupCombo.SelectedIndex();
+			if (isDisplayTab) {
+				displayScalingModeIdx = modeIdx;
+			} else if (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size()) {
+				windowScalingModeOverride = modeIdx;
+			}
+			updatePreview();
 		});
 		const auto outputRevoker = outputCombo.SelectionChanged(auto_revoke, [&](const auto&, const auto&) {
 			if (!suppressSelection) {

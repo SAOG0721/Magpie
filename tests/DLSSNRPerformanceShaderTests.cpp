@@ -31,7 +31,7 @@ struct Texture {
 struct Constants {
 	uint32_t width=N, height=N, sourceWidth=N, sourceHeight=N;
 	uint32_t age=0, reproject=0, hasHistory=1, processingMode=1;
-	uint32_t confidenceBits=0, recoverNvidiaResidual=0, useSourceGuide=0, reserved=0;
+	uint32_t confidenceBits=0, recoverNvidiaResidual=0, useSourceGuide=0, hdr=0;
 };
 static_assert(sizeof(Constants)==48);
 struct Harness {
@@ -401,6 +401,32 @@ int main() {
 		fields[12]=nativeContrast.srv.Get();
 		h.Run("ComposeNvidiaAlternating",settings,fields,output,validity);
 		assert(std::abs(h.Read(output,4,4)[0]-.48f)<1e-5f && h.Read(validity,4,4)[0]==1);
+	}
+	// HDR super-white colors (> 1.0) recover local history in compressed guide
+	// space and preserve super-white linear output without SDR clamping.
+	{
+		std::vector<Pixel> hdrPrev(N*N), hdrCur(N*N);
+		const auto hdrColor = [](float x, float y) -> Pixel {
+			return {1.2f + .45f*x, 1.0f + .35f*y, .8f + .2f*x + .15f*y, 1};
+		};
+		for (UINT y=0; y<N; ++y) for (UINT x=0; x<N; ++x) {
+			hdrPrev[y*N+x] = hdrColor(float(x), float(y));
+			hdrCur[y*N+x] = hdrColor(float(x>1 ? x-1 : 0), float(y));
+		}
+		auto prevTex = h.Make(DXGI_FORMAT_R32G32B32A32_FLOAT, hdrPrev.data(), sizeof(Pixel));
+		auto curTex = h.Make(DXGI_FORMAT_R32G32B32A32_FLOAT, hdrCur.data(), sizeof(Pixel));
+		auto residualTex = h.Color(.5f);
+		const std::vector<std::array<float,2>> wrong(N*N, {-40, 22});
+		auto wrongFlow = h.Make(DXGI_FORMAT_R32G32_FLOAT, wrong.data(), sizeof(wrong[0]));
+		ShaderResources fields{};
+		fields[0] = curTex.srv.Get(); fields[1] = residualTex.srv.Get();
+		fields[2] = prevTex.srv.Get(); fields[3] = wrongFlow.srv.Get();
+		Constants settings;
+		settings.reproject = settings.age = 1; settings.hdr = 1;
+		h.Run("ComposeNvidiaAlternating", settings, fields, output, validity);
+		const float expected = hdrCur[4*N+4][0] + .5f;
+		assert(std::abs(h.Read(output, 4, 4)[0] - expected) < 1e-4f);
+		assert(h.Read(validity, 4, 4)[0] > .99f);
 	}
 	std::cout << "Production kernels: Alternating/Pipeline protected continuous reuse, age3 transfer, four-step NGX guidance and hard rejection passed.\n";
 }

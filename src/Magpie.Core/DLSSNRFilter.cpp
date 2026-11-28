@@ -214,7 +214,8 @@ cbuffer ResampleParams : register(b0) {
     uint DebugView;
     float ChromaProtection;
     uint FinalizeOutput;
-    uint2 ColorPadding;
+    uint Hdr;
+    float HdrPeakScale;
 };
 
 float Sinc(float x) {
@@ -265,7 +266,9 @@ void DownsampleColorHorizontal(uint3 tid : SV_DispatchThreadID) {
             clamp(x, 0, int(SourceExtent.x) - 1), tid.y, 0)) * weight;
         totalWeight += weight;
     }
-    OutputColor[tid.xy] = total / (abs(totalWeight) > 1e-6 ? totalWeight : 1.0);
+    float4 result = total / (abs(totalWeight) > 1e-6 ? totalWeight : 1.0);
+    if (Hdr != 0) result.rgb = clamp(all(isfinite(result.rgb)) ? result.rgb : 0.0, 0.0, 65504.0);
+    OutputColor[tid.xy] = result;
 }
 )";
 
@@ -295,7 +298,8 @@ cbuffer ResampleParams : register(b0) {
     uint DebugView;
     float ChromaProtection;
     uint FinalizeOutput;
-    uint2 ColorPadding;
+    uint Hdr;
+    float HdrPeakScale;
 };
 
 [numthreads(8, 8, 1)]
@@ -361,7 +365,8 @@ cbuffer ResampleParams : register(b0) {
     uint DebugView;
     float ChromaProtection;
     uint FinalizeOutput;
-    uint2 ColorPadding;
+    uint Hdr;
+    float HdrPeakScale;
 };
 )";
 
@@ -389,7 +394,8 @@ cbuffer ResampleParams : register(b0) {
     uint DebugView;
     float ChromaProtection;
     uint FinalizeOutput;
-    uint2 ColorPadding;
+    uint Hdr;
+    float HdrPeakScale;
 };
 
 float CatmullRom(float x) {
@@ -450,7 +456,8 @@ cbuffer ResampleParams : register(b0) {
     uint DebugView;
     float ChromaProtection;
     uint FinalizeOutput;
-    uint2 ColorPadding;
+    uint Hdr;
+    float HdrPeakScale;
 };
 
 float CatmullRom(float x) {
@@ -485,11 +492,21 @@ float3 CompositeColor(uint2 pixel, out float4 storedOriginal) {
     }
     float3 color = DebugView != 0 ? saturate(residual) : original + residual;
     if (DebugView == 6) {
-        float gamutScale;
-        color = FinalizeSDRColor(original+residual,gamutScale);
-        color = gamutScale;
+        if (Hdr != 0) {
+            float3 candidate = original + residual;
+            float peak = max(HdrPeakScale, 1.0);
+            bool inRange = all(isfinite(candidate)) && all(candidate >= 0.0) && all(candidate <= peak);
+            color = inRange ? 1.0 : 0.5;
+        } else {
+            float gamutScale;
+            color = FinalizeSDRColor(original+residual,gamutScale);
+            color = gamutScale;
+        }
     }
-    if (FinalizeOutput && DebugView == 0) color = FinalizeSDRColor(color);
+    if (DebugView == 0) {
+        if (Hdr != 0) color = clamp(all(isfinite(color)) ? color : (all(isfinite(original)) ? original : 0.0), 0.0, 65504.0);
+        else if (FinalizeOutput) color = FinalizeSDRColor(color);
+    }
     return color;
 }
 [numthreads(8, 8, 1)]
@@ -538,10 +555,24 @@ struct ResampleConstants {
 	uint32_t debugView = 0;
 	float chromaProtection = 0;
 	uint32_t finalizeOutput = 1;
-	uint32_t padding1 = 0, padding2 = 0;
+	uint32_t hdr = 0;
+	float hdrPeakScale = 1.0f;
 	bool operator==(const ResampleConstants&) const = default;
 };
 static_assert(sizeof(ResampleConstants) == 96);
+
+static float ComputeHdrPeakScale(const ColorDescription& color) noexcept {
+	const float sdrWhite = (std::isfinite(color.sdrWhiteNits) && color.sdrWhiteNits > 1.0f)
+		? color.sdrWhiteNits : 203.0f;
+	float peakNits = color.displayPeakNits;
+	if (!std::isfinite(peakNits) || peakNits <= sdrWhite) {
+		peakNits = color.metadata.maxMasteringLuminanceNits;
+	}
+	if (!std::isfinite(peakNits) || peakNits <= sdrWhite) {
+		peakNits = std::max(1000.0f, sdrWhite * 4.0f);
+	}
+	return std::clamp(peakNits / sdrWhite, 1.5f, 50.0f);
+}
 
 bool NGXSucceeded(NVSDK_NGX_Result result) noexcept {
 	return NVSDK_NGX_SUCCEED(result);
@@ -740,6 +771,7 @@ struct DLSSNRFilter::Impl {
 	bool convertInputToRgba = false;
 	bool experimentalHdrPath = false;
 	float experimentalHdrScale = 1.0f;
+	float hdrPeakScale = 1000.0f / 203.0f;
 	bool useResolutionScaling = false;
 	bool coreRegistered = false;
 	bool diagnosticSynchronousRelease = false;
@@ -886,7 +918,7 @@ struct DLSSNRFilter::Performance {
 		uint32_t age = 0, reproject = 0, hasHistory = 0;
 		uint32_t processingMode = uint32_t(DLSSNRProcessingMode::EveryFrame);
 		uint32_t confidenceBits = 0;
-		uint32_t recoverNvidiaResidual = 0, useSourceGuide = 0, padding = 0;
+		uint32_t recoverNvidiaResidual = 0, useSourceGuide = 0, hdr = 0;
 	};
 	static_assert(sizeof(Constants) == 48);
 
@@ -1823,7 +1855,7 @@ static bool CreateCompositeOutput(
 	ID3D11Texture2D* output,
 	const D3D11_TEXTURE2D_DESC& outputDesc
 ) noexcept {
-	impl.finalizeOutput = outputDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT;
+	impl.finalizeOutput = !impl.experimentalHdrPath && outputDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT;
 	// The final pass reads the original input. Only use the output directly
 	// when it is a separate UAV-capable resource; otherwise retain the copy path.
 	if (input != output && (outputDesc.BindFlags & D3D11_BIND_UNORDERED_ACCESS)) {
@@ -1972,7 +2004,9 @@ static bool CreateResolutionScalingResources(
 		.sourceWidth = impl.sourceWidth, .sourceHeight = impl.sourceHeight,
 		.targetWidth = impl.width, .targetHeight = impl.height,
 		.motionScaleX = float(impl.width) / float(impl.sourceWidth),
-		.motionScaleY = float(impl.height) / float(impl.sourceHeight)
+		.motionScaleY = float(impl.height) / float(impl.sourceHeight),
+		.hdr = impl.experimentalHdrPath ? 1u : 0u,
+		.hdrPeakScale = impl.hdrPeakScale
 	};
 	const D3D11_SUBRESOURCE_DATA data{ &constants, 0, 0 };
 	hr = impl.device11->CreateBuffer(
@@ -2465,7 +2499,9 @@ static bool CompositeResidual(
 		.detailGain = settings.residualDetailGain,
 		.debugView = static_cast<uint32_t>(settings.residualDebugView),
 		.chromaProtection = settings.residualChromaProtection,
-		.finalizeOutput = impl.finalizeOutput ? 1u : 0u
+		.finalizeOutput = impl.finalizeOutput ? 1u : 0u,
+		.hdr = impl.experimentalHdrPath ? 1u : 0u,
+		.hdrPeakScale = impl.hdrPeakScale
 	};
 	if (!impl.residualConstantsValid || impl.cachedResidualConstants != constants) {
 		impl.context11->UpdateSubresource(
@@ -2553,9 +2589,6 @@ EffectParameterApplyMode DLSSNRFilter::GetParameterApplyMode(
 	parameterName = DLSSNRBaseParameter(parameterName);
 	if (IsDLSSNRDisplayParameter(parameterName))
 		return EffectParameterApplyMode::Live;
-	if (_settings.experimentalHdr.enabled &&
-		(parameterName == "enableInputResolutionScaling" || parameterName == "inputResolutionPercent" ||
-		 IsDLSSNRResidualParameter(parameterName))) return EffectParameterApplyMode::Restricted;
 	if (parameterName == "style" || parameterName == "intensity" ||
 		parameterName == "localToneStrength" ||
 		parameterName == "localStructureStrength" ||
@@ -2687,11 +2720,6 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		return false;
 	}
 	const bool directInference = settings.processingMode == DLSSNRProcessingMode::EveryFrame;
-	if (!directInference && settings.experimentalHdr.enabled) {
-		_failure.reason = DlssNrReason::Compatibility;
-		_failure.operation = "DLSSNR performance modes currently require SDR; HDR must be validated separately";
-		return false;
-	}
 	if (!Drain()) return false;
 	_submission.reset();
 	_sparse.reset();
@@ -2781,10 +2809,13 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 	impl->sourceHeight = inputDesc.Height;
 	impl->experimentalHdrPath = experimentalHdrPath;
 	impl->experimentalHdrScale = settings.experimentalHdr.scale;
-	// SDR always reconstructs the total residual, including at 100%. Its
-	// optional FP16 output is encoded SDR pending the temporal/final gamut pass.
-	// The experimental HDR route keeps its same-resolution color contract.
-	impl->useResolutionScaling = !experimentalHdrPath;
+	impl->hdrPeakScale = _hdrBoundary.hdrEnabled
+		? ComputeHdrPeakScale(_hdrBoundary.inputFrame.metadata.color)
+		: (1000.0f / 203.0f);
+	// Both SDR and HDR reconstruct the total residual, including at 100%.
+	// In SDR, optional FP16 output stays encoded SDR pending temporal/final gamut.
+	// In HDR, working textures remain non-negative linear Rec.709 FP16 (SDR white = 1.0).
+	impl->useResolutionScaling = true;
 	const uint32_t resolutionPercent = std::clamp(settings.inputResolutionPercent, 25u, 100u);
 	impl->width = impl->useResolutionScaling ? std::max(
 		1u, static_cast<uint32_t>(std::lround(
@@ -3421,6 +3452,9 @@ bool DLSSNRFilter::ServiceInferenceSubmission(bool wait) noexcept {
 bool DLSSNRFilter::CompositeInferenceOutput(const NativeEffectDrawContext& context) noexcept {
 	auto& impl = *_impl;
 	auto& last = impl.laterPasses.empty() ? impl : *impl.laterPasses.back();
+	if (impl.experimentalHdrPath && context.inputMetadata.valid) {
+		impl.hdrPeakScale = ComputeHdrPeakScale(context.inputMetadata.color);
+	}
 	if (impl.useResolutionScaling)
 		return CompositeResidual(impl, context.output,
 			impl.disabled ? impl.sharedInputSrv11.get() : last.sharedOutputSrv11.get(), _settings);

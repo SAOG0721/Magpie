@@ -164,7 +164,7 @@ int main(int argc, char**) {
 		std::ifstream input("src/Magpie/EffectCatalog/zh-Hans.json", std::ios::binary);
 		const std::string bytes{std::istreambuf_iterator<char>(input), {}};
 		const auto entries = Windows::Data::Json::JsonObject::Parse(to_hstring(bytes)).GetNamedArray(L"effects");
-		assert(entries.Size() == 164); // Includes five xBR and two new NVIDIA VFX effects.
+		assert(entries.Size() == 166); // Built-in effect catalog count.
 		size_t overflowing = 0;
 		for (const auto value : entries) {
 			const auto entry = value.GetObject();

@@ -32,6 +32,13 @@ using namespace Windows::UI::Xaml::Input;
 namespace winrt::Magpie::implementation {
 
 ScalingModesPage::ScalingModesPage() {
+	_pageUnloadedRevoker = Unloaded(auto_revoke, [this](auto const&, auto const&) {
+		_FinishReorder(false);
+		_CancelActiveSliderDrag();
+		if (_sliderDragWatchTimer) {
+			_sliderDragWatchTimer.Stop();
+		}
+	});
 }
 
 void ScalingModesPage::Page_Loaded(IInspectable const&, RoutedEventArgs const&) {
@@ -444,8 +451,9 @@ void ScalingModesPage::EffectParametersFlyout_Opening(
 		info.rcWork.bottom - info.rcWork.top, dpiX / 96.0, XamlRoot().RasterizationScale());
 	// The native desktop popup chooses/flips its position at the screen edge.
 	// Leave room for its chrome while sizing against this monitor's work area.
-	get_self<EffectParametersViewModel>(parameters)->UpdateLayoutSize(
-		size.width, size.height);
+	auto* vm = get_self<EffectParametersViewModel>(parameters);
+	vm->RefreshChainState();
+	vm->UpdateLayoutSize(size.width, size.height);
 }
 
 void ScalingModesPage::EffectParametersFlyout_Opened(IInspectable const& sender, IInspectable const&) {
@@ -521,6 +529,32 @@ void ScalingModesPage::ParameterAnchor_Unloaded(IInspectable const& sender, Rout
 	TraceParameterFlyout("anchor.Unloaded", uintptr_t(get_abi(sender)));
 }
 
+static FrameworkElement FindNamedVisualChild(DependencyObject const& root, std::wstring_view name) {
+	if (!root) return nullptr;
+	const int count = Media::VisualTreeHelper::GetChildrenCount(root);
+	for (int i = 0; i < count; ++i) {
+		auto child = Media::VisualTreeHelper::GetChild(root, i);
+		if (auto fe = child.try_as<FrameworkElement>(); fe && fe.Name() == name) {
+			return fe;
+		}
+		if (auto found = FindNamedVisualChild(child, name)) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+static ScrollViewer FindAncestorScrollViewer(DependencyObject const& element) noexcept {
+	DependencyObject current = Media::VisualTreeHelper::GetParent(element);
+	while (current) {
+		if (auto sv = current.try_as<ScrollViewer>()) {
+			return sv;
+		}
+		current = Media::VisualTreeHelper::GetParent(current);
+	}
+	return nullptr;
+}
+
 fire_and_forget _ShowComplexParametersDialog(
 	com_ptr<ScalingModesPage> page,
 	winrt::Magpie::ScalingModeEffectItem const& effectItem,
@@ -532,31 +566,10 @@ fire_and_forget _ShowComplexParametersDialog(
 		}
 		const auto xamlRoot = page->XamlRoot();
 		const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-		const auto& window = App::Get().MainWindow();
-		const auto monitor = MonitorFromPoint(window.XamlRootPointToScreen({ 0, 0 }), MONITOR_DEFAULTTONEAREST);
-		MONITORINFO info{ sizeof(info) };
 		const bool isOklab = parameters.IsOKLab();
-		const bool isDlssnr = parameters.IsDLSSNR();
-		double availW = isOklab ? 960.0 : 920.0;
-		double availH = isOklab ? 640.0 : 640.0;
-		if (GetMonitorInfo(monitor, &info)) {
-			UINT dpiX = window.CurrentDpi(), dpiY = dpiX;
-			GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
-			const double scale = std::max(dpiX / 96.0, xamlRoot.RasterizationScale());
-			const double workW = (info.rcWork.right - info.rcWork.left) / scale;
-			const double workH = (info.rcWork.bottom - info.rcWork.top) / scale;
-			if (isOklab) {
-				availW = std::clamp(workW - 96.0, 820.0, 960.0);
-				availH = std::clamp(workH - 140.0, 500.0, 720.0);
-			} else if (isDlssnr) {
-				availW = std::clamp(workW - 80.0, 620.0, 960.0);
-				availH = std::clamp(workH - 160.0, 440.0, 740.0);
-			} else {
-				availW = std::clamp(workW - 120.0, 560.0, 960.0);
-				availH = std::clamp(workH - 180.0, 420.0, 720.0);
-			}
-		}
-		get_self<EffectParametersViewModel>(parameters)->UpdateLayoutSize(availW, availH);
+
+		auto* vm = get_self<EffectParametersViewModel>(parameters);
+		vm->RefreshChainState();
 
 		const wchar_t* templateKey = isOklab ? L"OKLabParametersDialogTemplate" : L"EffectParametersFlyout";
 		const auto dialogTemplate = page->Resources().TryLookup(box_value(templateKey)).try_as<DataTemplate>();
@@ -579,27 +592,47 @@ fire_and_forget _ShowComplexParametersDialog(
 			dialog.CloseButtonStyle(closeStyle);
 		}
 
-		if (isOklab) {
-			host.Width(availW);
-			host.Height(availH);
-			dialog.Content(host);
-			dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(availW + 64.0));
-			dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(availH + 160.0));
-		} else {
-			ScrollViewer scroll;
-			scroll.Content(host);
-			scroll.HorizontalScrollMode(ScrollMode::Auto);
-			scroll.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
-			scroll.VerticalScrollMode(ScrollMode::Auto);
-			scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
-			scroll.ZoomMode(ZoomMode::Disabled);
-			scroll.MaxWidth(availW);
-			scroll.MaxHeight(availH);
-			scroll.IsTabStop(false);
-			dialog.Content(scroll);
-			dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(std::max(720.0, availW + 64.0)));
-			dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(availH + 160.0));
-		}
+		ScrollViewer scroll;
+		scroll.Content(host);
+		scroll.HorizontalScrollMode(isOklab ? ScrollMode::Disabled : ScrollMode::Auto);
+		scroll.HorizontalScrollBarVisibility(isOklab ? ScrollBarVisibility::Disabled : ScrollBarVisibility::Auto);
+		scroll.VerticalScrollMode(ScrollMode::Auto);
+		scroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+		scroll.ZoomMode(ZoomMode::Disabled);
+		scroll.IsTabStop(false);
+		dialog.Content(scroll);
+
+		FrameworkElement dialogBackground{ nullptr };
+		auto updateDialogSize = [&](const auto&, const auto&) {
+			const double rootW = xamlRoot.Size().Width;
+			const double rootH = xamlRoot.Size().Height;
+			const double dialogMaxW = std::clamp(rootW - 48.0, 320.0, 960.0);
+			const double dialogMaxH = std::clamp(rootH - 32.0, 260.0, 820.0);
+			const double availW = std::max(272.0, dialogMaxW - 48.0);
+			const double availH = std::max(140.0, dialogMaxH - 148.0);
+			vm->UpdateLayoutSize(availW, availH);
+			if (isOklab) {
+				host.Width(availW);
+				host.MinHeight(std::min(availH, 480.0));
+				scroll.MaxWidth(availW);
+				scroll.MaxHeight(availH);
+			} else {
+				scroll.MaxWidth(availW);
+				scroll.MaxHeight(availH);
+			}
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(dialogMaxW));
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxHeight"), box_value(dialogMaxH));
+			if (dialogBackground) {
+				dialogBackground.MaxWidth(dialogMaxW);
+				dialogBackground.MaxHeight(dialogMaxH);
+			}
+		};
+		const auto openedRevoker = dialog.Opened(auto_revoke, [&](const auto&, const auto&) {
+			dialogBackground = FindNamedVisualChild(dialog, L"BackgroundElement");
+			updateDialogSize(nullptr, nullptr);
+		});
+		const auto rootChangedRevoker = xamlRoot.Changed(auto_revoke, updateDialogSize);
+		updateDialogSize(nullptr, nullptr);
 
 		page->SetActiveComplexParameters(parameters);
 		auto clearActive = wil::scope_exit([page] { page->ClearActiveComplexParameters(); });
@@ -770,38 +803,66 @@ ListView ScalingModesPage::_FindParentListView(DependencyObject const& element) 
 	return nullptr;
 }
 
+static void AttachListReorderTransform(FrameworkElement const& container, Transform const& original, CompositeTransform const& delta) {
+	container.RenderTransform(nullptr);
+	TransformGroup transforms;
+	if (original) {
+		transforms.Children().Append(original);
+	}
+	transforms.Children().Append(delta);
+	container.RenderTransform(transforms);
+}
+
+static void RestoreListReorderTransform(FrameworkElement const& container, Transform const& original) noexcept {
+	try {
+		Transform current = container.RenderTransform();
+		container.RenderTransform(nullptr);
+		if (auto group = current.try_as<TransformGroup>()) {
+			group.Children().Clear();
+		}
+		container.RenderTransform(original);
+	} catch (...) {
+	}
+}
+
+ScalingModesPage::~ScalingModesPage() {
+	_FinishReorder(false);
+	if (_sliderDragWatchTimer) {
+		_sliderDragWatchTimer.Stop();
+	}
+}
+
 uint32_t ScalingModesPage::_GetReorderTargetIndex(double pointerY) const noexcept {
 	if (!_reorderListView || !_reorderItems || !_reorderItem) {
 		return 0;
 	}
 
-	if (_reorderOriginalIndex >= _reorderItems.Size() ||
-		_reorderItemCenters.size() != _reorderItems.Size()) {
+	const uint32_t size = _reorderItems.Size();
+	if (_reorderOriginalIndex >= size || _reorderItemCenters.size() != size) {
 		return _reorderOriginalIndex;
 	}
 
 	try {
-		uint32_t targetIndex = 0;
-		bool foundContainer = false;
-		const uint32_t size = _reorderItems.Size();
+		const uint32_t orig = _reorderOriginalIndex;
+		uint32_t lastRealized = UINT32_MAX;
 		for (uint32_t i = 0; i < size; ++i) {
-			if (i == _reorderOriginalIndex) {
+			if (i == orig) {
 				continue;
 			}
-
 			const double centerY = _reorderItemCenters[i];
 			if (!std::isfinite(centerY)) {
 				continue;
 			}
-
-			foundContainer = true;
+			lastRealized = i;
 			if (pointerY < centerY) {
-				break;
+				return i > orig ? (i - 1) : i;
 			}
-			++targetIndex;
 		}
 
-		return foundContainer ? std::min(targetIndex, size - 1) : _reorderOriginalIndex;
+		if (lastRealized == UINT32_MAX) {
+			return orig;
+		}
+		return std::min(lastRealized > orig ? lastRealized : (lastRealized + 1), size - 1);
 	} catch (...) {
 		return _reorderOriginalIndex;
 	}
@@ -811,6 +872,8 @@ void ScalingModesPage::_PrepareReorderPreview() noexcept {
 	_reorderPreviewItems.clear();
 	_reorderItemCenters.clear();
 	_reorderSlotExtent = 0;
+	_dragMinDeltaY = -1e9;
+	_dragMaxDeltaY = 1e9;
 
 	if (!_reorderListView || !_reorderItems || !_reorderContainer) {
 		return;
@@ -821,26 +884,40 @@ void ScalingModesPage::_PrepareReorderPreview() noexcept {
 		_reorderPreviewItems.reserve(size > 0 ? size - 1 : 0);
 		_reorderItemCenters.assign(size, std::numeric_limits<double>::quiet_NaN());
 
-		double draggedTop = 0;
-		double nextTop = 0;
-		bool hasDraggedTop = false;
-		bool hasNextTop = false;
+		double draggedTop = 0, draggedBottom = 0;
+		double prevTop = 0, nextTop = 0;
+		double minTop = 1e9, maxBottom = -1e9;
+		bool hasDraggedTop = false, hasPrevTop = false, hasNextTop = false;
 
 		for (uint32_t i = 0; i < size; ++i) {
 			FrameworkElement container =
 				_reorderListView.ContainerFromIndex(i).try_as<FrameworkElement>();
-			if (!container) {
+			if (!container || !container.IsLoaded() || container.ActualHeight() <= 0) {
 				continue;
 			}
 
-			const Point topLeft =
-				container.TransformToVisual(_reorderListView).TransformPoint({});
-			_reorderItemCenters[i] = topLeft.Y + container.ActualHeight() / 2;
+			Point topLeft{};
+			try {
+				topLeft = container.TransformToVisual(_reorderListView).TransformPoint({});
+			} catch (...) {
+				continue;
+			}
+
+			const double topY = static_cast<double>(topLeft.Y);
+			const double height = container.ActualHeight();
+			_reorderItemCenters[i] = topY + height / 2.0;
+			minTop = std::min(minTop, topY);
+			maxBottom = std::max(maxBottom, topY + height);
 
 			if (i == _reorderOriginalIndex) {
 				draggedTop = topLeft.Y;
+				draggedBottom = topLeft.Y + height;
 				hasDraggedTop = true;
 				continue;
+			}
+			if (_reorderOriginalIndex > 0 && i == _reorderOriginalIndex - 1) {
+				prevTop = topLeft.Y;
+				hasPrevTop = true;
 			}
 			if (i == _reorderOriginalIndex + 1) {
 				nextTop = topLeft.Y;
@@ -852,22 +929,23 @@ void ScalingModesPage::_PrepareReorderPreview() noexcept {
 			preview.container = container;
 			preview.originalRenderTransform = container.RenderTransform();
 			preview.previewTransform = CompositeTransform();
-
-			TransformGroup transforms;
-			if (preview.originalRenderTransform) {
-				transforms.Children().Append(preview.originalRenderTransform);
-			}
-			transforms.Children().Append(preview.previewTransform);
-			container.RenderTransform(transforms);
+			AttachListReorderTransform(container, preview.originalRenderTransform, preview.previewTransform);
 			_reorderPreviewItems.emplace_back(std::move(preview));
 		}
 
 		if (hasDraggedTop && hasNextTop && nextTop > draggedTop) {
 			_reorderSlotExtent = static_cast<float>(nextTop - draggedTop);
+		} else if (hasDraggedTop && hasPrevTop && draggedTop > prevTop) {
+			_reorderSlotExtent = static_cast<float>(draggedTop - prevTop);
 		} else {
 			const Thickness margin = _reorderContainer.Margin();
 			_reorderSlotExtent = static_cast<float>(
 				_reorderContainer.ActualHeight() + margin.Top + margin.Bottom);
+		}
+
+		if (hasDraggedTop && minTop < maxBottom) {
+			_dragMinDeltaY = minTop - draggedTop - 8.0;
+			_dragMaxDeltaY = maxBottom - draggedBottom + 8.0;
 		}
 	} catch (...) {
 		_ClearReorderPreview();
@@ -900,10 +978,7 @@ void ScalingModesPage::_UpdateReorderPreview(uint32_t targetIndex) noexcept {
 
 void ScalingModesPage::_ClearReorderPreview() noexcept {
 	for (const ReorderPreviewItem& preview : _reorderPreviewItems) {
-		try {
-			preview.container.RenderTransform(preview.originalRenderTransform);
-		} catch (...) {
-		}
+		RestoreListReorderTransform(preview.container, preview.originalRenderTransform);
 	}
 
 	_reorderPreviewItems.clear();
@@ -916,20 +991,18 @@ void ScalingModesPage::_QueueFinishReorder(bool commit) noexcept {
 		return;
 	}
 
-	// PointerCaptureLost is normally raised after PointerReleased. Once a valid
-	// release has requested a commit, the later capture-lost notification must not
-	// turn it into a cancellation.
-	_queuedReorderCommit = _queuedReorderCommit || commit;
 	if (_isReorderFinishQueued) {
+		if (!commit) _queuedReorderCommit = false;
 		return;
 	}
 
+	_queuedReorderCommit = commit;
 	_isReorderFinishQueued = true;
 	const uint32_t pointerId = _reorderPointerId;
 	try {
 		weak_ref<ScalingModesPage> weakThis = get_weak();
 		if (App::Get().Dispatcher().TryEnqueue(
-			DispatcherQueuePriority::Low,
+			DispatcherQueuePriority::Normal,
 			[weakThis, pointerId]() {
 				com_ptr<ScalingModesPage> self = weakThis.get();
 				if (!self || !self->_isReorderFinishQueued ||
@@ -953,23 +1026,75 @@ void ScalingModesPage::_QueueFinishReorder(bool commit) noexcept {
 }
 
 void ScalingModesPage::_FinishReorder(bool commit) noexcept {
+	FrameworkElement handle = std::exchange(_reorderHandle, nullptr);
 	FrameworkElement container = std::exchange(_reorderContainer, nullptr);
+	ListView listView = std::exchange(_reorderListView, nullptr);
 	IObservableVector<IInspectable> items = std::exchange(_reorderItems, nullptr);
 	IInspectable item = std::exchange(_reorderItem, nullptr);
+	Transform originalTransform = std::exchange(_originalRenderTransform, nullptr);
+	_dragTransform = nullptr;
+	_reorderScrollViewer = nullptr;
 	const uint32_t targetIndex = _reorderTargetIndex;
 	const bool wasDragging = _isReorderDragging;
+	const double originalOpacity = _originalOpacity;
+	const int32_t originalZIndex = _originalZIndex;
+
+	_reorderPointerId = 0;
+	_reorderOriginalIndex = 0;
+	_isReorderDragging = false;
+	_isReorderFinishQueued = false;
+	_queuedReorderCommit = false;
+
+	if (_viewModel) {
+		_viewModel->IsReordering(false);
+	}
+
+	if (handle) {
+		try {
+			handle.ReleasePointerCaptures();
+		} catch (...) {
+		}
+	}
+
+	_ClearReorderPreview();
+
+	if (container) {
+		RestoreListReorderTransform(container, originalTransform);
+		try {
+			container.Opacity(originalOpacity);
+			Canvas::SetZIndex(container, originalZIndex);
+		} catch (...) {
+		}
+	}
 
 	if (commit && wasDragging && items && item) {
 		try {
 			uint32_t currentIndex = 0;
 			if (items.IndexOf(item, currentIndex) && currentIndex != targetIndex) {
-				// Keep the preview transforms until the reordered collection has completed
-				// its layout. Clearing them first exposes the old slots for one rendered
-				// frame, the same release-time twitch fixed in the profile list.
+				Media::Animation::TransitionCollection savedItemTransitions{ nullptr };
+				Media::Animation::TransitionCollection savedPanelTransitions{ nullptr };
+				Panel itemsPanel{ nullptr };
+				if (listView) {
+					savedItemTransitions = listView.ItemContainerTransitions();
+					listView.ItemContainerTransitions(nullptr);
+					itemsPanel = listView.ItemsPanelRoot();
+					if (itemsPanel) {
+						savedPanelTransitions = itemsPanel.ChildrenTransitions();
+						itemsPanel.ChildrenTransitions(nullptr);
+					}
+				}
+				const auto restoreTransitions = wil::scope_exit([&] {
+					try {
+						if (listView && savedItemTransitions) listView.ItemContainerTransitions(savedItemTransitions);
+						if (itemsPanel && savedPanelTransitions) itemsPanel.ChildrenTransitions(savedPanelTransitions);
+					} catch (...) {
+					}
+				});
+
 				items.RemoveAt(currentIndex);
 				items.InsertAt(std::min(targetIndex, items.Size()), item);
-				if (_reorderListView) {
-					_reorderListView.UpdateLayout();
+				if (listView) {
+					listView.UpdateLayout();
 				}
 			}
 		} catch (...) {
@@ -977,28 +1102,6 @@ void ScalingModesPage::_FinishReorder(bool commit) noexcept {
 			// collection or its item can already be detached, so cancel the reorder.
 		}
 	}
-
-	_ClearReorderPreview();
-
-	if (container) {
-		try {
-			container.RenderTransform(_originalRenderTransform);
-			container.Opacity(_originalOpacity);
-			Canvas::SetZIndex(container, _originalZIndex);
-		} catch (...) {
-			// The container may have been unrealized while completion was queued.
-		}
-	}
-
-	_reorderHandle = nullptr;
-	_reorderListView = nullptr;
-	_originalRenderTransform = nullptr;
-	_dragTransform = nullptr;
-	_reorderPointerId = 0;
-	_reorderOriginalIndex = 0;
-	_isReorderDragging = false;
-	_isReorderFinishQueued = false;
-	_queuedReorderCommit = false;
 }
 
 void ScalingModesPage::ReorderHandle_PointerPressed(
@@ -1038,6 +1141,7 @@ void ScalingModesPage::ReorderHandle_PointerPressed(
 		_reorderHandle = handle;
 		_reorderContainer = container;
 		_reorderListView = listView;
+		_reorderScrollViewer = FindAncestorScrollViewer(listView);
 		_reorderItems = items;
 		_reorderItem = handle.Tag();
 		_reorderOriginalIndex = itemIndex;
@@ -1045,13 +1149,11 @@ void ScalingModesPage::ReorderHandle_PointerPressed(
 		_originalOpacity = container.Opacity();
 		_originalZIndex = Canvas::GetZIndex(container);
 		_dragTransform = CompositeTransform();
-
-		TransformGroup transforms;
-		if (_originalRenderTransform) {
-			transforms.Children().Append(_originalRenderTransform);
+		if (_viewModel) {
+			_viewModel->IsReordering(true);
 		}
-		transforms.Children().Append(_dragTransform);
-		container.RenderTransform(transforms);
+
+		AttachListReorderTransform(container, _originalRenderTransform, _dragTransform);
 		container.Opacity(0.92);
 		Canvas::SetZIndex(container, 1000);
 		_PrepareReorderPreview();
@@ -1074,23 +1176,54 @@ void ScalingModesPage::ReorderHandle_PointerMoved(
 	IInspectable const& sender,
 	PointerRoutedEventArgs const& args) {
 	try {
-		if (!_reorderHandle || sender != _reorderHandle ||
+		if (!_reorderHandle || _isReorderFinishQueued ||
+			sender != _reorderHandle ||
 			args.Pointer().PointerId() != _reorderPointerId) {
 			return;
 		}
 
-		const double pointerY = args.GetCurrentPoint(_reorderListView).Position().Y;
+		const auto point = args.GetCurrentPoint(_reorderListView);
+		if (point.PointerDevice().PointerDeviceType() ==
+			Windows::Devices::Input::PointerDeviceType::Mouse) {
+			if (point.Properties().IsRightButtonPressed()) {
+				args.Handled(true);
+				_QueueFinishReorder(false);
+				return;
+			}
+			if (!point.Properties().IsLeftButtonPressed()) {
+				args.Handled(true);
+				_QueueFinishReorder(true);
+				return;
+			}
+		}
+
+		const double pointerY = point.Position().Y;
 		const double deltaY = pointerY - _pointerStartY;
 		if (!_isReorderDragging && std::abs(deltaY) >= 3) {
 			_isReorderDragging = true;
 		}
 
 		if (_isReorderDragging) {
-			_dragTransform.TranslateY(deltaY);
+			const double clampedDeltaY = std::clamp(deltaY, _dragMinDeltaY, _dragMaxDeltaY);
+			_dragTransform.TranslateY(clampedDeltaY);
 			const uint32_t targetIndex = _GetReorderTargetIndex(pointerY);
 			if (targetIndex != _reorderTargetIndex) {
 				_reorderTargetIndex = targetIndex;
 				_UpdateReorderPreview(targetIndex);
+			}
+			if (_reorderScrollViewer && _reorderScrollViewer.ScrollableHeight() > 0) {
+				const auto svPt = args.GetCurrentPoint(_reorderScrollViewer).Position();
+				const double svH = _reorderScrollViewer.ActualHeight();
+				constexpr double edgeZone = 40.0;
+				if (svPt.Y < edgeZone && _reorderScrollViewer.VerticalOffset() > 0) {
+					_reorderScrollViewer.ChangeView(nullptr,
+						std::max(0.0, _reorderScrollViewer.VerticalOffset() - 16.0), nullptr, true);
+				} else if (svPt.Y > svH - edgeZone &&
+					_reorderScrollViewer.VerticalOffset() < _reorderScrollViewer.ScrollableHeight()) {
+					_reorderScrollViewer.ChangeView(nullptr,
+						std::min(_reorderScrollViewer.ScrollableHeight(),
+							_reorderScrollViewer.VerticalOffset() + 16.0), nullptr, true);
+				}
 			}
 		}
 		args.Handled(true);
@@ -1107,7 +1240,8 @@ void ScalingModesPage::ReorderHandle_PointerReleased(
 	IInspectable const& sender,
 	PointerRoutedEventArgs const& args) {
 	try {
-		if (!_reorderHandle || sender != _reorderHandle ||
+		if (!_reorderHandle || _isReorderFinishQueued ||
+			sender != _reorderHandle ||
 			args.Pointer().PointerId() != _reorderPointerId) {
 			return;
 		}

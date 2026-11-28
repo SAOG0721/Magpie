@@ -93,6 +93,12 @@ struct ScalingModeEffectItem : ScalingModeEffectItemT<ScalingModeEffectItem>,
 
 	void RefreshDragState();
 
+	void RefreshChainState() {
+		if (!_IsRemoved() && _parametersViewModel) {
+			_parametersViewModel->RefreshChainState();
+		}
+	}
+
 	::Magpie::Event<uint32_t> Removed;
 
 private:

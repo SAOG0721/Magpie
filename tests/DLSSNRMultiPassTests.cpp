@@ -359,7 +359,7 @@ int main() {
 		route.parameters = {{"__dlssnrModeVersion", 2.f}, {"antiFlicker", 2.f}, {"residualTransfer", 1.f}};
 		struct Case { int mode, flow; bool hdr, recover; };
 		for (const auto test : {Case{1,2,false,true}, Case{0,2,false,false},
-			Case{1,1,false,false}, Case{1,2,true,false}}) {
+			Case{1,1,false,false}, Case{1,2,true,true}}) {
 			route.parameters["processingMode"] = float(test.mode);
 			route.parameters["opticalFlowMethod"] = float(test.flow);
 			DLSSNRMultiPass chain;
@@ -500,8 +500,8 @@ int main() {
 	{
 		DLSSNRMultiPass chain;
 		assert(chain.Initialize(resources,core,&input,&output,automatic,true));
-		assert(!DLSSNRFilter::foregroundTimingRequested);
-		assert(chain.GetDlssNrResolutionPercent() == 100);
+		assert(DLSSNRFilter::foregroundTimingRequested);
+		assert(chain.GetDlssNrResolutionPercent() == 65);
 	}
 	{
 		automatic.parameters["resolutionControl"] = 1;

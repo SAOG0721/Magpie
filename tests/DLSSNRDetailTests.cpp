@@ -52,12 +52,13 @@ struct Harness {
         D3D11_SHADER_BUFFER_DESC reflected{};
         Check(reflection->GetConstantBufferByName("ResampleParams")->GetDesc(&reflected));
         assert(reflected.Size==sizeof(ResampleConstants));
-        for (auto [name,offset] : std::array<std::pair<const char*,size_t>,9>{{
+        for (auto [name,offset] : std::array<std::pair<const char*,size_t>,11>{{
             {"HueProtection",offsetof(ResampleConstants,hueProtection)},
             {"DarkProtection",offsetof(ResampleConstants,darkProtection)}, {"HighlightProtection",offsetof(ResampleConstants,highlightProtection)},
             {"LocalCompression",offsetof(ResampleConstants,localCompression)}, {"LowFrequencyGain",offsetof(ResampleConstants,lowFrequencyGain)},
             {"DetailGain",offsetof(ResampleConstants,detailGain)}, {"DebugView",offsetof(ResampleConstants,debugView)},
-            {"ChromaProtection",offsetof(ResampleConstants,chromaProtection)}, {"FinalizeOutput",offsetof(ResampleConstants,finalizeOutput)}}}) {
+            {"ChromaProtection",offsetof(ResampleConstants,chromaProtection)}, {"FinalizeOutput",offsetof(ResampleConstants,finalizeOutput)},
+            {"Hdr",offsetof(ResampleConstants,hdr)}, {"HdrPeakScale",offsetof(ResampleConstants,hdrPeakScale)}}}) {
             D3D11_SHADER_VARIABLE_DESC variable{};
             Check(reflection->GetConstantBufferByName("ResampleParams")->GetVariableByName(name)->GetDesc(&variable));
             assert(variable.StartOffset==offset);
@@ -312,6 +313,32 @@ int main(int argc,char** argv) {
     for (unsigned i=0;i<W;++i) { o[i]=i<128 ? Pixel{.2f,.2f,.2f,1} : Pixel{.8f,.1f,.8f,1}; n[i]=o[i]; if (i>=128) n[i][1]+=.05f; }
     p={}; p.lowFrequencyGain=2; p.detailGain=0;
     auto guided=h.Run(o,n,p); assert(Difference(guided[127],o[127])<2e-5f);
+    // HDR linear FP16 path: preserves super-white highlights > 1.0, applies
+    // Oklab controls in linear space, scales highlight protection, and reports
+    // range diagnostics against HdrPeakScale without SDR clamping.
+    {
+        auto hdrBase = Filled({2.5f, 1.5f, 0.8f, 1.f});
+        auto hdrNr = Filled({3.0f, 1.7f, 0.9f, 1.f});
+        p = {}; p.finalizeOutput = 0; p.hdr = 1; p.hdrPeakScale = 5.0f;
+        auto hdrNeutral = half.Run(hdrBase, hdrNr, p);
+        assert(Difference(hdrNeutral[0], hdrNr[0]) < 2e-3f);
+        p.residualSaturation = 1.2f;
+        auto hdrSat = half.Run(hdrBase, hdrNr, p);
+        assert(hdrSat[0][0] > 2.5f && hdrSat[0][1] > 1.5f);
+        p.highlightProtection = 1.0f;
+        auto hdrProtected = half.Run(hdrBase, hdrNr, p);
+        assert(Difference(hdrProtected[0], hdrBase[0]) < Difference(hdrSat[0], hdrBase[0]));
+        p = {}; p.finalizeOutput = 0; p.hdr = 1; p.hdrPeakScale = 5.0f;
+        p.lowFrequencyGain = 1.5f; p.detailGain = 0.5f;
+        auto hdrFreq = half.Run(hdrBase, hdrNr, p);
+        assert(hdrFreq[0][0] > 3.0f);
+        p = {}; p.finalizeOutput = 0; p.hdr = 1; p.hdrPeakScale = 5.0f; p.debugView = 6;
+        auto hdrInRange = half.Run(hdrBase, hdrNr, p);
+        assert(std::abs(hdrInRange[0][0] - 1.0f) < 1e-3f);
+        p.hdrPeakScale = 2.0f;
+        auto hdrOverPeak = half.Run(hdrBase, hdrNr, p);
+        assert(std::abs(hdrOverPeak[0][0] - 0.5f) < 1e-3f);
+    }
     // Export actual shader responses on lightness/saturation axes (HSV here
     // is only a source color grid; processing remains Oklab).
     std::ofstream evidence(std::string(argv[1])+"/detail-results.json");

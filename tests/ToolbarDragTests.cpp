@@ -262,24 +262,25 @@ void CenterSnapTests() {
     for (float dpi : {1.f,1.25f,1.5f,2.f}) for (float width : {1920.f,1921.f}) {
         ToolbarGeometry g(width,1080,dpi);
         const float center=(g.viewportWidth-g.width)/2;
+        const float snap=12.f*g.scale;
         for (bool windowed : {false,true}) for (auto dock : {ToolbarDock::Top,ToolbarDock::Bottom}) {
             for (float grab : {2.f,18.f,23.f}) {
                 ToolbarPlacement p; p.state.docks.ForMode(windowed)=dock;
                 const float y=dock==ToolbarDock::Top ? 1.f : 1079.f;
                 p.Begin(windowed,g,center+grab,y);
-                for (float delta : {-13.f,-12.f,-11.f,0.f,11.f,12.f,13.f,0.f,-13.f}) {
+                for (float delta : {-snap-1.f,-snap,-snap+1.f,0.f,snap-1.f,snap,snap+1.f,0.f,-snap-1.f}) {
                     p.Update(g,center+grab+delta,y);
-                    assert(p.IsCenterSnapped()==(std::abs(delta)<=12));
+                    assert(p.IsCenterSnapped()==(std::abs(delta)<=snap));
                     const auto shown=p.Layout(windowed,g), preview=p.Preview(g);
                     assert(std::abs(shown.x-preview.x)<1e-5f);
-                    assert(std::abs(shown.x-(std::abs(delta)<=12 ? center : center+delta))<1e-5f);
+                    assert(std::abs(shown.x-(std::abs(delta)<=snap ? center : center+delta))<1e-5f);
                 }
                 p.Update(g,center+grab,500); assert(!p.IsCenterSnapped() && !p.Target());
                 p.Update(g,center+grab,y); assert(p.IsCenterSnapped());
-                assert(!p.Release(g,center+grab+12,y));
+                assert(!p.Release(g,center+grab+snap,y));
                 assert(!p.IsCenterSnapped() && !p.IsDragging());
                 assert(std::abs(p.Layout(windowed,g).x-center)<1e-5f);
-                p.Begin(windowed,g,center+grab,y); p.Update(g,center+grab+20,y);
+                p.Begin(windowed,g,center+grab,y); p.Update(g,center+grab+snap+8.f,y);
                 p.Cancel(); assert(!p.IsCenterSnapped());
                 assert(std::abs(p.Layout(windowed,g).x-center)<1e-5f);
             }

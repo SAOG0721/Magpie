@@ -1884,7 +1884,7 @@
   <data name="EffectPicker_GettingStarted" xml:space="preserve"><value>入门</value></data>
   <data name="EffectPicker_GettingStartedDescription" xml:space="preserve"><value>按场景选择容易上手的方案；标签表示建议的尝试顺序，不代表实测画质排名。</value></data>
   <data name="EffectPicker_Advanced" xml:space="preserve"><value>进阶</value></data>
-  <data name="EffectPicker_AdvancedDescription" xml:space="preserve"><value>视频超分、补帧、AI 画面重塑与帧率调节，按显卡条件和目标画面选择。</value></data>
+  <data name="EffectPicker_AdvancedDescription" xml:space="preserve"><value>视频超分、补帧与 AI 画面重塑，按显卡条件和目标画面选择。</value></data>
   <data name="EffectPicker_CustomCategory" xml:space="preserve"><value>自定义／未归类</value></data>
   <data name="EffectPicker_CustomCategoryDescription" xml:space="preserve"><value>已安装、尚未收录到内置目录的效果器；用途和使用方式见作者说明。</value></data>
   <data name="EffectPicker_SearchPlaceholder" xml:space="preserve"><value>搜索效果器、用途或关键词……</value></data>
@@ -3176,7 +3176,7 @@
   <data name="EffectPicker_ConflictBadge" xml:space="preserve"><value>冲突</value></data>
   <data name="EffectPicker_KeepOpen" xml:space="preserve"><value>添加后保持打开</value></data>
   <data name="EffectPicker_AddedStatus" xml:space="preserve"><value>已添加到当前效果组</value></data>
-  <data name="EffectPicker_SelectHint" xml:space="preserve"><value>点击效果器可查看说明；点击右上角 + 或双击即可添加。</value></data>
+  <data name="EffectPicker_SelectHint" xml:space="preserve"><value>点击效果器可查看说明；点击右侧 + 或双击即可添加。</value></data>
   <data name="ScalingModes_Parameters_ResetAllBtn/Text" xml:space="preserve"><value>全部恢复默认</value></data>
   <data name="ScalingModes_Parameters_Close" xml:space="preserve"><value>关闭</value></data>
   <data name="EffectParam_DLSSNR_Tab_Basic" xml:space="preserve"><value>基础与风格</value></data>

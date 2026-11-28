@@ -23,9 +23,9 @@
 			            Orientation="Vertical">
 				<TextBlock x:Name="TitleTextBlock"
 				           FontWeight="SemiBold"
-				           TextWrapping="WrapWholeWords" />
+				           TextWrapping="Wrap" />
 				<TextBlock x:Name="MessageTextBlock"
-				           TextWrapping="WrapWholeWords" />
+				           TextWrapping="Wrap" />
 			</StackPanel>
 		</StackPanel>
 	</muxc:TeachingTip>

@@ -29,6 +29,12 @@ void ProfilePage::ComboBox_DropDownOpened(IInspectable const& sender, IInspectab
 void ProfilePage::ScalingModeFlyout_Opening(IInspectable const&, IInspectable const&) {
 	if (!_viewModel) return;
 	const auto listView = ScalingModeListView();
+	if (auto root = XamlRoot()) {
+		const double rootH = static_cast<double>(root.Size().Height);
+		if (rootH > 0.0) {
+			listView.MaxHeight(std::clamp(rootH * 0.55, 160.0, 420.0));
+		}
+	}
 	listView.Items().Clear();
 
 	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);

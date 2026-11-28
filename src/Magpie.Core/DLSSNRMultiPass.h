@@ -39,12 +39,12 @@ public:
 		_count = Count(option);
 		_sparseProcessing = IsDLSSNRSparseProcessingMode(DLSSNRMode(
 			[&](std::string_view name, float fallback) { return Value(name, fallback); }));
-		_adaptiveEnabled = Value("resolutionControl", 1.f) == 0.f && !hdr && !_sparseProcessing;
+		_adaptiveEnabled = Value("resolutionControl", 1.f) == 0.f && !_sparseProcessing;
 		const auto initialPercent = ParseDLSSNRSettings(DLSSNRPassOption(option, 1), hdr).inputResolutionPercent;
-		_adaptive.Reset({hdr ? 100u : _adaptiveEnabled ? uint32_t(std::lround(initialPercent/5.))*5 : initialPercent}, Now());
+		_adaptive.Reset({_adaptiveEnabled ? uint32_t(std::lround(initialPercent/5.))*5 : initialPercent}, Now());
 		// Automatic tiers use 5% steps; manual specifications retain every
 		// integer percentage through initialization, drawing and status reporting.
-		_visibleResolution = {hdr ? 100u : _adaptiveEnabled ? _adaptive.Active().full : initialPercent};
+		_visibleResolution = {_adaptiveEnabled ? _adaptive.Active().full : initialPercent};
 		const int antiFlicker = DLSSNRAntiFlickerMode([&](std::string_view name, float fallback) {
 			const auto it = option.parameters.find(std::string(name));
 			return it == option.parameters.end() ? fallback : it->second;
@@ -88,7 +88,7 @@ public:
 			_failure.operation = "Initialize DLSSNR anti-flicker resources";
 			_temporal = std::make_unique<DLSSNRTemporal>();
 			const auto& primary = settings.front();
-			const bool recoverNvidiaHistory = !hdr && primary.processingMode == DLSSNRProcessingMode::Alternating &&
+			const bool recoverNvidiaHistory = primary.processingMode == DLSSNRProcessingMode::Alternating &&
 				primary.motionRequest.method == OpticalFlowMethod::Nvidia;
 			if (!_temporal->Initialize(resources, input, input,
 				_rawOutput.get(), output, antiFlicker, hdr,
@@ -394,7 +394,7 @@ private:
 		return it == _option.parameters.end() ? fallback : it->second;
 	}
 	bool DetailEnabled() const noexcept {
-		return !_hdr;
+		return true;
 	}
 	bool DebugEnabled() const noexcept { return DetailEnabled() && Value("residualDebugView") >= .5f; }
 	void ConfigureDetail() noexcept {

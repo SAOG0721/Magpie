@@ -103,7 +103,7 @@ void DLSSNRTemporal::ConfigureDetail(float strength, bool enforceZero) noexcept 
 	strength = !_impl->hdr && std::isfinite(strength) ? std::clamp(strength,0.f,1.f) : 0.f;
 	if (_impl->chromaStrength != strength || _impl->enforceZero != enforceZero) Reset();
 	_impl->chromaStrength = strength;
-	_impl->enforceZero = !_impl->hdr && enforceZero;
+	_impl->enforceZero = enforceZero;
 }
 
 bool DLSSNRTemporal::Initialize(DeviceResources& resources, ID3D11Texture2D* input,

@@ -133,13 +133,15 @@
 						</local:SettingsCard>
 					</local:SettingsExpander.Items>
 				</local:SettingsExpander>
-				<local:SettingsExpander x:Uid="Home_Toolbar_InitialState">
+				<local:SettingsExpander x:Uid="Home_Toolbar_InitialState"
+				                        IsWrapEnabled="True">
 					<local:SettingsExpander.HeaderIcon>
 						<FontIcon Glyph="&#xE890;" />
 					</local:SettingsExpander.HeaderIcon>
 					<local:SettingsExpander.Content>
 						<TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-						           Text="{x:Bind ViewModel.InitialToolbarStateDescription, Mode=OneWay}" />
+						           Text="{x:Bind ViewModel.InitialToolbarStateDescription, Mode=OneWay}"
+						           TextWrapping="Wrap" />
 					</local:SettingsExpander.Content>
 					<local:SettingsExpander.Items>
 						<local:SettingsCard x:Uid="Home_Toolbar_InitialState_Fullscreen"
@@ -174,7 +176,8 @@
 				<local:SettingsCard x:Uid="Home_Toolbar_ScreenshotSaveDirectory"
 				                    Click="{x:Bind ViewModel.OpenScreenshotSaveDirectory}"
 				                    Description="{x:Bind ViewModel.ScreenshotSaveDirectory, Mode=OneWay}"
-				                    IsClickEnabled="True">
+				                    IsClickEnabled="True"
+				                    IsWrapEnabled="True">
 					<local:SettingsCard.HeaderIcon>
 						<FontIcon Glyph="&#xE8B7;" />
 					</local:SettingsCard.HeaderIcon>
@@ -292,15 +295,16 @@
 						<local:SettingsCard x:Uid="Home_Advanced_DeveloperOptions_LocateLogs"
 						                    IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}"
 						                    IsWrapEnabled="True">
-							<local:SimpleStackPanel Orientation="Horizontal"
-							                        Spacing="4">
+							<local:WrapPanel HorizontalSpacing="4"
+							                 Orientation="Horizontal"
+							                 VerticalSpacing="4">
 								<Button Click="{x:Bind ViewModel.LocateMagpieLogs}"
 								        Content="Magpie" />
 								<Button Click="{x:Bind ViewModel.LocateTouchHelperLogs}"
 								        Content="TouchHelper" />
 								<Button Click="{x:Bind ViewModel.LocateUpdaterLogs}"
 								        Content="Updater" />
-							</local:SimpleStackPanel>
+							</local:WrapPanel>
 						</local:SettingsCard>
 						<local:SettingsCard ContentAlignment="Left" IsEnabled="{x:Bind ViewModel.IsDeveloperMode, Mode=OneWay}">
 							<CheckBox x:Uid="Home_Advanced_DeveloperOptions_DebugMode"

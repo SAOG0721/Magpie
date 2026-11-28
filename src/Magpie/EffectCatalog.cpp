@@ -89,7 +89,8 @@ EffectCatalog::EffectCatalog() {
 		entry.summary = displayText(value, "summary");
 		entry.details = displayText(value, "details");
 		entry.recommendation = displayText(value, "recommendation");
-		entry.firstTry = text(value, "level") == L"first_try";
+		entry.level = text(value, "level");
+		entry.firstTry = entry.level == L"first_try";
 		auto search = text(value, "search");
 		if (traditional) {
 			const auto converted = ToTraditionalChinese(search);

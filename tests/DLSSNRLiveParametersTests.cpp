@@ -110,7 +110,8 @@ int main() {
 	assert(filter.ApplyLiveParameters(option, names));
 	assert(first.evaluateParameterRevision == hiddenRevision);
 	filter._settings.experimentalHdr.enabled = true;
-	assert(filter.GetParameterApplyMode("residualSaturation") == EffectParameterApplyMode::Restricted);
+	assert(filter.GetParameterApplyMode("residualSaturation") == EffectParameterApplyMode::Live);
+	assert(filter.GetParameterApplyMode("inputResolutionPercent") == EffectParameterApplyMode::RestartRequired);
 	first.disabled = true;
 	assert(filter.GetParameterApplyMode("intensity") == EffectParameterApplyMode::Unavailable);
 	{

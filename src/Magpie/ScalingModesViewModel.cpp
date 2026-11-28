@@ -244,6 +244,9 @@ fire_and_forget ScalingModesViewModel::_AddScalingModes(
 			if (!weakThis.get()) {
 				co_return;
 			}
+			if (_isReordering) {
+				continue;
+			}
 			if (collectionGeneration != _collectionGeneration) {
 				_addingScalingModes = false;
 				_AddScalingModes();
@@ -260,9 +263,9 @@ fire_and_forget ScalingModesViewModel::_AddScalingModes(
 				const bool renameNewest = isNewest &&
 					std::exchange(_pendingAutoRename, false);
 				_updatingScalingModes = true;
+				const auto resetUpdating = wil::scope_exit([this] { _updatingScalingModes = false; });
 				_scalingModes.Append(make<ScalingModeItem>(
 					curSize++, expandNewest, renameNewest));
-				_updatingScalingModes = false;
 			}
 			
 			if (curSize >= total) {
@@ -289,12 +292,16 @@ void ScalingModesViewModel::_ScalingModesService_Moved(uint32_t fromIndex, uint3
 	if (_handlingUserReorder) {
 		return;
 	}
+	if (fromIndex >= _scalingModes.Size() || toIndex >= _scalingModes.Size() || fromIndex == toIndex) {
+		return;
+	}
 
+	_movingFromIdx = std::numeric_limits<uint32_t>::max();
 	_updatingScalingModes = true;
+	const auto resetUpdating = wil::scope_exit([this] { _updatingScalingModes = false; });
 	IInspectable movedItem = _scalingModes.GetAt(fromIndex);
 	_scalingModes.RemoveAt(fromIndex);
 	_scalingModes.InsertAt(toIndex, movedItem);
-	_updatingScalingModes = false;
 }
 
 void ScalingModesViewModel::_ScalingModesService_Removing(uint32_t index) {
@@ -307,9 +314,11 @@ void ScalingModesViewModel::_ScalingModesService_Removing(uint32_t index) {
 }
 
 void ScalingModesViewModel::_ScalingModesService_Removed(uint32_t index) {
-	_updatingScalingModes = true;
-	if (index < _scalingModes.Size()) _scalingModes.RemoveAt(index);
-	_updatingScalingModes = false;
+	{
+		_updatingScalingModes = true;
+		const auto resetUpdating = wil::scope_exit([this] { _updatingScalingModes = false; });
+		if (index < _scalingModes.Size()) _scalingModes.RemoveAt(index);
+	}
 	for (const IInspectable& item : _scalingModes) {
 		get_self<ScalingModeItem>(item.as<winrt::Magpie::ScalingModeItem>())->RefreshAfterRemoval();
 	}
@@ -323,12 +332,14 @@ void ScalingModesViewModel::_ScalingModesService_Reset() {
 	_pendingAutoRename = false;
 	_movingFromIdx = std::numeric_limits<uint32_t>::max();
 
-	_updatingScalingModes = true;
-	for (const IInspectable& item : _scalingModes) {
-		get_self<ScalingModeItem>(item.as<winrt::Magpie::ScalingModeItem>())->Detach();
+	{
+		_updatingScalingModes = true;
+		const auto resetUpdating = wil::scope_exit([this] { _updatingScalingModes = false; });
+		for (const IInspectable& item : _scalingModes) {
+			get_self<ScalingModeItem>(item.as<winrt::Magpie::ScalingModeItem>())->Detach();
+		}
+		_scalingModes.Clear();
 	}
-	_scalingModes.Clear();
-	_updatingScalingModes = false;
 	_AddScalingModes();
 	RaisePropertyChanged(L"CanReorderScalingModes");
 	RaisePropertyChanged(L"HasDuplicateNames");
@@ -355,8 +366,8 @@ void ScalingModesViewModel::_ScalingModes_VectorChanged(
 		_movingFromIdx,
 		std::numeric_limits<uint32_t>::max());
 	_handlingUserReorder = true;
+	const auto resetHandling = wil::scope_exit([this] { _handlingUserReorder = false; });
 	ScalingModesService::Get().MoveScalingMode(movingFromIdx, movingToIdx);
-	_handlingUserReorder = false;
 }
 
 }

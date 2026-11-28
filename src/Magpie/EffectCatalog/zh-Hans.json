@@ -5,7 +5,7 @@
     {
       "id": "upscale",
       "name": "放大与超分",
-      "description": "改变图像尺寸，按素材选择通用缩放、动画线条重建、像素画放大或时序超分。",
+      "description": "将低分辨率画面放大或重建到目标尺寸，按内容类型选择通用、动画线条（Anime4K / CuNNy / RAVU / NNEDI3）、像素画或时序重建。",
       "subcategories": [
         {
           "name": "通用",
@@ -13,7 +13,7 @@
         },
         {
           "name": "动画线条",
-          "description": "重建动画与视觉小说的轮廓和色块；带噪声素材可选降噪模型，固定倍率按目标尺寸选择。"
+          "description": "面向动画、插画与二次元线条的超分与放大模型（如 Anime4K、CuNNy/CuNNy2、RAVU、NNEDI3、FSRCNNX、ACNet）。"
         },
         {
           "name": "像素画",
@@ -67,12 +67,7 @@
       "id": "sharpen",
       "name": "锐化细节",
       "description": "增强边缘与局部对比，让偏软的画面更清楚。",
-      "subcategories": [
-        {
-          "name": "通用锐化",
-          "description": "通常在缩放后使用一种锐化，从较低强度开始；较强处理会放大噪声，并在高对比边缘产生光圈。"
-        }
-      ]
+      "subcategories": []
     },
     {
       "id": "frame",
@@ -109,20 +104,15 @@
       ]
     },
     {
-      "id": "diagnostic",
-      "name": "诊断调试",
-      "description": "查看运动方向与估计置信度，定位时序处理问题。",
-      "subcategories": [
-        {
-          "name": "诊断",
-          "description": "用色图显示运动与可靠程度，适合调试光流和连续帧处理。"
-        }
-      ]
-    },
-    {
       "id": "hdr-components",
       "name": "HDR 组件",
       "description": "设置 HDR／SDR 的转换顺序。兼容配对用于中间 SDR 处理，白点映射呈现 SDR 内容，TrueHDR 用 AI 重塑亮度与颜色；HDR 捕获或输出需对应屏幕开启 Windows HDR。",
+      "subcategories": []
+    },
+    {
+      "id": "diagnostic",
+      "name": "诊断调试",
+      "description": "查看运动方向与估计置信度，定位时序处理问题。",
       "subcategories": []
     }
   ],
@@ -137,7 +127,7 @@
         "cleanup"
       ],
       "summary": "动画 2× 放大，同时减轻噪声。",
-      "details": "放大动画与线稿，同时减轻颗粒和压缩噪声，适合需要清理的动画素材。固定放大 2×，可直接作为主要放大步骤使用。",
+      "details": "放大动画与线稿，同时减轻颗粒和压缩噪声，适合需要清理的动画素材。固定放大 2×，可直接作为主要放大步骤使用。 说明与兼容性：轻量固定 2× 动画线条 CNN 超分，线条干净且开销适中，可作为 Anime4K 与 CuNNy 之间的折中选择。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "ACNet ACNet 放大与超分 动画线条 动画 2× 放大，同时减轻噪声。 放大动画与线稿，同时减轻颗粒和压缩噪声，适合需要清理的动画素材。固定放大 2×，可直接作为主要放大步骤使用。",
@@ -154,14 +144,14 @@
         "antialiasing"
       ],
       "summary": "放大 3D 画面至 2×，同时平滑锯齿。",
-      "details": "处理当前帧的 3D 游戏与渲染画面，重建放大后的边缘并平滑锯齿。采用 US 模型，固定放大 2×，可直接作为主要放大步骤使用。",
+      "details": "处理当前帧的 3D 游戏与渲染画面，重建放大后的边缘并平滑锯齿。采用 US 模型，固定放大 2×，可直接作为主要放大步骤使用。 变体说明：Upscale 负责固定 2× 放大；US 为超轻量档位，开销最低。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_3D_AA_Upscale_US Anime4K 3D AA Upscale US 放大与超分 通用 Anime4K\\Anime4K_3D_AA_Upscale_US Anime4K 放大 3D 画面至 2×，同时平滑锯齿。 处理当前帧的 3D 游戏与渲染画面，重建放大后的边缘并平滑锯齿。采用 US 模型，固定放大 2×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -174,14 +164,14 @@
         "upscale"
       ],
       "summary": "放大 3D 画面至 2×，重建边缘细节。",
-      "details": "处理当前帧的 3D 游戏与渲染画面，重建放大后的边缘与细节。采用 US 模型，固定放大 2×，可直接作为主要放大步骤使用。",
+      "details": "处理当前帧的 3D 游戏与渲染画面，重建放大后的边缘与细节。采用 US 模型，固定放大 2×，可直接作为主要放大步骤使用。 变体说明：Upscale 负责固定 2× 放大；US 为超轻量档位，开销最低。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_3D_Upscale_US Anime4K 3D Upscale US 放大与超分 通用 Anime4K\\Anime4K_3D_Upscale_US Anime4K 放大 3D 画面至 2×，重建边缘细节。 处理当前帧的 3D 游戏与渲染画面，重建放大后的边缘与细节。采用 US 模型，固定放大 2×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -194,14 +184,14 @@
         "cleanup"
       ],
       "summary": "减轻动画颗粒噪声，使用双边均值滤波。",
-      "details": "平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用均值统计方式，可从低强度开始调节降噪程度。",
+      "details": "平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用均值统计方式，可从低强度开始调节降噪程度。 变体说明：Mean 为均值双边降噪，平滑均匀噪声。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Denoise_Bilateral_Mean Anime4K Denoise Bilateral Mean 清理修复 降噪 Anime4K\\Anime4K_Denoise_Bilateral_Mean Strength Anime4K 减轻动画颗粒噪声，使用双边均值滤波。 平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用均值统计方式，可从低强度开始调节降噪程度。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -214,14 +204,14 @@
         "cleanup"
       ],
       "summary": "减轻动画颗粒噪声，使用双边中值滤波。",
-      "details": "平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用中值统计方式，可从低强度开始调节降噪程度。",
+      "details": "平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用中值统计方式，可从低强度开始调节降噪程度。 变体说明：Median 为中值双边降噪，去椒盐噪点更稳。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Denoise_Bilateral_Median Anime4K Denoise Bilateral Median 清理修复 降噪 Anime4K\\Anime4K_Denoise_Bilateral_Median Strength Anime4K 减轻动画颗粒噪声，使用双边中值滤波。 平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用中值统计方式，可从低强度开始调节降噪程度。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -234,14 +224,14 @@
         "cleanup"
       ],
       "summary": "减轻动画颗粒噪声，使用双边众数滤波。",
-      "details": "平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用众数统计方式，可从低强度开始调节降噪程度。",
+      "details": "平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用众数统计方式，可从低强度开始调节降噪程度。 变体说明：Mode 为众数双边降噪，更能保住色块边界。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Denoise_Bilateral_Mode Anime4K Denoise Bilateral Mode 清理修复 降噪 Anime4K\\Anime4K_Denoise_Bilateral_Mode Strength Anime4K 减轻动画颗粒噪声，使用双边众数滤波。 平滑动画画面中的颗粒与色块内噪声，同时按边缘差异控制混合。适合放大前的素材清理，保持输入尺寸。使用众数统计方式，可从低强度开始调节降噪程度。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -254,14 +244,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用 L 模型。",
-      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 L 模型。",
+      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 L 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；L 为高质量档位，细节更足。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_L Anime4K Restore L 清理修复 线条修复 Anime4K\\Anime4K_Restore_L Anime4K 修复动画线条，采用 L 模型。 恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 L 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -274,14 +264,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用 M 模型。",
-      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 M 模型。",
+      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 M 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；M 为均衡档位，兼顾画质与速度。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_M Anime4K Restore M 清理修复 线条修复 Anime4K\\Anime4K_Restore_M Anime4K 修复动画线条，采用 M 模型。 恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 M 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -294,14 +284,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用 S 模型。",
-      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 S 模型。",
+      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 S 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；S 为轻量档位，适合核显或高帧率。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_S Anime4K Restore S 清理修复 线条修复 Anime4K\\Anime4K_Restore_S Anime4K 修复动画线条，采用 S 模型。 恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 S 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -314,14 +304,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用柔和的 Soft L 模型。",
-      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft L 模型。",
+      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft L 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；Soft 线条更柔和、减少过锐；L 为高质量档位，细节更足。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_Soft_L Anime4K Restore Soft L 清理修复 线条修复 Anime4K\\Anime4K_Restore_Soft_L Anime4K 修复动画线条，采用柔和的 Soft L 模型。 以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft L 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -334,14 +324,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用柔和的 Soft M 模型。",
-      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft M 模型。",
+      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft M 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；Soft 线条更柔和、减少过锐；M 为均衡档位，兼顾画质与速度。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_Soft_M Anime4K Restore Soft M 清理修复 线条修复 Anime4K\\Anime4K_Restore_Soft_M Anime4K 修复动画线条，采用柔和的 Soft M 模型。 以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft M 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -354,14 +344,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用柔和的 Soft S 模型。",
-      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft S 模型。",
+      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft S 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；Soft 线条更柔和、减少过锐；S 为轻量档位，适合核显或高帧率。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_Soft_S Anime4K Restore Soft S 清理修复 线条修复 Anime4K\\Anime4K_Restore_Soft_S Anime4K 修复动画线条，采用柔和的 Soft S 模型。 以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft S 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -374,14 +364,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用柔和的 Soft UL 模型。",
-      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft UL 模型。",
+      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft UL 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；Soft 线条更柔和、减少过锐；UL 为最高档位，对独显性能要求最高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_Soft_UL Anime4K Restore Soft UL 清理修复 线条修复 Anime4K\\Anime4K_Restore_Soft_UL Anime4K 修复动画线条，采用柔和的 Soft UL 模型。 以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft UL 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -394,14 +384,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用柔和的 Soft VL 模型。",
-      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft VL 模型。",
+      "details": "以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft VL 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；Soft 线条更柔和、减少过锐；VL 为极高档位，显卡开销明显上升。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_Soft_VL Anime4K Restore Soft VL 清理修复 线条修复 Anime4K\\Anime4K_Restore_Soft_VL Anime4K 修复动画线条，采用柔和的 Soft VL 模型。 以柔和的方式整理动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 Soft VL 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -414,14 +404,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用 UL 模型。",
-      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 UL 模型。",
+      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 UL 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；UL 为最高档位，对独显性能要求最高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_UL Anime4K Restore UL 清理修复 线条修复 Anime4K\\Anime4K_Restore_UL Anime4K 修复动画线条，采用 UL 模型。 恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 UL 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -434,14 +424,14 @@
         "cleanup"
       ],
       "summary": "修复动画线条，采用 VL 模型。",
-      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 VL 模型。",
+      "details": "恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 VL 模型。 变体说明：Restore 负责修复模糊与压缩线条（不改变分辨率）；VL 为极高档位，显卡开销明显上升。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Restore_VL Anime4K Restore VL 清理修复 线条修复 Anime4K\\Anime4K_Restore_VL Anime4K 修复动画线条，采用 VL 模型。 恢复动画与视觉小说中模糊的轮廓，让线条更清楚。保持输入尺寸，可在主要放大步骤之前使用。本项采用 VL 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -454,14 +444,14 @@
         "cleanup"
       ],
       "summary": "细化动画中偏粗的轮廓线条。",
-      "details": "收细动画与线稿中的粗线，突出轮廓形状，保持输入尺寸。适合在放大前整理线条；先使用较低强度，再按需要增加迭代次数与细化程度。",
+      "details": "收细动画与线稿中的粗线，突出轮廓形状，保持输入尺寸。适合在放大前整理线条；先使用较低强度，再按需要增加迭代次数与细化程度。 变体说明：Thin_HQ 收细过粗动画线条，常放在放大前。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Thin_HQ Anime4K Thin HQ 清理修复 线条修复 Anime4K\\Anime4K_Thin_HQ Strength Iterations Anime4K 细化动画中偏粗的轮廓线条。 收细动画与线稿中的粗线，突出轮廓形状，保持输入尺寸。适合在放大前整理线条；先使用较低强度，再按需要增加迭代次数与细化程度。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -475,14 +465,14 @@
         "cleanup"
       ],
       "summary": "动画 2× 放大并降噪，使用 L 模型。",
-      "details": "放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 L 模型。",
+      "details": "放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 L 模型。 变体说明：Upscale 负责固定 2× 放大；Upscale_Denoise 同时完成降噪与 2× 放大；L 为高质量档位，细节更足。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_Denoise_L Anime4K Upscale Denoise L 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_Denoise_L Anime4K 动画 2× 放大并降噪，使用 L 模型。 放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 L 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -496,14 +486,14 @@
         "cleanup"
       ],
       "summary": "动画 2× 放大并降噪，使用 S 模型。",
-      "details": "放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 S 模型。",
+      "details": "放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 S 模型。 变体说明：Upscale 负责固定 2× 放大；Upscale_Denoise 同时完成降噪与 2× 放大；S 为轻量档位，适合核显或高帧率。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_Denoise_S Anime4K Upscale Denoise S 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_Denoise_S Anime4K 动画 2× 放大并降噪，使用 S 模型。 放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 S 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -517,14 +507,14 @@
         "cleanup"
       ],
       "summary": "动画 2× 放大并降噪，使用 UL 模型。",
-      "details": "放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 UL 模型。",
+      "details": "放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 UL 模型。 变体说明：Upscale 负责固定 2× 放大；Upscale_Denoise 同时完成降噪与 2× 放大；UL 为最高档位，对独显性能要求最高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_Denoise_UL Anime4K Upscale Denoise UL 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_Denoise_UL Anime4K 动画 2× 放大并降噪，使用 UL 模型。 放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 UL 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -538,14 +528,14 @@
         "cleanup"
       ],
       "summary": "动画 2× 放大并降噪，使用 VL 模型。",
-      "details": "放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 VL 模型。",
+      "details": "放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 VL 模型。 变体说明：Upscale 负责固定 2× 放大；Upscale_Denoise 同时完成降噪与 2× 放大；VL 为极高档位，显卡开销明显上升。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_Denoise_VL Anime4K Upscale Denoise VL 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_Denoise_VL Anime4K 动画 2× 放大并降噪，使用 VL 模型。 放大动画并减轻颗粒和压缩噪声，适合带噪声的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 VL 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -558,14 +548,14 @@
         "upscale"
       ],
       "summary": "动画 2× 放大并重塑纹理，使用 M 模型。",
-      "details": "放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 GAN M 模型。",
+      "details": "放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 GAN M 模型。 变体说明：Upscale 负责固定 2× 放大；GAN 侧重生成更细腻的质感，开销高于 CNN 版；M 为均衡档位，兼顾画质与速度。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_GAN_x2_M Anime4K Upscale GAN x2 M 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_GAN_x2_M Anime4K 动画 2× 放大并重塑纹理，使用 M 模型。 放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 GAN M 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -578,14 +568,14 @@
         "upscale"
       ],
       "summary": "动画 2× 放大并重塑纹理，使用 S 模型。",
-      "details": "放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 GAN S 模型。",
+      "details": "放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 GAN S 模型。 变体说明：Upscale 负责固定 2× 放大；GAN 侧重生成更细腻的质感，开销高于 CNN 版；S 为轻量档位，适合核显或高帧率。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_GAN_x2_S Anime4K Upscale GAN x2 S 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_GAN_x2_S Anime4K 动画 2× 放大并重塑纹理，使用 S 模型。 放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 GAN S 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -598,14 +588,14 @@
         "upscale"
       ],
       "summary": "动画 3× 放大并重塑纹理，使用 L 模型。",
-      "details": "放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 3×。本项采用 GAN L 模型。",
+      "details": "放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 3×。本项采用 GAN L 模型。 变体说明：Upscale 负责固定 2× 放大；GAN 侧重生成更细腻的质感，开销高于 CNN 版；L 为高质量档位，细节更足。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_GAN_x3_L Anime4K Upscale GAN x3 L 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_GAN_x3_L Anime4K 动画 3× 放大并重塑纹理，使用 L 模型。 放大动画并重新塑造纹理，适合希望突出画面细节的素材。可直接作为主要放大步骤使用，固定放大 3×。本项采用 GAN L 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -618,14 +608,14 @@
         "upscale"
       ],
       "summary": "动画 2× 放大与线条重建，使用 L 模型。",
-      "details": "重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 L 模型。",
+      "details": "重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 L 模型。 变体说明：Upscale 负责固定 2× 放大；L 为高质量档位，细节更足。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_L Anime4K Upscale L 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_L Anime4K 动画 2× 放大与线条重建，使用 L 模型。 重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 L 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -638,14 +628,14 @@
         "upscale"
       ],
       "summary": "动画 2× 放大与线条重建，使用 S 模型。",
-      "details": "重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 S 模型。",
+      "details": "重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 S 模型。 变体说明：Upscale 负责固定 2× 放大；S 为轻量档位，适合核显或高帧率。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_S Anime4K Upscale S 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_S Anime4K 动画 2× 放大与线条重建，使用 S 模型。 重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 S 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -658,14 +648,14 @@
         "upscale"
       ],
       "summary": "动画 2× 放大与线条重建，使用 UL 模型。",
-      "details": "重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 UL 模型。",
+      "details": "重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 UL 模型。 变体说明：Upscale 负责固定 2× 放大；UL 为最高档位，对独显性能要求最高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_UL Anime4K Upscale UL 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_UL Anime4K 动画 2× 放大与线条重建，使用 UL 模型。 重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 UL 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -678,14 +668,14 @@
         "upscale"
       ],
       "summary": "动画 2× 放大与线条重建，使用 VL 模型。",
-      "details": "重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 VL 模型。",
+      "details": "重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 VL 模型。 变体说明：Upscale 负责固定 2× 放大；VL 为极高档位，显卡开销明显上升。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "Anime4K\\Anime4K_Upscale_VL Anime4K Upscale VL 放大与超分 动画线条 Anime4K\\Anime4K_Upscale_VL Anime4K 动画 2× 放大与线条重建，使用 VL 模型。 重建动画与视觉小说的轮廓和色块过渡，适合线条明确的素材。可直接作为主要放大步骤使用，固定放大 2×。本项采用 VL 模型。",
       "family": {
         "id": "anime4k",
         "name": "Anime4K",
-        "summary": "按放大、降噪或线条修复选择。S～UL 表示模型规模；Soft 修复较柔和，GAN 更主动地塑造纹理。"
+        "summary": "面向动画与手绘线条的实时修复、放大和降噪家族。后缀规律：S < M < L < VL < UL 表示模型由轻到重，US 为超轻量版，Soft 线条更柔和，GAN 侧重重建纹理；Mean/Median/Mode 为非神经网络双边降噪。HDR：仅 Denoise_Bilateral_* 与 Thin_HQ 支持原生 HDR，其余神经网络模型仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -698,7 +688,7 @@
         "upscale"
       ],
       "summary": "缩放图像，可调节画面的平滑度与锐度。",
-      "details": "通过三次插值缩放照片、视频和界面，兼顾边缘清晰度与平滑过渡。在效果组中设置目标尺寸，先使用默认参数，再用 B、C 调整柔和程度与边缘锐度。支持 HDR 浮点处理。",
+      "details": "通过三次插值缩放照片、视频和界面，兼顾边缘清晰度与平滑过渡。在效果组中设置目标尺寸，先使用默认参数，再用 B、C 调整柔和程度与边缘锐度。支持 HDR 浮点处理。 参数提示：B 控制平滑度、C 控制锐度（常见组合：Catmull-Rom B=0, C=0.5 锐利自然；Mitchell-Netravali B=1/3, C=1/3 柔和抗振铃）；支持原生 HDR。",
       "level": "first_try",
       "recommendation": "优先尝试",
       "search": "Bicubic Bicubic 放大与超分 通用 B C 缩放图像，可调节画面的平滑度与锐度。 通过三次插值缩放照片、视频和界面，兼顾边缘清晰度与平滑过渡。在效果组中设置目标尺寸，先使用默认参数，再用 B、C 调整柔和程度与边缘锐度。支持 HDR 浮点处理。",
@@ -737,7 +727,7 @@
       "family": {
         "id": "cas",
         "name": "CAS",
-        "summary": "CAS 在原尺寸锐化，CAS Scaling 同时缩放与锐化；按是否需要改变尺寸选择。"
+        "summary": "AMD 对比度自适应锐化家族：CAS 保持原分辨率原地锐化，CAS_Scaling 在放大同时锐化；任意显卡可用，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -745,7 +735,7 @@
       "id": "CAS\\CAS",
       "name": "CAS",
       "category": "sharpen",
-      "subcategory": "通用锐化",
+      "subcategory": "",
       "purposes": [
         "sharpen"
       ],
@@ -757,7 +747,7 @@
       "family": {
         "id": "cas",
         "name": "CAS",
-        "summary": "CAS 在原尺寸锐化，CAS Scaling 同时缩放与锐化；按是否需要改变尺寸选择。"
+        "summary": "AMD 对比度自适应锐化家族：CAS 保持原分辨率原地锐化，CAS_Scaling 在放大同时锐化；任意显卡可用，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -770,7 +760,7 @@
         "style"
       ],
       "summary": "用扫描线、遮罩与辉光呈现平面 CRT 风格。",
-      "details": "模拟平面显像管的扫描线与发光质感，适合复古游戏。通常放在缩放后，从扫描线强度和遮罩大小开始调整观看效果。",
+      "details": "模拟平面显像管的扫描线与发光质感，适合复古游戏。通常放在缩放后，从扫描线强度和遮罩大小开始调整观看效果。 风格特点：平面清晰扫描线与轻度色彩掩膜，锐利干净、文字易读，适合多数 2D 像素游戏。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CRT\\CRT_Easymode CRT Easymode 风格显示 CRT CRT\\CRT_Easymode Sharpness Horizontal Sharpness Vertical Mask Strength Mask Dot Width Mask Dot Height Mask Stagger Mask Size Scanline Strength Scanline Beam Width Min Scanline Beam Width Max Scanline Brightness Min Scanline Brightness Max Scanline Cutoff Gamma Input Gamma Output Brightness Boost Dilation 用扫描线、遮罩与辉光呈现平面 CRT 风格。 模拟平面显像管的扫描线与发光质感，适合复古游戏。通常放在缩放后，从扫描线强度和遮罩大小开始调整观看效果。",
@@ -786,7 +776,7 @@
         "style"
       ],
       "summary": "模拟曲面显像管的弯曲屏幕与扫描线。",
-      "details": "用曲面、圆角和扫描线塑造旧式屏幕外观，适合街机与复古游戏。通常放在缩放后，从曲率和边角大小开始调整屏幕形状。",
+      "details": "用曲面、圆角和扫描线塑造旧式屏幕外观，适合街机与复古游戏。通常放在缩放后，从曲率和边角大小开始调整屏幕形状。 风格特点：模拟经典球面 CRT 显像管，带曲率、光栅扫描线与光晕，复古街机感最强。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CRT\\CRT_Geom CRT Geom 风格显示 CRT CRT\\CRT_Geom Target Gamma Monitor Gamma Distance Curvature Curvature Radius Corner Size Corner Smoothness Horizontal Tilt Vertical Tilt Horizontal Overscan Vertical Overscan Dot Mask Sharpness Scanline Weight Luminance Boost 模拟曲面显像管的弯曲屏幕与扫描线。 用曲面、圆角和扫描线塑造旧式屏幕外观，适合街机与复古游戏。通常放在缩放后，从曲率和边角大小开始调整屏幕形状。",
@@ -802,7 +792,7 @@
         "style"
       ],
       "summary": "用清晰的扫描线与磷光遮罩呈现 CRT 风格。",
-      "details": "模拟显像管的扫描线与磷光点结构，适合强调像素轮廓的复古游戏。通常放在缩放后，先调节扫描线强度，再设置磷光遮罩与亮度。",
+      "details": "模拟显像管的扫描线与磷光点结构，适合强调像素轮廓的复古游戏。通常放在缩放后，先调节扫描线强度，再设置磷光遮罩与亮度。 风格特点：扫描线锐利规整，在整数倍放大下效果最佳，非整数倍时可能出现轻微摩尔纹。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CRT\\CRT_Hyllian CRT Hyllian 风格显示 CRT CRT\\CRT_Hyllian Phosphor Vertical Scanlines Input Gamma Output Gamma Sharpness Color Boost Red Boost Green Boost Blue Boost Scanline Strength Min Beam Width Max Beam Width Anti-Ringing 用清晰的扫描线与磷光遮罩呈现 CRT 风格。 模拟显像管的扫描线与磷光点结构，适合强调像素轮廓的复古游戏。通常放在缩放后，先调节扫描线强度，再设置磷光遮罩与亮度。",
@@ -818,7 +808,7 @@
         "style"
       ],
       "summary": "模拟显像管的扫描线、阴影遮罩与亮度分布。",
-      "details": "通过扫描线和阴影遮罩重现复古屏幕的明暗质感，适合像素游戏。通常放在缩放后，选择遮罩样式，再调节扫描线与亮度。",
+      "details": "通过扫描线和阴影遮罩重现复古屏幕的明暗质感，适合像素游戏。通常放在缩放后，选择遮罩样式，再调节扫描线与亮度。 风格特点：模拟荫罩显像管与电子束辉光，亮部更饱满、暗部对比扎实，色彩氛围浓郁。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CRT\\CRT_Lottes CRT Lottes 风格显示 CRT CRT\\CRT_Lottes Scanline Hardness Pixel Hardness Horizontal Display Warp Vertical Display Warp Mask Dark Mask Light Shadow Mask Brightness Boost Bloom-X Soft Bloom-Y Soft Bloom Amount Filter Kernel Shape 模拟显像管的扫描线、阴影遮罩与亮度分布。 通过扫描线和阴影遮罩重现复古屏幕的明暗质感，适合像素游戏。通常放在缩放后，选择遮罩样式，再调节扫描线与亮度。",
@@ -834,7 +824,7 @@
         "style"
       ],
       "summary": "模拟旧式视频的柔化、混色与扫描线。",
-      "details": "通过模拟视频带宽塑造柔和、相邻颜色交融的复古画面，适合旧主机游戏。通常放在缩放后，从信号分辨率与扫描线设置开始调整。",
+      "details": "通过模拟视频带宽塑造柔和、相邻颜色交融的复古画面，适合旧主机游戏。通常放在缩放后，从信号分辨率与扫描线设置开始调整。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CRT\\GTU_v050 GTU v050 风格显示 CRT CRT\\GTU_v050 Composite Connection No Scanlines Signal Resolution Y Signal Resolution I Signal Resolution Q TV Vertical Resolution Black Level Contrast 模拟旧式视频的柔化、混色与扫描线。 通过模拟视频带宽塑造柔和、相邻颜色交融的复古画面，适合旧主机游戏。通常放在缩放后，从信号分辨率与扫描线设置开始调整。",
@@ -845,696 +835,696 @@
       "id": "CuNNy\\CuNNy-16x16C-NVL-DN",
       "name": "CuNNy 16x16C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 16x16C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 16 层、16 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 16 层、16 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；16x16 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-16x16C-NVL-DN CuNNy 16x16C NVL DN 放大与超分 通用 CuNNy\\CuNNy-16x16C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 16x16C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 16 层、16 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-16x16C-NVL",
       "name": "CuNNy 16x16C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 16x16C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 16 层、16 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 16 层、16 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；16x16 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-16x16C-NVL CuNNy 16x16C NVL 放大与超分 通用 CuNNy\\CuNNy-16x16C-NVL CuNNy 动画 2× 放大，使用 16x16C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 16 层、16 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-2x4C-NVL-DN",
       "name": "CuNNy 2x4C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 2x4C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 2 层、4 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 2 层、4 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；2x4 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-2x4C-NVL-DN CuNNy 2x4C NVL DN 放大与超分 通用 CuNNy\\CuNNy-2x4C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 2x4C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 2 层、4 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-2x4C-NVL",
       "name": "CuNNy 2x4C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 2x4C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 2 层、4 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 2 层、4 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；2x4 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-2x4C-NVL CuNNy 2x4C NVL 放大与超分 通用 CuNNy\\CuNNy-2x4C-NVL CuNNy 动画 2× 放大，使用 2x4C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 2 层、4 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-3x4C-NVL-DN",
       "name": "CuNNy 3x4C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 3x4C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 3 层、4 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 3 层、4 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；3x4 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-3x4C-NVL-DN CuNNy 3x4C NVL DN 放大与超分 通用 CuNNy\\CuNNy-3x4C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 3x4C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 3 层、4 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-3x4C-NVL",
       "name": "CuNNy 3x4C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 3x4C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 3 层、4 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 3 层、4 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；3x4 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-3x4C-NVL CuNNy 3x4C NVL 放大与超分 通用 CuNNy\\CuNNy-3x4C-NVL CuNNy 动画 2× 放大，使用 3x4C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 3 层、4 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-4x16C-NVL-DN",
       "name": "CuNNy 4x16C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 4x16C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；4x16 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-4x16C-NVL-DN CuNNy 4x16C NVL DN 放大与超分 通用 CuNNy\\CuNNy-4x16C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 4x16C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-4x16C-NVL",
       "name": "CuNNy 4x16C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 4x16C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；4x16 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-4x16C-NVL CuNNy 4x16C NVL 放大与超分 通用 CuNNy\\CuNNy-4x16C-NVL CuNNy 动画 2× 放大，使用 4x16C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-4x4C-NVL-DN",
       "name": "CuNNy 4x4C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 4x4C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、4 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、4 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；4x4 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-4x4C-NVL-DN CuNNy 4x4C NVL DN 放大与超分 通用 CuNNy\\CuNNy-4x4C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 4x4C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、4 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-4x4C-NVL",
       "name": "CuNNy 4x4C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 4x4C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、4 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、4 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；4x4 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-4x4C-NVL CuNNy 4x4C NVL 放大与超分 通用 CuNNy\\CuNNy-4x4C-NVL CuNNy 动画 2× 放大，使用 4x4C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、4 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-4x8C-NVL-DN",
       "name": "CuNNy 4x8C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 4x8C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、8 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、8 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；4x8 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-4x8C-NVL-DN CuNNy 4x8C NVL DN 放大与超分 通用 CuNNy\\CuNNy-4x8C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 4x8C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 4 层、8 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-4x8C-NVL",
       "name": "CuNNy 4x8C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 4x8C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、8 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、8 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；4x8 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-4x8C-NVL CuNNy 4x8C NVL 放大与超分 通用 CuNNy\\CuNNy-4x8C-NVL CuNNy 动画 2× 放大，使用 4x8C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、8 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-6x8C-NVL-DN",
       "name": "CuNNy 6x8C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 6x8C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 6 层、8 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 6 层、8 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；6x8 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-6x8C-NVL-DN CuNNy 6x8C NVL DN 放大与超分 通用 CuNNy\\CuNNy-6x8C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 6x8C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 6 层、8 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-6x8C-NVL",
       "name": "CuNNy 6x8C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 6x8C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 6 层、8 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 6 层、8 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；6x8 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-6x8C-NVL CuNNy 6x8C NVL 放大与超分 通用 CuNNy\\CuNNy-6x8C-NVL CuNNy 动画 2× 放大，使用 6x8C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 6 层、8 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-8x16C-NVL-DN",
       "name": "CuNNy 8x16C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 8x16C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、16 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、16 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；8x16 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-8x16C-NVL-DN CuNNy 8x16C NVL DN 放大与超分 通用 CuNNy\\CuNNy-8x16C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 8x16C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、16 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-8x16C-NVL",
       "name": "CuNNy 8x16C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 8x16C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、16 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、16 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；8x16 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-8x16C-NVL CuNNy 8x16C NVL 放大与超分 通用 CuNNy\\CuNNy-8x16C-NVL CuNNy 动画 2× 放大，使用 8x16C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、16 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-8x4C-NVL-DN",
       "name": "CuNNy 8x4C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 8x4C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、4 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、4 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；8x4 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-8x4C-NVL-DN CuNNy 8x4C NVL DN 放大与超分 通用 CuNNy\\CuNNy-8x4C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 8x4C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、4 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-8x4C-NVL",
       "name": "CuNNy 8x4C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 8x4C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、4 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、4 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；8x4 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-8x4C-NVL CuNNy 8x4C NVL 放大与超分 通用 CuNNy\\CuNNy-8x4C-NVL CuNNy 动画 2× 放大，使用 8x4C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、4 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-8x8C-NVL-DN",
       "name": "CuNNy 8x8C NVL DN",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大并降噪，使用 8x8C 模型。",
-      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、8 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、8 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；8x8 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影；DN 附带轻度降噪。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-8x8C-NVL-DN CuNNy 8x8C NVL DN 放大与超分 通用 CuNNy\\CuNNy-8x8C-NVL-DN CuNNy 动画 2× 放大并降噪，使用 8x8C 模型。 放大动画与视觉小说画面，同时减轻颗粒和压缩噪声。适合轮廓清楚、带有噪声的素材，可直接作为主要放大步骤使用。采用 8 层、8 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy\\CuNNy-8x8C-NVL",
       "name": "CuNNy 8x8C NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 8x8C 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、8 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、8 通道模型，固定放大 2×。 变体说明：初代 CuNNy 架构；8x8 为全 RGB 卷积网络（数字越大细节越强、开销越高）；NVL 减少平滑渐变色块伪影。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy\\CuNNy-8x8C-NVL CuNNy 8x8C NVL 放大与超分 通用 CuNNy\\CuNNy-8x8C-NVL CuNNy 动画 2× 放大，使用 8x8C 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、8 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "original",
         "name": "CuNNy 原版",
-        "summary": "原版 2× 模型。普通版重建线条，DN 同时降噪；层数和通道数共同决定模型规模。"
+        "summary": "初代 CuNNy 2× 动画超分模型：包含 veryfast/faster/fast（仅亮度、轻开销）与 3x12～8x32（全 RGB、高细节），后缀 NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-3x12-NVL",
       "name": "CuNNy 3x12 NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 3x12 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 3 层、12 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 3 层、12 通道模型，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-3x12-NVL CuNNy 3x12 NVL 放大与超分 通用 CuNNy2\\CuNNy-3x12-NVL CuNNy 动画 2× 放大，使用 3x12 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 3 层、12 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-4x12-NVL",
       "name": "CuNNy 4x12 NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 4x12 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、12 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、12 通道模型，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-4x12-NVL CuNNy 4x12 NVL 放大与超分 通用 CuNNy2\\CuNNy-4x12-NVL CuNNy 动画 2× 放大，使用 4x12 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、12 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-4x16-NVL",
       "name": "CuNNy 4x16 NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 4x16 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-4x16-NVL CuNNy 4x16 NVL 放大与超分 通用 CuNNy2\\CuNNy-4x16-NVL CuNNy 动画 2× 放大，使用 4x16 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、16 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-4x24-NVL",
       "name": "CuNNy 4x24 NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 4x24 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、24 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、24 通道模型，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-4x24-NVL CuNNy 4x24 NVL 放大与超分 通用 CuNNy2\\CuNNy-4x24-NVL CuNNy 动画 2× 放大，使用 4x24 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、24 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-4x32-NVL",
       "name": "CuNNy 4x32 NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 4x32 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、32 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、32 通道模型，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-4x32-NVL CuNNy 4x32 NVL 放大与超分 通用 CuNNy2\\CuNNy-4x32-NVL CuNNy 动画 2× 放大，使用 4x32 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 4 层、32 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-8x32-NVL",
       "name": "CuNNy 8x32 NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 8x32 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、32 通道模型，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、32 通道模型，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-8x32-NVL CuNNy 8x32 NVL 放大与超分 通用 CuNNy2\\CuNNy-8x32-NVL CuNNy 动画 2× 放大，使用 8x32 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 8 层、32 通道模型，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-fast-NVL",
       "name": "CuNNy fast NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 fast 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 fast 速度预设，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 fast 速度预设，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-fast-NVL CuNNy fast NVL 放大与超分 通用 CuNNy2\\CuNNy-fast-NVL CuNNy 动画 2× 放大，使用 fast 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 fast 速度预设，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-faster-NVL",
       "name": "CuNNy faster NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 faster 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 faster 速度预设，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 faster 速度预设，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-faster-NVL CuNNy faster NVL 放大与超分 通用 CuNNy2\\CuNNy-faster-NVL CuNNy 动画 2× 放大，使用 faster 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 faster 速度预设，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
       "id": "CuNNy2\\CuNNy-veryfast-NVL",
       "name": "CuNNy veryfast NVL",
       "category": "upscale",
-      "subcategory": "通用",
+      "subcategory": "动画线条",
       "purposes": [
         "upscale"
       ],
       "summary": "动画 2× 放大，使用 veryfast 模型。",
-      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 veryfast 速度预设，固定放大 2×。",
+      "details": "放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 veryfast 速度预设，固定放大 2×。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "CuNNy2\\CuNNy-veryfast-NVL CuNNy veryfast NVL 放大与超分 通用 CuNNy2\\CuNNy-veryfast-NVL CuNNy 动画 2× 放大，使用 veryfast 模型。 放大动画与视觉小说画面，重建线条和色块间的过渡。适合轮廓明确的素材，可直接作为主要放大步骤使用。采用 veryfast 速度预设，固定放大 2×。",
       "family": {
         "id": "cunny",
         "name": "CuNNy",
-        "summary": "动画与视觉小说的 2× 放大。原版 DN 同时降噪，CuNNy2 提供另一代模型；数字表示层数与通道数，较大模型需要更多计算。"
+        "summary": "面向动画、插画与清晰线条的轻量至重型 CNN 2× 超分家族（含原版 CuNNy 与二代 CuNNy2）。后缀规律：veryfast < faster < fast 仅处理亮度通道、开销更低；3x12～8x32 为全 RGB 模型、细节更锐利但更吃显卡；NVL 减少平滑渐变伪影，DN 附带轻度降噪。仅支持 SDR。"
       },
       "subfamily": {
         "id": "v2",
         "name": "CuNNy2",
-        "summary": "CuNNy2 的 2× 模型。fast 系列侧重减少计算，数字型号按层数与通道数提供不同规模。"
+        "summary": "二代 CuNNy2 2× 动画超分模型：架构与训练数据升级，线条更干净；后缀 DN 附带轻度降噪，NVL 抑制渐变伪影。仅支持 SDR。"
       }
     },
     {
@@ -1557,12 +1547,12 @@
       "id": "Diagnostics\\FrameGuidance_Confidence",
       "name": "FrameGuidance Confidence",
       "category": "diagnostic",
-      "subcategory": "诊断",
+      "subcategory": "",
       "purposes": [
         "diagnostic"
       ],
       "summary": "用色图查看帧间运动估计的可靠程度。",
-      "details": "将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。",
+      "details": "将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "diagnostic",
       "recommendation": "调试用途",
       "search": "Diagnostics\\FrameGuidance_Confidence FrameGuidance Confidence 诊断调试 诊断 Diagnostics\\FrameGuidance_Confidence Optical Flow Method OF Quality OF Quality 用色图查看帧间运动估计的可靠程度。 将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。 AMD 光流 更高质量",
@@ -1573,12 +1563,12 @@
       "id": "Diagnostics\\FrameGuidance_Motion",
       "name": "FrameGuidance Motion",
       "category": "diagnostic",
-      "subcategory": "诊断",
+      "subcategory": "",
       "purposes": [
         "diagnostic"
       ],
       "summary": "用色图查看连续捕获帧的运动方向与幅度。",
-      "details": "以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。",
+      "details": "以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "diagnostic",
       "recommendation": "调试用途",
       "search": "Diagnostics\\FrameGuidance_Motion FrameGuidance Motion 诊断调试 诊断 Diagnostics\\FrameGuidance_Motion Optical Flow Method OF Quality OF Quality Display Gain 用色图查看连续捕获帧的运动方向与幅度。 以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。 AMD 光流 更高质量",
@@ -1594,7 +1584,7 @@
         "upscale"
       ],
       "summary": "DLSS 时序超分，结合连续帧重建放大细节。",
-      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。 模型预设默认 K，可按效果实例选择；修改后重新启动缩放。",
+      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。模型预设默认 K，可按效果实例选择；修改后重新启动缩放。硬件与 HDR：仅限 NVIDIA RTX 20–50 系列显卡（推荐 40/50 系），支持原生 HDR；默认使用 Preset K 时序重建模型。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "DLSS\\DLSS_SR DLSS SR 放大与超分 时序重建 DLSS\\DLSS_SR DLSS\\DLSS_ZeroMV DLSS\\DLSS_ZeroMV_Jitter DLSS\\DLSS_OpticalFlow Optical Flow Method OF Quality OF Quality DLSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。 模型预设默认 K，可按效果实例选择；修改后重新启动缩放。 AMD 光流 更高质量",
@@ -1610,7 +1600,7 @@
         "frame"
       ],
       "summary": "在连续画面之间补帧，可选 2×～4× 倍率。",
-      "details": "生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启 Magpie。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。",
+      "details": "生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启 Magpie。模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。硬件与 HDR：仅限 NVIDIA RTX 40/50 系列显卡，支持原生 HDR。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration 在连续画面之间补帧，可选 2×～4× 倍率。 生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启 Magpie。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。 AMD 光流 更高质量",
@@ -1625,11 +1615,11 @@
       "purposes": [
         "style"
       ],
-      "summary": "用 AI 重塑纹理与细节，保持画面尺寸。",
-      "details": "支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。支持 RTX 20–50 系列（推荐 RTX 40 / 50 系列）。",
+      "summary": "NVIDIA AI 画面重塑滤镜，支持原生 HDR 与 SDR、1～3 次处理、分辨率缩放与细节微调。",
+      "details": "基于 NVIDIA DLSS Neural Rendering 的实时 AI 画面重塑滤镜，可在保持原分辨率下重构质感、光影与结构，支持逐帧与隔帧两种模式及 1～3 次串联处理。\n\n完整支持原生 HDR 与 SDR 链路，包括调整输入分辨率（手动或自适应）、全部 14 项 Oklab 残差细节与色彩保护控制、隔帧复用以及抗闪烁防抖。\n\n硬件要求：仅限 NVIDIA RTX 20–50 系列显卡（推荐 40/50 系）并需配套运行库。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI 画面重塑 Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix 逐帧 隔帧 NR 更新间隔 每 2 帧 每 3 帧 每 4 帧 用 AI 重塑纹理与细节，保持画面尺寸。 支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。 AMD 光流 更高质量",
+      "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI 画面重塑 Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix 逐帧 隔帧 NR 更新间隔 每 2 帧 每 3 帧 每 4 帧 用 AI 重塑纹理与细节，保持画面尺寸。 支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。 AMD 光流 更高质量 NVIDIA AI 画面重塑滤镜，支持原生 HDR 与 SDR、1～3 次处理、分辨率缩放与细节微调。",
       "family": null,
       "subfamily": null
     },
@@ -1665,7 +1655,7 @@
       "family": {
         "id": "fsr1",
         "name": "FSR",
-        "summary": "FSR 1 的空间处理：EASU 放大，RCAS 保持尺寸锐化。可按需要分别使用，也可先放大再锐化。"
+        "summary": "AMD FidelityFX Super Resolution 1.0 空间超分家族：EASU 负责边缘自适应放大，RCAS 负责放大后的对比度自适应锐化，常按 EASU → RCAS 串联；任意显卡可用，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -1673,7 +1663,7 @@
       "id": "FSR\\FSR_RCAS",
       "name": "FSR RCAS",
       "category": "sharpen",
-      "subcategory": "通用锐化",
+      "subcategory": "",
       "purposes": [
         "sharpen"
       ],
@@ -1685,7 +1675,7 @@
       "family": {
         "id": "fsr1",
         "name": "FSR",
-        "summary": "FSR 1 的空间处理：EASU 放大，RCAS 保持尺寸锐化。可按需要分别使用，也可先放大再锐化。"
+        "summary": "AMD FidelityFX Super Resolution 1.0 空间超分家族：EASU 负责边缘自适应放大，RCAS 负责放大后的对比度自适应锐化，常按 EASU → RCAS 串联；任意显卡可用，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -1698,7 +1688,7 @@
         "upscale"
       ],
       "summary": "FSR2 时序超分，结合连续帧重建放大细节。",
-      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。",
+      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。 硬件与 HDR：跨厂商支持任意 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "FSR2\\FSR2_SR FSR2 SR 放大与超分 时序重建 FSR2\\FSR2_SR Optical Flow Method OF Quality OF Quality FSR2 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。 AMD 光流 更高质量",
@@ -1714,7 +1704,7 @@
         "upscale"
       ],
       "summary": "FSR3 时序超分，结合连续帧重建放大细节。",
-      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。",
+      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。 硬件与 HDR：跨厂商支持任意 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。相比 FSR4_SR，FSR3_SR 兼容性更广、开销更低。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "FSR3\\FSR3_SR FSR3 SR 放大与超分 时序重建 FSR3\\FSR3_SR Optical Flow Method OF Quality OF Quality FSR3 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。 AMD 光流 更高质量",
@@ -1730,7 +1720,7 @@
         "upscale"
       ],
       "summary": "FSR4 时序超分，结合连续帧重建放大细节。",
-      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。",
+      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。 硬件与 HDR：跨厂商支持 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。相比 FSR3_SR，FSR4_SR 采用新一代机器学习时序重建，运动边缘更稳但开销更高。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "FSR4\\FSR4_SR FSR4 SR 放大与超分 时序重建 FSR4\\FSR4_SR Optical Flow Method OF Quality OF Quality FSR4 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。 AMD 光流 更高质量",
@@ -1746,14 +1736,14 @@
         "upscale"
       ],
       "summary": "使用神经网络将动画与线稿放大至 2×。",
-      "details": "使用面向线条的训练模型重建轮廓，适合动画、插画和线稿。固定放大 2×，可直接作为主要放大步骤使用。",
+      "details": "使用面向线条的训练模型重建轮廓，适合动画、插画和线稿。固定放大 2×，可直接作为主要放大步骤使用。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "FSRCNNX\\FSRCNNX_LineArt FSRCNNX LineArt 放大与超分 动画线条 FSRCNNX\\FSRCNNX_LineArt FSRCNNX 使用神经网络将动画与线稿放大至 2×。 使用面向线条的训练模型重建轮廓，适合动画、插画和线稿。固定放大 2×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "fsrcnnx",
         "name": "FSRCNNX",
-        "summary": "固定 2× 神经网络放大。通用模型面向一般图像，LineArt 模型面向动画与线稿。"
+        "summary": "面向动画与二次元线条的固定 2× CNN 超分家族。后缀规律：8-0-4-1 较轻量，16-0-4-1 通道更宽、细节更强；LineArt 专攻清晰线条，DistortPlus 侧重压缩伪影修复。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -1766,14 +1756,14 @@
         "upscale"
       ],
       "summary": "使用神经网络将图像放大至 2×。",
-      "details": "使用通用训练模型重建放大后的细节，适合照片、视频和一般图像。固定放大 2×，可直接作为主要放大步骤使用。",
+      "details": "使用通用训练模型重建放大后的细节，适合照片、视频和一般图像。固定放大 2×，可直接作为主要放大步骤使用。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "FSRCNNX\\FSRCNNX FSRCNNX 放大与超分 动画线条 FSRCNNX\\FSRCNNX FSRCNNX 使用神经网络将图像放大至 2×。 使用通用训练模型重建放大后的细节，适合照片、视频和一般图像。固定放大 2×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "fsrcnnx",
         "name": "FSRCNNX",
-        "summary": "固定 2× 神经网络放大。通用模型面向一般图像，LineArt 模型面向动画与线稿。"
+        "summary": "面向动画与二次元线条的固定 2× CNN 超分家族。后缀规律：8-0-4-1 较轻量，16-0-4-1 通道更宽、细节更强；LineArt 专攻清晰线条，DistortPlus 侧重压缩伪影修复。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -1793,7 +1783,7 @@
       "family": {
         "id": "fxaa",
         "name": "FXAA",
-        "summary": "当前帧的快速抗锯齿。Medium、High、Ultra 逐步增加边缘搜索量，可按处理余量选择。"
+        "summary": "轻量单帧空间抗锯齿家族。后缀 Medium < High < Ultra 表示边缘搜索精度与开销递增，适合老游戏或无内置抗锯齿画面；任意显卡可用，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -1813,7 +1803,7 @@
       "family": {
         "id": "fxaa",
         "name": "FXAA",
-        "summary": "当前帧的快速抗锯齿。Medium、High、Ultra 逐步增加边缘搜索量，可按处理余量选择。"
+        "summary": "轻量单帧空间抗锯齿家族。后缀 Medium < High < Ultra 表示边缘搜索精度与开销递增，适合老游戏或无内置抗锯齿画面；任意显卡可用，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -1833,7 +1823,7 @@
       "family": {
         "id": "fxaa",
         "name": "FXAA",
-        "summary": "当前帧的快速抗锯齿。Medium、High、Ultra 逐步增加边缘搜索量，可按处理余量选择。"
+        "summary": "轻量单帧空间抗锯齿家族。后缀 Medium < High < Ultra 表示边缘搜索精度与开销递增，适合老游戏或无内置抗锯齿画面；任意显卡可用，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -1878,7 +1868,7 @@
         "upscale"
       ],
       "summary": "重建全高清动画的线条与细节，放大 2×。",
-      "details": "使用面向现代全高清动画的模型重建放大后的线条和纹理。适合轮廓清晰的动画素材，固定放大 2×，可直接作为主要放大步骤使用。",
+      "details": "使用面向现代全高清动画的模型重建放大后的线条和纹理。适合轮廓清晰的动画素材，固定放大 2×，可直接作为主要放大步骤使用。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "k7_modernAnime_FHD_x2 k7 modernAnime FHD x2 放大与超分 动画线条 重建全高清动画的线条与细节，放大 2×。 使用面向现代全高清动画的模型重建放大后的线条和纹理。适合轮廓清晰的动画素材，固定放大 2×，可直接作为主要放大步骤使用。",
@@ -1942,14 +1932,14 @@
         "upscale"
       ],
       "summary": "缩放当前画面，同时增强边缘清晰度。",
-      "details": "在放大时重建边缘并进行锐化，适合游戏、视频与一般图像。在效果组中设置目标尺寸，再从较低锐度开始调节，可作为主要放大步骤使用。",
+      "details": "在放大时重建边缘并进行锐化，适合游戏、视频与一般图像。在效果组中设置目标尺寸，再从较低锐度开始调节，可作为主要放大步骤使用。 说明与兼容性：仅用于放大（同时执行锐化）；通用着色器，AMD / Intel / NVIDIA 显卡均可使用，支持原生 HDR。",
       "level": "first_try",
       "recommendation": "优先尝试",
       "search": "NIS\\NIS NIS 放大与超分 通用 NIS\\NIS Sharpness NIS 缩放当前画面，同时增强边缘清晰度。 在放大时重建边缘并进行锐化，适合游戏、视频与一般图像。在效果组中设置目标尺寸，再从较低锐度开始调节，可作为主要放大步骤使用。",
       "family": {
         "id": "nis",
         "name": "NIS",
-        "summary": "NIS 同时放大与锐化；NVSharpen 保持尺寸，只做锐化。按需要改变尺寸或收尾细节选择。"
+        "summary": "NVIDIA Image Scaling 空间超分与锐化家族：NIS 仅用于放大（同时锐化），NVSharpen 用于原分辨率原地锐化。虽由 NVIDIA 开源，但属于通用着色器，AMD / Intel / NVIDIA 显卡均可运行，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -1957,19 +1947,19 @@
       "id": "NIS\\NVSharpen",
       "name": "NVSharpen",
       "category": "sharpen",
-      "subcategory": "通用锐化",
+      "subcategory": "",
       "purposes": [
         "sharpen"
       ],
       "summary": "增强边缘与局部细节，保持画面尺寸。",
-      "details": "锐化偏软的边缘和纹理，适合在缩放后为游戏、视频与图像收尾。保持输入尺寸，从较低锐度开始调整清晰程度。",
+      "details": "锐化偏软的边缘和纹理，适合在缩放后为游戏、视频与图像收尾。保持输入尺寸，从较低锐度开始调整清晰程度。 说明与兼容性：原分辨率原地锐化；通用着色器，AMD / Intel / NVIDIA 显卡均可使用，支持原生 HDR。",
       "level": "first_try",
       "recommendation": "优先尝试",
       "search": "NIS\\NVSharpen NVSharpen 锐化细节 通用锐化 NIS\\NVSharpen Sharpness NIS 增强边缘与局部细节，保持画面尺寸。 锐化偏软的边缘和纹理，适合在缩放后为游戏、视频与图像收尾。保持输入尺寸，从较低锐度开始调整清晰程度。",
       "family": {
         "id": "nis",
         "name": "NIS",
-        "summary": "NIS 同时放大与锐化；NVSharpen 保持尺寸，只做锐化。按需要改变尺寸或收尾细节选择。"
+        "summary": "NVIDIA Image Scaling 空间超分与锐化家族：NIS 仅用于放大（同时锐化），NVSharpen 用于原分辨率原地锐化。虽由 NVIDIA 开源，但属于通用着色器，AMD / Intel / NVIDIA 显卡均可运行，支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -1982,14 +1972,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，128 神经元／8×4 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 128 个神经元与 8×4 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 128 个神经元与 8×4 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns128 表示 128 个神经元（数值越大斜线越顺滑、开销越高）；win8x4 为较轻量的采样窗口。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns128_win8x4 NNEDI3 nns128 win8x4 放大与超分 通用 NNEDI3\\NNEDI3_nns128_win8x4 NNEDI3 沿图像边缘插值放大 2×，128 神经元／8×4 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 128 个神经元与 8×4 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2002,14 +1992,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，128 神经元／8×6 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 128 个神经元与 8×6 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 128 个神经元与 8×6 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns128 表示 128 个神经元（数值越大斜线越顺滑、开销越高）；win8x6 采样窗口比 win8x4 更广，斜线更稳定但更耗显卡。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns128_win8x6 NNEDI3 nns128 win8x6 放大与超分 通用 NNEDI3\\NNEDI3_nns128_win8x6 NNEDI3 沿图像边缘插值放大 2×，128 神经元／8×6 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 128 个神经元与 8×6 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2022,14 +2012,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，16 神经元／8×4 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 16 个神经元与 8×4 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 16 个神经元与 8×4 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns16 表示 16 个神经元（数值越大斜线越顺滑、开销越高）；win8x4 为较轻量的采样窗口。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns16_win8x4 NNEDI3 nns16 win8x4 放大与超分 通用 NNEDI3\\NNEDI3_nns16_win8x4 NNEDI3 沿图像边缘插值放大 2×，16 神经元／8×4 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 16 个神经元与 8×4 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2042,14 +2032,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，16 神经元／8×6 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 16 个神经元与 8×6 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 16 个神经元与 8×6 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns16 表示 16 个神经元（数值越大斜线越顺滑、开销越高）；win8x6 采样窗口比 win8x4 更广，斜线更稳定但更耗显卡。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns16_win8x6 NNEDI3 nns16 win8x6 放大与超分 通用 NNEDI3\\NNEDI3_nns16_win8x6 NNEDI3 沿图像边缘插值放大 2×，16 神经元／8×6 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 16 个神经元与 8×6 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2062,14 +2052,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，256 神经元／8×4 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 256 个神经元与 8×4 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 256 个神经元与 8×4 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns256 表示 256 个神经元（数值越大斜线越顺滑、开销越高）；win8x4 为较轻量的采样窗口。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns256_win8x4 NNEDI3 nns256 win8x4 放大与超分 通用 NNEDI3\\NNEDI3_nns256_win8x4 NNEDI3 沿图像边缘插值放大 2×，256 神经元／8×4 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 256 个神经元与 8×4 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2082,14 +2072,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，256 神经元／8×6 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 256 个神经元与 8×6 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 256 个神经元与 8×6 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns256 表示 256 个神经元（数值越大斜线越顺滑、开销越高）；win8x6 采样窗口比 win8x4 更广，斜线更稳定但更耗显卡。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns256_win8x6 NNEDI3 nns256 win8x6 放大与超分 通用 NNEDI3\\NNEDI3_nns256_win8x6 NNEDI3 沿图像边缘插值放大 2×，256 神经元／8×6 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 256 个神经元与 8×6 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2102,14 +2092,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，32 神经元／8×4 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 32 个神经元与 8×4 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 32 个神经元与 8×4 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns32 表示 32 个神经元（数值越大斜线越顺滑、开销越高）；win8x4 为较轻量的采样窗口。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns32_win8x4 NNEDI3 nns32 win8x4 放大与超分 通用 NNEDI3\\NNEDI3_nns32_win8x4 NNEDI3 沿图像边缘插值放大 2×，32 神经元／8×4 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 32 个神经元与 8×4 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2122,14 +2112,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，32 神经元／8×6 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 32 个神经元与 8×6 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 32 个神经元与 8×6 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns32 表示 32 个神经元（数值越大斜线越顺滑、开销越高）；win8x6 采样窗口比 win8x4 更广，斜线更稳定但更耗显卡。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns32_win8x6 NNEDI3 nns32 win8x6 放大与超分 通用 NNEDI3\\NNEDI3_nns32_win8x6 NNEDI3 沿图像边缘插值放大 2×，32 神经元／8×6 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 32 个神经元与 8×6 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2142,14 +2132,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，64 神经元／8×4 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 64 个神经元与 8×4 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 64 个神经元与 8×4 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns64 表示 64 个神经元（数值越大斜线越顺滑、开销越高）；win8x4 为较轻量的采样窗口。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns64_win8x4 NNEDI3 nns64 win8x4 放大与超分 通用 NNEDI3\\NNEDI3_nns64_win8x4 NNEDI3 沿图像边缘插值放大 2×，64 神经元／8×4 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 64 个神经元与 8×4 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2162,14 +2152,14 @@
         "upscale"
       ],
       "summary": "沿图像边缘插值放大 2×，64 神经元／8×6 窗口。",
-      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 64 个神经元与 8×6 采样窗口。",
+      "details": "根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 64 个神经元与 8×6 采样窗口。 变体说明：固定 2× 神经网络边缘插值；nns64 表示 64 个神经元（数值越大斜线越顺滑、开销越高）；win8x6 采样窗口比 win8x4 更广，斜线更稳定但更耗显卡。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "NNEDI3\\NNEDI3_nns64_win8x6 NNEDI3 nns64 win8x6 放大与超分 通用 NNEDI3\\NNEDI3_nns64_win8x6 NNEDI3 沿图像边缘插值放大 2×，64 神经元／8×6 窗口。 根据周围像素推算放大后的细节，适合动画、线稿和斜线较多的图像。可直接作为主要放大步骤使用，固定放大 2×。本项使用 64 个神经元与 8×6 采样窗口。",
       "family": {
         "id": "nnedi3",
         "name": "NNEDI3",
-        "summary": "固定 2× 神经插值，适合动画与线稿。nns 表示神经元数量，win 表示采样窗口；较大规格使用更多采样与计算。"
+        "summary": "高精度神经网络 2× 边缘插值家族，擅长消除斜线锯齿。后缀规律：nns16 < 32 < 64 < 128 < 256 为神经元数量（越大越平滑但越耗显卡）；win8x4 较快，win8x6 采样窗更广、斜线更稳。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2230,14 +2220,14 @@
         "upscale"
       ],
       "summary": "放大 3× 并重建彩色边缘，R2 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R2 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R2 RGB 采样方案。 变体说明：固定 2× 放大；R2 采样半径最小、速度最快；RGB 处理全色彩通道，彩色边缘更稳但更耗性能。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_3x_R2_RGB RAVU 3x R2 RGB 放大与超分 通用 RAVU\\RAVU_3x_R2_RGB RAVU 放大 3× 并重建彩色边缘，R2 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R2 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2250,14 +2240,14 @@
         "upscale"
       ],
       "summary": "放大 3× 并重建亮度细节，R2。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R2 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R2 采样方案。 变体说明：固定 2× 放大；R2 采样半径最小、速度最快；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_3x_R2 RAVU 3x R2 放大与超分 通用 RAVU\\RAVU_3x_R2 RAVU 放大 3× 并重建亮度细节，R2。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R2 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2270,14 +2260,14 @@
         "upscale"
       ],
       "summary": "放大 3× 并重建彩色边缘，R3 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R3 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R3 RGB 采样方案。 变体说明：固定 2× 放大；R3 均衡画质与开销；RGB 处理全色彩通道，彩色边缘更稳但更耗性能。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_3x_R3_RGB RAVU 3x R3 RGB 放大与超分 通用 RAVU\\RAVU_3x_R3_RGB RAVU 放大 3× 并重建彩色边缘，R3 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R3 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2290,14 +2280,14 @@
         "upscale"
       ],
       "summary": "放大 3× 并重建亮度细节，R3。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R3 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R3 采样方案。 变体说明：固定 2× 放大；R3 均衡画质与开销；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_3x_R3 RAVU 3x R3 放大与超分 通用 RAVU\\RAVU_3x_R3 RAVU 放大 3× 并重建亮度细节，R3。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R3 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2310,14 +2300,14 @@
         "upscale"
       ],
       "summary": "放大 3× 并重建彩色边缘，R4 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R4 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R4 RGB 采样方案。 变体说明：固定 2× 放大；R4 采样半径最大、锐度与开销最高；RGB 处理全色彩通道，彩色边缘更稳但更耗性能。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_3x_R4_RGB RAVU 3x R4 RGB 放大与超分 通用 RAVU\\RAVU_3x_R4_RGB RAVU 放大 3× 并重建彩色边缘，R4 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R4 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2330,14 +2320,14 @@
         "upscale"
       ],
       "summary": "放大 3× 并重建亮度细节，R4。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R4 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R4 采样方案。 变体说明：固定 2× 放大；R4 采样半径最大、锐度与开销最高；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_3x_R4 RAVU 3x R4 放大与超分 通用 RAVU\\RAVU_3x_R4 RAVU 放大 3× 并重建亮度细节，R4。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 3×。采用 R4 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2350,14 +2340,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，Lite AR R2。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R2 轻量方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R2 轻量方案。 变体说明：固定 2× 放大；R2 采样半径最小、速度最快；Lite 进一步降低算力需求；默认仅处理亮度通道，速度更快；AR 带抗振铃抑制白边。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Lite_AR_R2 RAVU Lite AR R2 放大与超分 通用 RAVU\\RAVU_Lite_AR_R2 RAVU 放大 2× 并重建亮度细节，Lite AR R2。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R2 轻量方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2370,14 +2360,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，Lite AR R3。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R3 轻量方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R3 轻量方案。 变体说明：固定 2× 放大；R3 均衡画质与开销；Lite 进一步降低算力需求；默认仅处理亮度通道，速度更快；AR 带抗振铃抑制白边。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Lite_AR_R3 RAVU Lite AR R3 放大与超分 通用 RAVU\\RAVU_Lite_AR_R3 RAVU 放大 2× 并重建亮度细节，Lite AR R3。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R3 轻量方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2390,14 +2380,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，Lite AR R4。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R4 轻量方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R4 轻量方案。 变体说明：固定 2× 放大；R4 采样半径最大、锐度与开销最高；Lite 进一步降低算力需求；默认仅处理亮度通道，速度更快；AR 带抗振铃抑制白边。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Lite_AR_R4 RAVU Lite AR R4 放大与超分 通用 RAVU\\RAVU_Lite_AR_R4 RAVU 放大 2× 并重建亮度细节，Lite AR R4。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite AR R4 轻量方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2410,14 +2400,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，Lite R2。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R2 轻量方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R2 轻量方案。 变体说明：固定 2× 放大；R2 采样半径最小、速度最快；Lite 进一步降低算力需求；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Lite_R2 RAVU Lite R2 放大与超分 通用 RAVU\\RAVU_Lite_R2 RAVU 放大 2× 并重建亮度细节，Lite R2。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R2 轻量方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2430,14 +2420,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，Lite R3。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R3 轻量方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R3 轻量方案。 变体说明：固定 2× 放大；R3 均衡画质与开销；Lite 进一步降低算力需求；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Lite_R3 RAVU Lite R3 放大与超分 通用 RAVU\\RAVU_Lite_R3 RAVU 放大 2× 并重建亮度细节，Lite R3。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R3 轻量方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2450,14 +2440,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，Lite R4。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R4 轻量方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R4 轻量方案。 变体说明：固定 2× 放大；R4 采样半径最大、锐度与开销最高；Lite 进一步降低算力需求；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Lite_R4 RAVU Lite R4 放大与超分 通用 RAVU\\RAVU_Lite_R4 RAVU 放大 2× 并重建亮度细节，Lite R4。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 Lite R4 轻量方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2470,14 +2460,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建彩色边缘，R2 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R2 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R2 RGB 采样方案。 变体说明：固定 2× 放大；R2 采样半径最小、速度最快；RGB 处理全色彩通道，彩色边缘更稳但更耗性能。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_R2_RGB RAVU R2 RGB 放大与超分 通用 RAVU\\RAVU_R2_RGB RAVU 放大 2× 并重建彩色边缘，R2 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R2 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2490,14 +2480,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，R2。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R2 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R2 采样方案。 变体说明：固定 2× 放大；R2 采样半径最小、速度最快；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_R2 RAVU R2 放大与超分 通用 RAVU\\RAVU_R2 RAVU 放大 2× 并重建亮度细节，R2。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R2 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2510,14 +2500,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建彩色边缘，R3 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R3 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R3 RGB 采样方案。 变体说明：固定 2× 放大；R3 均衡画质与开销；RGB 处理全色彩通道，彩色边缘更稳但更耗性能。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_R3_RGB RAVU R3 RGB 放大与超分 通用 RAVU\\RAVU_R3_RGB RAVU 放大 2× 并重建彩色边缘，R3 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R3 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2530,14 +2520,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，R3。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R3 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R3 采样方案。 变体说明：固定 2× 放大；R3 均衡画质与开销；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_R3 RAVU R3 放大与超分 通用 RAVU\\RAVU_R3 RAVU 放大 2× 并重建亮度细节，R3。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R3 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2550,14 +2540,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建彩色边缘，R4 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R4 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R4 RGB 采样方案。 变体说明：固定 2× 放大；R4 采样半径最大、锐度与开销最高；RGB 处理全色彩通道，彩色边缘更稳但更耗性能。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_R4_RGB RAVU R4 RGB 放大与超分 通用 RAVU\\RAVU_R4_RGB RAVU 放大 2× 并重建彩色边缘，R4 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R4 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2570,14 +2560,14 @@
         "upscale"
       ],
       "summary": "放大 2× 并重建亮度细节，R4。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R4 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R4 采样方案。 变体说明：固定 2× 放大；R4 采样半径最大、锐度与开销最高；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_R4 RAVU R4 放大与超分 通用 RAVU\\RAVU_R4 RAVU 放大 2× 并重建亮度细节，R4。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。可直接作为主要放大步骤使用，固定放大 2×。采用 R4 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2590,14 +2580,14 @@
         "upscale"
       ],
       "summary": "按目标尺寸放大并重建彩色边缘，AR R2 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R2 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R2 RGB 采样方案。 变体说明：Zoom 支持任意倍率放大（仅放大，不用于缩小）；R2 采样半径最小、速度最快；RGB 处理全色彩通道，彩色边缘更稳但更耗性能；AR 带抗振铃抑制白边。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Zoom_AR_R2_RGB RAVU Zoom AR R2 RGB 放大与超分 通用 RAVU\\RAVU_Zoom_AR_R2_RGB RAVU 按目标尺寸放大并重建彩色边缘，AR R2 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R2 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2610,14 +2600,14 @@
         "upscale"
       ],
       "summary": "按目标尺寸放大并重建亮度细节，AR R2。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R2 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R2 采样方案。 变体说明：Zoom 支持任意倍率放大（仅放大，不用于缩小）；R2 采样半径最小、速度最快；默认仅处理亮度通道，速度更快；AR 带抗振铃抑制白边。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Zoom_AR_R2 RAVU Zoom AR R2 放大与超分 通用 RAVU\\RAVU_Zoom_AR_R2 RAVU 按目标尺寸放大并重建亮度细节，AR R2。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R2 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2630,14 +2620,14 @@
         "upscale"
       ],
       "summary": "按目标尺寸放大并重建彩色边缘，AR R3 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R3 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R3 RGB 采样方案。 变体说明：Zoom 支持任意倍率放大（仅放大，不用于缩小）；R3 均衡画质与开销；RGB 处理全色彩通道，彩色边缘更稳但更耗性能；AR 带抗振铃抑制白边。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Zoom_AR_R3_RGB RAVU Zoom AR R3 RGB 放大与超分 通用 RAVU\\RAVU_Zoom_AR_R3_RGB RAVU 按目标尺寸放大并重建彩色边缘，AR R3 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R3 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2650,14 +2640,14 @@
         "upscale"
       ],
       "summary": "按目标尺寸放大并重建亮度细节，AR R3。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R3 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R3 采样方案。 变体说明：Zoom 支持任意倍率放大（仅放大，不用于缩小）；R3 均衡画质与开销；默认仅处理亮度通道，速度更快；AR 带抗振铃抑制白边。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Zoom_AR_R3 RAVU Zoom AR R3 放大与超分 通用 RAVU\\RAVU_Zoom_AR_R3 RAVU 按目标尺寸放大并重建亮度细节，AR R3。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。同时抑制高对比边缘的明暗光圈。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 AR R3 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2670,14 +2660,14 @@
         "upscale"
       ],
       "summary": "按目标尺寸放大并重建彩色边缘，R2 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R2 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R2 RGB 采样方案。 变体说明：Zoom 支持任意倍率放大（仅放大，不用于缩小）；R2 采样半径最小、速度最快；RGB 处理全色彩通道，彩色边缘更稳但更耗性能。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Zoom_R2_RGB RAVU Zoom R2 RGB 放大与超分 通用 RAVU\\RAVU_Zoom_R2_RGB RAVU 按目标尺寸放大并重建彩色边缘，R2 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R2 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2690,14 +2680,14 @@
         "upscale"
       ],
       "summary": "按目标尺寸放大并重建亮度细节，R2。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R2 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R2 采样方案。 变体说明：Zoom 支持任意倍率放大（仅放大，不用于缩小）；R2 采样半径最小、速度最快；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Zoom_R2 RAVU Zoom R2 放大与超分 通用 RAVU\\RAVU_Zoom_R2 RAVU 按目标尺寸放大并重建亮度细节，R2。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R2 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2710,14 +2700,14 @@
         "upscale"
       ],
       "summary": "按目标尺寸放大并重建彩色边缘，R3 RGB。",
-      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R3 RGB 采样方案。",
+      "details": "重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R3 RGB 采样方案。 变体说明：Zoom 支持任意倍率放大（仅放大，不用于缩小）；R3 均衡画质与开销；RGB 处理全色彩通道，彩色边缘更稳但更耗性能。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Zoom_R3_RGB RAVU Zoom R3 RGB 放大与超分 通用 RAVU\\RAVU_Zoom_R3_RGB RAVU 按目标尺寸放大并重建彩色边缘，R3 RGB。 重建图像的彩色轮廓与过渡，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R3 RGB 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2730,14 +2720,14 @@
         "upscale"
       ],
       "summary": "按目标尺寸放大并重建亮度细节，R3。",
-      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R3 采样方案。",
+      "details": "沿图像边缘重建亮度细节，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R3 采样方案。 变体说明：Zoom 支持任意倍率放大（仅放大，不用于缩小）；R3 均衡画质与开销；默认仅处理亮度通道，速度更快。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RAVU\\RAVU_Zoom_R3 RAVU Zoom R3 放大与超分 通用 RAVU\\RAVU_Zoom_R3 RAVU 按目标尺寸放大并重建亮度细节，R3。 沿图像边缘重建亮度细节，适合动画、线稿与一般图像。在效果组中设置目标尺寸，作为主要放大步骤使用。采用 R3 采样方案。",
       "family": {
         "id": "ravu",
         "name": "RAVU",
-        "summary": "普通／Lite 为 2×，3x 为 3×，Zoom 可设目标尺寸。R 表示采样规格；Lite 减少计算，AR 抑制边缘光圈，RGB 同时重建颜色通道。"
+        "summary": "快速自适应视频放大家族。后缀规律：R2 < R3 < R4 表示采样半径与画质递增；默认仅处理亮度（较轻），_RGB 处理全通道（色彩边缘更稳）；Lite 更省算力，AR 带抗振铃；带 Zoom 的支持任意倍率放大（仅放大），其余固定 2×。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -2750,7 +2740,7 @@
         "upscale"
       ],
       "summary": "重建当前画面的边缘与细节，实现空间放大。",
-      "details": "通过当前帧的像素信息重建放大后的细线和边缘，适合游戏与一般图像。在效果组中设置目标尺寸，可直接作为主要放大步骤使用。",
+      "details": "通过当前帧的像素信息重建放大后的细线和边缘，适合游戏与一般图像。在效果组中设置目标尺寸，可直接作为主要放大步骤使用。 说明与兼容性：Qualcomm 单通道轻量空间超分，开销极低、适合核显或掌机，支持原生 HDR。",
       "level": "first_try",
       "recommendation": "优先尝试",
       "search": "SGSR SGSR 放大与超分 通用 Edge Sharpness Edge Threshold 重建当前画面的边缘与细节，实现空间放大。 通过当前帧的像素信息重建放大后的细线和边缘，适合游戏与一般图像。在效果组中设置目标尺寸，可直接作为主要放大步骤使用。",
@@ -2761,7 +2751,7 @@
       "id": "Sharpen\\AdaptiveSharpen",
       "name": "AdaptiveSharpen",
       "category": "sharpen",
-      "subcategory": "通用锐化",
+      "subcategory": "",
       "purposes": [
         "sharpen"
       ],
@@ -2777,7 +2767,7 @@
       "id": "Sharpen\\FineSharp",
       "name": "FineSharp",
       "category": "sharpen",
-      "subcategory": "通用锐化",
+      "subcategory": "",
       "purposes": [
         "sharpen"
       ],
@@ -2809,7 +2799,7 @@
       "id": "Sharpen\\LumaSharpen",
       "name": "LumaSharpen",
       "category": "sharpen",
-      "subcategory": "通用锐化",
+      "subcategory": "",
       "purposes": [
         "sharpen"
       ],
@@ -2830,14 +2820,14 @@
         "antialiasing"
       ],
       "summary": "结合连续帧平滑锯齿，SMAA 4x。",
-      "details": "结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项通过额外采样抖动获取边缘信息。采用实验性时序处理，运动边缘可能产生重影。",
+      "details": "结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项通过额外采样抖动获取边缘信息。采用实验性时序处理，运动边缘可能产生重影。 变体说明：4x 为 4 帧时序抗锯齿，抗闪烁更强但易受快速运动影响。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "SMAA\\SMAA_4x_Experimental SMAA 4x Experimental 抗锯齿 时序 SMAA\\SMAA_4x_Experimental History weight History rejection SMAA 结合连续帧平滑锯齿，SMAA 4x。 结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项通过额外采样抖动获取边缘信息。采用实验性时序处理，运动边缘可能产生重影。",
       "family": {
         "id": "smaa",
         "name": "SMAA",
-        "summary": "Low～Ultra 对当前帧做边缘搜索；T2x／4x 结合帧历史。NoJitter 取消额外采样抖动并保留时序处理，适合希望保持采样位置稳定时尝试。"
+        "summary": "高质量形态学抗锯齿家族，比 FXAA 更保细节。后缀规律：Low < Medium < High < Ultra 提高空间边缘检测质量；T2x 为 2 帧时序抗锯齿，4x 为 4 帧时序抗锯齿，NoJitter 表示不带亚像素抖动。支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -2850,14 +2840,14 @@
         "antialiasing"
       ],
       "summary": "结合连续帧平滑锯齿，SMAA 4x 无额外采样抖动。",
-      "details": "结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项取消额外采样抖动，继续使用帧历史。采用实验性时序处理，运动边缘可能产生重影。",
+      "details": "结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项取消额外采样抖动，继续使用帧历史。采用实验性时序处理，运动边缘可能产生重影。 变体说明：4x 为 4 帧时序抗锯齿，抗闪烁更强但易受快速运动影响；NoJitter 不施加亚像素抖动，静态文字更稳。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "SMAA\\SMAA_4x_NoJitter_Experimental SMAA 4x NoJitter Experimental 抗锯齿 时序 SMAA\\SMAA_4x_NoJitter_Experimental History weight History rejection SMAA 结合连续帧平滑锯齿，SMAA 4x 无额外采样抖动。 结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项取消额外采样抖动，继续使用帧历史。采用实验性时序处理，运动边缘可能产生重影。",
       "family": {
         "id": "smaa",
         "name": "SMAA",
-        "summary": "Low～Ultra 对当前帧做边缘搜索；T2x／4x 结合帧历史。NoJitter 取消额外采样抖动并保留时序处理，适合希望保持采样位置稳定时尝试。"
+        "summary": "高质量形态学抗锯齿家族，比 FXAA 更保细节。后缀规律：Low < Medium < High < Ultra 提高空间边缘检测质量；T2x 为 2 帧时序抗锯齿，4x 为 4 帧时序抗锯齿，NoJitter 表示不带亚像素抖动。支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -2870,14 +2860,14 @@
         "antialiasing"
       ],
       "summary": "平滑当前画面的锯齿，SMAA High 预设。",
-      "details": "识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 High 边缘搜索预设，可直接用于需要平滑轮廓的图像。",
+      "details": "识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 High 边缘搜索预设，可直接用于需要平滑轮廓的图像。 变体说明：High 边缘检测更精细。",
       "level": "first_try",
       "recommendation": "优先尝试",
       "search": "SMAA\\SMAA_High SMAA High 抗锯齿 空间 SMAA\\SMAA_High SMAA 平滑当前画面的锯齿，SMAA High 预设。 识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 High 边缘搜索预设，可直接用于需要平滑轮廓的图像。",
       "family": {
         "id": "smaa",
         "name": "SMAA",
-        "summary": "Low～Ultra 对当前帧做边缘搜索；T2x／4x 结合帧历史。NoJitter 取消额外采样抖动并保留时序处理，适合希望保持采样位置稳定时尝试。"
+        "summary": "高质量形态学抗锯齿家族，比 FXAA 更保细节。后缀规律：Low < Medium < High < Ultra 提高空间边缘检测质量；T2x 为 2 帧时序抗锯齿，4x 为 4 帧时序抗锯齿，NoJitter 表示不带亚像素抖动。支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -2890,14 +2880,14 @@
         "antialiasing"
       ],
       "summary": "平滑当前画面的锯齿，SMAA Low 预设。",
-      "details": "识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Low 边缘搜索预设，可直接用于需要平滑轮廓的图像。",
+      "details": "识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Low 边缘搜索预设，可直接用于需要平滑轮廓的图像。 变体说明：Low 开销最低。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "SMAA\\SMAA_Low SMAA Low 抗锯齿 空间 SMAA\\SMAA_Low SMAA 平滑当前画面的锯齿，SMAA Low 预设。 识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Low 边缘搜索预设，可直接用于需要平滑轮廓的图像。",
       "family": {
         "id": "smaa",
         "name": "SMAA",
-        "summary": "Low～Ultra 对当前帧做边缘搜索；T2x／4x 结合帧历史。NoJitter 取消额外采样抖动并保留时序处理，适合希望保持采样位置稳定时尝试。"
+        "summary": "高质量形态学抗锯齿家族，比 FXAA 更保细节。后缀规律：Low < Medium < High < Ultra 提高空间边缘检测质量；T2x 为 2 帧时序抗锯齿，4x 为 4 帧时序抗锯齿，NoJitter 表示不带亚像素抖动。支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -2910,14 +2900,14 @@
         "antialiasing"
       ],
       "summary": "平滑当前画面的锯齿，SMAA Medium 预设。",
-      "details": "识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Medium 边缘搜索预设，可直接用于需要平滑轮廓的图像。",
+      "details": "识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Medium 边缘搜索预设，可直接用于需要平滑轮廓的图像。 变体说明：Medium 速度与画质均衡。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "SMAA\\SMAA_Medium SMAA Medium 抗锯齿 空间 SMAA\\SMAA_Medium SMAA 平滑当前画面的锯齿，SMAA Medium 预设。 识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Medium 边缘搜索预设，可直接用于需要平滑轮廓的图像。",
       "family": {
         "id": "smaa",
         "name": "SMAA",
-        "summary": "Low～Ultra 对当前帧做边缘搜索；T2x／4x 结合帧历史。NoJitter 取消额外采样抖动并保留时序处理，适合希望保持采样位置稳定时尝试。"
+        "summary": "高质量形态学抗锯齿家族，比 FXAA 更保细节。后缀规律：Low < Medium < High < Ultra 提高空间边缘检测质量；T2x 为 2 帧时序抗锯齿，4x 为 4 帧时序抗锯齿，NoJitter 表示不带亚像素抖动。支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -2930,14 +2920,14 @@
         "antialiasing"
       ],
       "summary": "结合连续帧平滑锯齿，SMAA T2x。",
-      "details": "结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项通过额外采样抖动获取边缘信息。采用实验性时序处理，运动边缘可能产生重影。",
+      "details": "结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项通过额外采样抖动获取边缘信息。采用实验性时序处理，运动边缘可能产生重影。 变体说明：T2x 为 2 帧时序抗锯齿，动态边缘更稳。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "SMAA\\SMAA_T2x_Experimental SMAA T2x Experimental 抗锯齿 时序 SMAA\\SMAA_T2x_Experimental History weight History rejection SMAA 结合连续帧平滑锯齿，SMAA T2x。 结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项通过额外采样抖动获取边缘信息。采用实验性时序处理，运动边缘可能产生重影。",
       "family": {
         "id": "smaa",
         "name": "SMAA",
-        "summary": "Low～Ultra 对当前帧做边缘搜索；T2x／4x 结合帧历史。NoJitter 取消额外采样抖动并保留时序处理，适合希望保持采样位置稳定时尝试。"
+        "summary": "高质量形态学抗锯齿家族，比 FXAA 更保细节。后缀规律：Low < Medium < High < Ultra 提高空间边缘检测质量；T2x 为 2 帧时序抗锯齿，4x 为 4 帧时序抗锯齿，NoJitter 表示不带亚像素抖动。支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -2950,14 +2940,14 @@
         "antialiasing"
       ],
       "summary": "结合连续帧平滑锯齿，SMAA T2x 无额外采样抖动。",
-      "details": "结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项取消额外采样抖动，继续使用帧历史。采用实验性时序处理，运动边缘可能产生重影。",
+      "details": "结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项取消额外采样抖动，继续使用帧历史。采用实验性时序处理，运动边缘可能产生重影。 变体说明：T2x 为 2 帧时序抗锯齿，动态边缘更稳；NoJitter 不施加亚像素抖动，静态文字更稳。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "SMAA\\SMAA_T2x_NoJitter_Experimental SMAA T2x NoJitter Experimental 抗锯齿 时序 SMAA\\SMAA_T2x_NoJitter_Experimental History weight History rejection SMAA 结合连续帧平滑锯齿，SMAA T2x 无额外采样抖动。 结合当前画面与帧历史平滑物体边缘，适合游戏中的细线与斜线抗锯齿，保持输入尺寸。本项取消额外采样抖动，继续使用帧历史。采用实验性时序处理，运动边缘可能产生重影。",
       "family": {
         "id": "smaa",
         "name": "SMAA",
-        "summary": "Low～Ultra 对当前帧做边缘搜索；T2x／4x 结合帧历史。NoJitter 取消额外采样抖动并保留时序处理，适合希望保持采样位置稳定时尝试。"
+        "summary": "高质量形态学抗锯齿家族，比 FXAA 更保细节。后缀规律：Low < Medium < High < Ultra 提高空间边缘检测质量；T2x 为 2 帧时序抗锯齿，4x 为 4 帧时序抗锯齿，NoJitter 表示不带亚像素抖动。支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -2970,14 +2960,14 @@
         "antialiasing"
       ],
       "summary": "平滑当前画面的锯齿，SMAA Ultra 预设。",
-      "details": "识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Ultra 边缘搜索预设，可直接用于需要平滑轮廓的图像。",
+      "details": "识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Ultra 边缘搜索预设，可直接用于需要平滑轮廓的图像。 变体说明：Ultra 空间抗锯齿质量最高。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "SMAA\\SMAA_Ultra SMAA Ultra 抗锯齿 空间 SMAA\\SMAA_Ultra SMAA 平滑当前画面的锯齿，SMAA Ultra 预设。 识别并平滑当前帧的阶梯状边缘，适合游戏和 3D 画面的抗锯齿，保持输入尺寸。本项采用 Ultra 边缘搜索预设，可直接用于需要平滑轮廓的图像。",
       "family": {
         "id": "smaa",
         "name": "SMAA",
-        "summary": "Low～Ultra 对当前帧做边缘搜索；T2x／4x 结合帧历史。NoJitter 取消额外采样抖动并保留时序处理，适合希望保持采样位置稳定时尝试。"
+        "summary": "高质量形态学抗锯齿家族，比 FXAA 更保细节。后缀规律：Low < Medium < High < Ultra 提高空间边缘检测质量；T2x 为 2 帧时序抗锯齿，4x 为 4 帧时序抗锯齿，NoJitter 表示不带亚像素抖动。支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -2990,7 +2980,7 @@
         "upscale"
       ],
       "summary": "缩小图像，保留细节与局部对比。",
-      "details": "在降低分辨率时重采样细节与对比，适合高分辨率图像缩小或放大后的尺寸整理。在效果组中设置较小的输出尺寸，再按需调整 Oversharp 以改变锐利程度。",
+      "details": "在降低分辨率时重采样细节与对比，适合高分辨率图像缩小或放大后的尺寸整理。在效果组中设置较小的输出尺寸，再按需调整 Oversharp 以改变锐利程度。 说明与兼容性：仅用于缩小画面（如超采样回缩），基于结构相似度（SSIM）保留锐度与纹理对比，支持原生 HDR。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "SSimDownscaler SSimDownscaler 放大与超分 缩小与尺寸整理 Oversharp 缩小图像，保留细节与局部对比。 在降低分辨率时重采样细节与对比，适合高分辨率图像缩小或放大后的尺寸整理。在效果组中设置较小的输出尺寸，再按需调整 Oversharp 以改变锐利程度。",
@@ -3006,14 +2996,14 @@
         "upscale"
       ],
       "summary": "像素画 2× 放大，平滑斜线与轮廓。",
-      "details": "识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 2×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。",
+      "details": "识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 2×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBR\\xBR_2x xBR 2x 放大与超分 像素画 xBR\\xBR_2x Y Weight Eq Threshold Lv2 Coefficient Preserve Small Details xBR 像素画 2× 放大，平滑斜线与轮廓。 识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 2×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。",
       "family": {
         "id": "xbr",
         "name": "xBR",
-        "summary": "平滑像素画轮廓。LV2 提供 2×～4×；NoBlend 3× 保留收到的 SDR 调色板；Hybrid 2× 处理已有抗锯齿的 SDR 素材，HDR 时采用最近邻放大。"
+        "summary": "经典像素画边缘平滑放大家族。后缀规律：2x/3x/4x 为固定整数倍率，NoBlend 保持硬朗纯色边缘，Hybrid 兼顾平滑与细节，Freescale 支持任意比例放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3026,14 +3016,14 @@
         "upscale"
       ],
       "summary": "像素画 3× 放大，平滑斜线与轮廓。",
-      "details": "识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 3×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。",
+      "details": "识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 3×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBR\\xBR_3x xBR 3x 放大与超分 像素画 xBR\\xBR_3x Y Weight Eq Threshold Lv2 Coefficient Preserve Small Details xBR 像素画 3× 放大，平滑斜线与轮廓。 识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 3×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。",
       "family": {
         "id": "xbr",
         "name": "xBR",
-        "summary": "平滑像素画轮廓。LV2 提供 2×～4×；NoBlend 3× 保留收到的 SDR 调色板；Hybrid 2× 处理已有抗锯齿的 SDR 素材，HDR 时采用最近邻放大。"
+        "summary": "经典像素画边缘平滑放大家族。后缀规律：2x/3x/4x 为固定整数倍率，NoBlend 保持硬朗纯色边缘，Hybrid 兼顾平滑与细节，Freescale 支持任意比例放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3046,14 +3036,14 @@
         "upscale"
       ],
       "summary": "像素画 4× 放大，平滑斜线与轮廓。",
-      "details": "识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 4×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。",
+      "details": "识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 4×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBR\\xBR_4x xBR 4x 放大与超分 像素画 xBR\\xBR_4x Y Weight Eq Threshold Lv2 Coefficient Preserve Small Details xBR 像素画 4× 放大，平滑斜线与轮廓。 识别像素画中的斜线和边缘，通过颜色混合平滑轮廓，适合复古游戏与像素插画。固定放大 4×，可直接作为主要放大步骤；小细节保护用于保留孤立像素和细线。",
       "family": {
         "id": "xbr",
         "name": "xBR",
-        "summary": "平滑像素画轮廓。LV2 提供 2×～4×；NoBlend 3× 保留收到的 SDR 调色板；Hybrid 2× 处理已有抗锯齿的 SDR 素材，HDR 时采用最近邻放大。"
+        "summary": "经典像素画边缘平滑放大家族。后缀规律：2x/3x/4x 为固定整数倍率，NoBlend 保持硬朗纯色边缘，Hybrid 兼顾平滑与细节，Freescale 支持任意比例放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3066,14 +3056,14 @@
         "upscale"
       ],
       "summary": "像素画 3× 放大，保留输入调色板。",
-      "details": "沿像素画轮廓选择已有颜色，形成更连贯的斜线，适合有限调色板游戏与图像。固定放大 3×，可通过边缘系数调整轮廓判定。保留的调色板以收到的 SDR 颜色为准。",
+      "details": "沿像素画轮廓选择已有颜色，形成更连贯的斜线，适合有限调色板游戏与图像。固定放大 3×，可通过边缘系数调整轮廓判定。保留的调色板以收到的 SDR 颜色为准。 变体说明：NoBlend 保持硬朗纯色边缘、不混色。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBR\\xBR_NoBlend_3x xBR NoBlend 3x 放大与超分 像素画 xBR\\xBR_NoBlend_3x Lv2 Coefficient xBR 像素画 3× 放大，保留输入调色板。 沿像素画轮廓选择已有颜色，形成更连贯的斜线，适合有限调色板游戏与图像。固定放大 3×，可通过边缘系数调整轮廓判定。保留的调色板以收到的 SDR 颜色为准。",
       "family": {
         "id": "xbr",
         "name": "xBR",
-        "summary": "平滑像素画轮廓。LV2 提供 2×～4×；NoBlend 3× 保留收到的 SDR 调色板；Hybrid 2× 处理已有抗锯齿的 SDR 素材，HDR 时采用最近邻放大。"
+        "summary": "经典像素画边缘平滑放大家族。后缀规律：2x/3x/4x 为固定整数倍率，NoBlend 保持硬朗纯色边缘，Hybrid 兼顾平滑与细节，Freescale 支持任意比例放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3086,14 +3076,14 @@
         "upscale"
       ],
       "summary": "为已抗锯齿的 SDR 像素画重建轮廓，放大 2×。",
-      "details": "重建已有平滑边缘的像素画轮廓，再放大为 2×，适合经过抗锯齿处理的 SDR 游戏与图像。可直接作为主要放大步骤使用。HDR 输入时自动回退为最近邻 2× 放大。",
+      "details": "重建已有平滑边缘的像素画轮廓，再放大为 2×，适合经过抗锯齿处理的 SDR 游戏与图像。可直接作为主要放大步骤使用。HDR 输入时自动回退为最近邻 2× 放大。 变体说明：Hybrid 在平滑斜线与保留像素细节之间折中。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBR\\xBR_Hybrid_2x xBR Hybrid 2x 放大与超分 像素画 xBR\\xBR_Hybrid_2x xBR 为已抗锯齿的 SDR 像素画重建轮廓，放大 2×。 重建已有平滑边缘的像素画轮廓，再放大为 2×，适合经过抗锯齿处理的 SDR 游戏与图像。可直接作为主要放大步骤使用。HDR 输入时自动回退为最近邻 2× 放大。",
       "family": {
         "id": "xbr",
         "name": "xBR",
-        "summary": "平滑像素画轮廓。LV2 提供 2×～4×；NoBlend 3× 保留收到的 SDR 调色板；Hybrid 2× 处理已有抗锯齿的 SDR 素材，HDR 时采用最近邻放大。"
+        "summary": "经典像素画边缘平滑放大家族。后缀规律：2x/3x/4x 为固定整数倍率，NoBlend 保持硬朗纯色边缘，Hybrid 兼顾平滑与细节，Freescale 支持任意比例放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3106,14 +3096,14 @@
         "upscale"
       ],
       "summary": "平滑像素画轮廓，固定放大 2×。",
-      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 2×，可直接作为主要放大步骤使用。",
+      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 2×，可直接作为主要放大步骤使用。 变体说明：固定 2× 整数倍像素画放大，轮廓平滑度随倍率提高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBRZ\\xBRZ_2x xBRZ 2x 放大与超分 像素画 xBRZ\\xBRZ_2x xBRZ 平滑像素画轮廓，固定放大 2×。 重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 2×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "xbrz",
         "name": "xBRZ",
-        "summary": "平滑像素画的斜线与曲线。2×～6× 为固定倍率，Freescale 用于将画面适配到目标尺寸。"
+        "summary": "高精度像素画矢量风格放大家族，对低分辨率复古像素画的轮廓平滑更彻底。后缀 2x～6x 为固定整数倍率，Freescale 支持任意倍率放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3126,14 +3116,14 @@
         "upscale"
       ],
       "summary": "平滑像素画轮廓，固定放大 3×。",
-      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 3×，可直接作为主要放大步骤使用。",
+      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 3×，可直接作为主要放大步骤使用。 变体说明：固定 3× 整数倍像素画放大，轮廓平滑度随倍率提高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBRZ\\xBRZ_3x xBRZ 3x 放大与超分 像素画 xBRZ\\xBRZ_3x xBRZ 平滑像素画轮廓，固定放大 3×。 重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 3×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "xbrz",
         "name": "xBRZ",
-        "summary": "平滑像素画的斜线与曲线。2×～6× 为固定倍率，Freescale 用于将画面适配到目标尺寸。"
+        "summary": "高精度像素画矢量风格放大家族，对低分辨率复古像素画的轮廓平滑更彻底。后缀 2x～6x 为固定整数倍率，Freescale 支持任意倍率放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3146,14 +3136,14 @@
         "upscale"
       ],
       "summary": "平滑像素画轮廓，固定放大 4×。",
-      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 4×，可直接作为主要放大步骤使用。",
+      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 4×，可直接作为主要放大步骤使用。 变体说明：固定 4× 整数倍像素画放大，轮廓平滑度随倍率提高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBRZ\\xBRZ_4x xBRZ 4x 放大与超分 像素画 xBRZ\\xBRZ_4x xBRZ 平滑像素画轮廓，固定放大 4×。 重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 4×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "xbrz",
         "name": "xBRZ",
-        "summary": "平滑像素画的斜线与曲线。2×～6× 为固定倍率，Freescale 用于将画面适配到目标尺寸。"
+        "summary": "高精度像素画矢量风格放大家族，对低分辨率复古像素画的轮廓平滑更彻底。后缀 2x～6x 为固定整数倍率，Freescale 支持任意倍率放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3166,14 +3156,14 @@
         "upscale"
       ],
       "summary": "平滑像素画轮廓，固定放大 5×。",
-      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 5×，可直接作为主要放大步骤使用。",
+      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 5×，可直接作为主要放大步骤使用。 变体说明：固定 5× 整数倍像素画放大，轮廓平滑度随倍率提高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBRZ\\xBRZ_5x xBRZ 5x 放大与超分 像素画 xBRZ\\xBRZ_5x xBRZ 平滑像素画轮廓，固定放大 5×。 重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 5×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "xbrz",
         "name": "xBRZ",
-        "summary": "平滑像素画的斜线与曲线。2×～6× 为固定倍率，Freescale 用于将画面适配到目标尺寸。"
+        "summary": "高精度像素画矢量风格放大家族，对低分辨率复古像素画的轮廓平滑更彻底。后缀 2x～6x 为固定整数倍率，Freescale 支持任意倍率放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3186,14 +3176,14 @@
         "upscale"
       ],
       "summary": "平滑像素画轮廓，固定放大 6×。",
-      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 6×，可直接作为主要放大步骤使用。",
+      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 6×，可直接作为主要放大步骤使用。 变体说明：固定 6× 整数倍像素画放大，轮廓平滑度随倍率提高。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBRZ\\xBRZ_6x xBRZ 6x 放大与超分 像素画 xBRZ\\xBRZ_6x xBRZ 平滑像素画轮廓，固定放大 6×。 重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。固定放大 6×，可直接作为主要放大步骤使用。",
       "family": {
         "id": "xbrz",
         "name": "xBRZ",
-        "summary": "平滑像素画的斜线与曲线。2×～6× 为固定倍率，Freescale 用于将画面适配到目标尺寸。"
+        "summary": "高精度像素画矢量风格放大家族，对低分辨率复古像素画的轮廓平滑更彻底。后缀 2x～6x 为固定整数倍率，Freescale 支持任意倍率放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3206,14 +3196,14 @@
         "upscale"
       ],
       "summary": "平滑像素画轮廓，按目标尺寸放大。",
-      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。在效果组中设置目标尺寸，放大后会进一步整理到该尺寸。",
+      "details": "重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。在效果组中设置目标尺寸，放大后会进一步整理到该尺寸。 变体说明：Freescale 支持任意倍率放大，不必受限于固定整数倍。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "xBRZ\\xBRZ_Freescale xBRZ Freescale 放大与超分 像素画 xBRZ\\xBRZ_Freescale xBRZ 平滑像素画轮廓，按目标尺寸放大。 重建像素画中的斜线、曲线与色块边缘，适合希望获得平滑轮廓的复古游戏和图像。在效果组中设置目标尺寸，放大后会进一步整理到该尺寸。",
       "family": {
         "id": "xbrz",
         "name": "xBRZ",
-        "summary": "平滑像素画的斜线与曲线。2×～6× 为固定倍率，Freescale 用于将画面适配到目标尺寸。"
+        "summary": "高精度像素画矢量风格放大家族，对低分辨率复古像素画的轮廓平滑更彻底。后缀 2x～6x 为固定整数倍率，Freescale 支持任意倍率放大。仅支持 SDR。"
       },
       "subfamily": null
     },
@@ -3226,7 +3216,7 @@
         "upscale"
       ],
       "summary": "XeSS 时序超分，结合连续帧重建放大细节。",
-      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。",
+      "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。 硬件与 HDR：跨厂商支持任意 D3D12 显卡（Intel Arc 走 XMX 加速，AMD / NVIDIA 走 DP4a 路径），支持原生 HDR。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "XeSS\\XeSS_SR XeSS SR 放大与超分 时序重建 XeSS\\XeSS_SR Optical Flow Method OF Quality OF Quality XeSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。 AMD 光流 更高质量",
@@ -3242,14 +3232,14 @@
         "frame"
       ],
       "summary": "为游戏与视频补帧，可选 2×～4× 倍率。",
-      "details": "在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。",
+      "details": "在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。 硬件与 HDR：跨厂商支持任意 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "XeSSFG\\XeSS_FrameGeneration XeSS FrameGeneration XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV XeSS Frame Generation 为游戏与视频补帧，可选 2×～4× 倍率。 在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。 AMD 光流 更高质量",
       "family": {
         "id": "xessfg",
         "name": "XeSS Frame Generation",
-        "summary": "为连续画面生成 2×～4× 显示帧。可从默认 2×、AMD 光流开始；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。"
+        "summary": "Intel XeSS 补帧家族：固定 2× 补帧，支持任意 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。"
       },
       "subfamily": null
     },
@@ -3262,7 +3252,7 @@
         "cleanup"
       ],
       "summary": "用 AI 减轻视频颗粒与压缩噪声。",
-      "details": "清理视频中的颗粒和压缩噪声，保持输入尺寸，适合在放大前使用。可从默认的中档开始，处理档位可实时切换。需要受支持的 NVIDIA RTX 渲染 GPU、驱动与配套 Video Effects 运行库。",
+      "details": "清理视频中的颗粒和压缩噪声，保持输入尺寸，适合在放大前使用。可从默认的中档开始，处理档位可实时切换。需要受支持的 NVIDIA RTX 渲染 GPU、驱动与配套 Video Effects 运行库。 硬件与 HDR：需要 NVIDIA RTX 20–50 系列显卡；支持实时切换强度；仅支持 SDR（HDR 环境下需配合「HDR → SDR」与「SDR → HDR」）。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RTXVideo\\RTXVideo_Denoise RTXVideo_Denoise 清理修复 降噪 RTXVideo\\RTXVideo_Denoise RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_Ultra Strength 用 AI 减轻视频颗粒与压缩噪声。 清理视频中的颗粒和压缩噪声，保持输入尺寸，适合在放大前使用。可从默认的中档开始，处理档位可实时切换。需要受支持的 NVIDIA RTX 渲染 GPU、驱动与配套 Video Effects 运行库。",
@@ -3279,7 +3269,7 @@
         "cleanup"
       ],
       "summary": "AI 视频增强，可放大、降噪或去模糊。",
-      "details": "增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要 RTX 20–50 系列 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。",
+      "details": "增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。 硬件与 HDR：需要 NVIDIA RTX 20–50 系列显卡（RTX 30 / Ampere 及以上支持流式去模糊与去压缩伪影）；仅支持 SDR，开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR 放大与超分 通用 AI 视频增强，可放大、降噪或去模糊。 增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。",
@@ -3294,11 +3284,11 @@
       "purposes": [
         "hdr-components"
       ],
-      "summary": "将 HDR 画面适配到 SDR 屏幕观看，或为仅 SDR 效果提供兼容桥接。",
-      "details": "将 HDR 亮度范围映射到 SDR 并保持原尺寸。直接在 SDR 屏幕观看可选“观感映射”（支持实时调节亮度和高光压缩）；若要包裹仅支持 SDR 的效果并在其后还原 HDR，保持默认“兼容模式”并在后方放置 SDR → HDR 即可。源屏幕须开启 Windows HDR，捕获方式须为 Graphics Capture。",
+      "summary": "将 HDR 亮度映射为 SDR，供处理或观看。",
+      "details": "压缩 HDR 的亮度范围，保持输入尺寸。直接观看可选 SDR 显示模式；交给 SDR 效果处理后再恢复 HDR，可选兼容配对模式，并在该段后放置 SDR → HDR。源屏幕须开启 Windows HDR，捕获方式须为 Graphics Capture。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "Color\\HDR_to_SDR HDR → SDR HDR 组件 Color\\HDR_to_SDR Mode Mapping SDR white (nits) HDR peak (nits) Exposure Shoulder 兼容模式 观感映射 将 HDR 画面适配到 SDR 屏幕观看，或为仅 SDR 效果提供兼容桥接。 将 HDR 亮度范围映射到 SDR 并保持原尺寸。直接在 SDR 屏幕观看可选“观感映射”（支持实时调节亮度和高光压缩）；若要包裹仅支持 SDR 的效果并在其后还原 HDR，保持默认“兼容模式”并在后方放置 SDR → HDR 即可。源屏幕须开启 Windows HDR，捕获方式须为 Graphics Capture。",
+      "search": "Color\\HDR_to_SDR HDR → SDR HDR 组件 Color\\HDR_to_SDR Mapping SDR white (nits) HDR peak (nits) Exposure Shoulder 将 HDR 亮度映射为 SDR，供处理或观看。 压缩 HDR 的亮度范围，保持输入尺寸。直接观看可选 SDR 显示模式；交给 SDR 效果处理后再恢复 HDR，可选兼容配对模式，并在该段后放置 SDR → HDR。源屏幕须开启 Windows HDR，捕获方式须为 Graphics Capture。",
       "family": null,
       "subfamily": null
     },
@@ -3310,11 +3300,11 @@
       "purposes": [
         "hdr-components"
       ],
-      "summary": "自动还原上游 HDR → SDR 兼容层，或将普通 SDR 画面映射到 HDR 屏幕。",
-      "details": "在 HDR 屏幕上呈现 SDR 内容或还原兼容层，保持输入尺寸。默认“自动”模式会自动配对并原样还原上游 HDR → SDR 兼容层（无需手动调参）；无上游兼容层时，可将普通 SDR 画面提升到指定 HDR 白点亮度（支持实时调节与一键匹配屏幕亮度）。输出屏幕须开启 Windows HDR。",
+      "summary": "将 SDR 映射到 HDR，或恢复上游兼容映射。",
+      "details": "将 SDR 白色映射到指定的 HDR 亮度，适合在 HDR 屏幕上呈现 SDR 内容，保持输入尺寸。自动模式也会恢复上游 HDR → SDR 的兼容配对；此时放在 SDR 处理段之后。输出屏幕须开启 Windows HDR。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "Color\\SDR_to_HDR SDR → HDR nativeWhiteNits Native SDR white brightness Legacy exposure 兼容模式 自动还原上游 HDR → SDR 兼容层，或将普通 SDR 画面映射到 HDR 屏幕。 在 HDR 屏幕上呈现 SDR 内容或还原兼容层，保持输入尺寸。默认“自动”模式会自动配对并原样还原上游 HDR → SDR 兼容层（无需手动调参）；无上游兼容层时，可将普通 SDR 画面提升到指定 HDR 白点亮度（支持实时调节与一键匹配屏幕亮度）。输出屏幕须开启 Windows HDR。",
+      "search": "Color\\SDR_to_HDR SDR → HDR nativeWhiteNits Native SDR white brightness Legacy exposure 将 SDR 映射到 HDR，或恢复上游兼容映射。 将 SDR 白色映射到指定的 HDR 亮度，适合在 HDR 屏幕上呈现 SDR 内容，保持输入尺寸。自动模式也会恢复上游 HDR → SDR 的兼容配对；此时放在 SDR 处理段之后。输出屏幕须开启 Windows HDR。",
       "family": null,
       "subfamily": null
     },
@@ -3327,7 +3317,7 @@
         "hdr-components"
       ],
       "summary": "用 AI 将 SDR 画面扩展为 HDR 亮度与颜色。",
-      "details": "重新塑造 SDR 画面的亮度和颜色，适合在 HDR 屏幕上观看视频与游戏，保持画面尺寸。先按显示器能力设置峰值亮度，再调节对比度与饱和度。需要 SDR 输入、受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，输出屏幕须开启 Windows HDR。",
+      "details": "重新塑造 SDR 画面的亮度和颜色，适合在 HDR 屏幕上观看视频与游戏，保持画面尺寸。先按显示器能力设置峰值亮度，再调节对比度与饱和度。需要 SDR 输入、受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，输出屏幕须开启 Windows HDR。 硬件要求：需要 NVIDIA RTX 20–50 系列显卡与开启 Windows HDR 的显示器；可将 SDR 内容通过 AI 映射到 HDR 亮度与色彩范围。",
       "level": "situational",
       "recommendation": "特定场景推荐",
       "search": "RTXVideo\\RTXVideo_HDR RTXVideo_HDR RTX Video HDR RTXVideo_HDR TrueHDR contrast Contrast saturation Saturation middleGray Middle gray peakNits Peak brightness (nits) debanding Debanding Nvidia VFX TrueHDR HDR 组件 用 AI 将 SDR 画面扩展为 HDR 亮度与颜色。 重新塑造 SDR 画面的亮度和颜色，适合在 HDR 屏幕上观看视频与游戏，保持画面尺寸。先按显示器能力设置峰值亮度，再调节对比度与饱和度。需要 SDR 输入、受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，输出屏幕须开启 Windows HDR。",
@@ -3359,7 +3349,7 @@
         "upscale"
       ],
       "summary": "放大视频画面，并调节边缘清晰度。",
-      "details": "适合视频播放和串流画面的放大。可选择固定倍率，或自动适配目标尺寸；通过锐化强度调整画面的清晰程度。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库。",
+      "details": "适合视频播放和串流画面的放大。可选择固定倍率，或自动适配目标尺寸；通过锐化强度调整画面的清晰程度。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库。 区别与兼容性：相比 Nvidia VFX VSR（偏重在线视频去压缩与去模糊），Upscale 侧重通用画面清晰放大；需要 NVIDIA RTX 20–50 系列显卡，仅支持 SDR（HDR 环境下需配合「HDR → SDR」与「SDR → HDR」）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "NvidiaVFX\\Upscale Upscale sharpness Sharpness Nvidia VFX Upscale 放大与超分 通用 放大视频画面，并调节边缘清晰度。 适合视频播放和串流画面的放大。可选择固定倍率，或自动适配目标尺寸；通过锐化强度调整画面的清晰程度。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库。",
@@ -3375,7 +3365,7 @@
         "frame"
       ],
       "summary": "在视频帧之间补帧，提供 2×～8× 帧数倍率。",
-      "details": "为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、RTX 40 / 50 系列（Ada／Blackwell）的 NVIDIA 渲染 GPU 与配套 VFX 运行库。",
+      "details": "为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、RTX 40 / 50 系列（Ada／Blackwell）的 NVIDIA 渲染 GPU 与配套 VFX 运行库。 硬件与 HDR：需要 NVIDIA RTX 40/50 系列显卡；仅支持 SDR，开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
       "level": "advanced",
       "recommendation": "进阶／实验",
       "search": "NvidiaVFX\\VFG VFG multiplier Frame multiplier model Model Performance Balanced automaticShotDetection Automatic shot detection Nvidia VFX VFG 补帧与帧率 补帧 在视频帧之间补帧，提供 2×～8× 帧数倍率。 为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、RTX 40 / 50 系列（Ada／Blackwell）的 NVIDIA 渲染 GPU 与配套 VFX 运行库。",
@@ -3390,11 +3380,11 @@
       "purposes": [
         "frame"
       ],
-      "summary": "生成中间帧，支持 SDR 与原生 HDR 画面以固定 2× 倍率补帧。",
-      "details": "在连续画面之间生成中间帧，适合改善游戏和视频的运动连贯性，保持画面尺寸。从默认 AMD 光流质量档开始，按处理余量调整光流质量。实验性功能，需支持该功能的 x64 程序、渲染 GPU 与配套运行库；支持 SDR 与原生 HDR（scRGB FP16）及已适配的效果组合，画面须完整位于输出区域内。",
+      "summary": "AMD FSR 3 固定 2× 补帧，支持原生 HDR 与 SDR，跨厂商 D3D12 显卡可用（实验性）。",
+      "details": "基于 AMD FidelityFX FSR 3 的实验性固定 2× 补帧后端（需要 x64 构建与配套运行库），通过光流运动估计在真实帧之间插入中间帧以提升流畅度。\n\n支持原生 HDR 与 SDR 链路；跨厂商兼容任意支持 D3D12 的显卡（AMD / NVIDIA / Intel）。默认推荐使用外部 AMD 光流（质量），NVIDIA 显卡也可选 NVOF；仅接受兼容清单内的搭配效果，不强制搭配 FSR 超分。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "FSR3FG\\FSR3_FrameGeneration FSR3_FrameGeneration FSR3FG FSR 3 FG FSR3_FrameGeneration AMD FidelityFX opticalFlowMethod Optical Flow Method 1 AMDOF 2 NVOF amdOpticalFlowMode OF Quality 0 Performance 1 Quality nvidiaOpticalFlowQuality OF Quality 1 Performance 2 Balanced (Recommended) 3 Quality 4 High Quality (High Cost) 5 Highest Quality (Very High Cost) FSR3 FrameGeneration 补帧与帧率 补帧 生成中间帧，支持 SDR 与原生 HDR 画面以固定 2× 倍率补帧。 在连续画面之间生成中间帧，适合改善游戏和视频的运动连贯性，保持画面尺寸。从默认 AMD 光流质量档开始，按处理余量调整光流质量。实验性功能，需支持该功能的 x64 程序、渲染 GPU 与配套运行库；支持 SDR 与原生 HDR（scRGB FP16）及已适配的效果组合，画面须完整位于输出区域内。 AMD 光流 更高质量 HDR",
+      "search": "FSR3FG\\FSR3_FrameGeneration FSR3_FrameGeneration FSR3FG FSR 3 FG FSR3_FrameGeneration AMD FidelityFX opticalFlowMethod Optical Flow Method 1 AMDOF 2 NVOF amdOpticalFlowMode OF Quality 0 Performance 1 Quality nvidiaOpticalFlowQuality OF Quality 1 Performance 2 Balanced (Recommended) 3 Quality 4 High Quality (High Cost) 5 Highest Quality (Very High Cost) FSR3 FrameGeneration 补帧与帧率 补帧 生成中间帧，让 SDR 画面以固定 2× 倍率补帧。 在连续画面之间生成中间帧，适合改善游戏和视频的运动连贯性，保持画面尺寸。从默认 AMDOF 质量档开始，按处理余量调整光流质量。实验性功能，需支持该功能的 x64 程序、渲染 GPU 与配套运行库；仅支持 SDR 及已适配的效果组合，画面须完整位于输出区域内。 AMD 光流 更高质量 AMD FSR 3 固定 2× 补帧，支持原生 HDR 与 SDR，跨厂商 D3D12 显卡可用（实验性）。",
       "family": null,
       "subfamily": null
     }

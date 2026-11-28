@@ -327,8 +327,6 @@ bool ImGuiBackend::_CreateDeviceObjects() noexcept {
 }
 
 bool ImGuiBackend::BuildFonts() noexcept {
-	assert(!_fontTextureView);
-
 	ID3D11Device5* d3dDevice = _deviceResources->GetD3DDevice();
 	ImGuiIO& io = ImGui::GetIO();
 
@@ -357,11 +355,13 @@ bool ImGuiBackend::BuildFonts() noexcept {
 		return false;
 	}
 
-	HRESULT hr = d3dDevice->CreateShaderResourceView(texture.get(), nullptr, _fontTextureView.put());
+	winrt::com_ptr<ID3D11ShaderResourceView> fontTextureView;
+	HRESULT hr = d3dDevice->CreateShaderResourceView(texture.get(), nullptr, fontTextureView.put());
 	if (FAILED(hr)) {
 		Logger::Get().ComError("CreateShaderResourceView 失败", hr);
 		return false;
 	}
+	_fontTextureView = std::move(fontTextureView);
 
 	// 设置纹理 ID
 	io.Fonts->SetTexID((ImTextureID)_fontTextureView.get());

@@ -9,6 +9,7 @@
 #include "LocalizationService.h"
 #include "XamlHelper.h"
 #include <dwmapi.h>
+#include <ShellScalingApi.h>
 
 using namespace ::Magpie;
 using namespace winrt::Magpie::implementation;
@@ -71,8 +72,15 @@ static void UpdateToastPosition(HWND hwndToast, const RECT& frameRect, bool upda
 	static constexpr double THRESHOLD1 = 120;
 	static constexpr double THRESHOLD2 = 720;
 
-	// 高 DPI 下阈值也应相应提高
-	const double dpiScaling = GetDpiForWindow(hwndToast) / (double)USER_DEFAULT_SCREEN_DPI;
+	// 高 DPI 下阈值也应相应提高（从目标 frameRect 所在显示器读取 DPI，避免未移动的 _hwndToast 返回旧显示器 DPI）
+	UINT dpi = GetDpiForWindow(hwndToast);
+	if (HMONITOR hMon = MonitorFromRect(&frameRect, MONITOR_DEFAULTTONEAREST)) {
+		UINT monDpiX = dpi, monDpiY = dpi;
+		if (SUCCEEDED(GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, &monDpiX, &monDpiY)) && monDpiX > 0) {
+			dpi = monDpiX;
+		}
+	}
+	const double dpiScaling = dpi / (double)USER_DEFAULT_SCREEN_DPI;
 	const double scaledThreshold1 = THRESHOLD1 * dpiScaling;
 	const double scaledThreshold2 = THRESHOLD2 * dpiScaling;
 

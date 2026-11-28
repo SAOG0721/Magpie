@@ -120,14 +120,14 @@
         "name": "Nvidia VFX VSR",
         "subcategory": "通用",
         "summary": "AI 视频增强，可放大、降噪或去模糊。",
-        "details": "增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。",
+        "details": "增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。 硬件与 HDR：需要 NVIDIA RTX 20–50 系列显卡（RTX 30 / Ampere 及以上支持流式去模糊与去压缩伪影）；仅支持 SDR，开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
         "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR 放大与超分 通用 AI 视频增强，可放大、降噪或去模糊。 增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。"
       },
       "en-US": {
         "name": "Nvidia VFX VSR",
         "subcategory": "General purpose",
         "summary": "AI video enhancement with upscaling, denoising, or deblurring.",
-        "details": "Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires RTX 30 series or newer (Ampere+).",
+        "details": "Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires RTX 30 series or newer (Ampere+). Hardware & HDR: requires NVIDIA RTX 20-50 series GPUs (RTX 30 / Ampere or newer for streaming deblur/de-artifacting). SDR only; wrap with \"HDR -> SDR\" and \"SDR -> HDR\" when Windows HDR is active.",
         "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR Upscaling and super resolution General purpose AI video enhancement with upscaling, denoising, or deblurring. Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires RTX 30 series or newer (Ampere+)."
       }
     },
@@ -244,14 +244,14 @@
         "name": "Nvidia VFX TrueHDR",
         "subcategory": "",
         "summary": "用 AI 将 SDR 画面扩展为 HDR 亮度与颜色。",
-        "details": "重新塑造 SDR 画面的亮度和颜色，适合在 HDR 屏幕上观看视频与游戏，保持画面尺寸。先按显示器能力设置峰值亮度，再调节对比度与饱和度。需要 SDR 输入、受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，输出屏幕须开启 Windows HDR。",
+        "details": "重新塑造 SDR 画面的亮度和颜色，适合在 HDR 屏幕上观看视频与游戏，保持画面尺寸。先按显示器能力设置峰值亮度，再调节对比度与饱和度。需要 SDR 输入、受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，输出屏幕须开启 Windows HDR。 硬件要求：需要 NVIDIA RTX 20–50 系列显卡与开启 Windows HDR 的显示器；可将 SDR 内容通过 AI 映射到 HDR 亮度与色彩范围。",
         "search": "RTXVideo\\RTXVideo_HDR RTXVideo_HDR RTX Video HDR RTXVideo_HDR TrueHDR contrast Contrast saturation Saturation middleGray Middle gray peakNits Peak brightness (nits) debanding Debanding Nvidia VFX TrueHDR HDR 组件 用 AI 将 SDR 画面扩展为 HDR 亮度与颜色。 重新塑造 SDR 画面的亮度和颜色，适合在 HDR 屏幕上观看视频与游戏，保持画面尺寸。先按显示器能力设置峰值亮度，再调节对比度与饱和度。需要 SDR 输入、受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，输出屏幕须开启 Windows HDR。"
       },
       "en-US": {
         "name": "Nvidia VFX TrueHDR",
         "subcategory": "",
         "summary": "Uses AI to expand SDR brightness and color into HDR.",
-        "details": "Reshapes SDR brightness and color for viewing video and games on an HDR display, keeping the image size. Set peak brightness for your display, then adjust contrast and saturation. Requires SDR input, a supported NVIDIA rendering GPU, the matching VFX runtime, and Windows HDR enabled on the output display.",
+        "details": "Reshapes SDR brightness and color for viewing video and games on an HDR display, keeping the image size. Set peak brightness for your display, then adjust contrast and saturation. Requires SDR input, a supported NVIDIA rendering GPU, the matching VFX runtime, and Windows HDR enabled on the output display. Hardware requirement: NVIDIA RTX 20-50 series GPUs and a Windows HDR-enabled display; uses AI to expand SDR content into HDR luminance and color.",
         "search": "RTXVideo\\RTXVideo_HDR RTXVideo_HDR RTX Video HDR RTXVideo_HDR TrueHDR contrast Contrast saturation Saturation middleGray Middle gray peakNits Peak brightness (nits) debanding Debanding Nvidia VFX TrueHDR HDR components Uses AI to expand SDR brightness and color into HDR. Reshapes SDR brightness and color for viewing video and games on an HDR display, keeping the image size. Set peak brightness for your display, then adjust contrast and saturation. Requires SDR input, a supported NVIDIA rendering GPU, the matching VFX runtime, and Windows HDR enabled on the output display."
       }
     },
@@ -268,14 +268,14 @@
         "name": "Nvidia VFX Upscale",
         "subcategory": "通用",
         "summary": "放大视频画面，并调节边缘清晰度。",
-        "details": "适合视频播放和串流画面的放大。可选择固定倍率，或自动适配目标尺寸；通过锐化强度调整画面的清晰程度。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库。",
+        "details": "适合视频播放和串流画面的放大。可选择固定倍率，或自动适配目标尺寸；通过锐化强度调整画面的清晰程度。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库。 区别与兼容性：相比 Nvidia VFX VSR（偏重在线视频去压缩与去模糊），Upscale 侧重通用画面清晰放大；需要 NVIDIA RTX 20–50 系列显卡，仅支持 SDR（HDR 环境下需配合「HDR → SDR」与「SDR → HDR」）。",
         "search": "NvidiaVFX\\Upscale Upscale sharpness Sharpness Nvidia VFX Upscale 放大与超分 通用 放大视频画面，并调节边缘清晰度。 适合视频播放和串流画面的放大。可选择固定倍率，或自动适配目标尺寸；通过锐化强度调整画面的清晰程度。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库。"
       },
       "en-US": {
         "name": "Nvidia VFX Upscale",
         "subcategory": "General purpose",
         "summary": "Upscales video with adjustable edge sharpness.",
-        "details": "Enlarges video playback and streams. Choose a fixed scale or automatically fit the target size, then adjust sharpness to refine edge definition. Requires a supported NVIDIA rendering GPU and matching VFX runtime.",
+        "details": "Enlarges video playback and streams. Choose a fixed scale or automatically fit the target size, then adjust sharpness to refine edge definition. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Comparison & compatibility: unlike Nvidia VFX VSR (tuned for compressed video de-artifacting/deblur), Upscale focuses on general-purpose sharp upscaling. Requires NVIDIA RTX 20-50 series GPUs; SDR only (wrap with \"HDR -> SDR\" and \"SDR -> HDR\" in HDR).",
         "search": "NvidiaVFX\\Upscale Upscale sharpness Sharpness Nvidia VFX Upscale Upscaling and super resolution General purpose Upscales video with adjustable edge sharpness. Enlarges video playback and streams. Choose a fixed scale or automatically fit the target size, then adjust sharpness to refine edge definition. Requires a supported NVIDIA rendering GPU and matching VFX runtime."
       },
       "source": {
@@ -347,7 +347,7 @@
         "name": "Nvidia VFX VFG",
         "subcategory": "补帧",
         "summary": "在视频帧之间补帧，提供 2×～8× 帧数倍率。",
-        "details": "为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、RTX 40 / 50 系列（Ada／Blackwell）的 NVIDIA 渲染 GPU 与配套 VFX 运行库。",
+        "details": "为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、RTX 40 / 50 系列（Ada／Blackwell）的 NVIDIA 渲染 GPU 与配套 VFX 运行库。 硬件与 HDR：需要 NVIDIA RTX 40/50 系列显卡；仅支持 SDR，开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。",
         "search": "NvidiaVFX\\VFG VFG multiplier Frame multiplier model Model Performance Balanced automaticShotDetection Automatic shot detection Nvidia VFX VFG 补帧与帧率 补帧 在视频帧之间补帧，提供 2×～8× 帧数倍率。 为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、RTX 40 / 50 系列（Ada／Blackwell）的 NVIDIA 渲染 GPU 与配套 VFX 运行库。"
       },
       "en-US": {

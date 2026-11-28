@@ -1884,7 +1884,7 @@ Saved to: {}</value>
   <data name="EffectPicker_GettingStarted" xml:space="preserve"><value>Getting started</value></data>
   <data name="EffectPicker_GettingStartedDescription" xml:space="preserve"><value>Choose an approachable effect for your content. Tags guide where to start; they do not rank measured image quality.</value></data>
   <data name="EffectPicker_Advanced" xml:space="preserve"><value>Advanced</value></data>
-  <data name="EffectPicker_AdvancedDescription" xml:space="preserve"><value>Video super resolution, frame generation, AI image enhancement, and frame-rate control. Choose according to your GPU and target image.</value></data>
+  <data name="EffectPicker_AdvancedDescription" xml:space="preserve"><value>Video super resolution, frame generation, and AI image enhancement. Choose according to your GPU and target image.</value></data>
   <data name="EffectPicker_CustomCategory" xml:space="preserve"><value>Custom / uncategorized</value></data>
   <data name="EffectPicker_CustomCategoryDescription" xml:space="preserve"><value>Installed effects outside the built-in catalog; see the author’s description for purpose and setup.</value></data>
   <data name="EffectPicker_SearchPlaceholder" xml:space="preserve"><value>Search effects, purposes, or keywords…</value></data>

@@ -163,6 +163,9 @@ void RootPage::NavigationView_SelectionChanged(
 	MUXC::NavigationView const&,
 	MUXC::NavigationViewSelectionChangedEventArgs const& args
 ) {
+	if (_isReorderingProfiles) {
+		return;
+	}
 	auto contentFrame = ContentFrame();
 
 	if (args.IsSettingsSelected()) {
@@ -220,10 +223,12 @@ void RootPage::NavigationView_PaneOpening(MUXC::NavigationView const&, IInspecta
 }
 
 void RootPage::NavigationView_PaneClosing(MUXC::NavigationView const&, MUXC::NavigationViewPaneClosingEventArgs const&) {
+	if (_profileReorderHandle) _FinishProfileReorder(false);
 	XamlHelper::UpdateThemeOfTooltips(*this, ActualTheme());
 }
 
 void RootPage::NavigationView_DisplayModeChanged(MUXC::NavigationView const& nv, MUXC::NavigationViewDisplayModeChangedEventArgs const&) {
+	if (_profileReorderHandle) _FinishProfileReorder(false);
 	bool isExpanded = nv.DisplayMode() == MUXC::NavigationViewDisplayMode::Expanded;
 	nv.IsPaneToggleButtonVisible(!isExpanded);
 	if (isExpanded) {
@@ -609,6 +614,28 @@ MUXC::NavigationViewItem RootPage::_FindParentProfileNavigationViewItem(
 	return nullptr;
 }
 
+static void AttachReorderTransform(FrameworkElement const& container, Transform const& original, CompositeTransform const& delta) {
+	container.RenderTransform(nullptr);
+	TransformGroup transforms;
+	if (original) {
+		transforms.Children().Append(original);
+	}
+	transforms.Children().Append(delta);
+	container.RenderTransform(transforms);
+}
+
+static void RestoreReorderTransform(FrameworkElement const& container, Transform const& original) noexcept {
+	try {
+		Transform current = container.RenderTransform();
+		container.RenderTransform(nullptr);
+		if (auto group = current.try_as<TransformGroup>()) {
+			group.Children().Clear();
+		}
+		container.RenderTransform(original);
+	} catch (...) {
+	}
+}
+
 uint32_t RootPage::_GetProfileReorderTargetIndex(double pointerY) const noexcept {
 	const uint32_t size = static_cast<uint32_t>(_profileNavigationViewModels.size());
 	if (!_profileReorderItem || _profileReorderOriginalIndex >= size ||
@@ -617,26 +644,26 @@ uint32_t RootPage::_GetProfileReorderTargetIndex(double pointerY) const noexcept
 	}
 
 	try {
-		uint32_t targetIndex = 0;
-		bool foundContainer = false;
+		const uint32_t orig = _profileReorderOriginalIndex;
+		uint32_t lastRealized = UINT32_MAX;
 		for (uint32_t i = 0; i < size; ++i) {
-			if (i == _profileReorderOriginalIndex) {
+			if (i == orig) {
 				continue;
 			}
-
 			const double centerY = _profileReorderItemCenters[i];
 			if (!std::isfinite(centerY)) {
 				continue;
 			}
-
-			foundContainer = true;
+			lastRealized = i;
 			if (pointerY < centerY) {
-				break;
+				return i > orig ? (i - 1) : i;
 			}
-			++targetIndex;
 		}
 
-		return foundContainer ? std::min(targetIndex, size - 1) : _profileReorderOriginalIndex;
+		if (lastRealized == UINT32_MAX) {
+			return orig;
+		}
+		return std::min(lastRealized > orig ? lastRealized : (lastRealized + 1), size - 1);
 	} catch (...) {
 		return _profileReorderOriginalIndex;
 	}
@@ -646,6 +673,8 @@ void RootPage::_PrepareProfileReorderPreview() noexcept {
 	_profileReorderPreviewItems.clear();
 	_profileReorderItemCenters.clear();
 	_profileReorderSlotExtent = 0;
+	_profileDragMinDeltaY = -1e9;
+	_profileDragMaxDeltaY = 1e9;
 
 	if (!_profileReorderContainer || !_profileReorderItem) {
 		return;
@@ -658,26 +687,41 @@ void RootPage::_PrepareProfileReorderPreview() noexcept {
 		_profileReorderPreviewItems.reserve(size > 0 ? size - 1 : 0);
 		_profileReorderItemCenters.assign(size, std::numeric_limits<double>::quiet_NaN());
 
-		double draggedTop = 0;
-		double nextTop = 0;
-		bool hasDraggedTop = false;
-		bool hasNextTop = false;
+		double draggedTop = 0, draggedBottom = 0;
+		double prevTop = 0, nextTop = 0;
+		double minTop = 1e9, maxBottom = -1e9;
+		bool hasDraggedTop = false, hasPrevTop = false, hasNextTop = false;
 
 		for (uint32_t i = 0; i < size; ++i) {
 			FrameworkElement container = menuItems
 				.GetAt(FIRST_PROFILE_ITEM_IDX + i)
 				.try_as<FrameworkElement>();
-			if (!container) {
+			if (!container || !container.IsLoaded() || container.ActualHeight() <= 0) {
 				continue;
 			}
 
-			const Point topLeft = container.TransformToVisual(nv).TransformPoint({});
-			_profileReorderItemCenters[i] = topLeft.Y + container.ActualHeight() / 2;
+			Point topLeft{};
+			try {
+				topLeft = container.TransformToVisual(nv).TransformPoint({});
+			} catch (...) {
+				continue;
+			}
+
+			const double topY = static_cast<double>(topLeft.Y);
+			const double height = container.ActualHeight();
+			_profileReorderItemCenters[i] = topY + height / 2.0;
+			minTop = std::min(minTop, topY);
+			maxBottom = std::max(maxBottom, topY + height);
 
 			if (i == _profileReorderOriginalIndex) {
 				draggedTop = topLeft.Y;
+				draggedBottom = topLeft.Y + height;
 				hasDraggedTop = true;
 				continue;
+			}
+			if (_profileReorderOriginalIndex > 0 && i == _profileReorderOriginalIndex - 1) {
+				prevTop = topLeft.Y;
+				hasPrevTop = true;
 			}
 			if (i == _profileReorderOriginalIndex + 1) {
 				nextTop = topLeft.Y;
@@ -689,23 +733,23 @@ void RootPage::_PrepareProfileReorderPreview() noexcept {
 			preview.container = container;
 			preview.originalRenderTransform = container.RenderTransform();
 			preview.previewTransform = CompositeTransform();
-
-			TransformGroup transforms;
-			if (preview.originalRenderTransform) {
-				transforms.Children().Append(preview.originalRenderTransform);
-			}
-			transforms.Children().Append(preview.previewTransform);
-			container.RenderTransform(transforms);
-
+			AttachReorderTransform(container, preview.originalRenderTransform, preview.previewTransform);
 			_profileReorderPreviewItems.emplace_back(std::move(preview));
 		}
 
 		if (hasDraggedTop && hasNextTop && nextTop > draggedTop) {
 			_profileReorderSlotExtent = nextTop - draggedTop;
+		} else if (hasDraggedTop && hasPrevTop && draggedTop > prevTop) {
+			_profileReorderSlotExtent = draggedTop - prevTop;
 		} else {
 			const Thickness margin = _profileReorderContainer.Margin();
 			_profileReorderSlotExtent =
 				_profileReorderContainer.ActualHeight() + margin.Top + margin.Bottom;
+		}
+
+		if (hasDraggedTop && minTop < maxBottom) {
+			_profileDragMinDeltaY = minTop - draggedTop - 8.0;
+			_profileDragMaxDeltaY = maxBottom - draggedBottom + 8.0;
 		}
 	} catch (...) {
 		_ClearProfileReorderPreview();
@@ -742,10 +786,7 @@ void RootPage::_UpdateProfileReorderPreview(uint32_t targetIndex) noexcept {
 
 void RootPage::_ClearProfileReorderPreview() noexcept {
 	for (ProfileReorderPreviewItem& preview : _profileReorderPreviewItems) {
-		try {
-			preview.container.RenderTransform(preview.originalRenderTransform);
-		} catch (...) {
-		}
+		RestoreReorderTransform(preview.container, preview.originalRenderTransform);
 	}
 
 	_profileReorderPreviewItems.clear();
@@ -758,17 +799,18 @@ void RootPage::_QueueFinishProfileReorder(bool commit) noexcept {
 		return;
 	}
 
-	_queuedProfileReorderCommit = _queuedProfileReorderCommit || commit;
 	if (_isProfileReorderFinishQueued) {
+		if (!commit) _queuedProfileReorderCommit = false;
 		return;
 	}
 
+	_queuedProfileReorderCommit = commit;
 	_isProfileReorderFinishQueued = true;
 	const uint32_t pointerId = _profileReorderPointerId;
 	try {
 		weak_ref<RootPage> weakThis = get_weak();
 		if (App::Get().Dispatcher().TryEnqueue(
-			DispatcherQueuePriority::Low,
+			DispatcherQueuePriority::Normal,
 			[weakThis, pointerId]() {
 				com_ptr<RootPage> self = weakThis.get();
 				if (!self || !self->_isProfileReorderFinishQueued ||
@@ -791,10 +833,40 @@ void RootPage::_QueueFinishProfileReorder(bool commit) noexcept {
 }
 
 void RootPage::_FinishProfileReorder(bool commit) noexcept {
+	FrameworkElement handle = std::exchange(_profileReorderHandle, nullptr);
 	FrameworkElement container = std::exchange(_profileReorderContainer, nullptr);
 	MUXC::NavigationViewItem item = std::exchange(_profileReorderItem, nullptr);
+	Transform originalTransform = std::exchange(_profileOriginalRenderTransform, nullptr);
+	_profileDragTransform = nullptr;
+	_profileReorderScrollViewer = nullptr;
 	const uint32_t targetIndex = _profileReorderTargetIndex;
 	const bool wasDragging = _isProfileReorderDragging;
+	const double originalOpacity = _profileOriginalOpacity;
+	const int32_t originalZIndex = _profileOriginalZIndex;
+
+	_profileReorderPointerId = 0;
+	_profileReorderOriginalIndex = 0;
+	_isProfileReorderDragging = false;
+	_isProfileReorderFinishQueued = false;
+	_queuedProfileReorderCommit = false;
+
+	if (handle) {
+		try {
+			handle.ReleasePointerCaptures();
+		} catch (...) {
+		}
+	}
+
+	_ClearProfileReorderPreview();
+
+	if (container) {
+		RestoreReorderTransform(container, originalTransform);
+		try {
+			container.Opacity(originalOpacity);
+			Canvas::SetZIndex(container, originalZIndex);
+		} catch (...) {
+		}
+	}
 
 	if (commit && wasDragging && item) {
 		try {
@@ -806,15 +878,6 @@ void RootPage::_FinishProfileReorder(bool commit) noexcept {
 				const uint32_t profileCount = ProfileService::Get().GetProfileCount();
 				if (currentIndex < profileCount && targetIndex < profileCount &&
 					currentIndex != targetIndex) {
-					// NavigationView performs layout synchronously for collection changes.
-					// Remove all preview transforms before it receives the notification. The
-					// atomic menu replacement below completes in the same UI tick, matching
-					// the immediate exchange behavior used by the scaling-mode list.
-					_ClearProfileReorderPreview();
-					if (container) {
-						container.RenderTransform(_profileOriginalRenderTransform);
-					}
-
 					if (ProfileService::Get().MoveProfile(currentIndex, targetIndex)) {
 						nv.UpdateLayout();
 					}
@@ -824,27 +887,6 @@ void RootPage::_FinishProfileReorder(bool commit) noexcept {
 			// The page can be closing while pointer completion is queued.
 		}
 	}
-
-	_ClearProfileReorderPreview();
-
-	if (container) {
-		try {
-			container.RenderTransform(_profileOriginalRenderTransform);
-			container.Opacity(_profileOriginalOpacity);
-			Canvas::SetZIndex(container, _profileOriginalZIndex);
-		} catch (...) {
-		}
-	}
-
-	_profileReorderHandle = nullptr;
-	_profileOriginalRenderTransform = nullptr;
-	_profileDragTransform = nullptr;
-	_profileReorderPointerId = 0;
-	_profileReorderOriginalIndex = 0;
-	_isProfileReorderDragging = false;
-	_isProfileReorderFinishQueued = false;
-	_queuedProfileReorderCommit = false;
-
 }
 
 void RootPage::ProfileReorderHandle_PointerPressed(
@@ -890,13 +932,11 @@ void RootPage::ProfileReorderHandle_PointerPressed(
 		_profileOriginalOpacity = container.Opacity();
 		_profileOriginalZIndex = Canvas::GetZIndex(container);
 		_profileDragTransform = CompositeTransform();
+		_profileReorderScrollViewer = RootNavigationView().try_as<IControlProtected>()
+			.GetTemplateChild(L"MenuItemsScrollViewer").try_as<ScrollViewer>();
+		_profileInitialScrollOffset = _profileReorderScrollViewer ? _profileReorderScrollViewer.VerticalOffset() : 0.0;
 
-		TransformGroup transforms;
-		if (_profileOriginalRenderTransform) {
-			transforms.Children().Append(_profileOriginalRenderTransform);
-		}
-		transforms.Children().Append(_profileDragTransform);
-		container.RenderTransform(transforms);
+		AttachReorderTransform(container, _profileOriginalRenderTransform, _profileDragTransform);
 		container.Opacity(0.92);
 		Canvas::SetZIndex(container, 1000);
 		_PrepareProfileReorderPreview();
@@ -919,23 +959,56 @@ void RootPage::ProfileReorderHandle_PointerMoved(
 	IInspectable const& sender,
 	PointerRoutedEventArgs const& args) {
 	try {
-		if (!_profileReorderHandle || sender != _profileReorderHandle ||
+		if (!_profileReorderHandle || _isProfileReorderFinishQueued ||
+			sender != _profileReorderHandle ||
 			args.Pointer().PointerId() != _profileReorderPointerId) {
 			return;
 		}
 
-		const double pointerY = args.GetCurrentPoint(RootNavigationView()).Position().Y;
+		const auto point = args.GetCurrentPoint(RootNavigationView());
+		if (point.PointerDevice().PointerDeviceType() ==
+			Windows::Devices::Input::PointerDeviceType::Mouse) {
+			if (point.Properties().IsRightButtonPressed()) {
+				args.Handled(true);
+				_QueueFinishProfileReorder(false);
+				return;
+			}
+			if (!point.Properties().IsLeftButtonPressed()) {
+				args.Handled(true);
+				_QueueFinishProfileReorder(true);
+				return;
+			}
+		}
+
+		const double scrollDelta = _profileReorderScrollViewer
+			? (_profileReorderScrollViewer.VerticalOffset() - _profileInitialScrollOffset) : 0.0;
+		const double pointerY = point.Position().Y + scrollDelta;
 		const double deltaY = pointerY - _profilePointerStartY;
 		if (!_isProfileReorderDragging && std::abs(deltaY) >= 3) {
 			_isProfileReorderDragging = true;
 		}
 
 		if (_isProfileReorderDragging) {
-			_profileDragTransform.TranslateY(deltaY);
+			const double clampedDeltaY = std::clamp(deltaY, _profileDragMinDeltaY, _profileDragMaxDeltaY);
+			_profileDragTransform.TranslateY(clampedDeltaY);
 			const uint32_t targetIndex = _GetProfileReorderTargetIndex(pointerY);
 			if (targetIndex != _profileReorderTargetIndex) {
 				_profileReorderTargetIndex = targetIndex;
 				_UpdateProfileReorderPreview(targetIndex);
+			}
+			if (_profileReorderScrollViewer && _profileReorderScrollViewer.ScrollableHeight() > 0) {
+				const auto svPt = args.GetCurrentPoint(_profileReorderScrollViewer).Position();
+				const double svH = _profileReorderScrollViewer.ActualHeight();
+				constexpr double edgeZone = 32.0;
+				if (svPt.Y < edgeZone && _profileReorderScrollViewer.VerticalOffset() > 0) {
+					_profileReorderScrollViewer.ChangeView(nullptr,
+						std::max(0.0, _profileReorderScrollViewer.VerticalOffset() - 12.0), nullptr, true);
+				} else if (svPt.Y > svH - edgeZone &&
+					_profileReorderScrollViewer.VerticalOffset() < _profileReorderScrollViewer.ScrollableHeight()) {
+					_profileReorderScrollViewer.ChangeView(nullptr,
+						std::min(_profileReorderScrollViewer.ScrollableHeight(),
+							_profileReorderScrollViewer.VerticalOffset() + 12.0), nullptr, true);
+				}
 			}
 		}
 		args.Handled(true);
@@ -951,7 +1024,8 @@ void RootPage::ProfileReorderHandle_PointerMoved(
 void RootPage::ProfileReorderHandle_PointerReleased(
 	IInspectable const& sender,
 	PointerRoutedEventArgs const& args) {
-	if (_profileReorderHandle && sender == _profileReorderHandle &&
+	if (_profileReorderHandle && !_isProfileReorderFinishQueued &&
+		sender == _profileReorderHandle &&
 		args.Pointer().PointerId() == _profileReorderPointerId) {
 		args.Handled(true);
 		_QueueFinishProfileReorder(true);
@@ -978,6 +1052,7 @@ void RootPage::ProfileReorderHandle_PointerCaptureLost(
 }
 
 void RootPage::_ProfileService_ProfileAdded(Profile& profile) {
+	if (_profileReorderHandle) _FinishProfileReorder(false);
 	_RebindProfileNavigationViewModels();
 	const uint32_t index = ProfileService::Get().GetProfileCount() - 1;
 	MUXC::NavigationViewItem item = _CreateProfileNavigationViewItem(index, profile);
@@ -1000,6 +1075,7 @@ void RootPage::_ProfileService_ProfileRenamed(uint32_t idx) {
 }
 
 void RootPage::_ProfileService_ProfileRemoved(uint32_t idx) {
+	if (_profileReorderHandle) _FinishProfileReorder(false);
 	MUXC::NavigationView nv = RootNavigationView();
 	IVector<IInspectable> menuItems = nv.MenuItems();
 	uint32_t selectedMenuIndex = 0;
@@ -1016,8 +1092,9 @@ void RootPage::_ProfileService_ProfileRemoved(uint32_t idx) {
 	if (!removedIsSelected) {
 		if (const auto page = ContentFrame().Content().try_as<winrt::Magpie::ProfilePage>()) {
 			const auto vm = get_self<ProfileViewModel>(page.ViewModel());
-			if (vm && vm->IsNotDefaultProfile() && vm->ProfileIndex() > idx) {
-				vm->Rebind(vm->ProfileIndex() - 1);
+			if (vm && vm->IsNotDefaultProfile()) {
+				const uint32_t newIdx = vm->ProfileIndex() > idx ? vm->ProfileIndex() - 1 : vm->ProfileIndex();
+				vm->Rebind(newIdx);
 			}
 		}
 	}
@@ -1040,15 +1117,6 @@ void RootPage::_ProfileService_ProfileMoved(uint32_t fromIndex, uint32_t toIndex
 		return;
 	}
 
-	std::vector<IInspectable> reorderedItems(menuItems.Size(), nullptr);
-	menuItems.GetMany(0, reorderedItems);
-	IInspectable movedItem = reorderedItems[fromMenuIndex];
-	reorderedItems.erase(reorderedItems.begin() + fromMenuIndex);
-	reorderedItems.insert(reorderedItems.begin() + toMenuIndex, std::move(movedItem));
-	// NavigationView reacts to every collection notification with an internal layout.
-	// Replace the complete order atomically so it never observes an intermediate list.
-	menuItems.ReplaceAll(reorderedItems);
-
 	com_ptr<ProfileViewModel> movedViewModel =
 		std::move(_profileNavigationViewModels[fromIndex]);
 	_profileNavigationViewModels.erase(_profileNavigationViewModels.begin() + fromIndex);
@@ -1057,19 +1125,44 @@ void RootPage::_ProfileService_ProfileMoved(uint32_t fromIndex, uint32_t toIndex
 		std::move(movedViewModel));
 	_RebindProfileNavigationViewModels();
 
+	// Rebind active ProfilePage VM before ReplaceAll so no transient event
+	// can ever observe a stale Profile* pointing at a shifted slot.
 	if (selectedItem) {
-		nv.SelectedItem(selectedItem);
-		uint32_t selectedIndex = 0;
-		if (menuItems.IndexOf(selectedItem, selectedIndex) &&
-			selectedIndex >= FIRST_PROFILE_ITEM_IDX &&
-			selectedIndex < FIRST_PROFILE_ITEM_IDX + _profileNavigationViewModels.size()) {
+		uint32_t oldSelectedMenuIdx = 0;
+		if (menuItems.IndexOf(selectedItem, oldSelectedMenuIdx) &&
+			oldSelectedMenuIdx >= FIRST_PROFILE_ITEM_IDX &&
+			oldSelectedMenuIdx < FIRST_PROFILE_ITEM_IDX + _profileNavigationViewModels.size()) {
+			const uint32_t oldProfileIdx = oldSelectedMenuIdx - FIRST_PROFILE_ITEM_IDX;
+			uint32_t newProfileIdx = oldProfileIdx;
+			if (oldProfileIdx == fromIndex) {
+				newProfileIdx = toIndex;
+			} else if (fromIndex < toIndex && oldProfileIdx > fromIndex && oldProfileIdx <= toIndex) {
+				newProfileIdx = oldProfileIdx - 1;
+			} else if (toIndex < fromIndex && oldProfileIdx >= toIndex && oldProfileIdx < fromIndex) {
+				newProfileIdx = oldProfileIdx + 1;
+			}
 			if (const auto page = ContentFrame().Content().try_as<winrt::Magpie::ProfilePage>()) {
 				const auto vm = get_self<ProfileViewModel>(page.ViewModel());
 				if (vm && vm->IsNotDefaultProfile()) {
-					vm->Rebind(selectedIndex - FIRST_PROFILE_ITEM_IDX);
+					vm->Rebind(newProfileIdx);
 				}
 			}
 		}
+	}
+
+	std::vector<IInspectable> reorderedItems(menuItems.Size(), nullptr);
+	menuItems.GetMany(0, reorderedItems);
+	IInspectable movedItem = reorderedItems[fromMenuIndex];
+	reorderedItems.erase(reorderedItems.begin() + fromMenuIndex);
+	reorderedItems.insert(reorderedItems.begin() + toMenuIndex, std::move(movedItem));
+
+	// Guard NavigationView_SelectionChanged so ReplaceAll + SelectedItem restore
+	// never destroys and recreates the active page.
+	_isReorderingProfiles = true;
+	const auto resetReorderGuard = wil::scope_exit([this] { _isReorderingProfiles = false; });
+	menuItems.ReplaceAll(reorderedItems);
+	if (selectedItem) {
+		nv.SelectedItem(selectedItem);
 	}
 }
 

@@ -10,7 +10,7 @@
 	<Page.Resources>
 		<DataTemplate x:Key="ProfileNavigationItemContentTemplate"
 		              x:DataType="local:ProfileViewModel">
-			<Grid Height="36"
+			<Grid MinHeight="36"
 			      MinWidth="0"
 			      Margin="0,0,-16,0"
 			      HorizontalAlignment="Stretch"
@@ -114,7 +114,6 @@
 										<local:SimpleStackPanel>
 											<TextBlock x:Uid="Profile_MoreOptions_RenameFlyout_Title" />
 											<TextBox Width="280"
-											         Height="32"
 											         Margin="0,8,0,20"
 											         KeyDown="{x:Bind RenameTextBox_KeyDown}"
 											         Loaded="ProfileRenameTextBox_Loaded"
@@ -178,6 +177,10 @@
 				      Height="28"
 				      Margin="4,0,0,0"
 				      Background="Transparent"
+				      IsDoubleTapEnabled="False"
+				      IsRightTapEnabled="False"
+				      IsTapEnabled="False"
+				      ManipulationMode="None"
 				      PointerCanceled="ProfileReorderHandle_PointerCanceled"
 				      PointerCaptureLost="ProfileReorderHandle_PointerCaptureLost"
 				      PointerMoved="ProfileReorderHandle_PointerMoved"
@@ -243,7 +246,10 @@
 					<FlyoutBase.AttachedFlyout>
 						<Flyout x:Name="NewProfileFlyout"
 						        Placement="Right">
-							<Grid>
+							<ScrollViewer HorizontalScrollMode="Disabled"
+							              HorizontalScrollBarVisibility="Disabled"
+							              VerticalScrollBarVisibility="Auto">
+								<Grid>
 								<ContentControl Grid.RowSpan="2"
 								                MinWidth="240"
 								                MinHeight="170"
@@ -299,7 +305,6 @@
 										<local:SimpleStackPanel Spacing="8">
 											<TextBlock x:Uid="Root_NewProfileFlyout_Name" />
 											<TextBox x:Name="NewProfileNameTextBox"
-											         Height="32"
 											         HorizontalAlignment="Stretch"
 											         KeyDown="NewProfileNameTextBox_KeyDown"
 											         Text="{x:Bind NewProfileViewModel.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
@@ -338,6 +343,7 @@
 									</local:SimpleStackPanel>
 								</local:SimpleStackPanel>
 							</Grid>
+							</ScrollViewer>
 						</Flyout>
 					</FlyoutBase.AttachedFlyout>
 				</muxc:NavigationViewItem>

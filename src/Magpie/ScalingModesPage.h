@@ -13,6 +13,7 @@ namespace winrt::Magpie::implementation {
 
 struct ScalingModesPage : ScalingModesPageT<ScalingModesPage> {
 	ScalingModesPage();
+	~ScalingModesPage();
 	void Page_Loaded(IInspectable const&, RoutedEventArgs const&);
 	void RevealIssueTarget(const ::Magpie::IssueContext& context);
 
@@ -215,6 +216,7 @@ private:
 	FrameworkElement _reorderHandle{ nullptr };
 	FrameworkElement _reorderContainer{ nullptr };
 	ListView _reorderListView{ nullptr };
+	ScrollViewer _reorderScrollViewer{ nullptr };
 	IObservableVector<IInspectable> _reorderItems{ nullptr };
 	IInspectable _reorderItem{ nullptr };
 	Transform _originalRenderTransform{ nullptr };
@@ -223,6 +225,8 @@ private:
 	std::vector<double> _reorderItemCenters;
 	double _originalOpacity = 1;
 	double _pointerStartY = 0;
+	double _dragMinDeltaY = -1e9;
+	double _dragMaxDeltaY = 1e9;
 	float _reorderSlotExtent = 0;
 	int32_t _originalZIndex = 0;
 	uint32_t _reorderOriginalIndex = 0;
@@ -231,6 +235,7 @@ private:
 	bool _isReorderDragging = false;
 	bool _isReorderFinishQueued = false;
 	bool _queuedReorderCommit = false;
+	FrameworkElement::Unloaded_revoker _pageUnloadedRevoker;
 };
 
 }

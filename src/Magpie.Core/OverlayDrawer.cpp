@@ -130,6 +130,7 @@ bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions&
 	colors[ImGuiCol_Separator] = ImVec4(1.0f, 1.0f, 1.0f, 0.10f);
 	colors[ImGuiCol_TextDisabled] = ImVec4(0.65f, 0.67f, 0.71f, 1.00f);
 
+	_baseStyle = style;
 	style.ScaleAllSizes(_dpiScale);
 
 	if (!_BuildFonts()) {
@@ -162,10 +163,22 @@ void OverlayDrawer::Draw(
 	const float dpiScale = GetDpiForWindow(ScalingWindow::Get().Handle()) / float(USER_DEFAULT_SCREEN_DPI);
 	if (dpiScale > 0 && dpiScale != _dpiScale) {
 		ClearStates();
-		const float ratio = dpiScale / _dpiScale;
-		ImGui::GetStyle().ScaleAllSizes(ratio);
-		ImGui::GetIO().FontGlobalScale *= ratio;
+		const float oldDpiScale = _dpiScale;
 		_dpiScale = dpiScale;
+		ImGui::GetStyle() = _baseStyle;
+		ImGui::GetStyle().ScaleAllSizes(_dpiScale);
+		ImGui::GetIO().Fonts->Clear();
+		if (_BuildFonts()) {
+			ImGui::GetIO().FontDefault = _fontUI;
+			ImGui::GetIO().FontGlobalScale = 1.0f;
+		} else {
+			_dpiScale = oldDpiScale;
+			ImGui::GetIO().Fonts->Clear();
+			if (_BuildFonts()) {
+				ImGui::GetIO().FontDefault = _fontUI;
+				ImGui::GetIO().FontGlobalScale = dpiScale / oldDpiScale;
+			}
+		}
 		_effectParametersWindowLayoutInitialized = false;
 		_profilerWindowLayoutInitialized = false;
 	}
@@ -3620,7 +3633,11 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 
 	layout.Finish();
 	_parameterHoverAnchor = layout.hovered;
-	if (!footer.scrollWithContent) ImGui::EndChild();
+	if (!footer.scrollWithContent) {
+		ImGui::EndChild();
+	} else {
+		ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x);
+	}
 	if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !resetPressClaimed) {
 		_parameterResetGesture.Clear();
 	}
@@ -4344,9 +4361,15 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			(submittedRate ? L"Overlay_FG_SubmittedRate" : L"Overlay_Profiler_FrameRateWithFG") : L"Overlay_Profiler_FrameRate");
 		ImGui::TextDisabled("%s", fpsLabel.c_str());
 		ImGui::PushFont(_fontMonoNumbers);
-		ImGui::SetWindowFontScale(windowOption.zoom * 1.25f);
-		ImGui::TextUnformatted(_FormatFrameRate(fps).c_str());
-		ImGui::SetWindowFontScale(windowOption.zoom);
+		{
+			const std::string fpsText = _FormatFrameRate(fps);
+			const float baseW = ImGui::CalcTextSize(fpsText.c_str()).x;
+			const float availW = ImGui::GetContentRegionAvail().x;
+			const float heroZoom = (baseW > 0.0f && availW > 0.0f) ? std::min(1.25f, availW / baseW) : 1.25f;
+			ImGui::SetWindowFontScale(windowOption.zoom * heroZoom);
+			ImGui::TextUnformatted(fpsText.c_str());
+			ImGui::SetWindowFontScale(windowOption.zoom);
+		}
 		ImGui::PopFont();
 		if (renderer.HasFrameGeneration()) {
 			const std::string genText = rate.totalKnown ? fmt::format("+{} FPS", rate.generated) : std::string("--");
@@ -4382,9 +4405,15 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		ImGui::BeginChild("##heroGpu", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
 		ImGui::TextDisabled("%s", _GetResourceString(L"Overlay_Profiler_TotalEffects").c_str());
 		ImGui::PushFont(_fontMonoNumbers);
-		ImGui::SetWindowFontScale(windowOption.zoom * 1.25f);
-		ImGui::TextUnformatted(_profilerTimingKnown ? fmt::format("{:.2f} ms", effectsTotalTime).c_str() : "-- ms");
-		ImGui::SetWindowFontScale(windowOption.zoom);
+		{
+			const std::string gpuText = _profilerTimingKnown ? fmt::format("{:.2f} ms", effectsTotalTime) : std::string("-- ms");
+			const float baseW = ImGui::CalcTextSize(gpuText.c_str()).x;
+			const float availW = ImGui::GetContentRegionAvail().x;
+			const float heroZoom = (baseW > 0.0f && availW > 0.0f) ? std::min(1.25f, availW / baseW) : 1.25f;
+			ImGui::SetWindowFontScale(windowOption.zoom * heroZoom);
+			ImGui::TextUnformatted(gpuText.c_str());
+			ImGui::SetWindowFontScale(windowOption.zoom);
+		}
 		ImGui::PopFont();
 		if (_profilerTimingKnown && fps > 0) {
 			const float budgetPct = std::min(999.0f, effectsTotalTime * float(fps) * 0.1f);

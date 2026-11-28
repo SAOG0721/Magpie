@@ -24,6 +24,14 @@ struct ScalingModesViewModel : ScalingModesViewModelT<ScalingModesViewModel>,
 
 	void RefreshHdrStatus();
 
+	void IsReordering(bool value) noexcept {
+		if (_isReordering == value) return;
+		_isReordering = value;
+		if (!value && !_addingScalingModes) {
+			_AddScalingModes();
+		}
+	}
+
 private:
 	fire_and_forget _AddScalingModes(
 		bool isInitialExpanded = false,
@@ -57,6 +65,7 @@ private:
 	bool _pendingAutoRename = false;
 	bool _updatingScalingModes = false;
 	bool _handlingUserReorder = false;
+	bool _isReordering = false;
 	uint32_t _movingFromIdx = std::numeric_limits<uint32_t>::max();
 	uint32_t _collectionGeneration = 0;
 };

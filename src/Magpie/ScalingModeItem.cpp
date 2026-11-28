@@ -34,6 +34,7 @@ ScalingModeItem::ScalingModeItem(
 	bool shouldAutoRename)
 	: _index(index),
 	  _isInitialExpanded(isInitialExpanded),
+	  _isExpanded(isInitialExpanded),
 	  _shouldAutoRename(shouldAutoRename)
 {
 	{
@@ -169,6 +170,9 @@ void ScalingModeItem::_Effects_VectorChanged(IObservableVector<IInspectable> con
 	for (uint32_t i = minIdx; i <= maxIdx; ++i) {
 		GetEffectItemImpl(_effects.GetAt(i)).EffectIdx(i);
 	}
+	for (const IInspectable& item : _effects) {
+		GetEffectItemImpl(item).RefreshChainState();
+	}
 
 	RaisePropertyChanged(L"Description");
 	RefreshHdrStatus();
@@ -183,14 +187,20 @@ void ScalingModeItem::_ScalingModeEffectItem_Removed(uint32_t index) {
 	std::vector<EffectItem>& effects = _Data().effects;
 	effects.erase(effects.begin() + index);
 
-	_isMovingEffects = false;
-	// 标记已被删除
-	GetEffectItemImpl(_effects.GetAt(index)).EffectIdx(std::numeric_limits<uint32_t>::max());
-	_effects.RemoveAt(index);
-	_isMovingEffects = true;
+	_movingFromIdx = std::numeric_limits<uint32_t>::max();
+	{
+		_isMovingEffects = false;
+		const auto restoreMoving = wil::scope_exit([this] { _isMovingEffects = true; });
+		// 标记已被删除
+		GetEffectItemImpl(_effects.GetAt(index)).EffectIdx(std::numeric_limits<uint32_t>::max());
+		_effects.RemoveAt(index);
+	}
 
 	for (uint32_t i = index; i < effects.size(); ++i) {
 		GetEffectItemImpl(_effects.GetAt(i)).EffectIdx(i);
+	}
+	for (const IInspectable& item : _effects) {
+		GetEffectItemImpl(item).RefreshChainState();
 	}
 
 	_RefreshEffectDragState();
@@ -233,10 +243,16 @@ void ScalingModeItem::AddEffect(const hstring& fullName) {
 	}
 
 	auto item = _CreateScalingModeEffectItem(_index, (uint32_t)_Data().effects.size() - 1);
-	_isMovingEffects = false;
-	_effects.Append(*item);
-	_isMovingEffects = true;
+	_movingFromIdx = std::numeric_limits<uint32_t>::max();
+	{
+		_isMovingEffects = false;
+		const auto restoreMoving = wil::scope_exit([this] { _isMovingEffects = true; });
+		_effects.Append(*item);
+	}
 
+	for (const IInspectable& effectItem : _effects) {
+		GetEffectItemImpl(effectItem).RefreshChainState();
+	}
 	_RefreshEffectDragState();
 	RefreshHdrStatus();
 

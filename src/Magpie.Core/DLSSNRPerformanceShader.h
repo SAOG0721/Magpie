@@ -16,7 +16,7 @@ cbuffer Settings : register(b0) {
     uint ConfidenceBits;
     uint RecoverNvidiaResidual;
     uint UseSourceGuide;
-    uint Reserved;
+    uint Hdr;
 };
 Texture2D<float4> CurrentColor : register(t0);
 Texture2D<float4> HistoryDelta : register(t1);
@@ -71,13 +71,16 @@ float2 Displace(float2 uv, out float motionConfidence, out float reuseAcceptance
     bool supported;
     return Displace(uv,motionConfidence,reuseAcceptance,supported);
 }
+float3 PerfGuide(float3 c) {
+    return Hdr != 0 ? c / (1 + abs(c)) : c;
+}
 float3 CurrentGuideColor(uint2 p, bool sourceGuide) {
-    return sourceGuide ? CurrentSourceColor.SampleLevel(LinearClamp,(p+.5)/float2(Extent),0).rgb :
-                         CurrentColor.Load(int3(p,0)).rgb;
+    return PerfGuide(sourceGuide ? CurrentSourceColor.SampleLevel(LinearClamp,(p+.5)/float2(Extent),0).rgb :
+                         CurrentColor.Load(int3(p,0)).rgb);
 }
 float3 HistoryGuideColor(float2 uv, bool sourceGuide) {
-    return sourceGuide ? HistorySourceColor.SampleLevel(LinearClamp,uv,0).rgb :
-                         HistoryColor.SampleLevel(LinearClamp,uv,0).rgb;
+    return PerfGuide(sourceGuide ? HistorySourceColor.SampleLevel(LinearClamp,uv,0).rgb :
+                         HistoryColor.SampleLevel(LinearClamp,uv,0).rgb);
 }
 float HistoryWeight(uint2 p, out float2 historyUV, out bool supported) {
     historyUV=(p+.5)/float2(Extent);
@@ -96,7 +99,7 @@ float HistoryWeight(uint2 p, out float2 historyUV, out bool supported) {
     float3 previous=HistoryColor.SampleLevel(LinearClamp,historyUV,0).rgb;
     if (!all(isfinite(current)) || !all(isfinite(previous))) return 0;
     supported=true;
-    float error=LocalHistoryColorError(current,previous);
+    float error=LocalHistoryColorError(PerfGuide(current),PerfGuide(previous));
     // Image-only confidence is deliberately conservative: no surface/depth claim.
     return trust*(1-smoothstep(.035,.12,error));
 }
@@ -133,7 +136,8 @@ float3 ContinuousResidual(uint2 p, float2 historyUV, float3 history, float weigh
     // observation, so the host's original source-age/epoch limit remains active.
     float3 current=CurrentColor.Load(int3(p,0)).rgb;
     float3 previous=HistoryColor.SampleLevel(LinearClamp,historyUV,0).rgb;
-    float3 difference=abs(current-previous);
+    float3 guidedCurrent=PerfGuide(current);
+    float3 difference=abs(guidedCurrent-PerfGuide(previous));
     float support=1-smoothstep(.12,.25,max(difference.r,max(difference.g,difference.b)));
     float3 low=0;
     float total=0;
@@ -144,14 +148,15 @@ float3 ContinuousResidual(uint2 p, float2 historyUV, float3 history, float weigh
             float3 value=HistoryDelta.SampleLevel(LinearClamp,uv,0).rgb;
             float3 reference=HistoryColor.SampleLevel(LinearClamp,uv,0).rgb;
             if (!all(isfinite(value)) || !all(isfinite(reference))) continue;
-            float3 localDifference=abs(current-reference);
+            float3 localDifference=abs(guidedCurrent-PerfGuide(reference));
             float localSupport=1-smoothstep(.12,.25,max(localDifference.r,max(localDifference.g,localDifference.b)));
             float tap=(x==0 ? 2 : 1)*(y==0 ? 2 : 1)*localSupport;
             low+=value*tap;
             total+=tap;
         }
     }
-    low=total>0 ? clamp(low/total,-.08,.08)*(.5*support) : 0;
+    float lowLimit=Hdr != 0 ? .08*max(1.0,max(abs(current.r),max(abs(current.g),abs(current.b)))) : .08;
+    low=total>0 ? clamp(low/total,-lowLimit,lowLimit)*(.5*support) : 0;
     return lerp(low,history,weight);
 }
 [numthreads(8,8,1)]
@@ -183,7 +188,7 @@ void ComposePixel(uint2 pixel, uint2 group, uint lane, bool allowRecovery) {
     if (allowRecovery && HasHistory && Reproject && Age>0) {
         float2 offset;
         float patchError;
-        float3 guide=active ? (sourceGuide ? CurrentGuideColor(pixel,true) : current) : 0;
+        float3 guide=active ? (sourceGuide ? CurrentGuideColor(pixel,true) : PerfGuide(current)) : 0;
         const bool needsPatch=weight<.75;
         if (active && needsPatch && StationaryGuideMatch(pixel,guide,sourceGuide)) {
             historyUV=(pixel+.5)/float2(Extent);
@@ -194,7 +199,7 @@ void ComposePixel(uint2 pixel, uint2 group, uint lane, bool allowRecovery) {
         // needs its own color match before accepting the recovered alignment.
         bool rejected=active && weight<1;
         const LocalHistoryPatch patch={int2(group*8),Extent,uint4(0,0,Extent),float2(Extent)/float2(SourceExtent),
-                                       int(min(6u,3*Age)),false,sourceGuide};
+                                       int(min(6u,3*Age)),false,sourceGuide,Hdr!=0};
         bool found;
         if (sourceGuide)
             found=FindLocalHistoryOffset(HistorySourceColor,LinearClamp,patch,lane,guide,needsPatch,offset,patchError);

@@ -270,6 +270,24 @@ int main(int argc, char** argv) {
 		nvidia.constants.motion=1;
 		nvidia.Constant(5,{-40,22,0,0});
 		Near(nvidia.Run()[center][0],.66f);
+		// HDR super-white local-history recovery under wrong NVOF vectors.
+		nvidia.Default();
+		nvidia.constants.motion=1; nvidia.constants.hdr=1;
+		const auto hdrColor = [](float x,float y) -> Pixel {
+			return {1.2f+.3f*x+.1f*y, 1.0f+.22f*y, .8f+.14f*x, 1};
+		};
+		const auto toGuide = [](Pixel p) -> Pixel {
+			return {p[0]/(1+std::abs(p[0])), p[1]/(1+std::abs(p[1])), p[2]/(1+std::abs(p[2])), 1};
+		};
+		for (unsigned y=0;y<H;++y) for (unsigned x=0;x<W;++x) {
+			guide[y*W+x]=toGuide(hdrColor(float(x),float(y)));
+			input[y*W+x]=hdrColor((std::min)(x+1.0f,float(W-1)),float(y));
+			residual[y*W+x]={.2f+.02f*x,0,0,1};
+		}
+		nvidia.Set(0,input); nvidia.Set(3,residual); nvidia.Set(4,guide);
+		nvidia.Constant(5,{-40,22,0,0});
+		const float hdrExpected=.42f+.8f*(.2f+.02f*(float(center%W)+1.0f));
+		Near(nvidia.Run()[center][0],hdrExpected,.002f);
 		nvidia.CheckDebug();
 	}
 	// HDR values are not clamped to SDR [0,1].

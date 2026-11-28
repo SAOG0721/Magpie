@@ -301,11 +301,14 @@ void EffectParametersViewModel::UpdateLayoutSize(double availableWidth, double a
 	RaisePropertyChanged(L"ContentMaxHeight");
 	if (IsOKLab()) {
 		// Nav rail (196) + divider (1) + scroll padding (32) + scrollbar (16) + card padding/border (34)
-		const double rightInner = std::max(520.0, availableWidth - 279.0);
-		const double colWidth = std::clamp(std::floor((rightInner - 20.0) / 2.0), 250.0, 340.0);
+		const double rightInner = std::max(240.0, availableWidth - 279.0);
+		const double colWidth = rightInner < 520.0
+			? std::clamp(std::floor(rightInner - 12.0), 220.0, 480.0)
+			: std::clamp(std::floor((rightInner - 20.0) / 2.0), 250.0, 340.0);
 		for (const auto& parameter : _parameterImpls) {
 			parameter->OKLabRowWidth(colWidth);
 		}
+		RaisePropertyChanged(L"OKWheelImage");
 	}
 	_RefreshVisibleGroups();
 }

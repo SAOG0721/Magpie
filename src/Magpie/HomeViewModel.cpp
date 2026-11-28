@@ -155,11 +155,13 @@ fire_and_forget HomeViewModel::ShowRecentIssueDetails() noexcept {
 		const IssueAction action = errorService.Action();
 		const IssueContext issueContext = errorService.Context();
 
+		const auto xamlRoot = root->XamlRoot();
 		ContentDialog dialog;
-		dialog.XamlRoot(root->XamlRoot());
+		dialog.XamlRoot(xamlRoot);
 		dialog.RequestedTheme(root->ActualTheme());
 		dialog.Title(box_value(loader.GetString(L"ErrorDetails_Title")));
-		dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(560.0));
+		dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"),
+			box_value(std::clamp(static_cast<double>(xamlRoot.Size().Width) - 48.0, 320.0, 560.0)));
 
 		StackPanel content;
 		content.Spacing(12);
@@ -311,9 +313,17 @@ fire_and_forget HomeViewModel::ShowRecentIssueDetails() noexcept {
 		content.Children().Append(techExpander);
 
 		ScrollViewer viewport;
-		viewport.MaxHeight(480);
 		viewport.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
 		viewport.Content(content);
+		auto updateErrorDialogSize = [&](const auto&, const auto&) {
+			const double rootW = xamlRoot.Size().Width;
+			const double rootH = xamlRoot.Size().Height;
+			const double maxW = std::clamp(rootW - 48.0, 320.0, 560.0);
+			dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(maxW));
+			viewport.MaxHeight(std::max(140.0, rootH - 220.0));
+		};
+		updateErrorDialogSize(nullptr, nullptr);
+		const auto rootChangedRevoker = xamlRoot.Changed(auto_revoke, updateErrorDialogSize);
 		dialog.Content(viewport);
 		dialog.PrimaryButtonText(loader.GetString(L"ErrorDetails_Copy"));
 		dialog.SecondaryButtonText(loader.GetString(L"ErrorDetails_OpenLogs"));

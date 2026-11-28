@@ -214,7 +214,7 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
             if (patch.confidence<.5 && Inside(p)) {
                 float4 same=PreviousGuide.Load(int3(p,0));
                 if (all(isfinite(same)) && same.a>=.999 &&
-                    LocalHistoryColorError(original.rgb,same.rgb)<=LocalHistoryExactError) {
+                    LocalHistoryColorError(Guide(original.rgb),same.rgb)<=LocalHistoryExactError) {
                     TemporalPatch stationary=MatchTemporalPatch(p,current,true,0,LocalHistoryExactError);
                     if (stationary.confidence>patch.confidence) patch=stationary;
                 }
@@ -279,13 +279,13 @@ void mainNvidiaAlternating(uint3 id : SV_DispatchThreadID, uint3 group : SV_Grou
     float2 offset=0;
     float patchError=1;
     bool recovered=false;
-    bool allowRecovery=UseMotion && HistoryWeight>0 && !BypassHistory && !Hdr;
+    bool allowRecovery=UseMotion && HistoryWeight>0 && !BypassHistory;
     if (allowRecovery) {
         float3 color=0;
         bool needsRecovery=false;
         if (IsLocalHistoryAnchor(lane) && all(id.xy<Size)) {
             int2 p=id.xy;
-            color=Input.Load(int3(p,0)).rgb;
+            color=Guide(Input.Load(int3(p,0)).rgb);
             float2 previous;
             needsRecovery=!PreviousPosition(p,previous);
             if (!needsRecovery) {
@@ -296,7 +296,7 @@ void mainNvidiaAlternating(uint3 id : SV_DispatchThreadID, uint3 group : SV_Grou
         }
         // This guide and history always belong to the previous output frame,
         // including when a fresh reconstruction replaces the older residual.
-        const LocalHistoryPatch patch={int2(group.xy*8),Size,Region,float2(1,1),3,true,false};
+        const LocalHistoryPatch patch={int2(group.xy*8),Size,Region,float2(1,1),3,true,false,false};
         recovered=FindLocalHistoryOffset(PreviousGuide,LinearClamp,patch,lane,color,needsRecovery,offset,patchError);
     }
     ProcessTemporal(id.xy,allowRecovery,offset,recovered ? LocalHistoryTrust(patchError) : 0);

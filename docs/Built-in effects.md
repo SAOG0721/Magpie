@@ -47,14 +47,14 @@ This section covers the experimental native effects, frame-generation chains, co
 ### 3. FSR3 Frame Generation Chains
 
 - **FSR3 FG** runs at a fixed **2×** multiplier and requires an enabled x64 build, matching runtimes, and a GPU that passes capability checks.
-- **SDR only**: Input, output, and every image effect in the group must stay in **SDR**.
+- **Native HDR & SDR**: Supports both native HDR and SDR chains.
 - **Optical flow**: Start with external **AMDOF (Quality)**, or use **NVOF** on supported NVIDIA hardware. Changing optical flow requires **restarting scaling**.
 - **Compatible effects**: Only effects on the [complete compatibility list](experimental/effects/FSR3FG.md#compatible-effect-list) are admitted. Unlisted effects, CRT shaders, geometric distortion, and cropping outside the output window are rejected (scaling, letterboxing, and aspect-ratio fitting within the output window are supported). FSR upscaling is optional.
 
 ### 4. HDR Processing & Compatibility Conversion
 
 - **Automatic SDR fallback**: Traditional SDR shaders (anime models, pixel art, conventional AA, CRT, most sharpeners, as well as VSR, Upscale, and video denoising) automatically run through an SDR compatibility conversion when placed in an HDR chain, then convert back to HDR. This can affect highlights, gradients, and color precision.
-- **Notable exceptions**: `Bicubic` runs in floating-point HDR; native upscalers use their backend's HDR path; `xBR Hybrid` falls back to nearest-neighbor 2× in HDR compatibility mode; `xBR NoBlend` preserves the SDR palette it receives. `FSR3 FG` requires a full SDR chain.
+- **Notable exceptions**: `Bicubic` runs in floating-point HDR; native upscalers and `FSR3 FG` use their backend's native HDR path; `xBR Hybrid` falls back to nearest-neighbor 2× in HDR compatibility mode; `xBR NoBlend` preserves the SDR palette it receives.
 - **Explicit `HDR → SDR` / `SDR → HDR` pairs**: You can wrap an SDR section manually by placing `HDR → SDR` (compatibility-pair mode) before it and `SDR → HDR` at the end to restore upstream parameters. *(Choose SDR display mode instead if you want direct SDR viewing.)*
 - **Native `SDR → HDR` vs. `TrueHDR`**: Native white-point mapping simply maps SDR content onto an HDR display at your chosen paper-white brightness, whereas `TrueHDR` uses AI to reshape highlights and color.
 
@@ -74,10 +74,10 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
   - **Model presets**: **Automatic (DLL Default)**, **HT**, and **CC Small FP8** (shared across passes; actual support depends on GPU and DLL).
   - **Resolution control (SDR)**: Choose **Adaptive** *(default for new effects, adjusts in 5% steps to meet your content-rate target)* or **Manual** (`25%–100%`, step `1%`). SDR always runs residual reconstruction, so residual/detail controls work even at 100% scale, alongside **Midtone Strength** (`0–2`, default `1`) and **global Chroma Protection** (`0–1`, default `0`).
   - **Processing modes**: **Every Frame** *(default)* or **Alternating Frames** *(SDR only; updates full NR every **2 / 3 / 4** new captures, default `2`, reusing historical enhancement in place or aligned via **AMDOF / NVOF**)*.
-  - **Live vs. Restart**: Style, intensity, and SDR residual/detail sliders apply **live**; model, processing mode, pass count, anti-flicker, input scale, reuse method, and optical flow require **restarting scaling**.
+  - **Live vs. Restart**: Style, intensity, and residual/detail sliders apply **live** in both SDR and HDR; model, processing mode, pass count, anti-flicker, input scale, reuse method, and optical flow require **restarting scaling**.
   - *Tip*: If DLSSNR fails to initialize, single-pass may pass through the original image while multi-pass refuses to start—check the log for initialization details.
 - **Temporal Super Resolution (`DLSS SR`, `FSR 2/3/4`, `XeSS SR`)**:
-  - `DLSS SR` currently uses **Balanced/Preset J**; other backends follow their own scale and runtime requirements. Changing optical-flow method or quality requires **restarting scaling**. Inspect fast motion, occlusions, and HUD edges when tuning.
+  - `DLSS SR` currently uses **Balanced/Preset K**; other backends follow their own scale and runtime requirements. Changing optical-flow method or quality requires **restarting scaling**. Inspect fast motion, occlusions, and HUD edges when tuning.
 - **DLSS FG & XeSS FG**:
   - `XeSS FG` defaults to **2×, AMD optical flow, Quality** (3×/4× on non-Intel GPUs uses the bundled runtime's experimental compatibility path).
   - `DLSS FG` uses the bundled compatibility runtime with multipliers determined by the rendering GPU (restart Magpie after switching the rendering GPU).
@@ -122,14 +122,14 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
 ### 3. FSR3 补帧组合
 
 - **FSR3 FG** 固定为 **2×**，需要启用该功能的 x64 构建、匹配运行库及通过能力检查的渲染显卡。
-- **全链 SDR**：输入、输出与组内所有图像效果必须保持 **SDR**。
+- **原生 HDR 与 SDR**：同时支持原生 HDR 与 SDR 链路。
 - **光流设置**：建议从外部 **AMDOF（质量）** 起步，支持硬件的 NVIDIA 显卡也可选 **NVOF**；更改光流需**重新开始缩放**。
 - **兼容清单**：仅接受[完整兼容清单](experimental/effects/FSR3FG.md#compatible-effect-list)中的效果，清单外效果、CRT、几何变形与超出输出窗口的裁剪会被拒绝（支持输出区域内的缩放、留黑边与宽高比适配）。不强制搭配 FSR 超分。
 
 ### 4. HDR 处理与兼容转换
 
 - **自动 SDR 兼容转换**：传统 SDR 效果（动画模型、像素画、常规抗锯齿、CRT、多数锐化，以及 VSR、Upscale 和视频降噪）放在 HDR 链中时，会自动转到 SDR 处理再回到 HDR，可能影响高光、渐变与颜色精度。
-- **特殊说明**：`Bicubic` 原生支持 HDR 浮点处理；原生超分走各自后端的 HDR 路径；`xBR Hybrid` 在 HDR 兼容模式下回退为最近邻 2×；`xBR NoBlend` 保留收到的 SDR 调色板；`FSR3 FG` 仅支持全 SDR 链。
+- **特殊说明**：`Bicubic` 原生支持 HDR 浮点处理；原生超分与 `FSR3 FG` 走各自后端的原生 HDR 路径；`xBR Hybrid` 在 HDR 兼容模式下回退为最近邻 2×；`xBR NoBlend` 保留收到的 SDR 调色板。
 - **显式 `HDR → SDR` / `SDR → HDR` 配对**：可用兼容配对模式手动包裹一段 SDR 处理（结尾放 `SDR → HDR` 恢复上游参数；如果直接看 SDR，请改选 SDR 显示模式）。
 - **原生 `SDR → HDR` vs `TrueHDR`**：原生白点映射只是按指定白点亮度在 HDR 屏上呈现 SDR 内容；`TrueHDR` 则用 AI 重塑亮度与色彩观感。
 
@@ -152,7 +152,7 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
   - **生效方式**：风格、强度和 SDR 残差／细节数值**实时生效**；模型、处理模式、处理次数、抗闪烁、输入尺寸、复用方式与光流等结构设置更改后需**重新开始缩放**。
   - *排查提示*：若初始化失败，单次路径可能直接输出原图，多次路径会拒绝启动，请在日志中查看初始化结果。
 - **时序超分（`DLSS SR`、`FSR 2/3/4`、`XeSS SR`）**：
-  - `DLSS SR` 当前使用 **Balanced/Preset J**，其余按各自倍率与运行库要求使用。更改光流方式或质量需**重新开始缩放**；调参时重点观察快速运动、遮挡与 UI 边缘。
+  - `DLSS SR` 当前使用 **Balanced/Preset K**，其余按各自倍率与运行库要求使用。更改光流方式或质量需**重新开始缩放**；调参时重点观察快速运动、遮挡与 UI 边缘。
 - **DLSS FG 与 XeSS FG**：
   - `XeSS FG` 默认 **2×、AMD 光流、质量**（非 Intel 显卡的 3×／4× 使用随附运行库的实验兼容路径）。
   - `DLSS FG` 使用随附兼容运行库，可用倍率由渲染显卡决定（切换渲染显卡后需重启 Magpie）。

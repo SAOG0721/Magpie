@@ -92,7 +92,7 @@ public:
 		// Test the fresh, unsnapped bar center every frame, in output pixels.
 		// Reusing the previous snapped coordinate would trap a drag at center.
 		const float centeredX = (geometry.viewportWidth - geometry.width) / 2.0f;
-		_centerSnapped = _target.has_value() && std::abs(_dragX - centeredX) <= 12.0f;
+		_centerSnapped = _target.has_value() && std::abs(_dragX - centeredX) <= 12.0f * geometry.scale;
 		if (_centerSnapped) _dragX = centeredX;
 	}
 

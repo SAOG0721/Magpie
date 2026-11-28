@@ -14,6 +14,10 @@ inline winrt::Windows::Foundation::Size EffectPickerSize(double workWidth, doubl
 		float(std::floor(std::clamp(workHeight / scale - 64.0, 1.0, 800.0)))};
 }
 
+inline double EffectPickerDetailHeight(double totalHeight) {
+	return std::floor(std::clamp(totalHeight * 0.30, 120.0, 200.0));
+}
+
 inline void SetEffectPickerRowMargin(winrt::Windows::UI::Xaml::FrameworkElement const& row, double indent = 0) {
 	// Collapsed children retain StackPanel.Spacing in Windows XAML. A collapsed
 	// element's own margin, however, does not contribute to the panel's extent.

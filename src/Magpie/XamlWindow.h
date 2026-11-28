@@ -479,8 +479,8 @@ private:
 				GetMonitorInfo(hMon, &monInfo);
 
 				// 最大化窗口的尺寸为当前屏幕工作区的尺寸
-				width = monInfo.rcWork.right - monInfo.rcMonitor.left;
-				height = monInfo.rcWork.bottom - monInfo.rcMonitor.top;
+				width = monInfo.rcWork.right - monInfo.rcWork.left;
+				height = monInfo.rcWork.bottom - monInfo.rcWork.top;
 			}
 		}
 

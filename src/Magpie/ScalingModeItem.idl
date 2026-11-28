@@ -5,6 +5,7 @@ namespace Magpie {
         void RenameButton_Click();
 
         Boolean IsInitialExpanded { get; };
+        Boolean IsExpanded;
 
         String Name;
         String Description { get; };

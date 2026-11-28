@@ -5,7 +5,6 @@
 #include "EffectsService.h"
 #include "EffectPickerLayout.h"
 #include "ScalingModeEffectItem.h"
-#include "HdrDisplayStatus.h"
 #include "HdrEffectCapability.h"
 #include "App.h"
 #include "CommonSharedConstants.h"
@@ -165,6 +164,7 @@ void ScalingModesPage::_SizeEffectPicker(Button const& anchor) {
 	_pickerRoot.Width(size.Width); _pickerRoot.Height(size.Height);
 	_pickerRoot.ColumnDefinitions().GetAt(0).Width({std::min(size.Width * 0.4,
 		size.Width < 560 ? 160.0 : 220.0), GridUnitType::Pixel});
+	_pickerRoot.RowDefinitions().GetAt(1).Height({EffectPickerDetailHeight(size.Height), GridUnitType::Pixel});
 }
 void ScalingModesPage::_BuildEffectPicker() {
 	_pickerRows.clear();
@@ -386,6 +386,17 @@ void ScalingModesPage::_BuildEffectPicker() {
 		categories.Children().Append(row.container);
 		_pickerCategories.push_back(std::move(row));
 	};
+	auto addDivider = [&]() {
+		Border divider;
+		divider.Height(1);
+		divider.Margin({8, 4, 8, 4});
+		if (auto brush = TryLookupAppResource<Brush>(*this, L"DividerStrokeColorDefaultBrush")) {
+			divider.Background(brush);
+		} else {
+			divider.Background(Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{32, 128, 128, 128}));
+		}
+		categories.Children().Append(divider);
+	};
 	addCategory(PickerString(L"EffectPicker_GettingStarted"), L"first_try", L"",
 		PickerString(L"EffectPicker_GettingStartedDescription"), -1,
 				false);
@@ -393,6 +404,7 @@ void ScalingModesPage::_BuildEffectPicker() {
 		PickerString(L"EffectPicker_AdvancedDescription"), -1, false);
 	addCategory(PickerString(L"EffectPicker_All"), L"", L"",
 		PickerString(L"EffectPicker_AllDescription"), -1, false);
+	addDivider();
 	for (const auto &category : catalog.Categories()) {
 		const int parent = int(_pickerCategories.size());
 		addCategory(category.name, category.id, L"", category.description, -1,
@@ -400,6 +412,7 @@ void ScalingModesPage::_BuildEffectPicker() {
 		for (const auto &[name, description] : category.subcategories)
 			addCategory(name, category.id, name, description, parent, false);
 	}
+	addDivider();
 	addCategory(PickerString(L"EffectPicker_CustomCategory"), L"custom", L"",
 		PickerString(L"EffectPicker_CustomCategoryDescription"), -1, false);
 	_pickerCategoryScroll = PickerScroll(categories);
@@ -584,6 +597,7 @@ void ScalingModesPage::_UpdateEffectPickerColors() {
 }
 void ScalingModesPage::_ChooseEffectCategory(std::wstring category, std::wstring subcategory,
 											 std::wstring description) {
+	(void)description;
 	_pickerCategory = std::move(category);
 	_pickerSubcategory = std::move(subcategory);
 	_pickerSelectedKey.clear();
@@ -594,7 +608,6 @@ void ScalingModesPage::_ChooseEffectCategory(std::wstring category, std::wstring
 	_pickerSearch.Text(L"");
 	_pickerChangingCategory = false;
 	_RefreshEffectPicker();
-	_SetEffectPickerDetails(_pickerDetailTitle.Text(), description);
 }
 void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 	double anchorTop = 0;
@@ -633,8 +646,8 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 
 	const Brush selectedBrush = GetPickerSelectedBrush(*this);
 	const auto transparentBrush = Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Colors::Transparent());
-	const bool windowsHdrActive = IsAnyHdrMonitorActive();
 
+	size_t topLevelCount = 0;
 	for (const auto& entry : tree.rows) {
 		PickerRow row;
 		row.entry = entry;
@@ -659,58 +672,73 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 			content.Children().Append(icon.root);
 		}
 		StackPanel text;
-		StackPanel labelRow;
-		labelRow.Orientation(Orientation::Horizontal);
-		labelRow.Spacing(6);
+		Grid labelRow;
+		Column(labelRow, 1, GridUnitType::Star);
+		Column(labelRow, 1, GridUnitType::Auto);
 		auto name = PickerText(entry.name, 13, true);
 		name.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
 		name.VerticalAlignment(VerticalAlignment::Center);
 		labelRow.Children().Append(name);
+		StackPanel badgesPanel;
+		badgesPanel.Orientation(Orientation::Horizontal);
+		badgesPanel.Spacing(4);
+		badgesPanel.Margin({6, 0, 0, 0});
+		badgesPanel.VerticalAlignment(VerticalAlignment::Center);
 		if (entry.IsFamily()) {
 			auto count = PickerText(std::to_wstring(entry.count), 10);
 			count.Opacity(0.7);
 			count.VerticalAlignment(VerticalAlignment::Center);
-			labelRow.Children().Append(count);
+			badgesPanel.Children().Append(count);
 			AutomationProperties::SetItemStatus(row.button,
 				PickerString(entry.expanded ? L"EffectPicker_Expanded" : L"EffectPicker_Collapsed"));
 		} else {
 			const auto resources = Resources();
 			if (!problem.empty()) {
-				labelRow.Children().Append(MakePickerBadge(
+				badgesPanel.Children().Append(MakePickerBadge(
 					resources,
 					PickerString(L"EffectPicker_ConflictBadge"),
 					PickerBadgeTone::Gold));
 			} else if (addedCount > 0) {
 				std::wstring addedLabel = PickerString(L"EffectPicker_AddedBadge");
 				if (addedCount > 1) addedLabel += L" ×" + std::to_wstring(addedCount);
-				labelRow.Children().Append(MakePickerBadge(
+				badgesPanel.Children().Append(MakePickerBadge(
 					resources,
 					addedLabel,
 					PickerBadgeTone::Blue));
-			} else if (entry.firstTry || !entry.recommendation.empty()) {
-				labelRow.Children().Append(MakePickerBadge(
+			} else if (entry.firstTry) {
+				badgesPanel.Children().Append(MakePickerBadge(
 					resources,
-					entry.firstTry ? PickerString(L"EffectPicker_RecommendedBadge") : entry.recommendation,
+					PickerString(L"EffectPicker_RecommendedBadge"),
 					PickerBadgeTone::Green));
+			} else if (!entry.recommendation.empty() &&
+				(entry.level == L"advanced" || entry.level == L"diagnostic")) {
+				badgesPanel.Children().Append(MakePickerBadge(
+					resources,
+					entry.recommendation,
+					PickerBadgeTone::Neutral));
 			}
 			if (NeedsNvidiaRtxBadge(entry.effectId)) {
-				labelRow.Children().Append(MakePickerBadge(
+				badgesPanel.Children().Append(MakePickerBadge(
 					resources,
 					L"NVIDIA RTX",
 					PickerBadgeTone::SoftGreen));
 			}
 			const auto hdrCap = ClassifyEffectHdrCapability(std::wstring_view(entry.effectId));
 			if (hdrCap == EffectHdrCapability::NativeHdr) {
-				labelRow.Children().Append(MakePickerBadge(
+				badgesPanel.Children().Append(MakePickerBadge(
 					resources,
 					PickerString(L"EffectPicker_HdrNativeBadge"),
 					PickerBadgeTone::Teal));
-			} else if (hdrCap == EffectHdrCapability::SdrOnly && windowsHdrActive) {
-				labelRow.Children().Append(MakePickerBadge(
+			} else if (hdrCap == EffectHdrCapability::SdrOnly) {
+				badgesPanel.Children().Append(MakePickerBadge(
 					resources,
 					PickerString(L"EffectPicker_SdrOnlyBadge"),
 					PickerBadgeTone::Gold));
 			}
+		}
+		if (badgesPanel.Children().Size() > 0) {
+			Grid::SetColumn(badgesPanel, 1);
+			labelRow.Children().Append(badgesPanel);
 		}
 		text.Children().Append(labelRow);
 		if (!entry.summary.empty()) {
@@ -774,6 +802,7 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 		row.container.Child(rowFrame);
 
 		if (entry.depth == 0) {
+			++topLevelCount;
 			auto& target = _pickerLetterTargets[EffectPickerLetter(entry.name)];
 			if (target.empty()) target = entry.key;
 		}
@@ -785,7 +814,10 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 		for (const auto& item : _pickerCategories) {
 			if (item.category != _pickerCategory || item.subcategory != _pickerSubcategory) continue;
 			scope = item.parent >= 0 ? _pickerCategories[item.parent].name + L" › " + item.name : item.name;
-			_SetEffectPickerDetails(item.name, item.description + L"\n\n" + PickerString(L"EffectPicker_SelectHint"));
+			const std::wstring detailText = tree.effectCount > 0
+				? item.description + L"\n\n" + PickerString(L"EffectPicker_SelectHint")
+				: item.description;
+			_SetEffectPickerDetails(item.name, detailText);
 			break;
 		}
 	} else if (!searching) {
@@ -797,8 +829,10 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 	if (!tree.effectCount) {
 		_pickerSelectedKey.clear();
 		_pickerSelectedEffectId.clear();
-		_SetEffectPickerDetails(PickerString(L"EffectPicker_NoMatches"),
-			PickerString(L"EffectPicker_NoMatchesDescription"));
+		if (searching) {
+			_SetEffectPickerDetails(PickerString(L"EffectPicker_NoMatches"),
+				PickerString(L"EffectPicker_NoMatchesDescription"));
+		}
 	} else if (searching && anchor.empty()) {
 		_SelectEffectPickerRow(_pickerRows.front().entry.key);
 	} else if (!anchor.empty()) {
@@ -806,7 +840,7 @@ void ScalingModesPage::_RefreshEffectPicker(std::wstring anchor) {
 	}
 	_UpdateEffectPickerActionBar();
 	_UpdateEffectPickerColors();
-	_UpdateEffectPickerIndex(!searching && tree.rows.size() >= 20);
+	_UpdateEffectPickerIndex(!searching && topLevelCount >= 20);
 	_pickerRoot.UpdateLayout();
 	if (anchor.empty()) {
 		_pickerListScroll.ChangeView(nullptr, 0.0, nullptr, true);
@@ -858,8 +892,7 @@ void ScalingModesPage::_ShowEffectPickerDetails(std::wstring_view key) {
 			const auto problem = get_self<ScalingModeItem>(_pickerMode)->EffectAddProblem(hstring(row.effectId));
 			if (!problem.empty()) text = std::wstring(problem) + L"\n\n" + text;
 		}
-		if (ClassifyEffectHdrCapability(std::wstring_view(row.effectId)) == EffectHdrCapability::SdrOnly &&
-			IsAnyHdrMonitorActive()) {
+		if (ClassifyEffectHdrCapability(std::wstring_view(row.effectId)) == EffectHdrCapability::SdrOnly) {
 			const auto hdrNote = PickerString(L"EffectPicker_HdrUnsupportedDetailNote");
 			if (!hdrNote.empty()) {
 				text += L"\n\n" + hdrNote;

@@ -15,7 +15,7 @@ inline constexpr std::wstring_view ADVANCED_PICKER_EFFECTS[] = {
 	L"NvidiaVFX\\Upscale", L"NvidiaVFX\\VFG", L"RTXVideo\\RTXVideo_HDR",
 	L"RTXVideo\\RTXVideo_VSR", L"DLSSFG\\DLSS_FrameGeneration",
 	L"XeSSFG\\XeSS_FrameGeneration", L"FSR3FG\\FSR3_FrameGeneration",
-	L"DLSSNR\\DLSSNR_AI_Filter", L"FrameRate_Filter"
+	L"DLSSNR\\DLSSNR_AI_Filter"
 };
 
 struct EffectPickerFamily {
@@ -25,7 +25,7 @@ struct EffectPickerFamily {
 struct EffectPickerEntry {
 	std::wstring id, name, category, subcategory, summary, details, searchText;
 	std::vector<std::wstring> purposes;
-	std::wstring recommendation;
+	std::wstring recommendation, level;
 	bool firstTry = false;
 	EffectPickerFamily family, subfamily;
 };
@@ -99,7 +99,7 @@ inline bool MatchesEffectCategory(const EffectPickerEntry& entry,
 // A visible row always carries an effect ID or a family key, never a filtered
 // index into the catalog. Only leaves can be added to a scaling mode.
 struct EffectPickerVisibleRow {
-	std::wstring key, parent, effectId, name, summary, recommendation;
+	std::wstring key, parent, effectId, name, summary, recommendation, level;
 	size_t count = 1;
 	int depth = 0;
 	bool expanded = false;
@@ -169,6 +169,7 @@ inline EffectPickerTree BuildEffectPickerTree(const std::vector<EffectPickerEntr
 		row.name = entry.name;
 		row.summary = entry.summary;
 		row.recommendation = entry.recommendation;
+		row.level = entry.level;
 		row.count = 1;
 		row.depth = depth;
 		row.firstTry = entry.firstTry;

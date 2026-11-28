@@ -37,6 +37,27 @@ void ScalingService::UpdateScreenshotContent(ScreenshotContent content) {
 	if (_scalingRuntime) _scalingRuntime->UpdateScreenshotContent(content);
 }
 
+static int RemapIndexAfterMove(int idx, uint32_t fromIdx, uint32_t toIdx) noexcept {
+	if (idx < 0) return idx;
+	const uint32_t u = static_cast<uint32_t>(idx);
+	if (u == fromIdx) return static_cast<int>(toIdx);
+	if (fromIdx < toIdx && u > fromIdx && u <= toIdx) return static_cast<int>(u - 1);
+	if (toIdx < fromIdx && u >= toIdx && u < fromIdx) return static_cast<int>(u + 1);
+	return idx;
+}
+
+static int ResolveScalingModeIndex(const std::vector<ScalingMode>& modes, int hintIdx, std::wstring_view name) noexcept {
+	if (hintIdx >= 0 && static_cast<size_t>(hintIdx) < modes.size() && modes[hintIdx].name == name) {
+		return hintIdx;
+	}
+	if (!name.empty()) {
+		for (size_t i = 0; i < modes.size(); ++i) {
+			if (modes[i].name == name) return static_cast<int>(i);
+		}
+	}
+	return -1;
+}
+
 static ToolbarShortcutLabels GetToolbarShortcutLabels() {
 	const auto& settings = AppSettings::Get();
 	auto label = [&](ShortcutAction action) {
@@ -91,6 +112,16 @@ void ScalingService::Initialize() {
 		if (_activeFrameSyncProfile.lock() == profile.runtimeIdentity && _scalingRuntime)
 			_scalingRuntime->UpdateFrameRefreshSettings(profile.frameRefresh, std::nullopt, true);
 	});
+	_scalingModeMovedRevoker = ScalingModesService::Get().ScalingModeMoved(auto_revoke, [this](uint32_t fromIdx, uint32_t toIdx) {
+		_activeSessionCurrentModeIdx = RemapIndexAfterMove(_activeSessionCurrentModeIdx, fromIdx, toIdx);
+		if (_pendingLiveModeSwitch.active) {
+			_pendingLiveModeSwitch.previousScalingModeIdx = RemapIndexAfterMove(_pendingLiveModeSwitch.previousScalingModeIdx, fromIdx, toIdx);
+			_pendingLiveModeSwitch.targetScalingModeIdx = RemapIndexAfterMove(_pendingLiveModeSwitch.targetScalingModeIdx, fromIdx, toIdx);
+		}
+		if (_taskSwitchResumeTarget && _taskSwitchResumeTarget->scalingModeOverride) {
+			_taskSwitchResumeTarget->scalingModeOverride = RemapIndexAfterMove(*_taskSwitchResumeTarget->scalingModeOverride, fromIdx, toIdx);
+		}
+	});
 
 	// 立即检查前台窗口
 	_CheckForegroundTimer_Tick(nullptr, nullptr);
@@ -106,6 +137,7 @@ void ScalingService::Uninitialize() {
 	RtssService::Get().End();
 	_frameSyncChangedRevoker.Revoke();
 	_rtssChangedRevoker.Revoke();
+	_scalingModeMovedRevoker.Revoke();
 	_toolbarShortcutsChangedRevoker.Revoke();
 	_scalingRuntime.reset();
 	RtssService::Get().Uninitialize();
@@ -329,6 +361,9 @@ bool ScalingService::StartManualCapture(const ManualCaptureSource& source, const
 	_taskSwitchLossSince = {};
 	_isManualCaptureActive = true;
 	_isManualMonitorCapture = request.monitorCapture.has_value();
+	_isManualCaptureScalingModeOverridden = !_isManualMonitorCapture &&
+		options.scalingModeOverride.has_value() &&
+		*options.scalingModeOverride != request.profile->scalingMode;
 	_activeManualCapture = ActiveManualCaptureInfo{
 		.active = true,
 		.stopping = false,
@@ -343,6 +378,7 @@ bool ScalingService::StartManualCapture(const ManualCaptureSource& source, const
 	if (!_StartScale(window, effectiveProfile, request.preview.windowed, false, std::move(request.monitorCapture))) {
 		_isManualCaptureActive = false;
 		_isManualMonitorCapture = false;
+		_isManualCaptureScalingModeOverridden = false;
 		_activeManualCapture = {};
 		return false;
 	}
@@ -364,6 +400,7 @@ void ScalingService::StopManualCapture() {
 	if (_scalingRuntime->State() == ScalingState::Idle) {
 		_isManualCaptureActive = false;
 		_isManualMonitorCapture = false;
+		_isManualCaptureScalingModeOverridden = false;
 		_activeManualCapture = {};
 		IsScalingChanged.Invoke(false);
 		return;
@@ -392,6 +429,8 @@ void ScalingService::OnTaskSwitch() {
 			.hwnd = srcWindow,
 			.processId = pid,
 			.profileIdentity = _activeFrameSyncProfile,
+			.scalingModeOverride = (_isManualCaptureScalingModeOverridden && _activeSessionCurrentModeIdx >= 0)
+				? std::optional<int>(_activeSessionCurrentModeIdx) : std::nullopt,
 			.isWindowedMode = false,
 			.focusedSince = {}
 		};
@@ -587,10 +626,17 @@ void ScalingService::_CheckForegroundTimer_Tick(winrt::DispatcherQueueTimer cons
 				}
 				const HWND resumeHwnd = target.hwnd;
 				const bool resumeWindowed = target.isWindowedMode;
+				const std::optional<int> resumeOverride = target.scalingModeOverride;
 				_taskSwitchResumeTarget.reset();
 				if (profile) {
 					Logger::Get().Info("Task switch: source window regained focus; auto-resuming scaling");
-					_StartScale(resumeHwnd, *profile, resumeWindowed, false);
+					Profile effectiveProfile = *profile;
+					if (resumeOverride && *resumeOverride >= 0 &&
+						static_cast<size_t>(*resumeOverride) < settings.ScalingModes().size()) {
+						effectiveProfile.scalingMode = *resumeOverride;
+						_isManualCaptureScalingModeOverridden = true;
+					}
+					_StartScale(resumeHwnd, effectiveProfile, resumeWindowed, false);
 				}
 				return;
 			}
@@ -637,8 +683,11 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 				if (!completed.isRollback) {
 					auto& settings = AppSettings::Get();
 					const auto& modes = settings.ScalingModes();
-					if (completed.isMonitorCapture) {
+					const int resolvedTargetIdx = ResolveScalingModeIndex(modes, completed.targetScalingModeIdx, completed.targetScalingModeName);
+					if (_isManualCaptureActive) {
 						_activeManualCapture.effectGroup = completed.targetScalingModeName;
+					}
+					if (completed.isMonitorCapture) {
 						if (completed.monitorCapture) {
 							settings.SetLastMonitorCapture(
 								completed.monitorCapture->sourceDeviceId,
@@ -646,15 +695,14 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 								completed.monitorCapture->sourceDeviceId == completed.monitorCapture->outputDeviceId,
 								completed.targetScalingModeName);
 						}
-					} else if (Profile* targetProfile = FindProfileByIdentity(
-						settings.DefaultProfile(), settings.Profiles(), completed.profileIdentity)) {
-						if (completed.targetScalingModeIdx >= 0 &&
-							static_cast<size_t>(completed.targetScalingModeIdx) < modes.size() &&
-							modes[completed.targetScalingModeIdx].name == completed.targetScalingModeName &&
-							targetProfile->scalingMode != completed.targetScalingModeIdx) {
-							targetProfile->scalingMode = completed.targetScalingModeIdx;
-							settings.SaveAsync();
-							ProfileService::Get().ScalingModeChanged.Invoke(*targetProfile);
+					} else if (!completed.preserveOriginalProfile) {
+						if (Profile* targetProfile = FindProfileByIdentity(
+							settings.DefaultProfile(), settings.Profiles(), completed.profileIdentity)) {
+							if (resolvedTargetIdx >= 0 && targetProfile->scalingMode != resolvedTargetIdx) {
+								targetProfile->scalingMode = resolvedTargetIdx;
+								settings.SaveAsync();
+								ProfileService::Get().ScalingModeChanged.Invoke(*targetProfile);
+							}
 						}
 					}
 				}
@@ -670,16 +718,15 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 						settings.DefaultProfile(), settings.Profiles(), rollback.profileIdentity);
 					const bool sourceValid = rollback.isMonitorCapture ||
 						(rollback.hwndSource && IsWindow(rollback.hwndSource));
-					if (targetProfile && sourceValid &&
-						rollback.previousScalingModeIdx >= 0 &&
-						static_cast<size_t>(rollback.previousScalingModeIdx) < modes.size()) {
-						if (rollback.isMonitorCapture) {
+					const int resolvedPrevIdx = ResolveScalingModeIndex(modes, rollback.previousScalingModeIdx, rollback.previousScalingModeName);
+					if (targetProfile && sourceValid && resolvedPrevIdx >= 0) {
+						if (rollback.manualCaptureBackup.active) {
 							_isManualCaptureActive = true;
-							_isManualMonitorCapture = true;
+							_isManualMonitorCapture = rollback.isMonitorCapture;
 							_activeManualCapture = rollback.manualCaptureBackup;
 						}
 						Profile prevProfile = *targetProfile;
-						prevProfile.scalingMode = rollback.previousScalingModeIdx;
+						prevProfile.scalingMode = resolvedPrevIdx;
 						Logger::Get().Warn(fmt::format(
 							"Live scaling mode switch to '{}' failed; rolling back to '{}'",
 							StrHelper::UTF16ToUTF8(rollback.targetScalingModeName),
@@ -709,6 +756,9 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 			_hwndCurSrc = NULL;
 			_isManualCaptureActive = false;
 			_isManualMonitorCapture = false;
+			_isManualCaptureScalingModeOverridden = false;
+			_activeSessionRuntimeModeIdx = -1;
+			_activeSessionCurrentModeIdx = -1;
 			_activeManualCapture = {};
 		} else if (value == ScalingState::Stopping) {
 			_activeManualCapture.stopping = true;
@@ -1074,13 +1124,14 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 		uint32_t effectIdx, const EffectOption& previousEffect, const std::string& parameter, float rejected, float previous) {
 		App::Get().Dispatcher().TryEnqueue([modeIdx, modeName, effectIdx, previousEffect, parameter, rejected, previous] {
 			auto& modes = AppSettings::Get().ScalingModes();
-			if (modeIdx >= modes.size() || modes[modeIdx].name != modeName || effectIdx >= modes[modeIdx].effects.size()) return;
-			auto& effect = modes[modeIdx].effects[effectIdx];
+			const int resolvedIdx = ResolveScalingModeIndex(modes, static_cast<int>(modeIdx), modeName);
+			if (resolvedIdx < 0 || effectIdx >= modes[resolvedIdx].effects.size()) return;
+			auto& effect = modes[resolvedIdx].effects[effectIdx];
 			if (StrHelper::UTF16ToUTF8(effect.name) != previousEffect.name ||
 				effect.scale != previousEffect.scale || effect.scalingType != previousEffect.scalingType) return;
 			// A later settings/toolbar edit wins over this older failed request.
 			if (!RestoreRejectedEffectParameter(effect.parameters, StrHelper::UTF8ToUTF16(parameter), rejected, previous)) return;
-			ScalingModesService::Get().EffectParametersChanged.Invoke(modeIdx, effectIdx);
+			ScalingModesService::Get().EffectParametersChanged.Invoke(static_cast<uint32_t>(resolvedIdx), effectIdx);
 			AppSettings::Get().SaveAsync();
 		});
 	};
@@ -1146,6 +1197,8 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	}
 
 	_hwndCurSrc = hWnd;
+	_activeSessionRuntimeModeIdx = profile.scalingMode;
+	_activeSessionCurrentModeIdx = profile.scalingMode;
 	if (!force) _isAutoScaleSuspended = false;
 	return ScalingError::NoError;
 }
@@ -1182,7 +1235,11 @@ void ScalingService::EffectParameterEdited(uint32_t modeIdx, uint32_t effectIdx,
 	if (!_scalingRuntime || (!IsScaling() && _scalingRuntime->State() != ScalingState::Starting)) return;
 	const auto& modes = AppSettings::Get().ScalingModes();
 	if (modeIdx >= modes.size() || effectIdx >= modes[modeIdx].effects.size()) return;
-	_scalingRuntime->UpdateEffectParameterFromSettings(modeIdx, modes[modeIdx].name,
+	const uint32_t runtimeModeIdx = (_activeSessionCurrentModeIdx >= 0 &&
+		modeIdx == static_cast<uint32_t>(_activeSessionCurrentModeIdx) &&
+		_activeSessionRuntimeModeIdx >= 0)
+		? static_cast<uint32_t>(_activeSessionRuntimeModeIdx) : modeIdx;
+	_scalingRuntime->UpdateEffectParameterFromSettings(runtimeModeIdx, modes[modeIdx].name,
 		effectIdx, static_cast<EffectOption>(modes[modeIdx].effects[effectIdx]), parameter, value);
 }
 
@@ -1270,16 +1327,16 @@ void ScalingService::_HandleEffectParametersRequest(
 		return;
 	}
 	std::vector<ScalingMode>& modes = settings.ScalingModes();
-	if (sessionOptions.scalingModeIdx >= modes.size()) {
+	const int resolvedModeIdx = ResolveScalingModeIndex(modes, static_cast<int>(sessionOptions.scalingModeIdx), sessionOptions.scalingModeName);
+	if (resolvedModeIdx < 0) {
 		fail(EffectParametersSaveError::Conflict);
 		return;
 	}
-	ScalingMode& mode = modes[sessionOptions.scalingModeIdx];
+	ScalingMode& mode = modes[resolvedModeIdx];
 	if (mode.hdrMigrationInvalid || mode.legacyHdrCaptureIntent != sessionOptions.legacyHdrCaptureIntent) {
 		fail(EffectParametersSaveError::SessionExpired); return;
 	}
-	if (mode.name != sessionOptions.scalingModeName ||
-		mode.effects.size() != sessionOptions.effects.size() ||
+	if (mode.effects.size() != sessionOptions.effects.size() ||
 		request.effects.size() != mode.effects.size() ||
 		request.previousEffects.size() != mode.effects.size()) {
 		fail(EffectParametersSaveError::Conflict);
@@ -1322,7 +1379,7 @@ void ScalingService::_HandleEffectParametersRequest(
 	}
 	if (sessionOptions.parameterSession) sessionOptions.parameterSession->DesiredFrameRefresh(mergedFrameRefresh);
 	for (uint32_t i = 0; i < mode.effects.size(); ++i) {
-		ScalingModesService::Get().EffectParametersChanged.Invoke(sessionOptions.scalingModeIdx, i);
+		ScalingModesService::Get().EffectParametersChanged.Invoke(static_cast<uint32_t>(resolvedModeIdx), i);
 	}
 	if (!restart) {
 		_ScheduleEffectParametersSave(request);
@@ -1342,10 +1399,12 @@ void ScalingService::_HandleEffectParametersRequest(
 	if (refreshSnapshot.refreshPolicyChanged) {
 		// Rebuild all session options, including duplicate detection and the RTSS
 		// lifecycle, instead of reusing the old mode's immutable runtime snapshot.
+		Profile effectiveProfile = *frameSyncProfile;
+		effectiveProfile.scalingMode = resolvedModeIdx;
 		if (sessionOptions.monitorCapture.has_value()) {
-			_StartScale(nullptr, *frameSyncProfile, sessionOptions.IsWindowedMode(), true, sessionOptions.monitorCapture);
+			_StartScale(nullptr, effectiveProfile, sessionOptions.IsWindowedMode(), true, sessionOptions.monitorCapture);
 		} else {
-			_StartScale(request.hwndSource, *frameSyncProfile, sessionOptions.IsWindowedMode(), true);
+			_StartScale(request.hwndSource, effectiveProfile, sessionOptions.IsWindowedMode(), true);
 		}
 		return;
 	}
@@ -1379,25 +1438,27 @@ void ScalingService::_HandleSwitchScalingModeRequest(
 	if (!targetProfile) return;
 
 	const auto& modes = settings.ScalingModes();
-	if (request.targetScalingModeIdx >= modes.size() ||
-		modes[request.targetScalingModeIdx].name != request.targetScalingModeName) {
+	const int resolvedTargetIdx = ResolveScalingModeIndex(modes, static_cast<int>(request.targetScalingModeIdx), request.targetScalingModeName);
+	if (resolvedTargetIdx < 0) {
 		return;
 	}
+	const int resolvedPrevIdx = ResolveScalingModeIndex(modes, static_cast<int>(sessionOptions.scalingModeIdx), sessionOptions.scalingModeName);
 
 	Profile effectiveProfile = *targetProfile;
-	effectiveProfile.scalingMode = static_cast<int>(request.targetScalingModeIdx);
+	effectiveProfile.scalingMode = resolvedTargetIdx;
 
 	_pendingLiveModeSwitch = PendingLiveModeSwitch{
 		.active = true,
 		.isRollback = false,
 		.isMonitorCapture = isMonitorCapture,
+		.preserveOriginalProfile = isMonitorCapture || _isManualCaptureScalingModeOverridden,
 		.windowedMode = sessionOptions.IsWindowedMode(),
 		.hwndSource = isMonitorCapture ? nullptr : request.hwndSource,
 		.monitorCapture = sessionOptions.monitorCapture,
 		.profileIdentity = sessionOptions.frameSyncProfileIdentity,
-		.previousScalingModeIdx = static_cast<int>(sessionOptions.scalingModeIdx),
+		.previousScalingModeIdx = resolvedPrevIdx >= 0 ? resolvedPrevIdx : static_cast<int>(sessionOptions.scalingModeIdx),
 		.previousScalingModeName = sessionOptions.scalingModeName,
-		.targetScalingModeIdx = static_cast<int>(request.targetScalingModeIdx),
+		.targetScalingModeIdx = resolvedTargetIdx,
 		.targetScalingModeName = request.targetScalingModeName,
 		.overlayState = request.overlayState,
 		.manualCaptureBackup = _activeManualCapture

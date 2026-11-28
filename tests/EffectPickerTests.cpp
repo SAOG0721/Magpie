@@ -38,7 +38,7 @@ int main() {
 		assert(MatchesEffectCategory(entry, L"style", L""));
 		advancedEntries.push_back(entry);
 	}
-	for (const auto id : {L"RTXVideo\\RTXVideo_Denoise", L"custom\\DLSSNR_AI_Filter", L"DLSS\\DLSS_SR"}) {
+	for (const auto id : {L"RTXVideo\\RTXVideo_Denoise", L"custom\\DLSSNR_AI_Filter", L"DLSS\\DLSS_SR", L"FrameRate_Filter"}) {
 		EffectPickerEntry entry;
 		entry.id = id; entry.name = id; entry.recommendation = L"进阶／实验";
 		assert(!MatchesEffectCategory(entry, L"advanced", L""));

@@ -738,6 +738,11 @@ void AppSettings::_UpdateWindowPlacement() noexcept {
 	// rcNormalPosition 使用工作区坐标，应转换为屏幕坐标。
 	// 见 https://github.com/Blinue/nt5src/blob/daad8a087a4e75422ec96b7911f1df4669989611/Source/XPSP1/NT/windows/core/ntuser/kernel/winmgr.c#L752
 	HMONITOR hMon = MonitorFromWindow(hwndMain, MONITOR_DEFAULTTOPRIMARY);
+	if (wp.showCmd == SW_MAXIMIZE) {
+		if (HMONITOR normalMon = MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST)) {
+			hMon = normalMon;
+		}
+	}
 	MONITORINFO mi{ sizeof(mi) };
 	if (!GetMonitorInfo(hMon, &mi)) {
 		Logger::Get().Win32Error("GetMonitorInfo 失败");
@@ -751,7 +756,14 @@ void AppSettings::_UpdateWindowPlacement() noexcept {
 		(wp.rcNormalPosition.top + wp.rcNormalPosition.bottom) / 2.0f + workingAreaOffsetY,
 	};
 
-	const float dpiFactor = GetDpiForWindow(hwndMain) / float(USER_DEFAULT_SCREEN_DPI);
+	UINT dpi = GetDpiForWindow(hwndMain);
+	if (wp.showCmd == SW_MAXIMIZE) {
+		UINT monDpiX = dpi, monDpiY = dpi;
+		if (SUCCEEDED(GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, &monDpiX, &monDpiY)) && monDpiX > 0) {
+			dpi = monDpiX;
+		}
+	}
+	const float dpiFactor = dpi / float(USER_DEFAULT_SCREEN_DPI);
 	_mainWindowSizeInDips = {
 		(wp.rcNormalPosition.right - wp.rcNormalPosition.left) / dpiFactor,
 		(wp.rcNormalPosition.bottom - wp.rcNormalPosition.top) / dpiFactor,

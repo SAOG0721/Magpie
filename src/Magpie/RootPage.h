@@ -144,10 +144,14 @@ private:
 	MUXC::NavigationViewItem _profileReorderItem{ nullptr };
 	Transform _profileOriginalRenderTransform{ nullptr };
 	CompositeTransform _profileDragTransform{ nullptr };
+	ScrollViewer _profileReorderScrollViewer{ nullptr };
 	std::vector<ProfileReorderPreviewItem> _profileReorderPreviewItems;
 	std::vector<double> _profileReorderItemCenters;
 	double _profileOriginalOpacity = 1;
 	double _profilePointerStartY = 0;
+	double _profileInitialScrollOffset = 0;
+	double _profileDragMinDeltaY = -1e9;
+	double _profileDragMaxDeltaY = 1e9;
 	double _profileReorderSlotExtent = 0;
 	int32_t _profileOriginalZIndex = 0;
 	uint32_t _profileReorderOriginalIndex = 0;
@@ -156,6 +160,7 @@ private:
 	bool _isProfileReorderDragging = false;
 	bool _isProfileReorderFinishQueued = false;
 	bool _queuedProfileReorderCommit = false;
+	bool _isReorderingProfiles = false;
 };
 
 }

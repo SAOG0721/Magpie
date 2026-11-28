@@ -85,8 +85,8 @@ bool MainWindow::Create(bool startMinimized) noexcept {
 					NULL,
 					mi.rcWork.left,
 					mi.rcWork.top,
-					mi.rcMonitor.right - mi.rcMonitor.left,
-					mi.rcMonitor.bottom - mi.rcMonitor.top,
+					mi.rcWork.right - mi.rcWork.left,
+					mi.rcWork.bottom - mi.rcWork.top,
 					SWP_SHOWWINDOW
 				);
 			}
@@ -321,6 +321,12 @@ LRESULT MainWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noex
 			return HTCAPTION;
 		}
 	}
+	case WM_DPICHANGED:
+	{
+		const LRESULT ret = base_type::_MessageHandler(msg, wParam, lParam);
+		_ResizeTitleBarWindow();
+		return ret;
+	}
 	case WM_DESTROY:
 	{
 		ScalingService::Get().MainUIChanged(nullptr);
@@ -426,20 +432,12 @@ std::pair<POINT, SIZE> MainWindow::_CreateWindow() noexcept {
 			windowSizeInDips.Height > workingAreaSizeInDips.Height) {
 			// 默认尺寸
 			static constexpr Size DEFAULT_SIZE{ 980.0f, 690.0f };
-
-			windowSizeInDips = DEFAULT_SIZE;
-
-			if (windowSizeInDips.Width > workingAreaSizeInDips.Width ||
-				windowSizeInDips.Height > workingAreaSizeInDips.Height) {
-				// 屏幕太小无法容纳默认尺寸
-				windowSizeInDips.Width = workingAreaSizeInDips.Width * 0.8f;
-				windowSizeInDips.Height = windowSizeInDips.Width * DEFAULT_SIZE.Height / DEFAULT_SIZE.Width;
-
-				if (windowSizeInDips.Height > workingAreaSizeInDips.Height) {
-					windowSizeInDips.Height = workingAreaSizeInDips.Height * 0.8f;
-					windowSizeInDips.Width = windowSizeInDips.Height * DEFAULT_SIZE.Width / DEFAULT_SIZE.Height;
-				}
-			}
+			const float maxW = std::max(500.0f, workingAreaSizeInDips.Width - 32.0f);
+			const float maxH = std::max(300.0f, workingAreaSizeInDips.Height - 32.0f);
+			windowSizeInDips = {
+				std::min(DEFAULT_SIZE.Width, maxW),
+				std::min(DEFAULT_SIZE.Height, maxH)
+			};
 		}
 
 		windowSize.cx = std::lroundf(windowSizeInDips.Width * dpiFactor);
@@ -448,8 +446,8 @@ std::pair<POINT, SIZE> MainWindow::_CreateWindow() noexcept {
 		// 确保启动位置在屏幕工作区内
 		RECT targetRect;
 		GetWindowRect(Handle(), &targetRect);
-		windowPos.x = std::clamp(targetRect.left, mi.rcWork.left, mi.rcWork.right - windowSize.cx);
-		windowPos.y = std::clamp(targetRect.top, mi.rcWork.top, mi.rcWork.bottom - windowSize.cy);
+		windowPos.x = std::clamp(targetRect.left, mi.rcWork.left, std::max(mi.rcWork.left, mi.rcWork.right - windowSize.cx));
+		windowPos.y = std::clamp(targetRect.top, mi.rcWork.top, std::max(mi.rcWork.top, mi.rcWork.bottom - windowSize.cy));
 
 		return std::make_pair(windowPos, windowSize);
 	} else {
@@ -655,8 +653,8 @@ void MainWindow::_ResizeTitleBarWindow() noexcept {
 
 		const int captionButtonHeightInPixels = (int)std::ceilf(captionButtonHeightInDips * dpiScale);
 
-		// 确保原生按钮和标题栏按钮高度相同
-		MoveWindow(_hwndMaximizeButton, titleBarX, topBorderHeight, titleBarWidth, captionButtonHeightInPixels, FALSE);
+		// 确保原生按钮和标题栏按钮高度相同（_hwndMaximizeButton 是 _hwndTitleBar 的子窗口，使用局部 X=0）
+		MoveWindow(_hwndMaximizeButton, 0, topBorderHeight, titleBarWidth, captionButtonHeightInPixels, FALSE);
 	}
 
 	// 设置标题栏窗口的最大化样式，这样才能展示正确的文字提示
