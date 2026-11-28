@@ -505,9 +505,9 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 				static_cast<uint32_t>(ReadIntegralEffectParameter(
 					effect, "multiplier", 2, 4, 2));
 		}
+		const int defaultFlowMethod = kind == FrameGenerationEffectKind::FSR3 ? 1 : 0;
 		const int method = ReadIntegralEffectParameter(
-			effect, "opticalFlowMethod", kind == FrameGenerationEffectKind::FSR3 ? 1 : 0,
-			2, 1);
+			effect, "opticalFlowMethod", defaultFlowMethod, 2, defaultFlowMethod);
 		if (method == static_cast<int>(OpticalFlowMethod::Amd)) {
 			const int quality = ReadIntegralEffectParameter(
 				effect, "amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1);
@@ -747,6 +747,10 @@ void Renderer::OnCursorVisibilityChanged(bool isVisible, bool onDestory) {
 }
 
 void Renderer::OnSourceFocusChanged() noexcept {
+	if (Is3DInteractiveOverlay() && !ScalingWindow::Get().IsSourceForeground()) {
+		Set3DInteractiveOverlay(false);
+		Render();
+	}
 	_backendThreadDispatcher.TryEnqueue([this]() {
 		// Same-capture quality/refresh work still needs this frame's guidance.
 		// Reset providers together with the next accepted input, before BeginFrame.
@@ -793,6 +797,9 @@ bool Renderer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
 		_overlayWhiteMonitor = nullptr;
 		++_overlayActionRevision;
 	}
+	if (msg == WM_CANCELMODE && Is3DInteractiveOverlay()) {
+		Set3DInteractiveOverlay(false);
+	}
 	if (msg == CommonSharedConstants::WM_OVERLAY_VIRTUAL_MOUSE) {
 		const UINT origMsg = static_cast<UINT>(wParam);
 		const POINT pos{ _virtualCursorX.load(std::memory_order_relaxed), _virtualCursorY.load(std::memory_order_relaxed) };
@@ -806,7 +813,7 @@ bool Renderer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
 		} else if (origMsg == WM_XBUTTONDOWN || origMsg == WM_XBUTTONUP) {
 			synthW = MAKEWPARAM(0, HIWORD(static_cast<DWORD>(lParam)));
 		}
-		return _overlayDrawer.MessageHandler(origMsg, synthW, 0);
+		return _overlayDrawer.MessageHandler(origMsg, synthW, 0, pos);
 	}
 	// WndProc records ImGui input, marks the overlay dirty and invalidates cached
 	// display qualification; it does not enumerate outputs here. A true return
@@ -2235,11 +2242,22 @@ void Renderer::Set3DInteractiveOverlay(bool active) noexcept {
 		_hMouseHook.reset();
 		_overlayDrawer.SetVirtualCursor(std::nullopt);
 		_overlayDrawer.ClearStates();
+		_entered3DByParameters = false;
+		if (!_overlayDrawer.IsToolbarPinned()) {
+			_overlayDrawer.ToolbarState(ToolbarState::Off);
+		}
 		if (CursorManager* cm = ScalingWindow::Get().TryGetCursorManager()) {
 			cm->Set3DInteractiveSuspended(false);
 		}
 	}
 	++_overlayActionRevision;
+}
+
+void Renderer::On3DParameterPanelClosed() noexcept {
+	if (Is3DInteractiveOverlay() && _entered3DByParameters) {
+		Set3DInteractiveOverlay(false);
+		Render();
+	}
 }
 
 void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
@@ -2253,11 +2271,11 @@ void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
             const bool opening = !_overlayDrawer.IsEffectParametersVisible();
             _overlayDrawer.InvokeAction(action);
             if (opening) {
-                if (_overlayDrawer.ToolbarState() == ToolbarState::Off) {
-                    _overlayDrawer.ToolbarState(ToolbarState::AlwaysShow);
+                if (!Is3DInteractiveOverlay()) {
+                    _entered3DByParameters = true;
+                    Set3DInteractiveOverlay(true);
                 }
-                Set3DInteractiveOverlay(true);
-            } else if (_overlayDrawer.ToolbarState() == ToolbarState::Off) {
+            } else if (Is3DInteractiveOverlay() && _entered3DByParameters) {
                 Set3DInteractiveOverlay(false);
             }
             ++_overlayActionRevision;
@@ -2265,8 +2283,12 @@ void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
             return;
         }
         if (action == OverlayAction::ToolbarPin) {
-            Set3DInteractiveOverlay(!Is3DInteractiveOverlay());
-            _overlayDrawer.ToolbarState(Is3DInteractiveOverlay() ? ToolbarState::AlwaysShow : ToolbarState::Off);
+            if (_overlayDrawer.IsToolbarPinned()) {
+                _overlayDrawer.ToolbarState(Is3DInteractiveOverlay() ? ToolbarState::AutoHide : ToolbarState::Off);
+            } else {
+                _overlayDrawer.ToolbarState(ToolbarState::AlwaysShow);
+            }
+            ++_overlayActionRevision;
             Render();
             return;
         }
@@ -2313,15 +2335,16 @@ void Renderer::SwitchToolbarState() noexcept {
 	const ScalingWindow& scalingWindow = ScalingWindow::Get();
 
 	if (scalingWindow.Options().Is3DGameMode()) {
-		const bool nextActive = !Is3DInteractiveOverlay();
-		if (nextActive) {
-			_overlayDrawer.ToolbarState(ToolbarState::AlwaysShow);
+		if (!Is3DInteractiveOverlay()) {
+			_entered3DByParameters = false;
+			if (_overlayDrawer.ToolbarState() == ToolbarState::Off) {
+				_overlayDrawer.ToolbarState(ToolbarState::AutoHide);
+			}
 			Set3DInteractiveOverlay(true);
 		} else {
 			if (_overlayDrawer.IsEffectParametersVisible()) {
 				_overlayDrawer.InvokeAction(OverlayAction::EffectParameters);
 			}
-			_overlayDrawer.ToolbarState(ToolbarState::Off);
 			Set3DInteractiveOverlay(false);
 		}
 		Render();
@@ -2472,7 +2495,8 @@ static std::optional<EffectDesc> CompileEffect(
 	if (scalingOptions.IsWarningsAreErrors()) {
 		compileFlag |= EffectCompilerFlags::WarningsAreErrors;
 	}
-	if (scalingOptions.IsInlineParams() || forceInlineParams) {
+	if ((scalingOptions.IsInlineParams() || forceInlineParams) &&
+		effectOption.name != OKLab::EffectId) {
 		compileFlag |= EffectCompilerFlags::InlineParams;
 	}
 	if (noFP16) {
@@ -5947,6 +5971,13 @@ LRESULT CALLBACK Renderer::_LowLevelKeyboardHook(int nCode, WPARAM wParam, LPARA
 			return 1;
 		}
 	}
+	if ((isKeyDown || isKeyUp) && info->vkCode == VK_ESCAPE && renderer->IsOKLabColorPicking() &&
+		!renderer->IsEditingParameters()) {
+		if (const HWND hwndScaling = ScalingWindow::Get().Handle()) {
+			PostMessage(hwndScaling, CommonSharedConstants::WM_OVERLAY_KEY_INPUT, VK_ESCAPE, isKeyDown ? 1 : 0);
+		}
+		return 1;
+	}
 	if (isKeyDown && info->vkCode == VK_ESCAPE && renderer->Is3DInteractiveOverlay() &&
 		!renderer->IsOKLabColorPicking()) {
 		ScalingWindow::Dispatcher().TryEnqueue([session = renderer->_sessionLifetime]() {
@@ -5954,7 +5985,11 @@ LRESULT CALLBACK Renderer::_LowLevelKeyboardHook(int nCode, WPARAM wParam, LPARA
 			if (!session->IsCurrent(ScalingWindow::RunId()) || !window || !window.TryGetRenderer()) return;
 			auto& r = window.Renderer();
 			if (r.Is3DInteractiveOverlay()) {
-				r.SwitchToolbarState();
+				if (r._overlayDrawer.DismissPopupOrTextInput()) {
+					r.Render();
+				} else {
+					r.SwitchToolbarState();
+				}
 			}
 		});
 		return 1;
@@ -6004,13 +6039,20 @@ LRESULT CALLBACK Renderer::_LowLevelMouseHook(int nCode, WPARAM wParam, LPARAM l
 		return CallNextHookEx(NULL, nCode, wParam, lParam);
 	}
 	const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam);
+	if (info->flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED)) {
+		return CallNextHookEx(NULL, nCode, wParam, lParam);
+	}
 	const HWND hwndScaling = ScalingWindow::Get().Handle();
 	if (!hwndScaling) {
 		return CallNextHookEx(NULL, nCode, wParam, lParam);
 	}
 	if (wParam == WM_MOUSEMOVE) {
-		const LONG dx = info->pt.x - renderer->_virtualMouseAnchor.x;
-		const LONG dy = info->pt.y - renderer->_virtualMouseAnchor.y;
+		POINT curOsPos{};
+		if (!GetCursorPos(&curOsPos)) {
+			curOsPos = renderer->_virtualMouseAnchor;
+		}
+		const LONG dx = info->pt.x - curOsPos.x;
+		const LONG dy = info->pt.y - curOsPos.y;
 		if (dx != 0 || dy != 0) {
 			const RECT& dest = renderer->_destRect;
 			const LONG nextX = std::clamp(renderer->_virtualCursorX.load(std::memory_order_relaxed) + dx,

@@ -34,8 +34,8 @@ bool MigrateXeSSFGEffects(ModeRange& modes) {
                     changed = true;
                 }
             };
-            // Missing legacy flow means None; missing unified flow means AMD.
-            normalize(L"opticalFlowMethod", 0, 2, legacy ? 0.0f : 1.0f);
+            // Missing or invalid optical flow defaults to None (0).
+            normalize(L"opticalFlowMethod", 0, 2, 0.0f);
             normalize(L"amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1);
             normalize(L"nvidiaOpticalFlowQuality", 1, 5, 2);
             normalize(L"multiplier", 2, 4, 2);

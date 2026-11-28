@@ -979,7 +979,7 @@
     <value>工具列狀態切換快速鍵</value>
   </data>
   <data name="Message_ToolbarIn3DGameMode" xml:space="preserve">
-    <value>3D 遊戲模式下不支援工具列。</value>
+    <value>3D 遊戲模式下已停用邊緣懸停，請使用工具列或即時參數快速鍵進入/退出互動模式。</value>
   </data>
   <data name="Message_ToolbarNewState" xml:space="preserve">
     <value>工具列：{}</value>
@@ -1005,7 +1005,7 @@
 2. 或保留設定並改用全螢幕模式快捷鍵。</value>
   </data>
   <data name="Profile_General_3DGameMode.Description" xml:space="preserve">
-    <value>針對 3D 遊戲最佳化，不支援工具列和視窗模式</value>
+    <value>針對 3D 遊戲最佳化，不支援視窗模式；工具列需透過快速鍵喚出與退出（停用邊緣懸停）</value>
   </data>
   <data name="Profile_General_HdrCompatibility.Description" xml:space="preserve">
     <value>啟用實驗性 HDR 擷取到效果相容路徑。除非正在測試 HDR 支援，請保持關閉</value>
@@ -1942,6 +1942,8 @@
   <data name="FrameRefresh_Responsive.Content" xml:space="preserve"><value>回應優先</value></data>
   <data name="FrameRefresh_OriginalOnly.Content" xml:space="preserve"><value>僅隨原始內容影格</value></data>
   <data name="FrameRefresh_Supplement.Content" xml:space="preserve"><value>原始影格優先並補充</value></data>
+  <data name="FrameRefresh_SupplementAuto.Content" xml:space="preserve"><value>原始影格優先 · 自動補充</value></data>
+  <data name="FrameRefresh_SupplementCustom.Content" xml:space="preserve"><value>原始影格優先 · 自訂補充</value></data>
   <data name="FrameRefresh_ResetButton.Content" xml:space="preserve"><value>還原預設值</value></data>
   <data name="Home_FrameRefresh_Edit.Content" xml:space="preserve"><value>編輯預設設定檔</value></data>
   <data name="Home_FrameRefresh_Summary" xml:space="preserve"><value>內容：{} · 游標：{} · 閒置重繪：{}</value></data>

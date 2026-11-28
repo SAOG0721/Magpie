@@ -814,6 +814,7 @@ void ProfileViewModel::_NotifyFrameRefreshChanged() {
 	RaisePropertyChanged(L"IsContentPacingEnabled");
 	RaisePropertyChanged(L"ShowContentFrameRate");
 	RaisePropertyChanged(L"CursorRefreshModeIndex");
+	RaisePropertyChanged(L"CursorStrategyIndex");
 	RaisePropertyChanged(L"CursorSupplementModeIndex");
 	RaisePropertyChanged(L"CursorSupplementRate");
 	RaisePropertyChanged(L"ShowCursorSupplement");
@@ -1101,6 +1102,32 @@ void ProfileViewModel::CursorRefreshModeIndex(int32_t value) {
 	_NotifyFrameRefreshChanged();
 }
 
+int32_t ProfileViewModel::CursorStrategyIndex() const noexcept {
+	switch (_data->frameRefresh.cursorMode) {
+	case CursorRefreshMode::Responsive: return 0;
+	case CursorRefreshMode::OriginalOnly: return 1;
+	case CursorRefreshMode::Supplement:
+	default:
+		return _data->frameRefresh.cursorSupplement == CursorSupplementMode::Auto ? 2 : 3;
+	}
+}
+void ProfileViewModel::CursorStrategyIndex(int32_t value) {
+	if (value < 0 || value > 3) return;
+	auto nextMode = CursorRefreshMode::Supplement;
+	auto nextSup = _data->frameRefresh.cursorSupplement;
+	if (value == 0) nextMode = CursorRefreshMode::Responsive;
+	else if (value == 1) nextMode = CursorRefreshMode::OriginalOnly;
+	else if (value == 2) nextSup = CursorSupplementMode::Auto;
+	else nextSup = CursorSupplementMode::Custom;
+	if (_data->frameRefresh.cursorMode == nextMode &&
+		_data->frameRefresh.cursorSupplement == nextSup) return;
+	_data->frameRefresh.cursorMode = nextMode;
+	_data->frameRefresh.cursorSupplement = nextSup;
+	_data->frameRefresh.CursorEdited();
+	_SaveFrameRefresh();
+	_NotifyFrameRefreshChanged();
+}
+
 int32_t ProfileViewModel::CursorSupplementModeIndex() const noexcept { return int32_t(_data->frameRefresh.cursorSupplement); }
 void ProfileViewModel::CursorSupplementModeIndex(int32_t value) {
 	if (value < 0 || value > 1) return;
@@ -1197,10 +1224,17 @@ hstring ProfileViewModel::AdvancedFrameRefreshSummary() const {
 	if (fr.cursorMode != defaults.cursorMode ||
 		(fr.cursorMode == CursorRefreshMode::Supplement &&
 			(fr.cursorSupplement != defaults.cursorSupplement || fr.cursorRate != defaults.cursorRate))) {
-		const wchar_t* cursorKey = fr.cursorMode == CursorRefreshMode::Responsive ? L"FrameRefresh_Responsive/Content" :
-			fr.cursorMode == CursorRefreshMode::OriginalOnly ? L"FrameRefresh_OriginalOnly/Content" :
-			L"FrameRefresh_Supplement/Content";
-		parts.emplace_back(loader.GetString(cursorKey));
+		if (fr.cursorMode == CursorRefreshMode::Responsive) {
+			parts.emplace_back(loader.GetString(L"FrameRefresh_Responsive/Content"));
+		} else if (fr.cursorMode == CursorRefreshMode::OriginalOnly) {
+			parts.emplace_back(loader.GetString(L"FrameRefresh_OriginalOnly/Content"));
+		} else if (fr.cursorSupplement == CursorSupplementMode::Auto) {
+			parts.emplace_back(loader.GetString(L"FrameRefresh_SupplementAuto/Content"));
+		} else {
+			parts.emplace_back(fmt::format(L"{} ({} FPS)",
+				std::wstring_view(loader.GetString(L"FrameRefresh_SupplementCustom/Content")),
+				static_cast<int>(std::lround(fr.cursorRate))));
+		}
 	}
 	if (parts.empty()) {
 		return loader.GetString(L"FrameRefresh_AdvancedSummary_Default");

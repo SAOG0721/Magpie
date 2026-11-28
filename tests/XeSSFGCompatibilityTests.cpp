@@ -38,11 +38,11 @@ static void Migration() {
     std::vector<Mode> fresh{{L"New", {{std::wstring(XESS_FG_EFFECT)}}}};
     assert(MigrateXeSSFGEffects(fresh));
     auto& p=fresh[0].effects[0].parameters;
-    assert(p[L"multiplier"]==2 && p[L"opticalFlowMethod"]==1 && p[L"amdOpticalFlowMode"]==1);
+    assert(p[L"multiplier"]==2 && p[L"opticalFlowMethod"]==0 && p[L"amdOpticalFlowMode"]==1);
     p[L"opticalFlowMethod"] = NAN;
     p[L"multiplier"] = 3.5f;
     assert(MigrateXeSSFGEffects(fresh));
-    assert(p[L"opticalFlowMethod"]==1 && p[L"multiplier"]==2);
+    assert(p[L"opticalFlowMethod"]==0 && p[L"multiplier"]==2);
 }
 struct FaultBackend {
     std::array<uint8_t, 8> memory{};

@@ -64,10 +64,13 @@ public:
 		return _isEffectParametersVisible && _isEffectParameterInputActive;
 	}
 
-	bool MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
+	bool MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam,
+		std::optional<POINT> overridePoint = std::nullopt) noexcept;
 	bool HasPendingInput() const noexcept;
 	bool HasUrgentInput() const noexcept;
 	bool HasCriticalInput() const noexcept { return _imguiImpl.HasCriticalInput(); }
+	bool IsToolbarPinned() const noexcept { return _isToolbarPinned; }
+	bool DismissPopupOrTextInput() noexcept { return _imguiImpl.DismissParameterPopup(); }
 
 	bool NeedRedraw(uint32_t fps) const noexcept;
 

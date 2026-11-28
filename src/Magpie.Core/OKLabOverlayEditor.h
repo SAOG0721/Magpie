@@ -4,9 +4,11 @@
 #include "ParameterPanelLayout.h"
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -83,8 +85,9 @@ inline std::vector<float> OKLabSnapshot(Get&& get) {
 }
 
 template<class Get>
-inline bool OKLabIsSectionModified(int sectionIdx, Get&& get) {
+inline bool OKLabIsSectionModified(int sectionIdx, Get&& get, bool hasLut = false) {
 	if (sectionIdx < 0 || sectionIdx >= int(std::size(OKLab::Sections))) return false;
+	if (sectionIdx == 13 && hasLut) return true;
 	const std::string_view group = OKLab::Sections[sectionIdx];
 	for (const auto& p : OKLab::Parameters) {
 		if (p.group != group) continue;
@@ -180,7 +183,8 @@ bool DrawOKLabEditor(
 	Set&& set,
 	Label&& label,
 	BeginSection&& beginSection,
-	bool compact = false
+	bool compact = false,
+	bool hasLut = false
 ) {
 	bool ui = false;
 	const float scale = ImGui::GetFontSize() / 18.f;
@@ -188,13 +192,17 @@ bool DrawOKLabEditor(
 
 	struct CategorySpec {
 		const wchar_t* labelKey;
-		std::initializer_list<int> sections;
+		uint8_t count;
+		std::array<int, 4> sections;
+		constexpr std::span<const int> Span() const noexcept {
+			return { sections.data(), count };
+		}
 	};
 	static constexpr std::array<CategorySpec, 4> kCategories{{
-		{ L"OKLabUI_Cat_Tone",   { 0, 1, 8 } },
-		{ L"OKLabUI_Cat_Color",  { 2, 3, 4, 6 } },
-		{ L"OKLabUI_Cat_Local",  { 5, 7, 9 } },
-		{ L"OKLabUI_Cat_Output", { 10, 11, 12, 13 } },
+		{ L"OKLabUI_Cat_Tone",   3, { 0, 1, 8, -1 } },
+		{ L"OKLabUI_Cat_Color",  4, { 2, 3, 4, 6 } },
+		{ L"OKLabUI_Cat_Local",  3, { 5, 7, 9, -1 } },
+		{ L"OKLabUI_Cat_Output", 4, { 10, 11, 12, 13 } },
 	}};
 	static constexpr std::array<ImU32, 8> kMixerColors{{
 		IM_COL32(224,  82,  82, 255),
@@ -250,7 +258,7 @@ bool DrawOKLabEditor(
 		// Find category containing active section
 		int activeCat = 0;
 		for (int c = 0; c < int(kCategories.size()); ++c) {
-			for (int s : kCategories[c].sections) {
+			for (int s : kCategories[c].Span()) {
 				if (s == state.section) activeCat = c;
 			}
 		}
@@ -271,14 +279,14 @@ bool DrawOKLabEditor(
 				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.47f, 0.83f, 0.90f));
 			}
 			if (ImGui::Button((catLabel + "##cat_" + std::to_string(c)).c_str())) {
-				if (!active) selectSection(*kCategories[c].sections.begin());
+				if (!active) selectSection(kCategories[c].sections[0]);
 			}
 			if (active) ImGui::PopStyleColor();
 		}
 		// Section pills row for active category
 		x = 0.f;
-		for (int s : kCategories[activeCat].sections) {
-			const bool dirty = OKLabIsSectionModified(s, get);
+		for (int s : kCategories[activeCat].Span()) {
+			const bool dirty = OKLabIsSectionModified(s, get, hasLut);
 			const std::string pill = (dirty ? "\xE2\x97\x8F " : "") + sectionName(s);
 			const float btnW = ImGui::CalcTextSize(pill.c_str()).x + style.FramePadding.x * 2;
 			if (x > 0.f && x + style.ItemSpacing.x + btnW <= availW) {
@@ -304,8 +312,8 @@ bool DrawOKLabEditor(
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 			ImGui::TextUnformatted(label(kCategories[c].labelKey).c_str());
 			ImGui::PopStyleColor();
-			for (int s : kCategories[c].sections) {
-				const bool dirty = OKLabIsSectionModified(s, get);
+			for (int s : kCategories[c].Span()) {
+				const bool dirty = OKLabIsSectionModified(s, get, hasLut);
 				const std::string rowLabel = (dirty ? "\xE2\x97\x8F " : "  ") + sectionName(s) + "##sec_" + std::to_string(s);
 				if (ImGui::Selectable(rowLabel.c_str(), s == state.section)) {
 					selectSection(s);

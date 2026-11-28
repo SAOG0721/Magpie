@@ -112,7 +112,10 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 	const ScalingOptions& options = scalingWindow.Options();
 
 	float cursorScaling = options.cursorScaling;
-	if (cursorScaling < FLOAT_EPSILON<float>) {
+	if (scalingWindow.Renderer().VirtualCursorPos().has_value()) {
+		// 3D interactive overlay uses a crisp 1x native-DPI soft cursor
+		cursorScaling = 1.0f;
+	} else if (cursorScaling < FLOAT_EPSILON<float>) {
 		// 光标缩放和源窗口相同
 		const Renderer& renderer = scalingWindow.Renderer();
 		const SIZE srcSize = Win32Helper::GetSizeOfRect(renderer.SrcRect());

@@ -1306,6 +1306,7 @@ void CursorManager::Set3DInteractiveSuspended(bool suspended) noexcept {
 	_is3DInteractiveSuspended = suspended;
 	if (suspended) {
 		_RestoreClipCursor();
+		_ShowSystemCursor(false);
 		_shouldDrawCursor = true;
 	} else {
 		Update();

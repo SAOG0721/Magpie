@@ -1006,7 +1006,7 @@
     <value>工具栏状态切换快捷键</value>
   </data>
   <data name="Message_ToolbarIn3DGameMode" xml:space="preserve">
-    <value>3D 游戏模式不支持工具栏。请停用效果组并关闭 3D 游戏模式，或使用效果组快捷键进行控制。</value>
+    <value>3D 游戏模式下已禁用边缘悬停，请使用工具栏或实时参数快捷键进入/退出交互模式。</value>
   </data>
   <data name="Message_ToolbarNewState" xml:space="preserve">
     <value>工具栏：{}</value>
@@ -1032,7 +1032,7 @@
 2. 或保留设置并改用主页的全屏模式快捷键。</value>
   </data>
   <data name="Profile_General_3DGameMode.Description" xml:space="preserve">
-    <value>针对 3D 游戏优化，不支持工具栏和窗口模式</value>
+    <value>针对 3D 游戏优化，不支持窗口模式；工具栏需通过快捷键唤出与退出（禁用边缘悬停）</value>
   </data>
   <data name="Profile_General_HdrCompatibility.Description" xml:space="preserve">
     <value>启用实验性 HDR 捕获到效果兼容路径。除非正在测试 HDR 支持，请保持关闭</value>
@@ -1992,6 +1992,8 @@
   <data name="FrameRefresh_Responsive.Content" xml:space="preserve"><value>响应优先</value></data>
   <data name="FrameRefresh_OriginalOnly.Content" xml:space="preserve"><value>仅随原始内容帧</value></data>
   <data name="FrameRefresh_Supplement.Content" xml:space="preserve"><value>原始帧优先并补充</value></data>
+  <data name="FrameRefresh_SupplementAuto.Content" xml:space="preserve"><value>原始帧优先 · 自动补充</value></data>
+  <data name="FrameRefresh_SupplementCustom.Content" xml:space="preserve"><value>原始帧优先 · 自定义补充</value></data>
   <data name="FrameRefresh_ResetButton.Content" xml:space="preserve"><value>恢复默认</value></data>
   <data name="Home_FrameRefresh_Edit.Content" xml:space="preserve"><value>编辑默认配置</value></data>
   <data name="Home_FrameRefresh_Summary" xml:space="preserve"><value>内容：{} · 光标：{} · 空闲重绘：{}</value></data>

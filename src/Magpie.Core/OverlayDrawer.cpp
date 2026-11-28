@@ -64,8 +64,13 @@ bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions&
 	_overlayOptions = &overlayOptions;
 	_parameterPanelOpacity = std::clamp(overlayOptions.parameterPanelOpacity, 0.40f, 1.0f);
 	_lastProfilerCompactHud = overlayOptions.profiler.compactHud;
-	_parameterFocusSwitchingEnabled = ScalingWindow::Get().Options().isParameterFocusSwitchingEnabled;
-	_toolbarPlacement.state.docks = ScalingWindow::Get().Options().toolbarDocks;
+	const auto& scalingWindow = ScalingWindow::Get();
+	const auto& scalingOptions = scalingWindow.Options();
+	_parameterFocusSwitchingEnabled = scalingOptions.isParameterFocusSwitchingEnabled &&
+		!scalingOptions.Is3DGameMode() &&
+		!scalingOptions.IsSimulateExclusiveFullscreen() &&
+		!scalingWindow.IsMonitorCapture();
+	_toolbarPlacement.state.docks = scalingOptions.toolbarDocks;
 	_imguiImpl.ParameterFocusSwitchingEnabled(_parameterFocusSwitchingEnabled);
 	SetDefaultWindowOptions(overlayOptions.windows);
 
@@ -220,8 +225,13 @@ void OverlayDrawer::Draw(
 		needRedraw = true;
 	}
 
+	const bool wasEffectParametersVisible = _isEffectParametersVisible;
 	if (_isEffectParametersVisible && _DrawEffectParameters(itemId)) {
 		needRedraw = true;
+	}
+	if (wasEffectParametersVisible && !_isEffectParametersVisible &&
+		ScalingWindow::Get().Options().Is3DGameMode()) {
+		ScalingWindow::Get().Renderer().On3DParameterPanelClosed();
 	}
 	if (!_isEffectParametersVisible && _parameterPanelState != ParameterPanelState::Closed) {
 		_SetParameterPanelState(ParameterPanelState::Closed);
@@ -348,6 +358,7 @@ void OverlayDrawer::ToolbarState(Magpie::ToolbarState value) noexcept {
 		_presentedToolbarRect.reset();
 	_presentedToolbarButtons.clear();
 		_isToolbarVisible = false;
+		_isToolbarPinned = false;
 		_ClearStatesIfNoVisibleWindow();
 	} else if (value == ToolbarState::AlwaysShow) {
 		_isToolbarVisible = true;
@@ -472,7 +483,8 @@ bool OverlayDrawer::AnyVisibleWindow() const noexcept {
 	return result;
 }
 
-bool OverlayDrawer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
+bool OverlayDrawer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam,
+	std::optional<POINT> overridePoint) noexcept {
 	if (const auto handled = _HandleParameterInputMessage(ScalingWindow::Get().Handle(), msg, wParam, lParam))
 		return *handled == ImGuiInputResult::Urgent;
 	if (!AnyVisibleWindow()) {
@@ -480,9 +492,14 @@ bool OverlayDrawer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexc
 	}
 
 	// The cursor can already be at the end of a drag when its DOWN is dispatched.
-	// Keep the queued event's screen position, as the parameter input host does.
-	const DWORD position = GetMessagePos();
-	const POINT point{ GET_X_LPARAM(position), GET_Y_LPARAM(position) };
+	// Keep the queued event's screen position, or the explicit virtual cursor point in 3D mode.
+	POINT point{};
+	if (overridePoint) {
+		point = *overridePoint;
+	} else {
+		const DWORD position = GetMessagePos();
+		point = { GET_X_LPARAM(position), GET_Y_LPARAM(position) };
+	}
 	const ImGuiInputResult result = _imguiImpl.MessageHandler(msg, wParam, lParam, point);
 	if (result != ImGuiInputResult::None) {
 		_overlayDirty = true;
@@ -1404,7 +1421,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		const bool isMonitorCapture = ScalingWindow::Get().IsMonitorCapture();
 		const HWND hwndSrc = isMonitorCapture ? nullptr : ScalingWindow::Get().SrcTracker().Handle();
 		const bool canSrcMinimized = !isMonitorCapture && (GetWindowStyle(hwndSrc) & WS_MINIMIZEBOX) != 0;
-		const bool canSwitchWindowed = !isMonitorCapture;
+		const bool canSwitchWindowed = !isMonitorCapture && !options.Is3DGameMode();
 		const int rightBtnCount = 1 + (canSrcMinimized ? 1 : 0) + (canSwitchWindowed ? 1 : 0);
 		const float rightControlsW = rightBtnCount * btnSize + (rightBtnCount - 1) * btnGap;
 		const float rightControlsStart = rect.width - 8.0f * toolbarScale - rightControlsW;
@@ -1548,6 +1565,9 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 			ScalingWindow::Dispatcher().TryEnqueue([this, runId(ScalingWindow::RunId())]() {
 				if (runId == ScalingWindow::RunId()) {
 					ToolbarState(ToolbarState::Off);
+					if (ScalingWindow::Get().Options().Is3DGameMode()) {
+						ScalingWindow::Get().Renderer().Set3DInteractiveOverlay(false);
+					}
 					ScalingWindow::Get().Renderer().Render(true);
 				}
 			});
@@ -1594,14 +1614,21 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 	ImGui::PopStyleVar(5);
 	if (_toolbarPlacement.IsDragging()) {
 		_DrawToolbarDockHints(geometry);
-	} else if (!_isToolbarPinned && _lastToolbarAlpha <= 0.05f) {
-		const float peekW = std::min(rect.width * 0.14f, 56.0f * toolbarScale);
-		const float peekH = 3.0f * toolbarScale;
+	} else if (!_isToolbarPinned && _lastToolbarAlpha <= 0.05f && !options.Is3DGameMode()) {
+		const float peekW = std::clamp(rect.width * 0.16f, 44.0f * toolbarScale, 76.0f * toolbarScale);
+		const float peekH = std::max(3.5f, 4.0f * toolbarScale);
+		const float edgeInset = 3.0f * toolbarScale;
 		const float peekX = rect.x + (rect.width - peekW) * 0.5f;
-		const float peekY = bottom ? (viewport.y - peekH - 1.0f * toolbarScale) : (1.0f * toolbarScale);
-		ImGui::GetBackgroundDrawList()->AddRectFilled(
+		const float peekY = bottom ? (viewport.y - peekH - edgeInset) : edgeInset;
+		const float radius = peekH * 0.5f;
+		auto* bgDraw = ImGui::GetBackgroundDrawList();
+		bgDraw->AddRectFilled(
+			{ peekX - 0.75f * toolbarScale, peekY - 0.75f * toolbarScale },
+			{ peekX + peekW + 0.75f * toolbarScale, peekY + peekH + 0.75f * toolbarScale },
+			IM_COL32(0, 0, 0, 20), radius + 0.75f * toolbarScale, ImDrawFlags_RoundCornersAll);
+		bgDraw->AddRectFilled(
 			{ peekX, peekY }, { peekX + peekW, peekY + peekH },
-			IM_COL32(230, 235, 245, 56), peekH * 0.5f);
+			IM_COL32(236, 240, 248, 30), radius, ImDrawFlags_RoundCornersAll);
 	}
 
 	return needRedraw;
@@ -1636,6 +1663,7 @@ void OverlayDrawer::_DrawToolbarDockHints(const ToolbarGeometry& geometry) noexc
 }
 
 bool OverlayDrawer::IsToolbarAt(POINT screenPoint) const noexcept {
+	if (ScalingWindow::Get().Options().Is3DGameMode() && !_is3DInteractiveOverlay) return false;
 	if (!_isToolbarVisible || !_presentedToolbarRect || (!_isToolbarPinned && _lastToolbarAlpha <= 0.05f)) return false;
 	const auto& dest = ScalingWindow::Get().Renderer().DestRect();
 	const float x = float(screenPoint.x - dest.left), y = float(screenPoint.y - dest.top);
@@ -2377,7 +2405,12 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		};
 		static constexpr const wchar_t* contentKeys[]{ L"FrameRefresh_Source/Content", L"FrameRefresh_Custom/Content" };
 		static constexpr const wchar_t* pacingKeys[]{ L"FrameSync_Mode_FrontEdge/Content", L"FrameSync_Mode_Async/Content", L"FrameSync_Mode_Reflex/Content" };
-		static constexpr const wchar_t* cursorKeys[]{ L"FrameRefresh_Responsive/Content", L"FrameRefresh_OriginalOnly/Content", L"FrameRefresh_Supplement/Content" };
+		static constexpr const wchar_t* cursorStrategyKeys[]{
+			L"FrameRefresh_Responsive/Content",
+			L"FrameRefresh_OriginalOnly/Content",
+			L"FrameRefresh_SupplementAuto/Content",
+			L"FrameRefresh_SupplementCustom/Content"
+		};
 		static constexpr const wchar_t* idleKeys[]{ L"FrameRefresh_Off/Content", L"FrameRefresh_Custom/Content" };
 		int contentMode = _draftFrameRefresh.contentMode == ContentFrameRateMode::Custom ? 1 : 0;
 		if (refreshChoice("##contentMode", L"FrameRefresh_Content/Header", contentMode, contentKeys)) {
@@ -2391,9 +2424,28 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		if (_draftFrameRefresh.contentMode == ContentFrameRateMode::Custom &&
 			rate("##contentRate", L"FrameRefresh_ContentRate/Header", _draftFrameRefresh.contentRate))
 			_draftFrameRefresh.ContentEdited();
-		if (refreshChoice("##cursorMode", L"FrameRefresh_Cursor/Header", _draftFrameRefresh.cursorMode, cursorKeys))
+		int cursorStrategy = _draftFrameRefresh.cursorMode == CursorRefreshMode::Responsive ? 0
+			: _draftFrameRefresh.cursorMode == CursorRefreshMode::OriginalOnly ? 1
+			: (_draftFrameRefresh.cursorSupplement == CursorSupplementMode::Auto ? 2 : 3);
+		if (refreshChoice("##cursorMode", L"FrameRefresh_Cursor/Header", cursorStrategy, cursorStrategyKeys)) {
+			if (cursorStrategy == 0) {
+				_draftFrameRefresh.cursorMode = CursorRefreshMode::Responsive;
+			} else if (cursorStrategy == 1) {
+				_draftFrameRefresh.cursorMode = CursorRefreshMode::OriginalOnly;
+			} else {
+				_draftFrameRefresh.cursorMode = CursorRefreshMode::Supplement;
+				_draftFrameRefresh.cursorSupplement = cursorStrategy == 2
+					? CursorSupplementMode::Auto : CursorSupplementMode::Custom;
+			}
+			_draftFrameRefresh.CursorEdited();
+		}
+		if (_draftFrameRefresh.cursorMode == CursorRefreshMode::Supplement &&
+			_draftFrameRefresh.cursorSupplement == CursorSupplementMode::Custom &&
+			rate("##cursorRate", L"FrameRefresh_CursorRate/Header", _draftFrameRefresh.cursorRate))
 			_draftFrameRefresh.CursorEdited();
 		refreshChoice("##idleMode", L"FrameRefresh_Idle/Header", _draftFrameRefresh.idleEnabled, idleKeys);
+		if (_draftFrameRefresh.idleEnabled)
+			rate("##idleRate", L"FrameRefresh_IdleRate/Header", _draftFrameRefresh.idleRate);
 		layout.Item("vrr");
 		if (ParameterCheckbox(_GetResourceString(L"FrameRefresh_VRR/Header").c_str(), &_draftFrameRefresh.vrrEnabled))
 			parameterEdited = needRedraw = true;
@@ -2582,12 +2634,13 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				if (isSessionLive(effectIdx, index)) liveUpdates.emplace_back(uint32_t(effectIdx), uint32_t(index), value);
 			};
 			const bool compactCommon = layout.Common("oklabCommon");
+			const bool hasLut = !ScalingWindow::Get().Options().effects[effectIdx].oklabLut.empty();
 			if (DrawOKLabEditor(*okEditor,
 				fastGetDraft,
 				set, [&](std::wstring_view key) -> const std::string& { return _GetResourceString(key); }, [&] {
 					layout.EndCommon();
 					if (okEditor->HasSectionTools()) layout.Group("oklabSection");
-				}, compactCommon)) needRedraw = true;
+				}, compactCommon, hasLut)) needRedraw = true;
 			if (okEditor->section == 5) {
 				if (okEditor->lastPickedRgb) {
 					const auto& rgb = *okEditor->lastPickedRgb;
@@ -2955,10 +3008,15 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				parameterHovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 				bool sliderChanged = false;
 				if (parameterValid) {
+					const int displayPrecision = GetEffectParameterDisplayPrecision(parameter);
+					float displayVal = value;
+					if (parameter.constant.index() == 0 &&
+						std::abs(displayVal) < 0.5f * std::pow(10.0f, -displayPrecision)) {
+						displayVal = 0.0f;
+					}
 					const std::string displayValue =
 						parameter.constant.index() == 0
-							? fmt::format("{:.{}f}", value,
-								GetEffectParameterDisplayPrecision(parameter))
+							? fmt::format("{:.{}f}", displayVal, displayPrecision)
 							: fmt::format("{}",
 								static_cast<int>(std::lround(value)));
 					const float previousValue = value;
@@ -2988,9 +3046,8 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					if (showInlineInput) {
 						ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
 						ImGui::SetNextItemWidth(inlineInputW);
-						const int precision = GetEffectParameterDisplayPrecision(parameter);
-						const std::string fmtStr = "%." + std::to_string(precision) + "f";
-						float editVal = value;
+						const std::string fmtStr = "%." + std::to_string(displayPrecision) + "f";
+						float editVal = displayVal;
 						const bool entered = ImGui::InputFloat("##exact", &editVal, 0.0f, 0.0f, fmtStr.c_str(),
 							ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
 						const bool committed = entered || ImGui::IsItemDeactivatedAfterEdit();
@@ -4727,9 +4784,9 @@ float OverlayDrawer::_CalcToolbarAlpha() const noexcept {
 		return _lastToolbarAlpha;
 	}
 
-	// 3D 游戏模式下禁用顶部/底部悬停自动唤出，仅通过快捷键进入交互模式
+	// 3D 游戏模式下禁用顶部/底部悬停自动唤出，仅通过快捷键进入交互模式；固定后可保留只读状态栏
 	if (ScalingWindow::Get().Options().Is3DGameMode()) {
-		return _is3DInteractiveOverlay ? 1.0f : 0.0f;
+		return (_is3DInteractiveOverlay || _isToolbarPinned) ? 1.0f : 0.0f;
 	}
 
 	// 鼠标被工具栏中的按钮捕获时不要隐藏工具栏

@@ -65,9 +65,10 @@ bool OverlayDrawer::_EnsureParameterInputHost() noexcept {
 }
 
 bool OverlayDrawer::_BeginParameterInput(const char* request) noexcept {
-	// Exclusive fullscreen and monitor capture use focus-free input to avoid
-	// display black-screens or focus-steal failures.
+	// Exclusive fullscreen, 3D game mode, and monitor capture use focus-free input
+	// to avoid display black-screens or focus-steal conflicts.
 	if (ScalingWindow::Get().Options().IsSimulateExclusiveFullscreen() ||
+		ScalingWindow::Get().Options().Is3DGameMode() ||
 		ScalingWindow::Get().IsMonitorCapture()) {
 		return false;
 	}
@@ -392,7 +393,7 @@ std::optional<ImGuiInputResult> OverlayDrawer::_HandleParameterInputMessage(
 		}
 		if (!IsEditingParameters()) return std::nullopt;
 		if (down) {
-			if (!_parameterHeldButtons && !_imguiImpl.OwnsPointerAt(point)) {
+			if (!_parameterHeldButtons && !_imguiImpl.OwnsPointerAt(point) && !IsOKLabColorPicking()) {
 				_returnClickPending = true;
 				_pendingParameterPanelState = ParameterPanelState::Preview;
 			}

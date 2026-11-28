@@ -106,6 +106,7 @@ public:
 		return POINT{ _virtualCursorX.load(std::memory_order_relaxed), _virtualCursorY.load(std::memory_order_relaxed) };
 	}
 	void Set3DInteractiveOverlay(bool active) noexcept;
+	void On3DParameterPanelClosed() noexcept;
 	bool IsEditingParameters() const noexcept { return _overlayDrawer.IsEditingParameters(); }
 	bool IsParameterPreviewAt(POINT point) const noexcept { return _overlayDrawer.IsParameterPreviewAt(point); }
 	HWND ParameterInputHandle() const noexcept { return _overlayDrawer.ParameterInputHandle(); }
@@ -435,6 +436,7 @@ private:
 	wil::unique_hhook _hKeyboardHook;
 	wil::unique_hhook _hMouseHook;
 	std::atomic<bool> _is3DInteractiveOverlay = false;
+	bool _entered3DByParameters = false;
 	std::atomic<LONG> _virtualCursorX = 0;
 	std::atomic<LONG> _virtualCursorY = 0;
 	POINT _virtualMouseAnchor{};

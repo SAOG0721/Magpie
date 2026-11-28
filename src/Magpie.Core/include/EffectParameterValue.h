@@ -61,7 +61,13 @@ inline float NormalizeEffectParameterValue(
 				std::abs(maxValue - value) < std::abs(regularValue - value)
 					? maxValue : regularValue);
 		}
-		return std::clamp(value, constant.minValue, constant.maxValue);
+		const float clamped = std::clamp(value, constant.minValue, constant.maxValue);
+		const float zeroTol = (std::isfinite(constant.step) && constant.step > 0.0f)
+			? constant.step * 1e-4f : 1e-6f;
+		if (std::abs(clamped) <= zeroTol && constant.minValue <= 0.0f && constant.maxValue >= 0.0f) {
+			return 0.0f;
+		}
+		return clamped == 0.0f ? 0.0f : clamped;
 	}
 
 	const EffectConstant<int>& constant = std::get<1>(parameter.constant);

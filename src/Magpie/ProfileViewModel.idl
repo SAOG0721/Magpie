@@ -83,6 +83,7 @@ namespace Magpie {
 		Boolean IsRtssBusy { get; };
 		Int32 FrameSyncModeIndex;
 		Int32 CursorRefreshModeIndex;
+		Int32 CursorStrategyIndex;
 		Int32 CursorSupplementModeIndex;
 		Double CursorSupplementRate;
 		Boolean ShowCursorSupplement { get; };

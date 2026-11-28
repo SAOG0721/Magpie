@@ -168,6 +168,8 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	void FrameSyncModeIndex(int32_t value);
 	int32_t CursorRefreshModeIndex() const noexcept;
 	void CursorRefreshModeIndex(int32_t value);
+	int32_t CursorStrategyIndex() const noexcept;
+	void CursorStrategyIndex(int32_t value);
 	int32_t CursorSupplementModeIndex() const noexcept;
 	void CursorSupplementModeIndex(int32_t value);
 	double CursorSupplementRate() const noexcept;

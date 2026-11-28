@@ -1006,7 +1006,7 @@
     <value>Toolbar state toggle shortcut</value>
   </data>
   <data name="Message_ToolbarIn3DGameMode" xml:space="preserve">
-    <value>The toolbar is unavailable in 3D game mode. Disable the effect group and disable 3D game mode, or use effect group shortcuts.</value>
+    <value>Edge hover is disabled in 3D game mode. Use the toolbar or live parameters shortcut to enter/exit interactive mode.</value>
   </data>
   <data name="Message_ToolbarNewState" xml:space="preserve">
     <value>Toolbar: {}</value>
@@ -1032,7 +1032,7 @@
 2. Or keep it enabled and use the fullscreen shortcut on Home.</value>
   </data>
   <data name="Profile_General_3DGameMode.Description" xml:space="preserve">
-    <value>Enables optimizations for 3D games, but is incompatible with the toolbar and windowed mode</value>
+    <value>Optimizes cursor handling for 3D games; windowed mode is unsupported, and the toolbar opens/exits via shortcut (edge hover disabled)</value>
   </data>
   <data name="Profile_General_HdrCompatibility.Description" xml:space="preserve">
     <value>Enable the experimental HDR capture-to-effect compatibility path. Keep disabled unless you are testing HDR support</value>
@@ -1992,6 +1992,8 @@ Saved to: {}</value>
   <data name="FrameRefresh_Responsive.Content" xml:space="preserve"><value>Responsive</value></data>
   <data name="FrameRefresh_OriginalOnly.Content" xml:space="preserve"><value>Original content frames only</value></data>
   <data name="FrameRefresh_Supplement.Content" xml:space="preserve"><value>Original frames + supplement</value></data>
+  <data name="FrameRefresh_SupplementAuto.Content" xml:space="preserve"><value>Original frames + auto supplement</value></data>
+  <data name="FrameRefresh_SupplementCustom.Content" xml:space="preserve"><value>Original frames + custom supplement</value></data>
   <data name="FrameRefresh_ResetButton.Content" xml:space="preserve"><value>Restore defaults</value></data>
   <data name="Home_FrameRefresh_Edit.Content" xml:space="preserve"><value>Edit default profile</value></data>
   <data name="Home_FrameRefresh_Summary" xml:space="preserve"><value>Content: {} · Cursor: {} · Idle redraw: {}</value></data>

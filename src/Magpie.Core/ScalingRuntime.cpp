@@ -409,6 +409,8 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 		if (PeekMessage(&msg, NULL, WM_QUIT, WM_QUIT, PM_REMOVE) ||
 			PeekMessage(&msg, NULL, WM_CANCELMODE, WM_CANCELMODE, PM_REMOVE) ||
 			PeekMessage(&msg, NULL, WM_CAPTURECHANGED, WM_CAPTURECHANGED, PM_REMOVE) ||
+			PeekMessage(&msg, NULL, CommonSharedConstants::WM_OVERLAY_KEY_INPUT,
+				CommonSharedConstants::WM_OVERLAY_VIRTUAL_MOUSE, PM_REMOVE) ||
 			PeekMessage(&msg, NULL, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE) ||
 			PeekMessage(&msg, NULL, WM_NCMOUSEMOVE, WM_NCXBUTTONDBLCLK, PM_REMOVE)) {
 			return true;
