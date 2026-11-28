@@ -472,10 +472,11 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	if ((_variant == XeSSFGVariant::X2 && _requestedMultiplier != 2) ||
 		(_variant == XeSSFGVariant::MultiFrame &&
 			(_requestedMultiplier < 2 || _requestedMultiplier > 4))) {
-		Logger::Get().Error(fmt::format(
-			"Invalid XeSSFG multiplier: variant={}, requested={}x",
+		_initializationContext = fmt::format(
+			"XeSSFG variant={} requested={}x is out of supported range",
 			_variant == XeSSFGVariant::X2 ? "x2" : "MFG",
-			_requestedMultiplier));
+			_requestedMultiplier);
+		Logger::Get().Error(_initializationContext);
 		_initializationError = _variant == XeSSFGVariant::MultiFrame ?
 			ScalingError::XeSSMfgMultiplierUnsupported :
 			ScalingError::ScalingFailedGeneral;
@@ -565,7 +566,8 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	const bool compatibility = _requestedMultiplier > 2 && adapter.VendorId != 0x8086;
 	if (!impl->compatibility.Acquire(compatibility, _requestedMultiplier,
 		reinterpret_cast<const void*>(&xefgSwapChainD3D12CreateContext))) {
-		Logger::Get().Error(fmt::format("XeSSFG compatibility unavailable: {}", impl->compatibility.Failure()));
+		_initializationContext = fmt::format("XeSSFG compatibility unavailable: {}", impl->compatibility.Failure());
+		Logger::Get().Error(_initializationContext);
 		_initializationError = ScalingError::XeSSMfgCompatibilityUnavailable;
 		return false;
 	}
@@ -599,6 +601,9 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		_variant == XeSSFGVariant::X2 ? "x2" : "MFG",
 		_requestedMultiplier, properties.maxSupportedInterpolations));
 	if (properties.maxSupportedInterpolations < requestedInterpolations) {
+		_initializationContext = fmt::format(
+			"XeSSFG requested={}x, maxSupported={}x",
+			_requestedMultiplier, properties.maxSupportedInterpolations + 1);
 		Logger::Get().Error(fmt::format(
 			"XeSSFG {}x is unsupported: selected runtime path reports at most {}x",
 			_requestedMultiplier, properties.maxSupportedInterpolations + 1));
@@ -1238,7 +1243,8 @@ XeSSFGPresenter::XeSSFGPresenter(
 		ScalingError::XeSSMfgUnsupported : ScalingError::ScalingFailedGeneral) {}
 XeSSFGPresenter::~XeSSFGPresenter() noexcept = default;
 bool XeSSFGPresenter::_Initialize(HWND) noexcept {
-	Logger::Get().Error("XeSS Frame Generation is disabled at build time");
+	_initializationContext = "XeSS Frame Generation is disabled in this build";
+	Logger::Get().Error(_initializationContext);
 	return false;
 }
 void XeSSFGPresenter::SetSourceTiming(uint64_t, uint64_t, uint64_t, int64_t) noexcept {}

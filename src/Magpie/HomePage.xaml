@@ -64,9 +64,18 @@
 			              Message="{x:Bind ViewModel.RecentIssueSummary, Mode=OneWay}"
 			              Severity="{x:Bind ViewModel.RecentIssueSeverity, Mode=OneWay}"
 			              SizeChanged="InfoBar_SizeChanged">
-				<Button x:Uid="Home_RecentIssue_Details"
-				        Margin="0,0,0,12"
-				        Click="{x:Bind ViewModel.ShowRecentIssueDetails}" />
+				<local:WrapPanel Margin="0,0,0,12"
+				                 HorizontalSpacing="8"
+				                 Orientation="Horizontal"
+				                 VerticalSpacing="6">
+					<Button Click="{x:Bind ViewModel.InvokeRecentIssueAction}"
+					        Style="{StaticResource AccentButtonStyle}"
+					        Visibility="{x:Bind ViewModel.HasRecentIssueAction, Mode=OneWay}">
+						<TextBlock Text="{x:Bind ViewModel.RecentIssueActionText, Mode=OneWay}" />
+					</Button>
+					<Button x:Uid="Home_RecentIssue_Details"
+					        Click="{x:Bind ViewModel.ShowRecentIssueDetails}" />
+				</local:WrapPanel>
 			</muxc:InfoBar>
 			<local:SettingsGroup x:Uid="Home_Activation">
 				<local:SettingsCard x:Name="CaptureSourceCard"

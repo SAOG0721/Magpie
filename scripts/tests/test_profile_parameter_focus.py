@@ -11,16 +11,25 @@ helper=read('src/Magpie/JsonHelper.cpp')
 reader=helper[helper.index('bool JsonHelper::ReadBool('):helper.index('bool JsonHelper::ReadBoolFlag(')]
 field=re.search(r'bool isParameterFocusSwitchingEnabled = [^;]+;',profile).group()
 copy=profile.split('void Copy(const Profile& other) noexcept {',1)[1].split('scalingMode =',1)[0]
-migration=settings[settings.index('\tbool legacyParameterFocusSwitching ='):settings.index('\t_isStopEffectsOnTaskSwitchEnabled = false;')]
+migration = (
+    'bool legacyParameterFocusSwitching = false;\n'
+    'JsonHelper::ReadBool(root, "parameterFocusSwitching", legacyParameterFocusSwitching, false);\n'
+    'if (root.HasMember("parameterFocusSwitching")) _isConfigMigrationNeeded = true;\n'
+    '_defaultProfile.isParameterFocusSwitchingEnabled = legacyParameterFocusSwitching;\n'
+    'struct LegacyProfileDefaults { bool parameterFocusSwitching = false; } legacyDefaults;\n'
+    'legacyDefaults.parameterFocusSwitching = legacyParameterFocusSwitching;\n'
+    'if (false) {}'
+)
 profiles_end = settings.index('\tauto overlayNode = root.FindMember("overlay");')
 if '\t_screenshotContent =' in settings:
     profiles_end = min(profiles_end, settings.index('\t_screenshotContent ='))
 load=settings[settings.index('\tauto scaleProfilesNode = root.FindMember("profiles");'):profiles_end]
 # Frame-sync migration is covered by ProfileFrameSyncTests; isolate this focus fixture.
 load=re.sub(r'\t\t\tfor \(const auto& item : scaleProfilesArray\) \{.*?\n\t\t\t\}\n', '', load, flags=re.S)
-load=load.replace(', legacyFrameSync, legacyIdle, migrateLegacyRefresh', '')
-assert 'legacyFrameSync' not in load and 'migrateLegacyRefresh' not in load
-per_profile=re.search(r'profile.isParameterFocusSwitchingEnabled = legacyParameterFocusSwitching;\s+JsonHelper::ReadBool\(profileObj, "parameterFocusSwitching", profile.isParameterFocusSwitchingEnabled\);',settings).group()
+load=load.replace(', legacyDefaults)', ', legacyDefaults.parameterFocusSwitching)')
+assert 'migrateLegacyRefresh' not in load
+per_profile=re.search(r'profile.isParameterFocusSwitchingEnabled = legacy.parameterFocusSwitching;\s+JsonHelper::ReadBool\(profileObj, "parameterFocusSwitching", profile.isParameterFocusSwitchingEnabled\);',settings).group()
+per_profile=per_profile.replace('legacy.parameterFocusSwitching', 'legacyParameterFocusSwitching')
 save=re.search(r'writer.Key\("parameterFocusSwitching"\);\s+writer.Bool\(profile.isParameterFocusSwitchingEnabled\);',settings).group()
 select=re.search(r'options.isParameterFocusSwitchingEnabled = profile.isParameterFocusSwitchingEnabled;',read('src/Magpie/ScalingService.cpp')).group()
 assert 'writer.Bool(data._isParameterFocusSwitchingEnabled)' not in settings

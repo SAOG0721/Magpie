@@ -572,7 +572,9 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 			_proxyMotionRequest.method != OpticalFlowMethod::None);
 		if (!xessPresenter->Initialize(hwndAttach, _frontendResources)) {
 			Logger::Get().Error("初始化 XeSSFGPresenter 失败");
-			_backendInitContext = "XeSS frame generation\n" + frontendDiagnostic.Details();
+			_backendInitContext = xessPresenter->InitializationContext().empty()
+				? "XeSS frame generation\n" + frontendDiagnostic.Details()
+				: xessPresenter->InitializationContext() + "\n" + frontendDiagnostic.Details();
 			_backendInitSystemError = frontendDiagnostic.SystemError();
 			return xessPresenter->InitializationError();
 		}

@@ -19,7 +19,7 @@ int main() {
 	nr.failure.reason = DlssNrReason::LibraryMissing;
 	assert(GetDlssNrIssueAction(nr, true) == IssueAction::ProgramDirectory);
 	nr.restartRequired = true;
-	assert(GetDlssNrIssueAction(nr, true) == IssueAction::RecoveryGuide);
+	assert(GetDlssNrIssueAction(nr, true) == IssueAction::RestartMagpie);
 	nr.restartRequired = false;
 	nr.failure.reason = DlssNrReason::UnsupportedAdapter;
 	assert(GetDlssNrIssueAction(nr, true) == IssueAction::Profile);
@@ -27,6 +27,13 @@ int main() {
 	nr.failure.reason = DlssNrReason::Compatibility;
 	assert(GetDlssNrIssueAction(nr, true) == IssueAction::Effects);
 	assert(GetIssueAction(ScalingError::CaptureMethodUnavailable) == IssueAction::Profile);
+	assert(GetIssueAction(ScalingError::NgxRestartRequired) == IssueAction::RestartMagpie);
+	assert(GetIssueAction(ScalingError::NvidiaVsrPathUnsupported) == IssueAction::ProgramDirectory);
+	assert(GetIssueAction(ScalingError::FSR3FGEffectChainUnsupported) == IssueAction::Effects);
+	assert(GetIssueAction(ScalingError::FSR3FGHdrUnsupported) == IssueAction::Effects);
+	assert(GetIssueAction(ScalingError::Maximized) == IssueAction::Profile);
+	assert(GetIssueAction(ScalingError::TouchSupport) == IssueAction::Profile);
+	assert(GetIssueAction(ScalingError::DisplayCaptureTargetUnavailable) == IssueAction::Profile);
 	// The next step must exist on this machine and differ from the current value.
 	assert(!CanSuggestAnotherAdapter(0));
 	assert(!CanSuggestAnotherAdapter(1));

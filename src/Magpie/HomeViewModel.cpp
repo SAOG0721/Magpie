@@ -27,6 +27,8 @@ HomeViewModel::HomeViewModel() {
 		RaisePropertyChanged(L"ShowRecentIssue");
 		RaisePropertyChanged(L"RecentIssueSummary");
 		RaisePropertyChanged(L"RecentIssueSeverity");
+		RaisePropertyChanged(L"HasRecentIssueAction");
+		RaisePropertyChanged(L"RecentIssueActionText");
 		RaisePropertyChanged(L"ShowIssueHistory");
 	});
 	ScalingService& ScalingService = ScalingService::Get();
@@ -79,8 +81,63 @@ MUXC::InfoBarSeverity HomeViewModel::RecentIssueSeverity() const noexcept {
 	return ErrorService::Get().IsInformational() ? MUXC::InfoBarSeverity::Informational : MUXC::InfoBarSeverity::Warning;
 }
 
+static const wchar_t* ActionLabelKey(IssueAction action) noexcept {
+	switch (action) {
+	case IssueAction::RetrySave: return L"ErrorDetails_RetrySave";
+	case IssueAction::Profile: return L"ErrorDetails_OpenProfile";
+	case IssueAction::Effects: return L"ErrorDetails_OpenEffects";
+	case IssueAction::ProgramDirectory: return L"DlssNr_OpenDirectory";
+	case IssueAction::RecoveryGuide: return L"DlssNr_OpenGuide";
+	case IssueAction::RestartMagpie: return L"ErrorDetails_RestartMagpie";
+	case IssueAction::ConfigurationDirectory: return L"ErrorDetails_OpenConfigDirectory";
+	default: return nullptr;
+	}
+}
+
+bool HomeViewModel::HasRecentIssueAction() const noexcept {
+	return ErrorService::Get().Action() != IssueAction::None;
+}
+
+hstring HomeViewModel::RecentIssueActionText() const {
+	const wchar_t* key = ActionLabelKey(ErrorService::Get().Action());
+	if (!key) return {};
+	return ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID).GetString(key);
+}
+
 bool HomeViewModel::ShowIssueHistory() const noexcept {
 	return ErrorService::Get().HasIssue() && !ErrorService::Get().IsIssueVisible();
+}
+
+void HomeViewModel::InvokeRecentIssueAction() {
+	const auto& service = ErrorService::Get();
+	const IssueAction action = service.Action();
+	if (action == IssueAction::None) return;
+	const auto root = App::Get().RootPage();
+	const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	const IssueContext& ctx = service.Context();
+	if (action == IssueAction::RetrySave) {
+		const uint64_t issueRevision = service.Revision();
+		ScalingService::Get().RetryConfigurationSave([issueRevision](bool succeeded) {
+			App::Get().Dispatcher().TryEnqueue([issueRevision, succeeded] {
+				if (succeeded) ErrorService::Get().SavedSuccessfully(issueRevision);
+			});
+		});
+	} else if (action == IssueAction::Profile) {
+		if (!root || !root->NavigateToIssueProfile(ctx.profileName, ctx.profilePath, ctx.profileClass)) {
+			ShowRecentIssueDetails();
+		}
+	} else if (action == IssueAction::Effects) {
+		if (root) root->NavigateToIssueEffects(ctx);
+	} else if (action == IssueAction::ProgramDirectory || action == IssueAction::RecoveryGuide) {
+		const auto directory = Win32Helper::GetExePath().parent_path();
+		const auto path = action == IssueAction::RecoveryGuide ? directory / L"DLSSNR-TROUBLESHOOTING.md" : directory;
+		if (!Win32Helper::ShellOpen(path.c_str())) ShowRecentIssueDetails();
+	} else if (action == IssueAction::RestartMagpie) {
+		AppSettings::Get().Save();
+		App::Get().Restart(false, nullptr);
+	} else if (!Win32Helper::ShellOpen(AppSettings::Get().ConfigDir().c_str())) {
+		ShowRecentIssueDetails();
+	}
 }
 
 fire_and_forget HomeViewModel::ShowRecentIssueDetails() noexcept {
@@ -90,81 +147,114 @@ fire_and_forget HomeViewModel::ShowRecentIssueDetails() noexcept {
 		if (!root) co_return;
 		const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
 		// Capture the issue the user opened, even if another failure arrives.
-		const hstring details = ErrorService::Get().Details();
-		const IssueAction action = ErrorService::Get().Action();
-		const IssueContext issueContext = ErrorService::Get().Context();
-		TextBox text;
-		text.Text(details);
-		text.IsReadOnly(true);
-		text.AcceptsReturn(true);
-		text.TextWrapping(TextWrapping::Wrap);
-		text.MaxHeight(400);
-		ScrollViewer::SetVerticalScrollBarVisibility(text, ScrollBarVisibility::Auto);
+		const auto& errorService = ErrorService::Get();
+		const hstring details = errorService.Details();
+		const hstring headlineText = errorService.Headline().empty() ? errorService.Summary() : errorService.Headline();
+		const hstring stepsText = errorService.Steps();
+		const hstring technicalText = errorService.TechnicalDetails().empty() ? details : errorService.TechnicalDetails();
+		const IssueAction action = errorService.Action();
+		const IssueContext issueContext = errorService.Context();
+
 		ContentDialog dialog;
 		dialog.XamlRoot(root->XamlRoot());
 		dialog.RequestedTheme(root->ActualTheme());
 		dialog.Title(box_value(loader.GetString(L"ErrorDetails_Title")));
+		dialog.Resources().Insert(box_value(L"ContentDialogMaxWidth"), box_value(560.0));
+
 		StackPanel content;
 		content.Spacing(12);
 
+		TextBlock headlineBlock;
+		headlineBlock.Text(headlineText);
+		headlineBlock.FontSize(16);
+		headlineBlock.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+		headlineBlock.TextWrapping(TextWrapping::Wrap);
+		headlineBlock.IsTextSelectionEnabled(true);
+		content.Children().Append(headlineBlock);
+
+		if (!stepsText.empty()) {
+			TextBlock stepsBlock;
+			stepsBlock.Text(stepsText);
+			stepsBlock.TextWrapping(TextWrapping::Wrap);
+			stepsBlock.IsTextSelectionEnabled(true);
+			content.Children().Append(stepsBlock);
+		}
+
 		TextBlock actionStatus;
 		actionStatus.TextWrapping(TextWrapping::Wrap);
-		if (action != IssueAction::None) {
+		actionStatus.Visibility(Visibility::Collapsed);
+
+		StackPanel actionButtons;
+		actionButtons.Orientation(Orientation::Horizontal);
+		actionButtons.Spacing(8);
+
+		auto setActionStatus = [weakStatus = make_weak(actionStatus)](const hstring& msg) {
+			if (const auto status = weakStatus.get()) {
+				status.Text(msg);
+				status.Visibility(msg.empty() ? Visibility::Collapsed : Visibility::Visible);
+			}
+		};
+
+		bool hasButtons = false;
+		if (const wchar_t* actionKey = ActionLabelKey(action)) {
 			Button remedy;
-			const wchar_t* actionKey = action == IssueAction::RetrySave ? L"ErrorDetails_RetrySave" :
-				action == IssueAction::Profile ? L"ErrorDetails_OpenProfile" :
-				action == IssueAction::Effects ? L"ErrorDetails_OpenEffects" :
-				action == IssueAction::ProgramDirectory ? L"DlssNr_OpenDirectory" :
-				action == IssueAction::RecoveryGuide ? L"DlssNr_OpenGuide" : L"ErrorDetails_OpenConfigDirectory";
 			remedy.Content(box_value(loader.GetString(actionKey)));
+			if (const auto resources = Application::Current().Resources();
+				resources.HasKey(box_value(L"AccentButtonStyle"))) {
+				remedy.Style(resources.Lookup(box_value(L"AccentButtonStyle")).as<Style>());
+			}
 			remedy.Click([action, issueContext, weakDialog = make_weak(dialog), weakRoot = root->get_weak(), loader,
-				weakStatus = make_weak(actionStatus)](const IInspectable& sender, const RoutedEventArgs&) {
+				setActionStatus](const IInspectable& sender, const RoutedEventArgs&) {
 				const auto dialog = weakDialog.get();
 				const auto root = weakRoot.get();
-				const auto actionStatus = weakStatus.get();
-				if (!dialog || !root || !actionStatus) return;
+				if (!dialog || !root) return;
 				const auto remedy = sender.as<Button>();
 				if (action == IssueAction::RetrySave) {
 					const uint64_t issueRevision = ErrorService::Get().Revision();
 					remedy.IsEnabled(false);
-					actionStatus.Text(loader.GetString(L"ErrorDetails_Saving"));
-					ScalingService::Get().RetryConfigurationSave([issueRevision, weakButton = make_weak(remedy), weakStatus, loader](bool succeeded) {
-						App::Get().Dispatcher().TryEnqueue([issueRevision, weakButton, weakStatus, loader, succeeded] {
+					setActionStatus(loader.GetString(L"ErrorDetails_Saving"));
+					ScalingService::Get().RetryConfigurationSave([issueRevision, weakButton = make_weak(remedy), setActionStatus, loader](bool succeeded) {
+						App::Get().Dispatcher().TryEnqueue([issueRevision, weakButton, setActionStatus, loader, succeeded] {
 							if (succeeded) ErrorService::Get().SavedSuccessfully(issueRevision);
-							if (auto status = weakStatus.get()) status.Text(loader.GetString(succeeded ? L"ErrorDetails_SaveSucceeded" : L"ErrorDetails_SaveStillFailed"));
+							setActionStatus(loader.GetString(succeeded ? L"ErrorDetails_SaveSucceeded" : L"ErrorDetails_SaveStillFailed"));
 							if (auto button = weakButton.get()) button.IsEnabled(!succeeded);
 						});
 					});
 				} else if (action == IssueAction::Profile) {
 					if (root->NavigateToIssueProfile(issueContext.profileName, issueContext.profilePath, issueContext.profileClass)) dialog.Hide();
-					else actionStatus.Text(loader.GetString(L"ErrorDetails_ProfileChanged"));
+					else setActionStatus(loader.GetString(L"ErrorDetails_ProfileChanged"));
 				} else if (action == IssueAction::Effects) {
 					dialog.Hide();
 					root->NavigateToIssueEffects(issueContext);
 				} else if (action == IssueAction::ProgramDirectory || action == IssueAction::RecoveryGuide) {
 					const auto directory = Win32Helper::GetExePath().parent_path();
 					const auto path = action == IssueAction::RecoveryGuide ? directory / L"DLSSNR-TROUBLESHOOTING.md" : directory;
-					if (!Win32Helper::ShellOpen(path.c_str())) actionStatus.Text(hstring(
+					if (!Win32Helper::ShellOpen(path.c_str())) setActionStatus(hstring(
 						std::wstring(loader.GetString(L"DlssNr_OpenFailed")) + L"\n" + path.native()));
+				} else if (action == IssueAction::RestartMagpie) {
+					dialog.Hide();
+					AppSettings::Get().Save();
+					App::Get().Restart(false, nullptr);
 				} else if (!Win32Helper::ShellOpen(AppSettings::Get().ConfigDir().c_str())) {
-					actionStatus.Text(hstring(std::wstring(loader.GetString(L"ErrorDetails_OpenConfigFailed")) + L"\n" + AppSettings::Get().ConfigDir().native()));
+					setActionStatus(hstring(std::wstring(loader.GetString(L"ErrorDetails_OpenConfigFailed")) + L"\n" + AppSettings::Get().ConfigDir().native()));
 				}
 			});
-			content.Children().Append(remedy);
-			content.Children().Append(actionStatus);
+			actionButtons.Children().Append(remedy);
+			hasButtons = true;
 		}
 		if (issueContext.dlssNrStatus) {
 			if (action != IssueAction::Profile && issueContext.hasProfile && issueContext.dlssNrStatus->failure.reason == DlssNrReason::UnsupportedAdapter) {
 				Button profile;
 				profile.Content(box_value(loader.GetString(L"ErrorDetails_OpenProfile")));
-				profile.Click([weakRoot = root->get_weak(), weakDialog = make_weak(dialog), weakStatus = make_weak(actionStatus), issueContext, loader](const IInspectable&, const RoutedEventArgs&) {
+				profile.Click([weakRoot = root->get_weak(), weakDialog = make_weak(dialog), setActionStatus, issueContext, loader](const IInspectable&, const RoutedEventArgs&) {
 					if (const auto root = weakRoot.get()) {
 						if (root->NavigateToIssueProfile(issueContext.profileName, issueContext.profilePath, issueContext.profileClass)) {
 							if (const auto dialog = weakDialog.get()) dialog.Hide();
-						} else if (const auto status = weakStatus.get()) status.Text(loader.GetString(L"ErrorDetails_ProfileChanged"));
+						} else setActionStatus(loader.GetString(L"ErrorDetails_ProfileChanged"));
 					}
 				});
-				content.Children().Append(profile);
+				actionButtons.Children().Append(profile);
+				hasButtons = true;
 			}
 			if (action != IssueAction::Effects) {
 				Button effects;
@@ -175,22 +265,50 @@ fire_and_forget HomeViewModel::ShowRecentIssueDetails() noexcept {
 						root->NavigateToIssueEffects(issueContext);
 					}
 				});
-				content.Children().Append(effects);
+				actionButtons.Children().Append(effects);
+				hasButtons = true;
 			}
 			for (const bool guide : { false, true }) {
 				if ((guide && action == IssueAction::RecoveryGuide) || (!guide && action == IssueAction::ProgramDirectory)) continue;
 				Button button;
 				button.Content(box_value(loader.GetString(guide ? L"DlssNr_OpenGuide" : L"DlssNr_OpenDirectory")));
-				button.Click([guide, weakStatus = make_weak(actionStatus), loader](const IInspectable&, const RoutedEventArgs&) {
+				button.Click([guide, setActionStatus, loader](const IInspectable&, const RoutedEventArgs&) {
 					const auto directory = Win32Helper::GetExePath().parent_path();
 					const auto path = guide ? directory / L"DLSSNR-TROUBLESHOOTING.md" : directory;
-					if (!Win32Helper::ShellOpen(path.c_str())) if (auto status = weakStatus.get())
-						status.Text(hstring(std::wstring(loader.GetString(L"DlssNr_OpenFailed")) + L"\n" + path.native()));
+					if (!Win32Helper::ShellOpen(path.c_str()))
+						setActionStatus(hstring(std::wstring(loader.GetString(L"DlssNr_OpenFailed")) + L"\n" + path.native()));
 				});
-				content.Children().Append(button);
+				actionButtons.Children().Append(button);
+				hasButtons = true;
 			}
 		}
-		content.Children().Append(text);
+		if (hasButtons) {
+			ScrollViewer buttonScroller;
+			buttonScroller.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
+			buttonScroller.VerticalScrollBarVisibility(ScrollBarVisibility::Disabled);
+			buttonScroller.Content(actionButtons);
+			content.Children().Append(buttonScroller);
+			content.Children().Append(actionStatus);
+		}
+
+		TextBox text;
+		text.Text(technicalText);
+		text.IsReadOnly(true);
+		text.AcceptsReturn(true);
+		text.TextWrapping(TextWrapping::Wrap);
+		text.FontFamily(FontFamily(L"Consolas"));
+		text.FontSize(12);
+		text.MaxHeight(260);
+		ScrollViewer::SetVerticalScrollBarVisibility(text, ScrollBarVisibility::Auto);
+
+		MUXC::Expander techExpander;
+		techExpander.Header(box_value(loader.GetString(L"ErrorDetails_TechnicalDetailsHeader")));
+		techExpander.IsExpanded(false);
+		techExpander.HorizontalAlignment(HorizontalAlignment::Stretch);
+		techExpander.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+		techExpander.Content(text);
+		content.Children().Append(techExpander);
+
 		ScrollViewer viewport;
 		viewport.MaxHeight(480);
 		viewport.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);

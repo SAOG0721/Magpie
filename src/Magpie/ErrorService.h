@@ -46,6 +46,9 @@ public:
 	bool IsIssueVisible() const noexcept { return _isIssueVisible; }
 	void DismissIssue();
 	const winrt::hstring& Summary() const noexcept { return _summary; }
+	const winrt::hstring& Headline() const noexcept { return _headline; }
+	const winrt::hstring& Steps() const noexcept { return _steps; }
+	const winrt::hstring& TechnicalDetails() const noexcept { return _technicalDetails; }
 	const winrt::hstring& Details() const noexcept { return _details; }
 	Event<> Changed;
 private:
@@ -59,7 +62,7 @@ private:
 	ConfigurationSaveOutcomes _saveOutcomes;
 	bool _isIssueVisible = false;
 	bool _isInformational = false;
-	winrt::hstring _summary, _details;
+	winrt::hstring _summary, _headline, _steps, _technicalDetails, _details;
 	ScalingError _lastError = ScalingError::NoError;
 	std::string _lastContext;
 	uint32_t _lastSystemError = 0;

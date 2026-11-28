@@ -48,6 +48,7 @@ struct Panel {
         PREPARE
         const std::string title = "Parameters##effectParameters";
         const float parameterScale=_dpiScale*windowOption.zoom;
+        const bool editingActive = IsEditingParameters();
         RECORD
         if (expanded) ImGui::TextUnformatted("parameter controls");
         ImGui::End();

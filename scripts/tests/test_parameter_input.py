@@ -33,6 +33,7 @@ prefix = r'''
 #include <deque>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -199,6 +200,10 @@ public:
     HOST_MEMBERS
     bool _isEffectParametersVisible = false, _overlayDirty = false;
     bool _isToolbarVisible=false, _isToolbarPinned=false, _isProfilerVisible=false;
+    std::string _activeParameterTabId;
+    bool _restoreParameterTab = false;
+    struct OKLabMock { int section = 0, color = 0, slot = 0, curve = 0, wheel = 0; };
+    std::map<uint32_t, OKLabMock> _oklabEditors;
 	ToolbarPlacement _toolbarPlacement;
 	bool IsToolbarMoveCursor() const { return _toolbarPlacement.IsDragging(); }
     OverlaySessionState CaptureSessionState() const noexcept;
@@ -505,31 +510,27 @@ int RunFocusMode() {
     panel.MessageHandler(WM_CANCELMODE,0,0); Frames();
     assert(panel.IsEditingParameters() && ImGui::IsAnyItemActive());
     Mouse(WM_LBUTTONUP,100,51); Frames(); preview();
-    // Preview Esc owns a complete press/repeat/release and closes only in the
-    // outer update, without activating a host or forwarding a key to the game.
-    const int previewFocusAttempts=focusAttempts;
-    assert(PreviewEscape(WM_KEYDOWN)); assert(panel.HasHeldParameterInput());
-    assert(PreviewEscape(WM_KEYDOWN)); panel.UpdateParameterInputHost();
-    assert(panel._parameterPanelState==ParameterPanelState::Preview);
-    assert(PreviewEscape(WM_KEYUP)); assert(!panel.HasHeldParameterInput());
-    assert(panel._parameterPanelState==ParameterPanelState::Preview);
+    // Preview Esc never blocks the game hotkey or closes Preview; it passes straight through.
+    assert(!PreviewEscape(WM_KEYDOWN));
+    assert(!PreviewEscape(WM_KEYUP));
+    assert(!panel.HasHeldParameterInput());
     panel.UpdateParameterInputHost();
-    assert(panel._parameterPanelState==ParameterPanelState::Closed && !visibleHost && foreground==game);
-    assert(focusAttempts==previewFocusAttempts);
+    assert(panel._parameterPanelState==ParameterPanelState::Preview && visibleHost && foreground==game);
     assert(!PreviewEscape(WM_KEYDOWN)); assert(!PreviewEscape(WM_KEYUP));
     panel._SetParameterPanelState(ParameterPanelState::Preview); Frames();
     keys[VK_ESCAPE]=true; assert(!PreviewEscape(WM_KEYDOWN)); assert(!PreviewEscape(WM_KEYUP));
     keys[VK_MENU]=true; assert(!PreviewEscape(WM_SYSKEYDOWN,LLKHF_ALTDOWN)); assert(!PreviewEscape(WM_SYSKEYUP)); keys[VK_MENU]=false;
     assert(panel._parameterPanelState==ParameterPanelState::Preview);
-    // Other apps keep their keys; losing foreground invalidates a pending close.
+    // Other apps keep their keys even when Preview loses or regains foreground.
+    keys[VK_ESCAPE]=false;
     foreground=(HWND)9; panel.UpdateParameterInputHost(); assert(!visibleHost);
     assert(!PreviewEscape(WM_KEYDOWN)); assert(!PreviewEscape(WM_KEYUP));
     foreground=game; panel.UpdateParameterInputHost(); assert(visibleHost);
-    assert(PreviewEscape(WM_KEYDOWN)); foreground=(HWND)9; panel.UpdateParameterInputHost();
-    foreground=game; assert(PreviewEscape(WM_KEYUP)); panel.UpdateParameterInputHost();
+    assert(!PreviewEscape(WM_KEYDOWN)); foreground=(HWND)9; panel.UpdateParameterInputHost();
+    foreground=game; assert(!PreviewEscape(WM_KEYUP)); panel.UpdateParameterInputHost();
     assert(panel._parameterPanelState==ParameterPanelState::Preview);
-    assert(PreviewEscape(WM_KEYDOWN)); panel._SetParameterPanelState(ParameterPanelState::Closed);
-    panel._SetParameterPanelState(ParameterPanelState::Preview); assert(PreviewEscape(WM_KEYUP)); panel.UpdateParameterInputHost();
+    assert(!PreviewEscape(WM_KEYDOWN)); panel._SetParameterPanelState(ParameterPanelState::Closed);
+    panel._SetParameterPanelState(ParameterPanelState::Preview); assert(!PreviewEscape(WM_KEYUP)); panel.UpdateParameterInputHost();
     assert(panel._parameterPanelState==ParameterPanelState::Preview);
     // A drag that starts on the panel stays captured after leaving the panel.
     panel._SetParameterPanelState(ParameterPanelState::Edit); Frames();
@@ -746,7 +747,9 @@ int RunSourceForeground() {
     panel._SetParameterPanelState(ParameterPanelState::Preview); Frames(); panel.UpdateParameterInputHost();
     assert(foreground==sourceRoot && visibleHost && !panel.IsEditingParameters());
     assert(panel._HasParameterForeground());
-    assert(PreviewEscape(WM_KEYDOWN)); assert(PreviewEscape(WM_KEYUP)); panel.UpdateParameterInputHost();
+    assert(!PreviewEscape(WM_KEYDOWN)); assert(!PreviewEscape(WM_KEYUP)); panel.UpdateParameterInputHost();
+    assert(panel._isEffectParametersVisible && panel._parameterPanelState==ParameterPanelState::Preview);
+    panel._SetParameterPanelState(ParameterPanelState::Closed); panel.UpdateParameterInputHost();
     assert(!panel._isEffectParametersVisible);
     sourceEnabled=false; assert(!window.SourceActivationTarget());
     assert(!window.SrcTracker().SetFocus());
@@ -915,7 +918,7 @@ session_header = (core / 'include/ScalingOptions.h').read_text(encoding='utf-8-s
 fixture = fixture.replace('SESSION', method(session_header, 'struct OverlaySessionState') + ';')
 drawer_cpp = (core / 'OverlayDrawer.cpp').read_text(encoding='utf-8-sig')
 assert '"closeParameters"' not in drawer_cpp
-assert 'ImGui::Begin(title.c_str(), _parameterFocusSwitchingEnabled ? nullptr : &_isEffectParametersVisible,' in drawer_cpp
+assert 'ImGui::Begin(title.c_str(), &_isEffectParametersVisible,' in drawer_cpp
 parameter_action = drawer_cpp.split('case OverlayAction::EffectParameters:', 1)[1].split('break;', 1)[0]
 assert '_ToggleParameterPanel();' in parameter_action
 assert 'parametersVisible != _isEffectParametersVisible) InvokeAction(OverlayAction::EffectParameters)' in drawer_cpp

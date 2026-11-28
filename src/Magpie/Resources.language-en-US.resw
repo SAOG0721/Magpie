@@ -802,31 +802,51 @@
     <value>This option is incompatible with some older games. Disable it if you see a black screen, focus problems, or abnormal pop-ups.</value>
   </data>
   <data name="Message_InvalidScalingMode" xml:space="preserve">
-    <value>The current profile has no usable effect group. Select another effect group, or add and repair the effects in this group.</value>
+    <value>The current profile has no usable effect group
+1. Click “Open this profile” and pick a valid effect group.
+2. Or go to Effect groups and add at least one valid effect.</value>
   </data>
   <data name="Message_TouchSupport" xml:space="preserve">
-    <value>The touch support component could not start. Disable touch support and retry, or run Magpie as administrator and enable it again.</value>
+    <value>Touch support failed to start
+1. Disable Touch support in Settings if you do not need it.
+2. To use touch input, run Magpie as administrator and re-enable it.</value>
   </data>
   <data name="Message_InvalidSourceWindow" xml:space="preserve">
-    <value>The effect group cannot be enabled for this window. Make sure it is running, responsive, on a display, and at least 64×64 pixels.</value>
+    <value>Cannot enable effects for this window
+1. Make sure the target window is visible, responsive, and on screen.
+2. Its client area must be at least 64 × 64 pixels.</value>
   </data>
   <data name="Message_Maximized" xml:space="preserve">
-    <value>Effect groups are disabled for maximized or fullscreen windows. Restore the window, or enable “Allow effect groups for maximized or fullscreen windows” under Home → Advanced.</value>
+    <value>Effects are disabled for maximized or fullscreen windows
+1. Restore the window before activating Magpie.
+2. Or click “Open this profile” → Window behavior and turn on “Allow scaling maximized or fullscreen windows”.</value>
   </data>
   <data name="Message_LowIntegrityLevel" xml:space="preserve">
-    <value>The target window has higher privileges than Magpie. Close Magpie and run it as administrator, then try again.</value>
+    <value>The target window has higher privileges than Magpie
+1. Exit Magpie completely from the system tray.
+2. Run Magpie as administrator and try again.</value>
   </data>
   <data name="Message_ScalingFailedGeneral" xml:space="preserve">
-    <value>The effect group could not initialize. Disable it, reopen the target window and retry. If it still fails, restart Magpie.</value>
+    <value>The effect group failed to initialize
+1. Stop effects, reopen the target window, and try again.
+2. If it persists, check Technical details below and include your logs when reporting.</value>
   </data>
   <data name="Message_CaptureFailed" xml:space="preserve">
-    <value>Restore the source window and enable the effect group again. If capture still fails, open View details to check the capture step and error code.</value>
+    <value>Could not capture the target window
+1. Make sure the window is not minimized or blocked by anti-cheat.
+2. Open this profile and try another capture method (Graphics Capture is recommended).
+3. Check Technical details below if capture still fails.</value>
   </data>
   <data name="Message_CreateFenceFailed" xml:space="preserve">
-    <value>The selected graphics card could not create synchronization resources. Open the profile below, go to Performance → Rendering GPU and select another available card. If it still fails, update its driver and provide details and logs.</value>
+    <value>The selected GPU could not create synchronization fences
+1. Open this profile → Performance → Graphics card and choose another GPU.
+2. Otherwise update your GPU driver and restart Magpie.</value>
   </data>
   <data name="Message_NvidiaVsrPathUnsupported" xml:space="preserve">
-    <value>NVIDIA VSR did not start (error -2). Exit Magpie, extract the complete package to a folder such as C:\Magpie\, then run Magpie.exe from that folder and retry. Path compatibility is a possible cause. If it still fails, copy the details and include the logs.</value>
+    <value>NVIDIA VSR failed to start from this folder (error -2)
+1. Exit Magpie.
+2. Extract the full package into a short path without special characters (e.g. C:\Magpie\).
+3. Launch Magpie.exe from that folder and retry.</value>
   </data>
   <data name="Message_ScalingFailed" xml:space="preserve">
     <value>Could not enable effect group</value>
@@ -877,10 +897,14 @@
     <value>Undo</value>
   </data>
   <data name="Message_BannedInWindowedMode" xml:space="preserve">
-    <value>The source application is maximized or fullscreen. Switch it to windowed mode and restore its window to a size smaller than the screen, then start windowed effects again.</value>
+    <value>Windowed mode cannot scale a maximized or fullscreen window
+1. Switch the target app to windowed mode smaller than your screen.
+2. Or use the fullscreen shortcut instead.</value>
   </data>
   <data name="Message_InvalidCropping" xml:space="preserve">
-    <value>The cropped area is too small or invalid. Reduce the crop values so both dimensions are at least 64 pixels, or disable custom cropping.</value>
+    <value>Custom cropping leaves an invalid or tiny area
+1. Open this profile and reduce the crop values or disable custom cropping.
+2. The cropped region must be wider and taller than 64 pixels.</value>
   </data>
   <data name="Home_TouchSupport.Description" xml:space="preserve">
     <value>Due to system security restrictions, Magpie requires UIAccess privilege to support touch input.</value>
@@ -1006,7 +1030,9 @@
     <value>Profiler Window</value>
   </data>
   <data name="Message_Windowed3DGameMode" xml:space="preserve">
-    <value>For windowed mode, open the profile below and turn off 3D game mode. To keep this setting, use the fullscreen shortcut shown on Home.</value>
+    <value>Windowed mode is incompatible with 3D game mode
+1. Open this profile and turn off “3D game mode” to use windowed scaling.
+2. Or keep it enabled and use the fullscreen shortcut on Home.</value>
   </data>
   <data name="Profile_General_3DGameMode.Description" xml:space="preserve">
     <value>Enables optimizations for 3D games, but is incompatible with the toolbar and windowed mode</value>
@@ -1024,10 +1050,13 @@
     <value>Select a directory to save screenshots</value>
   </data>
   <data name="Message_ScreenshotSaved" xml:space="preserve">
-    <value>Screenshot saved as {}</value>
+    <value>Screenshot saved
+Saved to: {}</value>
   </data>
   <data name="Message_ScreenshotFailed" xml:space="preserve">
-    <value>The screenshot could not be saved. Check that the screenshot folder exists and is writable, or choose another folder on the Home page.</value>
+    <value>Could not save screenshot
+1. Go to Settings → Toolbar &amp; Screenshots and check the screenshot folder.
+2. Make sure the folder exists, has free space, and is writable.</value>
   </data>
   <data name="Overlay_Toolbar_TakeScreenshot_Description" xml:space="preserve">
     <value>Save the selected original or processed image; right-click to export intermediate processing results</value>
@@ -1081,16 +1110,22 @@
     <value>Windowed mode</value>
   </data>
   <data name="Message_ExportScalingModesFailed" xml:space="preserve">
-    <value>Effect groups could not be exported. Choose a writable location and check that the file is not in use and sufficient disk space is available.</value>
+    <value>Failed to export effect groups
+1. Choose a writable destination with free disk space.
+2. Make sure the target file is not locked by another app.</value>
   </data>
   <data name="Message_ImportScalingModesFailed" xml:space="preserve">
-    <value>Effect groups could not be imported. Select a readable effect-group JSON file and make sure its contents are not corrupted.</value>
+    <value>Failed to import effect groups
+1. Check that the selected file is a valid Magpie effect-group JSON export.
+2. Re-export or re-download the file and try again.</value>
   </data>
   <data name="Home_Advanced_DeveloperOptions_LocateLogs.Header" xml:space="preserve">
     <value>Open logs location</value>
   </data>
   <data name="Message_WindowedDesktopDuplication" xml:space="preserve">
-    <value>For windowed mode, open the profile below and select Graphics Capture as the capture method. To keep Desktop Duplication, use the fullscreen shortcut shown on Home.</value>
+    <value>Desktop Duplication does not support windowed mode
+1. Open this profile and switch Capture method to Graphics Capture.
+2. Or keep Desktop Duplication and use the fullscreen shortcut.</value>
   </data>
   <data name="Profile_General_DesktopDuplicationWarning.Title" xml:space="preserve">
     <value>For windowed mode, select Graphics Capture above. Use fullscreen mode to keep Desktop Duplication.</value>
@@ -1183,16 +1218,37 @@
   <data name="Overlay_EffectParameters_Reason_Resources" xml:space="preserve"><value>This parameter changes effect resources or processing size.</value></data>
   <data name="Overlay_EffectParameters_Reason_Guidance" xml:space="preserve"><value>This parameter changes the frame-guidance provider.</value></data>
   <data name="Overlay_EffectParameters_Reason_FrameGeneration" xml:space="preserve"><value>This parameter changes the frame-generation feature or presentation ring.</value></data>
-  <data name="Message_OpticalFlowProviderUnavailable" xml:space="preserve"><value>Open the effects listed in details and select another optical flow method offered by the effect, or disable optical flow, then enable the group again. This build does not provide the requested method.</value></data>
-  <data name="Message_NvidiaOpticalFlowUnsupported" xml:space="preserve"><value>NVIDIA optical flow did not start. Check the affected effects in details, open that group and choose the option that disables optical flow, then enable the group again. If you need optical flow, try AMD optical flow when offered by the effect.</value></data>
-  <data name="Message_NvidiaOpticalFlowQualityUnsupported" xml:space="preserve"><value>Open the effects listed in details and lower their NVIDIA optical flow quality, then enable the group again. You can also disable optical flow first. The selected quality did not pass the GPU or driver capability check.</value></data>
-  <data name="Message_AmdOpticalFlowUnsupported" xml:space="preserve"><value>AMD optical flow did not start. Open the effects listed in details, disable optical flow and enable the group again. If you need optical flow, try another method offered by the effect. See details and logs for the capability check results.</value></data>
-  <data name="Message_OpticalFlowInteropFailed" xml:space="preserve"><value>Optical flow shared resources could not be created. Open the effects listed in details, disable optical flow and enable the group again. If you need optical flow, try another method offered by the effect.</value></data>
-  <data name="Message_ConflictingFrameGenerationEffects" xml:space="preserve"><value>The effect group below contains multiple frame generation effects. Check the conflicting entries in details, open this group and keep the one you want to use. Remove the other frame generation entries, then enable the group again.</value></data>
-  <data name="Message_XeSSMfgOpticalFlowUnsupported" xml:space="preserve"><value>XeSSFG 3×/4× currently supports None or AMD optical flow. Select either method, or use 2× with NVIDIA optical flow.</value></data>
-  <data name="Message_XeSSMfgCompatibilityUnavailable" xml:space="preserve"><value>XeSSFG compatibility could not be enabled for this runtime. Check the log for version or initialization details.</value></data>
-  <data name="Message_XeSSMfgUnsupported" xml:space="preserve"><value>XeSSFG could not initialize on this adapter or driver. Check the log for details.</value></data>
-  <data name="Message_XeSSMfgMultiplierUnsupported" xml:space="preserve"><value>The XeSSFG runtime does not support the requested multiplier on this path.</value></data>
+  <data name="Message_OpticalFlowProviderUnavailable" xml:space="preserve"><value>Requested optical flow method is unavailable in this build
+1. Open the affected effect group and inspect its optical flow parameter.
+2. Select another available method or None, then restart effects.</value></data>
+  <data name="Message_NvidiaOpticalFlowUnsupported" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF) could not start
+1. Open the effect group and locate the effect using optical flow.
+2. Switch optical flow to Built-in, AMD Hardware Optical Flow (AMDOF), or None, then retry.
+3. Update NVIDIA drivers if your GPU supports NVOF.</value></data>
+  <data name="Message_NvidiaOpticalFlowQualityUnsupported" xml:space="preserve"><value>Selected NVIDIA optical flow quality is unsupported on this GPU or driver
+1. Open the effect group and lower the NVIDIA optical flow quality level.
+2. Or switch to None / Built-in optical flow and retry.</value></data>
+  <data name="Message_AmdOpticalFlowUnsupported" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF) could not start
+1. Open the effect group and switch optical flow to None or another method.
+2. Expand Technical details below to inspect capability diagnostics.</value></data>
+  <data name="Message_OpticalFlowInteropFailed" xml:space="preserve"><value>Failed to create shared optical flow resources
+1. Open the effect group and disable optical flow or pick another method.
+2. Ensure capture and rendering use the same GPU.</value></data>
+  <data name="Message_ConflictingFrameGenerationEffects" xml:space="preserve"><value>This effect group contains multiple frame generation effects
+1. Click “Open effect groups”.
+2. Keep only one frame generation effect in the group and remove the others.</value></data>
+  <data name="Message_XeSSMfgOpticalFlowUnsupported" xml:space="preserve"><value>XeSSFG 3x/4x does not currently support NVIDIA optical flow
+1. Open effect groups and switch XeSSFG optical flow to None or AMDOF.
+2. Or set the XeSSFG multiplier to 2x when using NVIDIA optical flow.</value></data>
+  <data name="Message_XeSSMfgCompatibilityUnavailable" xml:space="preserve"><value>XeSSFG multi-frame compatibility could not be enabled
+1. Verify the complete XeSS runtime files are in the program folder.
+2. Try setting the XeSSFG multiplier to 2x, or inspect Technical details below.</value></data>
+  <data name="Message_XeSSMfgUnsupported" xml:space="preserve"><value>XeSSFG could not initialize on this GPU, driver, or build
+1. Ensure your GPU driver is up to date and the XeSS runtime is present.
+2. Or open effect groups and remove or replace XeSSFG.</value></data>
+  <data name="Message_XeSSMfgMultiplierUnsupported" xml:space="preserve"><value>Selected XeSSFG multiplier is not supported on this runtime path
+1. Open effect groups and select a supported multiplier (e.g. 2x).
+2. Expand Technical details below to see the reported maximum multiplier.</value></data>
   <data name="Home_Toolbar_Profiler.Header" xml:space="preserve"><value>Performance monitor</value></data>
   <data name="Home_Toolbar_Profiler_ShortcutControl.Title" xml:space="preserve"><value>Performance monitor</value></data>
   <data name="Home_Toolbar_EffectParameters.Header" xml:space="preserve"><value>Open / close parameter panel</value></data>
@@ -1354,8 +1410,8 @@
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMDOF</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_multiplier_Label" xml:space="preserve"><value>Frame Multiplier</value></data>
   <data name="Home_RecentIssue.Title" xml:space="preserve"><value>Most recent issue</value></data>
   <data name="Home_RecentIssue_Details.Content" xml:space="preserve"><value>View details</value></data>
@@ -1378,51 +1434,113 @@
   <data name="ErrorAdvice_FileBusy" xml:space="preserve"><value>Another program is using the file. Close its editor or synchronization operation, then retry.</value></data>
   <data name="ErrorAdvice_DiskFull" xml:space="preserve"><value>The destination drive is full. Free some space or choose a folder on another drive, then retry.</value></data>
   <data name="ErrorAdvice_PathMissing" xml:space="preserve"><value>The file or folder no longer exists. Reconnect the drive or select an existing location, then retry.</value></data>
-  <data name="Message_ScalingModeNotSelected" xml:space="preserve"><value>Open the profile below and select an available effect group, then enable it. This profile currently has no valid effect group selected.</value></data>
-  <data name="Message_ScalingModeEmpty" xml:space="preserve"><value>The effect group below is empty. Open Effect groups, find this group and add an effect, or select another effect group in the profile.</value></data>
-  <data name="Message_ScalingModeUnknownEffect" xml:space="preserve"><value>Check the unavailable effect names and positions in View details, then open the effect group below and replace those entries. To keep them, restore the corresponding effects files from the complete package for this version and restart Magpie.</value></data>
-  <data name="Message_GraphicsDeviceInitFailed" xml:space="preserve"><value>The graphics device could not be initialized. Check the selected GPU, close other GPU-heavy apps, and try again. If it persists, update the graphics driver and restart Windows.</value></data>
-  <data name="Message_PresentationInitFailed" xml:space="preserve"><value>The presentation output could not be created. Try switching between windowed and fullscreen mode; if using frame generation, try an effect group without it.</value></data>
-  <data name="Message_EffectCompileFailed" xml:space="preserve"><value>An effect failed to compile. See details for its name; restore that effect from the matching release package, or remove it from the effect group and retry. Compiler output is in the log.</value></data>
-  <data name="Message_EffectResourceFailed" xml:space="preserve"><value>An effect could not create its textures or rendering resources. Try a smaller output size or fewer effects, then check the effect files listed in details.</value></data>
-  <data name="Message_NativeEffectInitFailed" xml:space="preserve"><value>The effect below could not start. Open details to inspect the failed initialization step and any reported file or error code. You can also open the effect group and replace this effect to continue. If the cause is unclear, copy the details and include the logs.</value></data>
-  <data name="Message_FrameGenerationInitFailed" xml:space="preserve"><value>Frame generation did not start. Open details and follow the failed step. If a runtime is missing, validation failed, or a restart is required, restore the complete installation package and restart Magpie. You can also use a group without frame generation.</value></data>
-  <data name="Message_OverlayInitFailed" xml:space="preserve"><value>The toolbar or cursor overlay could not initialize. Extract the full release package again and enable the effect group again. If it persists, share the details and log.</value></data>
-  <data name="Message_SharedTextureOpenFailed" xml:space="preserve"><value>The graphics device could not share the frame output. Try the same GPU for capture and output, or disable frame generation; update the driver if it persists.</value></data>
+  <data name="Message_ScalingModeNotSelected" xml:space="preserve"><value>No effect group is selected for this profile
+1. Click “Open this profile”.
+2. Choose an effect group from the Effect group dropdown, then retry.</value></data>
+  <data name="Message_ScalingModeEmpty" xml:space="preserve"><value>The selected effect group is empty
+1. Click “Open effect groups” and add at least one effect to this group.
+2. Or pick another effect group in your profile.</value></data>
+  <data name="Message_ScalingModeUnknownEffect" xml:space="preserve"><value>The effect group contains missing or unrecognized effects
+1. Open effect groups and remove or replace any broken entries.
+2. If a built-in effect is missing, restore the effects folder from the release package and restart Magpie.</value></data>
+  <data name="Message_GraphicsDeviceInitFailed" xml:space="preserve"><value>Failed to initialize the graphics device
+1. Open this profile → Performance → Graphics card and verify the selected GPU.
+2. Close other GPU-heavy apps or update your graphics driver.</value></data>
+  <data name="Message_PresentationInitFailed" xml:space="preserve"><value>Failed to initialize screen presentation
+1. Try toggling between windowed and fullscreen mode.
+2. If using frame generation, test a group without it and check Technical details below.</value></data>
+  <data name="Message_EffectCompileFailed" xml:space="preserve"><value>Shader compilation failed
+1. Check Technical details below for the failing effect name.
+2. For custom shaders, inspect logs\magpie.log; for built-in effects, restore the effects folder.</value></data>
+  <data name="Message_EffectResourceFailed" xml:space="preserve"><value>An effect failed to create its textures or buffers
+1. Check Technical details below for the failing effect.
+2. Try fewer chained effects or a lower source resolution to reduce VRAM pressure.</value></data>
+  <data name="Message_NativeEffectInitFailed" xml:space="preserve"><value>A native effect backend failed to initialize
+1. Check that all required runtime DLLs are present in the Magpie program folder.
+2. Expand Technical details below or temporarily replace the effect.</value></data>
+  <data name="Message_FrameGenerationInitFailed" xml:space="preserve"><value>Frame generation failed to start
+1. Check Technical details below for the cause (missing DLL, unsupported GPU, or restart required).
+2. Restore matching runtimes and restart Magpie, or test without frame generation.</value></data>
+  <data name="Message_OverlayInitFailed" xml:space="preserve"><value>Failed to initialize toolbar and overlay rendering
+1. Exit Magpie and re-extract the complete release package.
+2. Reopen Magpie and enable effects again.</value></data>
+  <data name="Message_SharedTextureOpenFailed" xml:space="preserve"><value>Failed to share the output texture between graphics devices
+1. Open this profile and set Graphics card to the same GPU driving your display.
+2. Disable frame generation or update your graphics driver if it persists.</value></data>
   <data name="Message_DlssNrUnavailable" xml:space="preserve">
-    <value>DLSSNR has been skipped while the effect group continues. Open the details for the detected reason and recovery steps; confirm “DLSSNR is running” after recovery.</value>
+    <value>DLSSNR was skipped; other effects remain active
+1. Follow the steps below to check your GPU and nvngx_dlssnr.dll in the program folder.
+2. Restart effects and confirm “DLSSNR is running”.</value>
   </data>
-  <data name="Message_FrameGenerationDisabled" xml:space="preserve"><value>Frame generation was disabled for this session after repeated failures. Original frames will continue. Try a lower multiplier or different optical flow settings, then restart the effect group.</value></data>
-  <data name="Message_ConfigurationWriteFailed" xml:space="preserve"><value>Recent changes have not been saved to disk. Keep Magpie open and check the configuration path and cause in View details. Resolve the problem, then click Retry save. Exit after saving succeeds.</value></data>
-  <data name="Message_EffectParameterConflict" xml:space="preserve"><value>The group or parameters changed elsewhere. This panel’s changes did not overwrite them. Disable and re-enable the group to load the latest settings before adjusting again.</value></data>
-  <data name="Message_EffectParameterLiveFailed" xml:space="preserve"><value>The update could not be applied; the effect is still using its previous values. Try a lower or previously working value. If it still fails, share logs\magpie.log.</value></data>
-  <data name="Message_ScreenshotDirectoryFailed" xml:space="preserve"><value>The screenshot folder could not be created. Check its path and permissions in details, or choose a writable folder under Home → Screenshot save directory and retry.</value></data>
-  <data name="Message_ScreenshotWriteFailed" xml:space="preserve"><value>The screenshot file could not be written. Check free disk space and whether the file is read-only or in use; try another screenshot folder.</value></data>
-  <data name="Message_ScreenshotEncodeFailed" xml:space="preserve"><value>The image could not be encoded as a screenshot. Re-enable the effect group and click Take Screenshot on the toolbar again. If it still fails, copy the details and include the logs.</value></data>
-  <data name="Message_ScreenshotReadbackFailed" xml:space="preserve"><value>The frame could not be read from the GPU. Restart the effect group and try again; if it persists, try a smaller output size or fewer effects and share the details and log.</value></data>
+  <data name="Message_FrameGenerationDisabled" xml:space="preserve"><value>Frame generation was disabled for this session after repeated failures
+1. Lower the frame-generation multiplier, adjust optical flow, or free VRAM.
+2. Restart the effect group after adjusting settings.</value></data>
+  <data name="Message_ConfigurationWriteFailed" xml:space="preserve"><value>Recent settings could not be saved to disk
+1. Keep Magpie open and check that your config folder is writable and unlocked.
+2. Click “Retry save” before closing Magpie.</value></data>
+  <data name="Message_EffectParameterConflict" xml:space="preserve"><value>Effect group settings were modified elsewhere
+1. Stop and restart effects to reload the latest settings before editing again.</value></data>
+  <data name="Message_EffectParameterLiveFailed" xml:space="preserve"><value>Live parameter update failed; keeping previous value
+1. Try a smaller or previously working value.
+2. Include Technical details and logs\magpie.log if the problem persists.</value></data>
+  <data name="Message_ScreenshotDirectoryFailed" xml:space="preserve"><value>Could not create or access the screenshot folder
+1. Go to Settings → Toolbar &amp; Screenshots and choose another writable folder.
+2. Verify your account has write access to that path.</value></data>
+  <data name="Message_ScreenshotWriteFailed" xml:space="preserve"><value>Could not write the screenshot file
+1. Check free disk space and make sure no file lock or folder protection blocks writing.
+2. Try changing the screenshot folder under Settings → Toolbar &amp; Screenshots.</value></data>
+  <data name="Message_ScreenshotEncodeFailed" xml:space="preserve"><value>Could not encode the current frame as an image
+1. Restart the effect session and click Screenshot on the toolbar again.
+2. Share Technical details and logs if the failure persists.</value></data>
+  <data name="Message_ScreenshotReadbackFailed" xml:space="preserve"><value>Could not read back the frame from GPU memory
+1. Restart the effect group and try again.
+2. Lower output load or fewer effects if VRAM is tight.</value></data>
   <data name="Overlay_EffectParameters_Unavailable" xml:space="preserve"><value>Unavailable</value></data>
   <data name="Overlay_EffectParameters_BackendUnavailable" xml:space="preserve">
     <value>The effect is not processing frames. See its status and next steps above; parameter edits cannot restore it.</value>
   </data>
-  <data name="Message_SourceWindowClosed" xml:space="preserve"><value>The target window has closed. Open it again, bring it to the foreground and enable the effect group.</value></data>
-  <data name="Message_SourceWindowUnresponsive" xml:space="preserve"><value>The target window is not responding. Wait for it to respond, or restart that application before enabling the effect group.</value></data>
-  <data name="Message_SourceWindowTooSmall" xml:space="preserve"><value>The visible capture area is smaller than 64 × 64 pixels. Enlarge the target window and move it fully onto the screen, then retry.</value></data>
-  <data name="Message_SourceWindowOffscreen" xml:space="preserve"><value>The target window is outside the connected displays. Move it onto a visible display and try again.</value></data>
-  <data name="Message_SourceWindowUnsupported" xml:space="preserve"><value>Effect groups cannot be enabled for this transparent window type. Select the application’s main window instead of a transparent overlay or floating widget.</value></data>
-  <data name="Message_SourceWindowGeometryFailed" xml:space="preserve"><value>The target window's position or size could not be obtained or adjusted. Restore and move it onto one display, then retry; try windowed mode if fullscreen fails.</value></data>
-  <data name="Message_ScalingAlreadyActive" xml:space="preserve"><value>Another output window already exists. Stop the current effect session and close any other Magpie instance, then retry.</value></data>
-  <data name="Message_ScalingWindowCreationFailed" xml:space="preserve"><value>The output window could not be created. Restart Magpie and try windowed mode; if it persists, share the details and log.</value></data>
-  <data name="Message_DisplayLayoutFailed" xml:space="preserve"><value>The display layout could not be used for fullscreen mode. Select the closest display or try windowed mode; check that the configured display is connected.</value></data>
-  <data name="Message_ImportReadFailed" xml:space="preserve"><value>The selected file could not be read. Check that the path is accessible and the file has finished downloading or syncing, then select it again.</value></data>
-  <data name="Message_ImportEmpty" xml:space="preserve"><value>The selected file is empty or contains no effect groups. Export an effect group from Magpie or obtain a complete effect group file, then retry.</value></data>
-  <data name="Message_ImportInvalidJson" xml:space="preserve"><value>The file is not valid JSON. Download or export it again; details include the byte offset and parsing reason to help locate damaged content.</value></data>
-  <data name="Message_ImportWrongFileType" xml:space="preserve"><value>This is not a Magpie effect group file. Use Export on the source Magpie’s Effect groups page, then import the exported JSON file here. If someone shared the file, ask them for the Magpie export.</value></data>
-  <data name="Message_ImportIncompatible" xml:space="preserve"><value>An effect group entry has an incompatible structure. Export it again from a compatible Magpie version. No effect groups from this file were imported.</value></data>
-  <data name="Message_ExportWriteFailed" xml:space="preserve"><value>The effect-groups file could not be completely written. Check the path, free space and write permission; export again to a writable folder.</value></data>
-  <data name="Message_FileDialogFailed" xml:space="preserve"><value>The Windows file picker failed to open or return a location. Restart Magpie and try again; if it persists, share the details and log.</value></data>
+  <data name="Message_SourceWindowClosed" xml:space="preserve"><value>The target window has been closed
+1. Reopen the target application and bring it to view before activating Magpie.</value></data>
+  <data name="Message_SourceWindowUnresponsive" xml:space="preserve"><value>The target window is not responding
+1. Wait for the application to recover or restart it, then retry.</value></data>
+  <data name="Message_SourceWindowTooSmall" xml:space="preserve"><value>Visible capture area is smaller than 64 × 64 pixels
+1. Resize the target window larger and make sure it is visible on screen.</value></data>
+  <data name="Message_SourceWindowOffscreen" xml:space="preserve"><value>The target window is outside visible displays
+1. Move the window onto an active display, then try again.</value></data>
+  <data name="Message_SourceWindowUnsupported" xml:space="preserve"><value>This transparent or auxiliary window type is not supported
+1. Focus the application's main window and try again.</value></data>
+  <data name="Message_SourceWindowGeometryFailed" xml:space="preserve"><value>Could not query or adjust the target window's position
+1. Restore the window onto a single display.
+2. Try windowed mode if fullscreen activation fails.</value></data>
+  <data name="Message_ScalingAlreadyActive" xml:space="preserve"><value>Another scaling output is already active
+1. Stop the active effect session first.
+2. Close any duplicate Magpie instances if needed.</value></data>
+  <data name="Message_ScalingWindowCreationFailed" xml:space="preserve"><value>Failed to create the scaling output window
+1. Restart Magpie or try windowed mode.
+2. Share Technical details and logs if it persists.</value></data>
+  <data name="Message_DisplayLayoutFailed" xml:space="preserve"><value>Display layout could not be mapped for fullscreen output
+1. Open this profile and set Preferred display to “Closest to source window”.
+2. Verify the target monitor is connected and active.</value></data>
+  <data name="Message_ImportReadFailed" xml:space="preserve"><value>Could not read the selected file
+1. Ensure the file is downloaded locally and your account has read permission.</value></data>
+  <data name="Message_ImportEmpty" xml:space="preserve"><value>The selected file is empty or contains no effect groups
+1. Select a complete JSON file exported from Magpie's Effect groups page.</value></data>
+  <data name="Message_ImportInvalidJson" xml:space="preserve"><value>This file is not valid JSON
+1. Expand Technical details below to see the parse offset and reason.
+2. Re-export or obtain an uncorrupted file and try importing again.</value></data>
+  <data name="Message_ImportWrongFileType" xml:space="preserve"><value>This file is not a Magpie effect-group export
+1. Export your groups from the Effect groups page to get a valid JSON file.</value></data>
+  <data name="Message_ImportIncompatible" xml:space="preserve"><value>This effect-group export uses an incompatible schema
+1. Re-export from a compatible Magpie version (no existing groups were changed).</value></data>
+  <data name="Message_ExportWriteFailed" xml:space="preserve"><value>Could not write the exported effect groups
+1. Check free disk space and write permissions, then export to a writable folder.</value></data>
+  <data name="Message_FileDialogFailed" xml:space="preserve"><value>Windows file picker failed to open
+1. Restart Magpie and try again, or share Technical details and logs.</value></data>
   <data name="Overlay_EffectParameters_ResetDefault" xml:space="preserve"><value>Double-click to restore the effect default: {}</value></data>
   <data name="Overlay_Toolbar_PassThrough" xml:space="preserve"><value>Compare</value></data>
-  <data name="Message_PassThroughUnavailable" xml:space="preserve"><value>The original image is unavailable. Wait for a new captured frame and try again. If the problem persists, stop and reactivate the effect group; open details and share the log if needed. Effects continue processing.</value></data>
+  <data name="Message_PassThroughUnavailable" xml:space="preserve"><value>Original-frame comparison is temporarily unavailable
+1. Wait for a new captured frame and toggle Compare again.
+2. Restart effects if needed (processing continues normally).</value></data>
   <data name="Home_Toolbar_Comparison.Header" xml:space="preserve"><value>Compare</value></data>
   <data name="Home_Toolbar_Comparison_ShortcutControl.Title" xml:space="preserve"><value>Compare</value></data>
   <data name="Overlay_Comparison_Original" xml:space="preserve"><value>Original</value></data>
@@ -1439,8 +1557,8 @@
   <data name="Overlay_EffectParameters_ApplyPending" xml:space="preserve"><value>{0} change(s) not yet applied</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>OF Quality</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>Quality</value></data>
@@ -1452,8 +1570,8 @@
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>OF Quality</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>Quality</value></data>
@@ -1465,8 +1583,8 @@
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>OF Quality</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>Quality</value></data>
@@ -1478,8 +1596,8 @@
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>OF Quality</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>Quality</value></data>
@@ -1491,8 +1609,8 @@
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>OF Quality</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>Quality</value></data>
@@ -1533,14 +1651,28 @@
     <value>Saved automatically; use Apply and restart to apply changes. 0 is automatic. Set the source application frame cap separately.</value>
   </data>
   <data name="Message_NgxRestartRequired" xml:space="preserve">
-    <value>NVIDIA effects encountered an error. Fully exit Magpie from the system tray and start it again before enabling DLSSNR or DLSS Frame Generation.</value>
+    <value>NVIDIA NGX requires a full Magpie restart to recover
+1. Click “Restart Magpie” (simply restarting effects cannot clear NGX protection).
+2. If this keeps happening after restarting, check the recovery guide and runtime files.</value>
   </data>
-  <data name="Message_CaptureFailed_TryGraphicsCapture" xml:space="preserve"><value>Restore the source window. Open the profile below, select Graphics Capture as the capture method, then enable the effect group again. If it still fails, copy the details and include the logs.</value></data>
-  <data name="Message_CaptureFailed_AlreadyGraphicsCapture" xml:space="preserve"><value>Graphics Capture is already selected. Restore the source window and enable the effect group again. If it still fails, check the failed step and error code in details, then copy the details and include the logs.</value></data>
-  <data name="Message_CreateFenceFailed_SingleAdapter" xml:space="preserve"><value>The graphics card could not create synchronization resources. Update its driver, restart Magpie and retry. If it still fails, copy the details and include the logs.</value></data>
-  <data name="Message_ScreenshotIntermediateEncodeFailed" xml:space="preserve"><value>This intermediate result could not be saved. Click Take Screenshot on the toolbar to try saving the displayed image, which is saved as PNG automatically. If it still fails, copy the details and include the logs.</value></data>
-  <data name="Message_ConfigurationRecoveredBackup" xml:space="preserve"><value>The configuration was damaged and a backup has been loaded. Check your effect groups and profiles. The damaged original was preserved; its path is in details. Click Open configuration folder to inspect it.</value></data>
-  <data name="Message_ConfigurationRecoveredPartial" xml:space="preserve"><value>The configuration was damaged. Recoverable entries were loaded and remaining settings use defaults. Check your effect groups and shortcuts. The damaged original was preserved; its path is in details. Click Open configuration folder to inspect it.</value></data>
+  <data name="Message_CaptureFailed_TryGraphicsCapture" xml:space="preserve"><value>The current capture method could not capture this window
+1. Restore the target window.
+2. Click “Open this profile”, switch Capture method to Graphics Capture, and retry.</value></data>
+  <data name="Message_CaptureFailed_AlreadyGraphicsCapture" xml:space="preserve"><value>Graphics Capture failed to capture the target window
+1. Ensure the window is visible and actively rendering.
+2. Open this profile to try Desktop Duplication, or expand Technical details for the error code.</value></data>
+  <data name="Message_CreateFenceFailed_SingleAdapter" xml:space="preserve"><value>The graphics card could not create synchronization resources
+1. Update your graphics driver and restart Magpie.
+2. Check Windows Graphics settings if using hybrid GPUs.</value></data>
+  <data name="Message_ScreenshotIntermediateEncodeFailed" xml:space="preserve"><value>Intermediate stage output could not be encoded
+1. Use the toolbar Screenshot button to capture the displayed output (saved as PNG).
+2. Share Technical details and logs if it still fails.</value></data>
+  <data name="Message_ConfigurationRecoveredBackup" xml:space="preserve"><value>Configuration was damaged and restored from backup
+1. The damaged file is preserved in the config folder.
+2. Check your profiles, effect groups, and shortcuts.</value></data>
+  <data name="Message_ConfigurationRecoveredPartial" xml:space="preserve"><value>Configuration was partially damaged; recoverable settings were kept
+1. The damaged file is preserved in the config folder.
+2. Review your effect groups and shortcuts.</value></data>
   <data name="ErrorAdvice_ReadAccessDenied" xml:space="preserve"><value>Windows denied reading this file. In File Explorer, check that your account has read access and that the file is downloaded locally, then select it again.</value></data>
   <data name="ErrorAdvice_OperationAccessDenied" xml:space="preserve"><value>Windows denied access for this operation. Follow the steps above and retry. If it still fails, provide the operation and error code below.</value></data>
   <data name="ErrorDetails_Profile" xml:space="preserve"><value>Profile</value></data>
@@ -1567,12 +1699,18 @@
   <data name="AppSettings_CopyFailed" xml:space="preserve"><value>Copying failed. Record the path and error code below, resolve the problem, then restart Magpie.</value></data>
   <data name="AppSettings_ConfigLocationFailed" xml:space="preserve"><value>The configuration location could not be accessed. Check that its drive is connected and your account has access and write permission, then restart Magpie. Related location:</value></data>
   <data name="AppSettings_BackupFailed" xml:space="preserve"><value>The original configuration could not be preserved. Check write permission and free space at the backup path below, then restart Magpie. The original remains available for recovery. Backup destination:</value></data>
-  <data name="Message_ConfigurationRepaired" xml:space="preserve"><value>Invalid settings in the old configuration have been repaired; other settings were retained. Check your effect groups and profiles, then try scaling again. Details list the repaired entries. Click Open configuration folder to inspect the original backup.</value></data>
-  <data name="Message_ConfigurationResetDefaults" xml:space="preserve"><value>The original configuration and its backup could not be recovered, so default settings were created. Try scaling again, then configure your effect groups and shortcuts. Click Open configuration folder to inspect the preserved original.</value></data>
+  <data name="Message_ConfigurationRepaired" xml:space="preserve"><value>Invalid entries in your configuration were automatically repaired
+1. Expand Technical details below to see what changed.
+2. Review your settings and run scaling again.</value></data>
+  <data name="Message_ConfigurationResetDefaults" xml:space="preserve"><value>Neither configuration nor backup could be recovered; defaults restored
+1. The original files are preserved in the config folder.
+2. Reconfigure your effect groups and shortcuts as needed.</value></data>
   <data name="AppSettings_RecoveredGroup" xml:space="preserve"><value>Recovered effect group</value></data>
   <data name="AppSettings_RecoveryRecordFailed" xml:space="preserve"><value>A recovery record exists for this configuration but is unavailable. Open the folder below, choose a usable configuration from the preserved original or another backup, replace config.json, then restart Magpie.</value></data>
   <data name="AppSettings_RecoveryWriteFailed" xml:space="preserve"><value>Configuration recovery could not be completed. Check write permission, file locks and free disk space in the configuration folder, then restart Magpie. Any saved recovery result will be reused. Related location:</value></data>
-  <data name="Message_CaptureMethodUnavailable" xml:space="preserve"><value>The selected capture method is unavailable in this system session. Open the profile below and try another capture method (start with Graphics Capture, or try GDI if it is already selected). If it still fails, copy the details and include the logs.</value></data>
+  <data name="Message_CaptureMethodUnavailable" xml:space="preserve"><value>The selected capture method is unavailable in this session
+1. Open this profile and pick another capture method (try Graphics Capture or GDI).
+2. Restart effects after changing it.</value></data>
   <data name="Overlay_EffectParameters_Applying" xml:space="preserve">
     <value>Applying parameters…</value>
   </data>
@@ -1607,14 +1745,30 @@
   <data name="EffectParam_RTXVideo_RTXVideo_VSR_strength_Option_3" xml:space="preserve">
     <value>Ultra</value>
   </data>
-  <data name="Message_HdrComponentExpectedHdr" xml:space="preserve"><value>The input to HDR to SDR is already SDR. Remove the duplicate conversion, or move it after a component that produces HDR.</value></data>
-  <data name="Message_HdrComponentExpectedSdr" xml:space="preserve"><value>SDR to HDR and Nvidia VFX TrueHDR need SDR input. Remove the preceding HDR expansion, or add HDR to SDR before this component.</value></data>
-  <data name="Message_HdrComponentMissingPair" xml:space="preserve"><value>No compatibility pair is available. Add an earlier HDR to SDR in compatibility mode, or select Auto / Native SDR mapping in SDR to HDR.</value></data>
-  <data name="Message_HdrComponentInvalidParameters" xml:space="preserve"><value>An HDR component parameter is outside its supported range. Restore the component defaults in the effect group and retry; copy the details if it still fails.</value></data>
-  <data name="Message_HdrCaptureRequired" xml:space="preserve"><value>HDR to SDR needs HDR capture. Enable HDR for the source display in Windows settings. For native SDR, use SDR effects directly and optionally append SDR to HDR.</value></data>
-  <data name="Message_HdrDisplayRequired" xml:space="preserve"><value>This group outputs HDR. Enable HDR for the target display in Windows settings, or finish the group with HDR to SDR in display mode. Enable HDR on every target when spanning displays.</value></data>
-  <data name="Message_HdrCaptureMethodRequired" xml:space="preserve"><value>Select Graphics Capture in this profile, then retry HDR to SDR. This capture path preserves the HDR brightness range.</value></data>
-  <data name="Message_RtxHdrUnavailable" xml:space="preserve"><value>Nvidia VFX TrueHDR could not process this frame. Check the selected rendering GPU, NVIDIA driver and matched VFX Core/TrueHDR components. Fully restart Magpie and copy the details if it still fails.</value></data>
+  <data name="Message_HdrComponentExpectedHdr" xml:space="preserve"><value>Input to HDR → SDR is already SDR
+1. Open effect groups and remove the extra HDR → SDR step.
+2. Or move it after a component that outputs HDR.</value></data>
+  <data name="Message_HdrComponentExpectedSdr" xml:space="preserve"><value>SDR → HDR and TrueHDR require SDR input
+1. Open effect groups and remove any preceding HDR expansion stage.
+2. Or place HDR → SDR before this step.</value></data>
+  <data name="Message_HdrComponentMissingPair" xml:space="preserve"><value>No matching HDR → SDR compatibility pair found
+1. Open effect groups and add an earlier HDR → SDR in compatibility mode.
+2. Or set SDR → HDR to Auto / Native SDR mapping.</value></data>
+  <data name="Message_HdrComponentInvalidParameters" xml:space="preserve"><value>An HDR component parameter is out of range
+1. Open effect groups and reset the HDR component parameters to defaults.
+2. Try enabling effects again.</value></data>
+  <data name="Message_HdrCaptureRequired" xml:space="preserve"><value>HDR → SDR requires capturing from a display with HDR enabled
+1. Turn on Windows HDR for the source display.
+2. For native SDR content, remove HDR → SDR and use normal SDR effects.</value></data>
+  <data name="Message_HdrDisplayRequired" xml:space="preserve"><value>This effect group outputs HDR, but the target display has HDR off
+1. Turn on Windows HDR for every target display.
+2. Or append an HDR → SDR display-mapping step at the end of the group.</value></data>
+  <data name="Message_HdrCaptureMethodRequired" xml:space="preserve"><value>HDR capture requires Graphics Capture
+1. Click “Open this profile” and switch Capture method to Graphics Capture.
+2. Only Graphics Capture preserves HDR luminance.</value></data>
+  <data name="Message_RtxHdrUnavailable" xml:space="preserve"><value>Nvidia VFX TrueHDR failed to process frames
+1. Expand Technical details below to check for missing DLLs or GPU/driver mismatches.
+2. Restart Magpie after restoring files, then retry.</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Label" xml:space="preserve"><value>Mapping</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Option_0" xml:space="preserve"><value>Compatibility pair</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Option_1" xml:space="preserve"><value>SDR display tone map</value></data>
@@ -1636,7 +1790,7 @@
   <data name="FrameSync_Mode_Async.Content" xml:space="preserve"><value>Async</value></data>
   <data name="FrameSync_Mode_Reflex.Content" xml:space="preserve"><value>NVIDIA Reflex</value></data>
   <data name="Home_FrameSync_Mode.Header" xml:space="preserve"><value>Pacing mode</value></data>
-  <data name="Home_FrameSync_Mode.Description" xml:space="preserve"><value>Front Edge: steady submissions; Async: capture intervals; Reflex: driver base pacing, including DLSS FG.</value></data>
+  <data name="Home_FrameSync_Mode.Description" xml:space="preserve"><value>Front Edge: paces frames before presentation (recommended default). Async: polls on a fixed cadence for lower overhead. Reflex: uses NVIDIA driver pacing (used automatically with DLSS Frame Generation).</value></data>
   <data name="Overlay_FrameSync_Enable" xml:space="preserve"><value>Enable frame synchronization</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Label" xml:space="preserve"><value>Optical Flow Quality</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
@@ -1649,8 +1803,8 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMDOF</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>Highest Quality</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Label" xml:space="preserve"><value>OF Quality</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
@@ -1663,8 +1817,8 @@
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMDOF</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>Highest Quality (Very High Cost)</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Label" xml:space="preserve"><value>OF Quality</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
@@ -1677,8 +1831,8 @@
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMDOF</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>Highest Quality (Very High Cost)</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Label" xml:space="preserve"><value>OF Quality</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>Performance</value></data>
@@ -1691,8 +1845,8 @@
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_0" xml:space="preserve"><value>None</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMDOF</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>Highest Quality (Very High Cost)</value></data>
   <data name="ScalingModes_RecoveryInvalid_Name" xml:space="preserve"><value>Invalid effect</value></data>
   <data name="ScalingModes_RecoveryInvalid_Description" xml:space="preserve"><value>This item could not be fully recovered. Remove it and add the effect you want.</value></data>
@@ -1703,15 +1857,16 @@
   <data name="ScalingModes_DuplicateNames.Message" xml:space="preserve"><value>Existing settings contain groups with the same name. Rename them individually using the pencil button; all effects and profile links have been retained.</value></data>
   <data name="ScalingModes_NameConflict.Message" xml:space="preserve"><value>Another group uses this name. Use the pencil button to choose a different name.</value></data>
   <data name="ScalingModes_ImportRenamed" xml:space="preserve"><value>Imported all effect groups; duplicate names received numbered suffixes. You can rename them using the pencil button.</value></data>
-  <data name="Message_DuplicateScalingModeNames" xml:space="preserve"><value>Existing settings contain duplicate effect-group names. Open Effect groups and rename them using the pencil button; all groups have been retained.</value></data>
+  <data name="Message_DuplicateScalingModeNames" xml:space="preserve"><value>Duplicate effect group names were found (all groups were preserved)
+1. Go to Effect groups and rename the duplicates using the edit button.</value></data>
   <data name="Overlay_Parameters_Edit" xml:space="preserve"><value>Edit</value></data>
   <data name="Overlay_Parameters_Preview" xml:space="preserve"><value>Preview</value></data>
   <data name="Overlay_Parameters_InputHint" xml:space="preserve"><value>Ctrl+click a slider to enter its value. Esc: Edit → Preview → Closed. Click the preview panel to edit. Open / close shortcut:</value></data>
   <data name="Overlay_Parameters_FocusFailed" xml:space="preserve"><value>Click the game window to restore control</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>Switch focus for parameter adjustment</value></data>
-  <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>Enable focus switching during live parameter adjustment. This may be unstable with some windows.</value></data>
+  <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>Temporarily switches window focus when typing into numeric parameter boxes in the live overlay. Disable if the game misbehaves on focus changes (sliders still work).</value></data>
   <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>Disable active effects when switching tasks</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>If switching tasks while using DLSSNR makes you feel like you have eaten poisonous mushrooms, try enabling this.</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>Automatically stop active effects when switching to another window. Useful if you do not want effects kept running or alt-tabbing causes glitches.</value></data>
   <data name="EffectPicker_CustomSummary" xml:space="preserve"><value>An installed custom effect; see its author’s description for its purpose.</value></data>
   <data name="EffectPicker_CustomDetails" xml:space="preserve"><value>Processes images using an author-provided effect. Start with the author’s suggested parameters and size, then follow their guidance on chain position, HDR input, and runtime requirements.</value></data>
   <data name="EffectPicker_All" xml:space="preserve"><value>All</value></data>
@@ -1789,7 +1944,7 @@
   <data name="Profile_Cursor_Refresh_Minimum.Description" xml:space="preserve"><value>Refresh a changing cursor when content updates slowly.</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Header" xml:space="preserve"><value>Minimum refresh rate</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Description" xml:space="preserve"><value>Target minimum cursor refresh rate.</value></data>
-  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>Detects and skips identical images across all profiles.</value></data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>Skip frames identical to the previous one to reduce overhead. Applies to the current profile.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_enableInputResolutionScaling_Description" xml:space="preserve"><value>Set the image size used by NR.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_inputResolutionPercent_Description" xml:space="preserve"><value>Set the image size percentage sent to NR.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMultiplier_Description" xml:space="preserve"><value>Adjust the total NR correction across all passes.</value></data>
@@ -1805,9 +1960,9 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualLowFrequencyGain_Description" xml:space="preserve"><value>Adjust broad NR corrections.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualDetailGain_Description" xml:space="preserve"><value>Adjust detailed NR corrections.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualDebugView_Description" xml:space="preserve"><value>View correction and protection effects.</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Description" xml:space="preserve"><value>Provide motion for residual reprojection and anti-flicker.</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Description" xml:space="preserve"><value>Adjust motion estimation detail and computational cost.</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>Adjust motion estimation detail and computational cost.</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Description" xml:space="preserve"><value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Description" xml:space="preserve"><value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_style_Description" xml:space="preserve"><value>Select the NR processing style for this pass.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_intensity_Description" xml:space="preserve"><value>Adjust the NR processing strength for this pass.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_localToneStrength_Description" xml:space="preserve"><value>Adjust local tone processing for this pass.</value></data>
@@ -2023,9 +2178,12 @@
   <data name="Home_Toolbar_ScreenshotContent_InputAndOutput.Content" xml:space="preserve"><value>Capture original input and final output</value></data>
   <data name="Home_Toolbar_ScreenshotContent_InputOnly.Content" xml:space="preserve"><value>Capture original input only</value></data>
   <data name="Home_Toolbar_ScreenshotContent_OutputOnly.Content" xml:space="preserve"><value>Capture final output only</value></data>
-  <data name="Message_ScreenshotBusy" xml:space="preserve"><value>A screenshot is being saved. Try again when it finishes.</value></data>
-  <data name="Message_ScreenshotPairSaved" xml:space="preserve"><value>Screenshots saved: {0} and {1}</value></data>
-  <data name="Message_ScreenshotPartialSaved" xml:space="preserve"><value>Saved {0}; {1} could not be saved. See error details.</value></data>
+  <data name="Message_ScreenshotBusy" xml:space="preserve"><value>A screenshot is already being saved
+Wait for the current save to finish, then try again.</value></data>
+  <data name="Message_ScreenshotPairSaved" xml:space="preserve"><value>Screenshots saved
+Saved: {0} and {1}</value></data>
+  <data name="Message_ScreenshotPartialSaved" xml:space="preserve"><value>Only one screenshot was saved
+Saved {0}, but {1} could not be saved. Open details to inspect why.</value></data>
   <data name="EffectParam_NvidiaVFX_Upscale_sharpness_Label" xml:space="preserve"><value>Sharpness</value></data>
   <data name="EffectParam_NvidiaVFX_VFG_automaticShotDetection_Label" xml:space="preserve"><value>Automatic shot detection</value></data>
   <data name="EffectParam_NvidiaVFX_VFG_model_Label" xml:space="preserve"><value>Model</value></data>
@@ -2128,8 +2286,8 @@
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_3" xml:space="preserve"><value>Quality</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>High Quality (High Cost)</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>Optical Flow Method</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMDOF</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD Hardware Optical Flow (AMDOF)</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA Hardware Optical Flow (NVOF)</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>Highest Quality (Very High Cost)</value></data>
   <data name="FrameRefresh_CursorStrategy.Header" xml:space="preserve"><value>Refresh strategy</value></data>
   <data name="Rtss_Management.Header" xml:space="preserve"><value>Manage</value></data>
@@ -2182,8 +2340,12 @@
   <data name="Overlay_FG_IdleSubmissions" xml:space="preserve"><value>Idle redraw submissions/s (R/s)</value></data>
   <data name="Overlay_FG_Waiting" xml:space="preserve"><value>Waiting for new content</value></data>
   <data name="Overlay_FG_GeneratedRate" xml:space="preserve"><value>Reported generated FPS</value></data>
-  <data name="Message_FSR3FGEffectChainUnsupported" xml:space="preserve"><value>FSR3 FG cannot use effect {}: only verified rectangular scaling and sharpening are supported. Remove this effect or select another frame generator.</value></data>
-  <data name="Message_FSR3FGHdrUnsupported" xml:space="preserve"><value>FSR3 FG currently supports SDR only. Remove HDR components and disable HDR compatibility.</value></data>
+  <data name="Message_FSR3FGEffectChainUnsupported" xml:space="preserve"><value>FSR3 FG cannot run with effect {}
+1. Open effect groups and remove or replace that effect.
+2. Or switch to another frame generation method.</value></data>
+  <data name="Message_FSR3FGHdrUnsupported" xml:space="preserve"><value>FSR3 FG currently supports SDR output only
+1. Open effect groups and remove any HDR conversion components (HDR → SDR, SDR → HDR, TrueHDR).
+2. Try again with an SDR pipeline.</value></data>
   <data name="Overlay_FG_SubmittedRateHelp" xml:space="preserve"><value>Content submissions / real input FPS. Generated submissions exclude CPU-visible resets; GPU scene cuts may still produce copies. These are not SDK presentation reports or measured display FPS. R/s counts redraw submissions separately.</value></data>
   <data name="Overlay_FG_SubmittedRate" xml:space="preserve"><value>Frame rate (content submitted / real input)</value></data>
   <data name="Overlay_FG_SubmittedGeneratedRate" xml:space="preserve"><value>Submitted generated FPS</value></data>
@@ -2209,55 +2371,62 @@
     <value>The selected rendering GPU is not an NVIDIA adapter.</value>
   </data>
   <data name="DlssNr_Reason_Missing" xml:space="preserve">
-    <value>nvngx_dlssnr.dll was not found in the program directory.</value>
+    <value>nvngx_dlssnr.dll is missing from the program folder.</value>
   </data>
   <data name="DlssNr_Reason_Load" xml:space="preserve">
-    <value>The DLSSNR library could not be loaded. The library or one of its dependencies may be incompatible.</value>
+    <value>Failed to load the DLSSNR runtime library or its dependencies.</value>
   </data>
   <data name="DlssNr_Reason_Exports" xml:space="preserve">
-    <value>The loaded DLSSNR library lacks required interfaces.</value>
+    <value>The loaded nvngx_dlssnr.dll lacks required entry points.</value>
   </data>
   <data name="DlssNr_Reason_Compatibility" xml:space="preserve">
-    <value>NGX rejected this combination of system, graphics API, GPU and library. The result does not identify which component is incompatible.</value>
+    <value>Current GPU, driver, OS, or graphics environment is incompatible with this DLSSNR library.</value>
   </data>
   <data name="DlssNr_Reason_Version" xml:space="preserve">
-    <value>NGX requires a newer driver or feature library; it did not identify which one.</value>
+    <value>NGX requires a newer NVIDIA driver or DLSSNR runtime library.</value>
   </data>
   <data name="DlssNr_Reason_Memory" xml:space="preserve">
-    <value>The graphics API or NGX reported insufficient memory.</value>
+    <value>Insufficient GPU or system memory for DLSSNR.</value>
   </data>
   <data name="DlssNr_Reason_Access" xml:space="preserve">
-    <value>Access failed at the operation shown in the details. This does not by itself mean Magpie needs administrator rights.</value>
+    <value>Access denied while loading the runtime or writing NGX cache data.</value>
   </data>
   <data name="DlssNr_Reason_Fault" xml:space="preserve">
-    <value>NGX encountered an exception and is disabled for the rest of this Magpie process.</value>
+    <value>NVIDIA NGX encountered a fault and is disabled for this Magpie process.</value>
   </data>
   <data name="DlssNr_Reason_Build" xml:space="preserve">
     <value>This Magpie build does not include DLSSNR support.</value>
   </data>
   <data name="DlssNr_Reason_Unknown" xml:space="preserve">
-    <value>DLSSNR failed at the step shown in the details. The available result does not establish the cause.</value>
+    <value>DLSSNR failed at the diagnostic step listed below.</value>
   </data>
   <data name="DlssNr_Advice_Restart" xml:space="preserve">
-    <value>Exit Magpie completely from the system tray, reopen it, then enable the effect group. Disabling and enabling the group alone cannot reset NGX. Confirm that DLSSNR shows “running”; if it fails again, copy the diagnostics for a report.</value>
+    <value>1. Click “Restart Magpie” (restarting effects alone will not reset NGX).
+2. Enable the effect group again and confirm “DLSSNR is running”.</value>
   </data>
   <data name="DlssNr_Advice_Files" xml:space="preserve">
-    <value>Open the program directory and recovery guide. Exit Magpie, restore the complete matching runtime from the package for this version, then reopen Magpie and enable the group. Confirm “DLSSNR is running”; if it still fails, copy the diagnostics.</value>
+    <value>1. Open the program folder and recovery guide to inspect nvngx_dlssnr.dll.
+2. Exit Magpie, restore matching runtime files from the package, and reopen Magpie.</value>
   </data>
   <data name="DlssNr_Advice_Adapter" xml:space="preserve">
-    <value>Open the affected profile and inspect Rendering GPU. Select a compatible NVIDIA GPU only if one is available; otherwise remove DLSSNR from this effect group. Enable the group again and check its status.</value>
+    <value>1. Open this profile → Performance → Graphics card and choose a compatible NVIDIA GPU.
+2. Otherwise remove DLSSNR from the effect group.</value>
   </data>
   <data name="DlssNr_Advice_Version" xml:space="preserve">
-    <value>Check the detected GPU, driver and DLL version in the details against the requirements of this version’s runtime package. Update only the component that does not meet those requirements, reopen Magpie and enable the group. If the requirements are unclear or the failure persists, copy the diagnostics.</value>
+    <value>1. Expand Technical details below to inspect driver and DLL versions.
+2. Update your NVIDIA driver or restore the bundled DLL, then restart Magpie.</value>
   </data>
   <data name="DlssNr_Advice_Memory" xml:space="preserve">
-    <value>Close other GPU-intensive applications, lower the source resolution, or open this effect group and reduce DLSSNR Multi Pass to 1 if it is higher. Enable the group again and confirm “running”. If it still fails, copy the diagnostics.</value>
+    <value>1. Close other VRAM-heavy apps or reduce source resolution.
+2. Or set DLSSNR Multi Pass to 1 in the effect parameters and retry.</value>
   </data>
   <data name="DlssNr_Advice_Access" xml:space="preserve">
-    <value>Check the operation and path in the details. For library reads, restore readable runtime files; for NGX data writes, use a user-writable program directory. Reopen Magpie and enable the group. If no path or cause is identified, copy the diagnostics instead of changing permissions blindly.</value>
+    <value>1. Expand Technical details below to see which path denied access.
+2. Place Magpie in a user-writable folder and ensure runtime files are readable.</value>
   </data>
   <data name="DlssNr_Advice_Unknown" xml:space="preserve">
-    <value>Open the details and check the actual GPU and runtime file against this version’s package instructions. Enable the group once more and confirm “DLSSNR is running”. If it fails again, copy the diagnostics and report the failing step; temporarily remove DLSSNR to use the other effects.</value>
+    <value>1. Check Technical details and the recovery guide against your GPU and runtime files.
+2. Retry effects to see if “DLSSNR is running”; otherwise remove DLSSNR and share diagnostics.</value>
   </data>
   <data name="DlssNr_Parameter_HdrRestricted" xml:space="preserve">
     <value>This parameter is available only in the SDR DLSSNR path. HDR processing can still be running; see the status above.</value>
@@ -2266,10 +2435,14 @@
     <value>This parameter is not available for the current effect or processing mode, or is controlled by a paired HDR component. This is not a backend failure.</value>
   </data>
   <data name="Message_DlssNrStopped" xml:space="preserve">
-    <value>The effect group stopped because DLSSNR failed. Open the details, follow the detected recovery steps, then enable the group again and confirm its status.</value>
+    <value>DLSSNR stopped due to an error; effects have been halted
+1. Follow the steps below to check GPU, VRAM usage, or runtime files.
+2. If NGX entered protective lock, click “Restart Magpie” and try again.</value>
   </data>
   <data name="Message_WindowIntegrityQueryFailed" xml:space="preserve">
-    <value>Magpie could not query the source window’s permissions, so the effect group was not started. Return to the target application, wait until it is responsive, then enable the group again. If it still fails, copy the diagnostics and logs; higher target permissions have not been confirmed.</value>
+    <value>Could not query the target window's privilege level (higher privileges were not confirmed)
+1. Switch back to the target app and ensure it is responsive.
+2. Retry scaling; attach logs if the failure persists.</value>
   </data>
   <data name="Home_DlssNrStatus.Title" xml:space="preserve">
     <value>Current DLSSNR session</value>
@@ -2297,7 +2470,7 @@
   </data>
   <data name="Overlay_EffectParameters_RestrictedBadge" xml:space="preserve"><value>Restricted</value></data>
 
-  <data name="EffectParam_RTXVideo_RTXVideo_VSR_category_Description" xml:space="preserve"><value>Choose Standard, High bitrate, or Streaming upscaling for your content, or same-size Denoise/Deblur. Each category remembers its settings; Streaming requires Ampere or newer. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_VSR_category_Description" xml:space="preserve"><value>Choose Standard, High bitrate, or Streaming upscaling, or same-size Denoise/Deblur. Each category remembers its strength; Streaming requires an NVIDIA RTX 30 series or newer (Ampere+) GPU. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_VSR_strength_Description" xml:space="preserve"><value>Selects the processing level for the current category; Streaming offers Medium/Ultra. Switches live; loading a model may cause a brief wait.</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_Denoise_strength_Description" xml:space="preserve"><value>Selects a denoising level. Start at Medium and adjust the balance of grain reduction and retained detail. Switches live; loading a model may cause a brief wait.</value></data>
   <data name="EffectParam_NvidiaVFX_Upscale_sharpness_Description" xml:space="preserve"><value>Enhances edge definition after upscaling; excessive values can produce halos, while 0 applies scaling alone. Applies live.</value></data>
@@ -2309,9 +2482,9 @@
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Description" xml:space="preserve"><value>Adjusts midtone brightness. Applies live.</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Description" xml:space="preserve"><value>Sets target highlight brightness; match it to the peak capability of the output display. Applies live.</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_debanding_Description" xml:space="preserve"><value>Smooths steps in gradients to reduce banding. Applies live.</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>Estimates motion between consecutive frames for frame generation. AMDOF works across GPU vendors; NVOF requires a rendering GPU with NVIDIA optical-flow support. Restart scaling to apply changes.</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>Applies when AMDOF is selected. Performance favors lower cost; Quality uses more computation for motion estimation. Restart scaling to apply changes.</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>Applies when NVOF is selected. Higher levels use more computation for motion estimation. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>Sets the target output multiplier relative to the base frame rate. Higher multipliers cost more processing; actual output depends on hardware and display pacing. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>Sets the target output multiplier relative to the base frame rate. Higher multipliers cost more processing; actual output depends on hardware and display pacing. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Description" xml:space="preserve"><value>Compatibility pair keeps restoration settings for a later SDR → HDR step; SDR display maps the image for direct SDR viewing. Restart scaling to apply changes.</value></data>
@@ -2334,67 +2507,67 @@
   <data name="EffectParam_xBR_xBR_4x_paramPreserveSmallDetails_Description" xml:space="preserve"><value>Uses edge detection aimed at isolated pixels and thin lines to help retain small details. Applies live.</value></data>
   <data name="EffectParam_xBR_xBR_NoBlend_3x_paramXbrLv2Coefficient_Description" xml:space="preserve"><value>Adjusts diagonal-edge detection; reconstruction selects colors from the input palette. Applies live.</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion is estimated from consecutive frames. AMDOF works across GPU vendors; NVOF requires a rendering GPU with NVIDIA optical-flow support. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>Applies when AMDOF is selected. Performance favors lower cost; Quality uses more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>Applies when NVOF is selected. Higher levels use more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion is estimated from consecutive frames. AMDOF works across GPU vendors; NVOF requires a rendering GPU with NVIDIA optical-flow support. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>Applies when AMDOF is selected. Performance favors lower cost; Quality uses more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>Applies when NVOF is selected. Higher levels use more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion is estimated from consecutive frames. AMDOF works across GPU vendors; NVOF requires a rendering GPU with NVIDIA optical-flow support. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>Applies when AMDOF is selected. Performance favors lower cost; Quality uses more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>Applies when NVOF is selected. Higher levels use more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion is estimated from consecutive frames. AMDOF works across GPU vendors; NVOF requires a rendering GPU with NVIDIA optical-flow support. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>Applies when AMDOF is selected. Performance favors lower cost; Quality uses more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>Applies when NVOF is selected. Higher levels use more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion is estimated from consecutive frames. AMDOF works across GPU vendors; NVOF requires a rendering GPU with NVIDIA optical-flow support. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>Applies when AMDOF is selected. Performance favors lower cost; Quality uses more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>Applies when NVOF is selected. Higher levels use more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion is estimated from consecutive frames. AMDOF works across GPU vendors; NVOF requires a rendering GPU with NVIDIA optical-flow support. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>Applies when AMDOF is selected. Performance favors lower cost; Quality uses more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>Applies when NVOF is selected. Higher levels use more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion is estimated from consecutive frames. AMDOF works across GPU vendors; NVOF requires a rendering GPU with NVIDIA optical-flow support. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Hardware Optical Flow (AMDOF) works across GPU vendors; NVIDIA Hardware Optical Flow (NVOF) requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve">
-    <value>Applies when AMDOF is selected. Performance favors lower cost; Quality uses more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when AMDOF is selected. Performance lowers GPU cost; Quality uses finer motion estimation. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
-    <value>Applies when NVOF is selected. Higher levels use more computation for motion estimation. Restart scaling to apply changes.</value>
+    <value>Applies when NVOF is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSS_DLSS_SR_renderPreset_Label" xml:space="preserve">
     <value>Model Preset</value>
@@ -2480,7 +2653,7 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMidtoneStrength_Description" xml:space="preserve"><value>Adjust NR lightness changes in midtones.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_processingMode_Description" xml:space="preserve"><value>Every Frame runs NR on each new capture. Alternating Frames runs NR at the selected interval and reuses the enhancement between updates.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualTransfer_Description" xml:space="preserve"><value>Reuses the historical frame’s NR correction at the same position, or aligns it with optical flow.</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>Select AMDOF or NVOF to use this option.</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>Select AMDOF or NVOF as the optical flow method to use this option.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_StackingAntiFlickerRequired" xml:space="preserve"><value>Async Stacking requires an anti-flicker mode.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration" xml:space="preserve"><value>Select compatible processing, Multi Pass, anti-flicker and optical-flow options.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Label" xml:space="preserve"><value>Model Preset</value></data>
@@ -2944,8 +3117,12 @@
   <data name="EffectParam_OKLabImageAdjustment_tint_Description" xml:space="preserve"><value>Shift the white balance toward green or magenta.</value></data>
   <data name="Rtss_Failure_ProtectedLaunch" xml:space="preserve"><value>Start RTSS or MSI Afterburner manually from its installation directory, then recheck.</value></data>
   <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>The RTSS or MSI Afterburner installation could not be verified.</value></data>
-  <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>The selected source or output display is unavailable. Reconnect it or select another display.</value></data>
-  <data name="Message_DisplayCaptureExclusionFailed" xml:space="preserve"><value>Windows could not exclude the effect output from this display capture. Choose another output display.</value></data>
+  <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>The selected capture or output display is no longer available
+1. Reconnect the display or ensure it is turned on.
+2. Pick a valid display in Home → Choose capture source.</value></data>
+  <data name="Message_DisplayCaptureExclusionFailed" xml:space="preserve"><value>Windows cannot exclude the output window on the same monitor capture
+1. Pick a different output display under Home → Choose capture source.
+2. Same-monitor exclusion requires Windows 10 20H1 or newer.</value></data>
   <data name="Settings_General_PortableMode_Description.Text" xml:space="preserve"><value>Store configuration and logs in the app installation folder for portability</value></data>
   <data name="Settings_ExternalTools.Header" xml:space="preserve"><value>External tools</value></data>
   <data name="Settings_Advanced.Header" xml:space="preserve"><value>Advanced</value></data>
@@ -3013,4 +3190,346 @@
   <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>Click-through</value></data>
   <data name="Overlay_Profiler_LockHelp" xml:space="preserve"><value>Lets mouse clicks pass through to the game. Toggle Profiler on the toolbar to unlock.</value></data>
   <data name="Overlay_Profiler_FGCaveatSummary" xml:space="preserve"><value>Some GPU timings or frame-gen stages are unmeasured (hover for details)</value></data>
+  <data name="ErrorDetails_RestartMagpie" xml:space="preserve">
+    <value>Restart Magpie</value>
+  </data>
+  <data name="ErrorDetails_TechnicalDetailsHeader" xml:space="preserve">
+    <value>Technical details &amp; diagnostics</value>
+  </data>
+  <data name="EffectParam_CAS_CAS_sharpness_Description" xml:space="preserve">
+    <value>Controls contrast-adaptive sharpening strength. Higher values increase detail crispness, though excessive settings may accentuate ringing or noise.</value>
+  </data>
+  <data name="EffectParam_CAS_CAS_Scaling_sharpness_Description" xml:space="preserve">
+    <value>Controls contrast-adaptive sharpening applied during upscaling. Start low and adjust to taste.</value>
+  </data>
+  <data name="EffectParam_FSR_FSR_RCAS_sharpness_Description" xml:space="preserve">
+    <value>Controls AMD FSR Robust Contrast-Adaptive Sharpening strength. Commonly placed after the main upscaler to restore detail.</value>
+  </data>
+  <data name="EffectParam_NIS_NIS_sharpness_Description" xml:space="preserve">
+    <value>Controls directional sharpening during NVIDIA Image Scaling upscaling. Excessive values can introduce edge overshoot.</value>
+  </data>
+  <data name="EffectParam_NIS_NVSharpen_sharpness_Description" xml:space="preserve">
+    <value>Controls NVIDIA directional sharpening strength while preserving input resolution.</value>
+  </data>
+  <data name="EffectParam_Sharpen_LCAS_sharpness_Description" xml:space="preserve">
+    <value>Lightweight contrast-adaptive sharpening strength with minimal GPU cost.</value>
+  </data>
+  <data name="EffectParam_Sharpen_AdaptiveSharpen_curveHeight_Description" xml:space="preserve">
+    <value>Overall AdaptiveSharpen strength. Higher values sharpen strongly but may amplify noise.</value>
+  </data>
+  <data name="EffectParam_Sharpen_FineSharp_sstr_Description" xml:space="preserve">
+    <value>Primary FineSharp strength affecting fine detail and edge crispness.</value>
+  </data>
+  <data name="EffectParam_Sharpen_FineSharp_cstr_Description" xml:space="preserve">
+    <value>Equalization strength that balances primary sharpening to tame halos.</value>
+  </data>
+  <data name="EffectParam_Sharpen_FineSharp_xstr_Description" xml:space="preserve">
+    <value>Final refinement sharpening pass applied after halo suppression.</value>
+  </data>
+  <data name="EffectParam_Sharpen_FineSharp_xrep_Description" xml:space="preserve">
+    <value>Repairs localized ringing or artifacts introduced by the final sharpening pass (0 disables).</value>
+  </data>
+  <data name="EffectParam_Sharpen_LumaSharpen_sharpStrength_Description" xml:space="preserve">
+    <value>Luminance-guided sharpening intensity.</value>
+  </data>
+  <data name="EffectParam_Sharpen_LumaSharpen_sharpClamp_Description" xml:space="preserve">
+    <value>Clamps maximum sharpening per pixel to avoid bright halos around high-contrast edges.</value>
+  </data>
+  <data name="EffectParam_Sharpen_LumaSharpen_pattern_Description" xml:space="preserve">
+    <value>Sampling kernel pattern used to detect local luminance contrast.</value>
+  </data>
+  <data name="EffectParam_Sharpen_LumaSharpen_offsetBias_Description" xml:space="preserve">
+    <value>Multiplier for sample offset distance, widening the sharpening radius.</value>
+  </data>
+  <data name="EffectParam_Bicubic_paramB_Description" xml:space="preserve">
+    <value>Cubic B-spline blur parameter (e.g. Mitchell B=0.33, C=0.33; Catmull-Rom B=0, C=0.5). Higher values look softer.</value>
+  </data>
+  <data name="EffectParam_Bicubic_paramC_Description" xml:space="preserve">
+    <value>Cubic sharpening parameter. Higher values produce crisper edges with more ringing.</value>
+  </data>
+  <data name="EffectParam_Lanczos_ARStrength_Description" xml:space="preserve">
+    <value>Suppresses dark/bright ringing halos along high-contrast edges.</value>
+  </data>
+  <data name="EffectParam_Jinc_windowSinc_Description" xml:space="preserve">
+    <value>Window Sinc lobe parameter controlling filter smoothness and support.</value>
+  </data>
+  <data name="EffectParam_Jinc_sinc_Description" xml:space="preserve">
+    <value>Primary Sinc kernel parameter adjusting edge sharpness.</value>
+  </data>
+  <data name="EffectParam_Jinc_ARStrength_Description" xml:space="preserve">
+    <value>Anti-ringing strength that reduces overshoot ripples around sharp lines.</value>
+  </data>
+  <data name="EffectParam_SGSR_EdgeSharpness_Description" xml:space="preserve">
+    <value>Edge sharpening intensity for Snapdragon Game Super Resolution.</value>
+  </data>
+  <data name="EffectParam_SGSR_EdgeThreshold_Description" xml:space="preserve">
+    <value>Contrast threshold separating flat regions from edges during SGSR upscaling.</value>
+  </data>
+  <data name="EffectParam_SSimDownscaler_oversharp_Description" xml:space="preserve">
+    <value>Extra sharpening added during SSim perceptual downscaling.</value>
+  </data>
+  <data name="EffectParam_Deband_threshold_Description" xml:space="preserve">
+    <value>Difference threshold below which pixels are treated as a gradient and debanded. Too high blurs fine details.</value>
+  </data>
+  <data name="EffectParam_Deband_range_Description" xml:space="preserve">
+    <value>Radius in source pixels used when sampling neighbors for banding.</value>
+  </data>
+  <data name="EffectParam_Deband_iterations_Description" xml:space="preserve">
+    <value>Number of debanding passes. More iterations yield smoother gradients at higher GPU cost.</value>
+  </data>
+  <data name="EffectParam_Deband_grain_Description" xml:space="preserve">
+    <value>Adds subtle random dither grain after debanding to mask residual color steps.</value>
+  </data>
+  <data name="EffectParam_FrameRate_Filter_frameRateMode_Description" xml:space="preserve">
+    <value>Select whether the capture limiter follows Frame Sync or uses the custom target frame rate below.</value>
+  </data>
+  <data name="EffectParam_FrameRate_Filter_targetFrameRate_Description" xml:space="preserve">
+    <value>Target frame-rate cap (FPS) used when Frame Rate Mode is set to Custom.</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_targetGamma_Description" xml:space="preserve">
+    <value>Assumed source/content gamma curve (commonly 2.2).</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_monitorGamma_Description" xml:space="preserve">
+    <value>Display output gamma used to compensate for darker or washed-out panels.</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_saturation_Description" xml:space="preserve">
+    <value>Overall color saturation (1.0 leaves colors unchanged, 0 is grayscale).</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_luminance_Description" xml:space="preserve">
+    <value>Linear brightness multiplier across the image.</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_contrast_Description" xml:space="preserve">
+    <value>Overall contrast around mid-tones.</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_brightBoost_Description" xml:space="preserve">
+    <value>Brightness boost applied across active tones.</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_blackLevel_Description" xml:space="preserve">
+    <value>Black-level floor offset to deepen washed-out blacks or lift crushed shadows.</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_r_Description" xml:space="preserve">
+    <value>Red channel gain (1.0 default).</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_g_Description" xml:space="preserve">
+    <value>Green channel gain (1.0 default).</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_b_Description" xml:space="preserve">
+    <value>Blue channel gain (1.0 default).</value>
+  </data>
+  <data name="EffectParam_MLAA_MLAA_threshold_Description" xml:space="preserve">
+    <value>Color contrast threshold for edge detection. Lower values detect and smooth fainter edges.</value>
+  </data>
+  <data name="EffectParam_MLAA_MLAA_strength_Description" xml:space="preserve">
+    <value>Blending intensity applied along detected jagged edges.</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Denoise_Bilateral_Mean_intensitySigma_Description" xml:space="preserve">
+    <value>Denoising range sigma. Higher values smooth more noise at the cost of fine detail.</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Denoise_Bilateral_Median_intensitySigma_Description" xml:space="preserve">
+    <value>Median bilateral intensity controlling noise rejection while preserving anime linework.</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Denoise_Bilateral_Mode_intensitySigma_Description" xml:space="preserve">
+    <value>Mode bilateral intensity suited for keeping flat cel-shaded regions clean.</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Thin_HQ_strength_Description" xml:space="preserve">
+    <value>Line-thinning strength for cleaner, crisper anime contours.</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Thin_HQ_iterations_Description" xml:space="preserve">
+    <value>Number of thinning passes. Too many iterations can break very thin strokes.</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Description" xml:space="preserve">
+    <value>Select the DLSS Frame Generation model preset (Auto / A / B / C). Auto is recommended. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Description" xml:space="preserve">
+    <value>Selects the optical flow backend visualized by this diagnostic confidence overlay. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Description" xml:space="preserve">
+    <value>AMDOF quality preset when AMDOF is selected. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
+    <value>NVOF quality level when NVOF is selected. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Description" xml:space="preserve">
+    <value>Selects the optical flow backend visualized by this diagnostic motion vector overlay. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Description" xml:space="preserve">
+    <value>AMDOF quality preset when AMDOF is selected. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
+    <value>NVOF quality level when NVOF is selected. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_gain_Description" xml:space="preserve">
+    <value>Visual display gain for motion-vector intensity.</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_4x_Experimental_historyWeight_Description" xml:space="preserve">
+    <value>Temporal history blend weight. Higher values stabilize edges further but increase motion ghosting risk.</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_4x_Experimental_historyRejection_Description" xml:space="preserve">
+    <value>Threshold for rejecting stale temporal history during rapid motion to prevent ghosting.</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_4x_NoJitter_Experimental_historyWeight_Description" xml:space="preserve">
+    <value>Temporal history blend weight. Higher values stabilize edges further but increase motion ghosting risk.</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_4x_NoJitter_Experimental_historyRejection_Description" xml:space="preserve">
+    <value>Threshold for rejecting stale temporal history during rapid motion to prevent ghosting.</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_T2x_Experimental_historyWeight_Description" xml:space="preserve">
+    <value>Temporal history blend weight. Higher values stabilize edges further but increase motion ghosting risk.</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_T2x_Experimental_historyRejection_Description" xml:space="preserve">
+    <value>Threshold for rejecting stale temporal history during rapid motion to prevent ghosting.</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_T2x_NoJitter_Experimental_historyWeight_Description" xml:space="preserve">
+    <value>Temporal history blend weight. Higher values stabilize edges further but increase motion ghosting risk.</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_T2x_NoJitter_Experimental_historyRejection_Description" xml:space="preserve">
+    <value>Threshold for rejecting stale temporal history during rapid motion to prevent ghosting.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_sharpnessH_Description" xml:space="preserve">
+    <value>Horizontal pixel sharpness.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_sharpnessV_Description" xml:space="preserve">
+    <value>Vertical pixel sharpness.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_maskDotWidth_Description" xml:space="preserve">
+    <value>Width of phosphor mask dots in pixels.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_maskDotHeight_Description" xml:space="preserve">
+    <value>Height of phosphor mask dots in pixels.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_maskStagger_Description" xml:space="preserve">
+    <value>Horizontal stagger offset between mask rows.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_maskSize_Description" xml:space="preserve">
+    <value>Overall scaling size of the phosphor mask.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineBeamWidthMin_Description" xml:space="preserve">
+    <value>Minimum scanline beam width for dark pixels.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineBeamWidthMax_Description" xml:space="preserve">
+    <value>Maximum scanline beam width for bright pixels.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineBrightMin_Description" xml:space="preserve">
+    <value>Minimum brightness preserved on dark scanlines.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineBrightMax_Description" xml:space="preserve">
+    <value>Maximum brightness on lit scanlines.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineCutoff_Description" xml:space="preserve">
+    <value>Scanline cutoff threshold.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_gammaInput_Description" xml:space="preserve">
+    <value>Simulated CRT input gamma.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_gammaOutput_Description" xml:space="preserve">
+    <value>Simulated display output gamma.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_brightBoost_Description" xml:space="preserve">
+    <value>Brightness boost compensating for scanline/mask darkening.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_dilation_Description" xml:space="preserve">
+    <value>Horizontal beam dilation on bright areas.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_CRTGamma_Description" xml:space="preserve">
+    <value>Simulated CRT tube gamma.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_monitorGamma_Description" xml:space="preserve">
+    <value>Target display gamma.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_distance_Description" xml:space="preserve">
+    <value>Simulated viewing distance for curved geometry.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_cornerSize_Description" xml:space="preserve">
+    <value>Corner rounding radius.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_cornerSmooth_Description" xml:space="preserve">
+    <value>Corner edge anti-aliasing smoothness.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_xTilt_Description" xml:space="preserve">
+    <value>Horizontal tilt angle.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_yTilt_Description" xml:space="preserve">
+    <value>Vertical tilt angle.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_dotMask_Description" xml:space="preserve">
+    <value>Phosphor dot-mask intensity.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_sharper_Description" xml:space="preserve">
+    <value>Horizontal sharpness factor.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_scanlineWeight_Description" xml:space="preserve">
+    <value>Scanline thickness weight.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_lum_Description" xml:space="preserve">
+    <value>Overall luminance boost.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_phosphor_Description" xml:space="preserve">
+    <value>Enables or disables phosphor aperture-grille emulation.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_vScanlines_Description" xml:space="preserve">
+    <value>Uses vertical scanlines instead of horizontal ones.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_inputGamma_Description" xml:space="preserve">
+    <value>Input color gamma.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_outputGamma_Description" xml:space="preserve">
+    <value>Output display gamma.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_sharpness_Description" xml:space="preserve">
+    <value>Horizontal filter sharpness.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_colorBoost_Description" xml:space="preserve">
+    <value>Overall brightness/color boost.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_redBoost_Description" xml:space="preserve">
+    <value>Red channel boost.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_greenBoost_Description" xml:space="preserve">
+    <value>Green channel boost.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_blueBoost_Description" xml:space="preserve">
+    <value>Blue channel boost.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_beamMinWidth_Description" xml:space="preserve">
+    <value>Minimum beam width for dark pixels.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_beamMaxWidth_Description" xml:space="preserve">
+    <value>Maximum beam width for bright pixels.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_maskDark_Description" xml:space="preserve">
+    <value>Mask brightness for darker subpixels.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_maskLight_Description" xml:space="preserve">
+    <value>Mask brightness for brighter subpixels.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_brightBoost_Description" xml:space="preserve">
+    <value>Overall CRT brightness boost.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_hardBloomPix_Description" xml:space="preserve">
+    <value>Horizontal bloom softness.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_hardBloomScan_Description" xml:space="preserve">
+    <value>Vertical bloom softness.</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_shape_Description" xml:space="preserve">
+    <value>Gaussian kernel shape parameter.</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_noScanlines_Description" xml:space="preserve">
+    <value>Disables scanlines and keeps TV bandwidth smoothing only.</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_signalResolutionI_Description" xml:space="preserve">
+    <value>Analog chrominance I-band horizontal resolution.</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_signalResolutionQ_Description" xml:space="preserve">
+    <value>Analog chrominance Q-band horizontal resolution.</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_tvVerticalResolution_Description" xml:space="preserve">
+    <value>Simulated TV vertical line resolution.</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_blackLevel_Description" xml:space="preserve">
+    <value>Black-level floor adjustment.</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_contrast_Description" xml:space="preserve">
+    <value>Overall image contrast.</value>
+  </data>
 </root>

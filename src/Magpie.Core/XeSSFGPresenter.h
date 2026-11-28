@@ -61,6 +61,9 @@ public:
 	ScalingError InitializationError() const noexcept {
 		return _initializationError;
 	}
+	const std::string& InitializationContext() const noexcept {
+		return _initializationContext;
+	}
 
 protected:
 	bool _Initialize(HWND hwndAttach) noexcept override;
@@ -76,6 +79,7 @@ private:
 	[[maybe_unused]] uint32_t _requestedMultiplier = 2;
 	[[maybe_unused]] bool _useExternalMotion = false;
 	ScalingError _initializationError = ScalingError::ScalingFailedGeneral;
+	std::string _initializationContext;
 };
 
 }

@@ -34,8 +34,11 @@ int main(){
         Require(ImGui::GetDrawData()->TotalVtxCount>0,"Editor produced no render geometry");
     };
     auto wheel=[&]{changed=DrawOKLabWheel(hue,chroma,activated);};
-    frame({-10,-10},false,wheel);const ImVec2 center{origin.x+90,origin.y+90};
-    frame({center.x+45,center.y},false,wheel);frame({center.x+45,center.y},true,wheel);
+    float fontSize = 13.f;
+    frame({-10,-10},false,[&]{fontSize = ImGui::GetFontSize(); wheel();});
+    const float wheelRadius = 90.f * fontSize / 18.f;
+    const ImVec2 center{origin.x+wheelRadius,origin.y+wheelRadius};
+    frame({center.x+wheelRadius*0.5f,center.y},false,wheel);frame({center.x+wheelRadius*0.5f,center.y},true,wheel);
     Require(activated&&changed&&std::abs(hue)<.001f&&std::abs(chroma-.05f)<.001f,"Wheel click did not edit real hue/chroma");
     frame({center.x,center.y-200},true,wheel);
     Require(std::abs(hue-90)<.001f&&std::abs(chroma-.1f)<.001f,"Captured drag must clamp radius outside the circle");

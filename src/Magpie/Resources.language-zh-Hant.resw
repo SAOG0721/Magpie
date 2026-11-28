@@ -423,7 +423,7 @@
     <value>效能</value>
   </data>
   <data name="Profile_Performance_GraphicsCard.Header" xml:space="preserve">
-    <value>顯示卡</value>
+    <value>算繪顯示卡</value>
   </data>
   <data name="About_Feedback.Header" xml:space="preserve">
     <value>回饋</value>
@@ -754,7 +754,9 @@
     <value>重複影格偵測</value>
   </data>
   <data name="Message_CreateFenceFailed" xml:space="preserve">
-    <value>所選顯示卡未能建立同步資源。請開啟下方設定檔 → 效能 → 顯示卡，選擇另一張可用顯示卡後重試；若仍失敗，可更新對應驅動程式，並提供詳細資料與記錄。</value>
+    <value>所選顯示卡無法建立跨執行緒同步資源
+1. 點選「開啟此設定檔」，在「效能 → 算繪顯示卡」中切換另一張可用顯示卡；
+2. 若無其他顯示卡可選，請更新該顯示卡驅動程式後重新啟動 Magpie。</value>
   </data>
   <data name="Overlay_Profiler_Timings_SwitchToEffects" xml:space="preserve">
     <value>切換到效果</value>
@@ -796,28 +798,46 @@
     <value>此選項與某些舊遊戲不相容，請謹慎使用。</value>
   </data>
   <data name="Message_InvalidScalingMode" xml:space="preserve">
-    <value>目前設定沒有可用的效果組。請選擇其他效果組，或為目前效果組新增並修復效果器。</value>
+    <value>目前設定檔沒有可用的效果組
+1. 點選「開啟此設定檔」，選取有效的效果組；
+2. 或前往「效果組」頁面，為目前組別新增至少一個有效效果器。</value>
   </data>
   <data name="Message_TouchSupport" xml:space="preserve">
-    <value>啟用觸控支援失敗。</value>
+    <value>觸控支援元件啟動失敗
+1. 若不需要觸控輸入，可於「設定 → 觸控支援」暫時關閉此選項；
+2. 若需使用觸控支援，請以系統管理員身分執行 Magpie 後重試。</value>
   </data>
   <data name="Message_InvalidSourceWindow" xml:space="preserve">
-    <value>無法為這個視窗啟用效果組。請確認它仍在執行、沒有停止回應、位於顯示器內且視窗尺寸不小於 64×64。</value>
+    <value>無法為目前視窗啟用效果組
+1. 請確認目標視窗未最小化、有回應且位於螢幕範圍內；
+2. 目標視窗的寬高皆不可小於 64 × 64 像素。</value>
   </data>
   <data name="Message_Maximized" xml:space="preserve">
-    <value>目前禁止為最大化或全螢幕視窗啟用效果組。請先還原視窗，或在「首頁 → 進階」中啟用「允許為最大化或全螢幕視窗啟用效果組」。</value>
+    <value>目前設定禁止為最大化或全螢幕視窗啟用效果組
+1. 先將目標視窗還原為視窗化再試；
+2. 或點選「開啟此設定檔」，在「視窗行為」中開啟「允許為最大化或全螢幕視窗啟用效果組」。</value>
   </data>
   <data name="Message_LowIntegrityLevel" xml:space="preserve">
-    <value>Magpie 需要以管理員身分執行才能為這個視窗啟用效果組。</value>
+    <value>目標視窗權限高於 Magpie，無法直接進行縮放
+1. 請從系統匣完全結束 Magpie；
+2. 以系統管理員身分重新啟動 Magpie 後再試。</value>
   </data>
   <data name="Message_ScalingFailedGeneral" xml:space="preserve">
-    <value>效果組初始化失敗。請停用效果組、重新開啟目標視窗並重試；若仍然失敗，請重新啟動 Magpie。</value>
+    <value>效果組初始化失敗
+1. 停用效果組並重新開啟目標視窗後再試；
+2. 若仍失敗，請展開下方技術細節並附上 logs 記錄回報。</value>
   </data>
   <data name="Message_NvidiaVsrPathUnsupported" xml:space="preserve">
-    <value>NVIDIA VSR 尚未啟動（錯誤 -2）。請結束 Magpie，將完整發行套件重新解壓縮至例如 C:\Magpie\ 的目錄，再從該目錄執行 Magpie.exe 並重試。路徑相容性是可能原因；若仍失敗，請複製詳細資料並附上記錄。</value>
+    <value>NVIDIA VSR 無法從目前路徑啟動（錯誤 -2）
+1. 完全結束 Magpie；
+2. 將完整發行套件解壓縮至簡短且不含特殊字元的資料夾（如 C:\Magpie\）；
+3. 從新資料夾執行 Magpie.exe 再試。</value>
   </data>
   <data name="Message_CaptureFailed" xml:space="preserve">
-    <value>請還原目標視窗，再啟用效果組。若仍無法截取，請開啟「檢視詳細資料」，核對截取步驟與錯誤碼。</value>
+    <value>無法擷取目標畫面
+1. 確認目標視窗未最小化，且未被防毒或防作弊軟體阻擋；
+2. 點選「開啟此設定檔」並嘗試切換另一種「擷取方式」（建議 Graphics Capture）；
+3. 若仍失敗，請展開下方技術細節核對擷取步驟。</value>
   </data>
   <data name="Profile_Performance_NoGraphicsCard.Title" xml:space="preserve">
     <value>未找到相容的顯示卡，因此將改用 CPU 渲染，很可能達不到理想效能。</value>
@@ -850,10 +870,14 @@
     <value>取消操作</value>
   </data>
   <data name="Message_BannedInWindowedMode" xml:space="preserve">
-    <value>來源應用程式已最大化或處於全螢幕狀態。請先在來源應用程式中切換為視窗化，並將視窗還原到小於螢幕的尺寸，再啟動視窗模式效果。</value>
+    <value>視窗模式不適用於已最大化或全螢幕的視窗
+1. 先在來源應用程式切換為視窗化，並調整至小於螢幕尺寸；
+2. 或改用全螢幕模式快捷鍵啟用效果組。</value>
   </data>
   <data name="Message_InvalidCropping" xml:space="preserve">
-    <value>無法套用自訂裁剪。</value>
+    <value>自訂裁剪後畫面尺寸過小或無效
+1. 點選「開啟此設定檔」，減少裁剪像素值或暫時關閉自訂裁剪；
+2. 裁剪後畫面寬高都必須大於 64 像素。</value>
   </data>
   <data name="Home_TouchSupport.Description" xml:space="preserve">
     <value>由於作業系統的安全限制，Magpie 需要 UIAccess 權限來支援觸控輸入。</value>
@@ -979,7 +1003,9 @@
     <value>效能分析器視窗</value>
   </data>
   <data name="Message_Windowed3DGameMode" xml:space="preserve">
-    <value>若要使用視窗模式，請先在下方設定檔中關閉「3D 遊戲模式」，再啟用效果組。也可以保留此設定，使用首頁的全螢幕模式快捷鍵啟用。</value>
+    <value>3D 遊戲模式不支援視窗模式
+1. 若要使用視窗模式，請點選「開啟此設定檔」並關閉「3D 遊戲模式」；
+2. 或保留設定並改用全螢幕模式快捷鍵。</value>
   </data>
   <data name="Profile_General_3DGameMode.Description" xml:space="preserve">
     <value>針對 3D 遊戲最佳化，不支援工具列和視窗模式</value>
@@ -997,10 +1023,13 @@
     <value>選擇截圖儲存目錄</value>
   </data>
   <data name="Message_ScreenshotSaved" xml:space="preserve">
-    <value>已儲存截圖 {}</value>
+    <value>已儲存螢幕擷取畫面
+儲存路徑：{}</value>
   </data>
   <data name="Message_ScreenshotFailed" xml:space="preserve">
-    <value>截圖失敗。</value>
+    <value>無法儲存截圖
+1. 前往「設定 → 工具列與截圖」，檢查截圖儲存目錄是否存在且可寫入；
+2. 若無權限或磁碟空間不足，請更換為其他目錄後重試。</value>
   </data>
   <data name="Overlay_Toolbar_TakeScreenshot_Description" xml:space="preserve">
     <value>儲存目前選取的原圖或效果圖；按右鍵可匯出效果處理中間結果</value>
@@ -1054,16 +1083,22 @@
     <value>視窗模式</value>
   </data>
   <data name="Message_ExportScalingModesFailed" xml:space="preserve">
-    <value>匯出效果組失敗。</value>
+    <value>匯出效果組失敗
+1. 請選擇具備寫入權限且空間充足的目標資料夾；
+2. 確認目標檔案未被其他程式鎖定。</value>
   </data>
   <data name="Message_ImportScalingModesFailed" xml:space="preserve">
-    <value>匯入效果組失敗。</value>
+    <value>匯入效果組失敗
+1. 確認所選檔案為 Magpie 匯出的有效 JSON 效果組檔案；
+2. 重新匯出或下載檔案後再試。</value>
   </data>
   <data name="Home_Advanced_DeveloperOptions_LocateLogs.Header" xml:space="preserve">
     <value>打開日誌位置</value>
   </data>
   <data name="Message_WindowedDesktopDuplication" xml:space="preserve">
-    <value>若要使用視窗模式，請在下方設定檔的「截取方式」中選擇 Graphics Capture，再啟用效果組。若要保留 Desktop Duplication，可使用首頁的全螢幕模式快捷鍵啟用。</value>
+    <value>Desktop Duplication 擷取方式不支援視窗模式
+1. 若需視窗模式，請點選「開啟此設定檔」並將擷取方式改為 Graphics Capture；
+2. 若需保留 Desktop Duplication，請改用全螢幕模式快捷鍵。</value>
   </data>
   <data name="Profile_General_DesktopDuplicationWarning.Title" xml:space="preserve">
     <value>若要使用視窗模式，請在上方「截取方式」中選擇 Graphics Capture；保留 Desktop Duplication 時，請使用全螢幕模式。</value>
@@ -1150,16 +1185,37 @@
   <data name="Overlay_EffectParameters_Reason_Resources" xml:space="preserve"><value>此參數會改變效果資源或處理尺寸。</value></data>
   <data name="Overlay_EffectParameters_Reason_Guidance" xml:space="preserve"><value>此參數會改變影格引導提供器。</value></data>
   <data name="Overlay_EffectParameters_Reason_FrameGeneration" xml:space="preserve"><value>此參數會改變影格生成 Feature 或呈現環。</value></data>
-  <data name="Message_OpticalFlowProviderUnavailable" xml:space="preserve"><value>請開啟詳細資料所列效果器，將光流改為介面中其他可選方法，或選擇「無／不使用」後重新啟用。目前組建未提供所要求的光流方法。</value></data>
-  <data name="Message_NvidiaOpticalFlowUnsupported" xml:space="preserve"><value>NVIDIA 光流尚未啟動。請在詳細資料中確認受影響的效果器，開啟該效果組，將對應光流選項設為「無」或「不使用」，再啟用。需要光流時，可嘗試介面中可選的 AMD 光流。</value></data>
-  <data name="Message_NvidiaOpticalFlowQualityUnsupported" xml:space="preserve"><value>請開啟詳細資料所列效果器，降低其 NVIDIA 光流品質後重新啟用效果組；也可先將光流設為「無」或「不使用」。目前等級未能通過顯示卡或驅動程式的能力檢查。</value></data>
-  <data name="Message_AmdOpticalFlowUnsupported" xml:space="preserve"><value>AMD 光流尚未啟動。請開啟詳細資料所列效果器，將光流設為「無」或「不使用」後重新啟用；需要光流時，可嘗試該效果器提供的其他方法。具體能力檢查結果請見詳細資料與記錄。</value></data>
-  <data name="Message_OpticalFlowInteropFailed" xml:space="preserve"><value>光流所需的共用資源建立失敗。請開啟詳細資料所列效果器，將光流設為「無」或「不使用」後重新啟用；需要光流時，可嘗試該效果器提供的其他方法。</value></data>
-  <data name="Message_ConflictingFrameGenerationEffects" xml:space="preserve"><value>下方效果組包含多個補幀效果器。請在詳細資料中查看實際衝突項目，再開啟該效果組，保留要使用的一項並移除其餘補幀項目，然後重新啟用。</value></data>
-  <data name="Message_XeSSMfgOpticalFlowUnsupported" xml:space="preserve"><value>XeSSFG 3×/4×目前支援無光流或 AMD 光流。請選擇對應方法，或在 NVIDIA 光流下使用 2×。</value></data>
-  <data name="Message_XeSSMfgCompatibilityUnavailable" xml:space="preserve"><value>目前執行階段無法啟用 XeSSFG 多幀相容。請查看記錄中的版本驗證或初始化錯誤。</value></data>
-  <data name="Message_XeSSMfgUnsupported" xml:space="preserve"><value>目前顯示卡或驅動程式無法初始化 XeSSFG。請查看記錄中的詳細原因。</value></data>
-  <data name="Message_XeSSMfgMultiplierUnsupported" xml:space="preserve"><value>目前 XeSSFG 執行路徑不支援所選倍率。</value></data>
+  <data name="Message_OpticalFlowProviderUnavailable" xml:space="preserve"><value>所選光流方法在目前版本中不可用
+1. 開啟受影響的效果組，檢查參數中的光流選項；
+2. 改選其他可用方案或「無／不使用」後重新啟用。</value></data>
+  <data name="Message_NvidiaOpticalFlowUnsupported" xml:space="preserve"><value>NVIDIA 硬體光流（NVOF）未能啟動
+1. 點選「開啟效果組」，找到使用光流的效果器；
+2. 將光流選項改為「內建光流」、「AMD 硬體光流（AMDOF）」或「無」後重試；
+3. 若需使用 NVOF，請確認算繪顯示卡為相容的 NVIDIA 顯示卡並更新驅動程式。</value></data>
+  <data name="Message_NvidiaOpticalFlowQualityUnsupported" xml:space="preserve"><value>目前顯示卡或驅動程式不支援所選的 NVIDIA 光流品質等級
+1. 點選「開啟效果組」，調降 NVIDIA 光流品質等級；
+2. 或暫時改為「無／內建光流」後重新啟用效果組。</value></data>
+  <data name="Message_AmdOpticalFlowUnsupported" xml:space="preserve"><value>AMD 硬體光流（AMDOF）未能啟動
+1. 點選「開啟效果組」，將光流選項改為「無」或其他可用方法；
+2. 可展開下方技術細節與 logs 查看實際相容性檢查結果。</value></data>
+  <data name="Message_OpticalFlowInteropFailed" xml:space="preserve"><value>光流共用紋理建立失敗
+1. 點選「開啟效果組」，將光流選項改為「無」或切換其他光流方法；
+2. 確認擷取與算繪使用同一顯示卡後重新啟用。</value></data>
+  <data name="Message_ConflictingFrameGenerationEffects" xml:space="preserve"><value>目前效果組內包含多個補幀效果器
+1. 點選「開啟效果組」；
+2. 只保留 1 個要使用的補幀效果器並移除其餘補幀項目，再重新啟用。</value></data>
+  <data name="Message_XeSSMfgOpticalFlowUnsupported" xml:space="preserve"><value>XeSSFG 3×／4× 暫不支援搭配 NVIDIA 光流運作
+1. 點選「開啟效果組」，將 XeSSFG 光流改為「無」或「AMD 硬體光流（AMDOF）」；
+2. 若需使用 NVIDIA 光流，請將倍率調整為 2×。</value></data>
+  <data name="Message_XeSSMfgCompatibilityUnavailable" xml:space="preserve"><value>XeSSFG 多幀相容模式未能啟用
+1. 確認程式目錄中包含完整的 XeSS 執行檔；
+2. 點選「開啟效果組」將倍率改為 2× 再試，或查看下方技術細節。</value></data>
+  <data name="Message_XeSSMfgUnsupported" xml:space="preserve"><value>目前顯示卡、驅動程式或版本組建不支援 XeSSFG
+1. 確認使用包含 XeSSFG 元件的完整版本並更新顯示卡驅動；
+2. 或點選「開啟效果組」，更換或移除 XeSSFG。</value></data>
+  <data name="Message_XeSSMfgMultiplierUnsupported" xml:space="preserve"><value>目前 XeSSFG 執行路徑不支援所選的影格倍率
+1. 點選「開啟效果組」，將 XeSSFG 倍率降為受支援的檔位（例如 2×）；
+2. 可展開下方技術細節查看支援的倍率上限。</value></data>
   <data name="Home_Toolbar_Profiler.Header" xml:space="preserve"><value>效能監測</value></data>
   <data name="Home_Toolbar_Profiler_ShortcutControl.Title" xml:space="preserve"><value>效能監測</value></data>
   <data name="Home_Toolbar_EffectParameters.Header" xml:space="preserve"><value>開啟／關閉即時參數面板</value></data>
@@ -1321,8 +1377,8 @@
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_0" xml:space="preserve"><value>無</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_multiplier_Label" xml:space="preserve"><value>影格倍率</value></data>
   <data name="Home_RecentIssue.Title" xml:space="preserve"><value>最近一次問題</value></data>
   <data name="Home_RecentIssue_Details.Content" xml:space="preserve"><value>檢視詳細資料</value></data>
@@ -1345,51 +1401,113 @@
   <data name="ErrorAdvice_FileBusy" xml:space="preserve"><value>檔案正被其他程式佔用。請關閉正在編輯該檔案的程式，或等待同步完成後重試。</value></data>
   <data name="ErrorAdvice_DiskFull" xml:space="preserve"><value>目標磁碟空間不足。請釋放空間，或選擇其他磁碟上的資料夾後重試。</value></data>
   <data name="ErrorAdvice_PathMissing" xml:space="preserve"><value>檔案或資料夾已不存在。請重新連接對應磁碟，或選擇現有位置後重試。</value></data>
-  <data name="Message_ScalingModeNotSelected" xml:space="preserve"><value>請開啟下方設定檔，選擇有效的效果組，再啟用效果組。此設定檔目前尚未選擇可用的效果組。</value></data>
-  <data name="Message_ScalingModeEmpty" xml:space="preserve"><value>下方效果組目前是空的。請開啟「效果組」，找到該組並新增效果器；也可以在程式設定檔中選擇其他效果組。</value></data>
-  <data name="Message_ScalingModeUnknownEffect" xml:space="preserve"><value>請在「檢視詳細資料」中確認不可用效果器的名稱與序號，再開啟下方效果組，替換對應項目；若要保留它，請從目前版本的完整發行套件還原對應 effects 檔案後重新啟動 Magpie。</value></data>
-  <data name="Message_GraphicsDeviceInitFailed" xml:space="preserve"><value>無法初始化圖形裝置。請檢查所選顯示卡，關閉其他大量使用顯示卡的程式後重試；若仍失敗，請更新顯示卡驅動程式並重新啟動 Windows。</value></data>
-  <data name="Message_PresentationInitFailed" xml:space="preserve"><value>無法建立畫面輸出。請嘗試切換視窗或全螢幕模式；若使用了補幀，請先嘗試不含補幀的效果組。</value></data>
-  <data name="Message_EffectCompileFailed" xml:space="preserve"><value>效果器編譯失敗。請在詳細資料中查看名稱，從對應發行套件還原該效果器，或將其移出效果組後重試。具體編譯錯誤請見記錄。</value></data>
-  <data name="Message_EffectResourceFailed" xml:space="preserve"><value>效果器無法建立紋理或算繪資源。請嘗試降低輸出尺寸、減少效果器數量，並檢查詳細資料所列效果器的檔案。</value></data>
-  <data name="Message_NativeEffectInitFailed" xml:space="preserve"><value>下方效果器未能啟動。請開啟詳細資料查看本次初始化的失敗步驟，再依所列檔案或錯誤碼排查；也可開啟效果組，先替換該效果器以繼續使用。原因不明確時，請複製詳細資料並附上記錄。</value></data>
-  <data name="Message_FrameGenerationInitFailed" xml:space="preserve"><value>補幀尚未啟動。請開啟詳細資料依失敗步驟處理；若提示執行階段程式庫缺失、驗證失敗或需要重新啟動，請先還原完整安裝套件並重新啟動喜鵲。也可先使用不含補幀的效果組。</value></data>
-  <data name="Message_OverlayInitFailed" xml:space="preserve"><value>工具列或游標疊加層初始化失敗。請重新解壓縮完整發行套件後再次啟用效果組；若仍失敗，請提供詳細資料與記錄。</value></data>
-  <data name="Message_SharedTextureOpenFailed" xml:space="preserve"><value>圖形裝置無法共用輸出畫面。請嘗試讓擷取與輸出使用同一顯示卡，或關閉補幀；若仍失敗，請更新顯示卡驅動程式。</value></data>
+  <data name="Message_ScalingModeNotSelected" xml:space="preserve"><value>目前設定檔尚未指定效果組
+1. 點選「開啟此設定檔」；
+2. 在「效果組」下拉選單中選取一個效果組後再試。</value></data>
+  <data name="Message_ScalingModeEmpty" xml:space="preserve"><value>所選效果組中沒有任何效果器
+1. 點選「開啟效果組」，為該組別新增至少一個效果器；
+2. 或在設定檔中改選其他效果組。</value></data>
+  <data name="Message_ScalingModeUnknownEffect" xml:space="preserve"><value>效果組內含缺失或無法識別的效果器
+1. 點選「開啟效果組」，移除或替換顯示異常的效果項目；
+2. 若需保留內建效果器，請從完整發行套件還原 effects 資料夾並重新啟動 Magpie。</value></data>
+  <data name="Message_GraphicsDeviceInitFailed" xml:space="preserve"><value>圖形算繪裝置初始化失敗
+1. 點選「開啟此設定檔」，確認「效能 → 算繪顯示卡」設定是否正確；
+2. 關閉其他占用顯卡的程式，必要時更新驅動程式。</value></data>
+  <data name="Message_PresentationInitFailed" xml:space="preserve"><value>畫面輸出呈現器初始化失敗
+1. 可先嘗試切換全螢幕或視窗模式執行；
+2. 若使用了補幀效果，可先改試不含補幀的效果組，並查看下方技術細節。</value></data>
+  <data name="Message_EffectCompileFailed" xml:space="preserve"><value>效果器著色器編譯失敗
+1. 展開下方技術細節查看出錯的效果器名稱；
+2. 自訂效果請依記錄檢查語法，內建效果請從發行套件還原 effects 資料夾。</value></data>
+  <data name="Message_EffectResourceFailed" xml:space="preserve"><value>效果器無法建立紋理或緩衝資源
+1. 展開下方技術細節查看出錯的效果器；
+2. 嘗試減少串聯效果數量或降低畫面解析度以減輕顯存負擔。</value></data>
+  <data name="Message_NativeEffectInitFailed" xml:space="preserve"><value>原生擴充效果器啟動失敗
+1. 確認程式目錄中的對應執行階段 DLL 檔案是否齊全；
+2. 也可先於效果組中暫時移除該效果器，並查看下方技術細節。</value></data>
+  <data name="Message_FrameGenerationInitFailed" xml:space="preserve"><value>補幀元件未能啟動
+1. 展開下方技術細節查看失敗原因（如缺少 DLL、顯示卡不支援或需重啟）；
+2. 補齊完整執行檔案後重啟 Magpie，或先改用不含補幀的效果組。</value></data>
+  <data name="Message_OverlayInitFailed" xml:space="preserve"><value>工具列與疊加層初始化失敗
+1. 結束 Magpie 並重新解壓縮完整發行套件（確保字型與資源完整）；
+2. 重新開啟 Magpie 後再試。</value></data>
+  <data name="Message_SharedTextureOpenFailed" xml:space="preserve"><value>跨裝置共用算繪畫面失敗
+1. 點選「開啟此設定檔」，確認「算繪顯示卡」與主輸出顯示卡一致；
+2. 若持續失敗，請先停用補幀並更新驅動程式。</value></data>
   <data name="Message_DlssNrUnavailable" xml:space="preserve">
-    <value>DLSSNR 已略過，效果組繼續執行。請開啟詳細資料查看已偵測到的原因和復原步驟；復原後確認「DLSSNR 正在執行」。</value>
+    <value>DLSSNR 未生效，已略過並繼續顯示其餘效果
+1. 依下方步驟檢查算繪顯示卡與執行檔，確認程式目錄中的 nvngx_dlssnr.dll；
+2. 修復後重新啟用效果組，確認顯示「DLSSNR 正在執行」。</value>
   </data>
-  <data name="Message_FrameGenerationDisabled" xml:space="preserve"><value>補幀連續失敗，已在本次執行中停用，原始幀會繼續顯示。請嘗試降低倍率或更換光流設定，然後重新啟用效果組。</value></data>
-  <data name="Message_ConfigurationWriteFailed" xml:space="preserve"><value>最近的修改尚未儲存至磁碟。請先保持 Magpie 開啟，在「檢視詳細資料」中核對設定檔路徑與失敗原因；處理後按「重試儲存」。儲存成功後再結束。</value></data>
-  <data name="Message_EffectParameterConflict" xml:space="preserve"><value>效果組或參數已在其他位置更新，本面板的修改未覆寫儲存。請停用並重新啟用效果組，載入最新設定後再調整。</value></data>
-  <data name="Message_EffectParameterLiveFailed" xml:space="preserve"><value>本次更新未应用，效果器仍使用此前的运行值。请尝试较低或此前可用的参数值；若仍失败，请提供 logs\magpie.log。</value></data>
-  <data name="Message_ScreenshotDirectoryFailed" xml:space="preserve"><value>無法建立螢幕擷取資料夾。請依詳細資料檢查路徑與權限，或在首頁的「螢幕擷取儲存位置」中選擇可寫入的資料夾後重試。</value></data>
-  <data name="Message_ScreenshotWriteFailed" xml:space="preserve"><value>無法寫入螢幕擷取檔案。請檢查磁碟空間、檔案是否唯讀或被佔用，也可更換螢幕擷取儲存位置後重試。</value></data>
-  <data name="Message_ScreenshotEncodeFailed" xml:space="preserve"><value>目前畫面尚未能編碼為截圖。請重新啟用效果組後再次按工具列「截圖」；若仍失敗，請複製詳細資料並附上記錄。</value></data>
-  <data name="Message_ScreenshotReadbackFailed" xml:space="preserve"><value>無法從顯示卡讀取擷取畫面。請重新啟用效果組後重試；若仍失敗，可嘗試降低輸出尺寸、減少效果器，並提供詳細資料與記錄。</value></data>
+  <data name="Message_FrameGenerationDisabled" xml:space="preserve"><value>補幀連續多次失敗，已在本次工作階段停用（畫面繼續維持顯示）
+1. 調降補幀倍率、調整光流設定或釋放顯存空間；
+2. 調整完成後重新啟用效果組即可恢復。</value></data>
+  <data name="Message_ConfigurationWriteFailed" xml:space="preserve"><value>最近的變更尚未成功寫入磁碟
+1. 請暫時保持 Magpie 開啟，確認設定目錄未設為唯讀或遭同步工具鎖定；
+2. 排除問題後點選「重試儲存」，確認成功後再關閉程式。</value></data>
+  <data name="Message_EffectParameterConflict" xml:space="preserve"><value>效果組設定已在其他位置變更，本次即時調整未覆寫儲存
+1. 請先停用並重新啟用效果組，載入最新設定後再調整。</value></data>
+  <data name="Message_EffectParameterLiveFailed" xml:space="preserve"><value>即時參數更新失敗，目前仍維持先前數值
+1. 請嘗試較保守或先前可用的數值；
+2. 若持續失敗，請附上技術細節與 logs\magpie.log 回報。</value></data>
+  <data name="Message_ScreenshotDirectoryFailed" xml:space="preserve"><value>無法建立或存取截圖儲存目錄
+1. 前往「設定 → 工具列與截圖」，重新選擇一個可寫入的資料夾；
+2. 確認目前帳戶對該路徑擁有寫入權限。</value></data>
+  <data name="Message_ScreenshotWriteFailed" xml:space="preserve"><value>截圖檔案寫入磁碟失敗
+1. 檢查目標磁碟是否有足夠可用空間；
+2. 在「設定 → 工具列與截圖」中更換儲存目錄，避開受保護路徑。</value></data>
+  <data name="Message_ScreenshotEncodeFailed" xml:space="preserve"><value>無法將目前畫面編碼為圖片
+1. 重新啟用效果組後，再次點選工具列「截圖」；
+2. 若仍失敗，請展開技術細節並附上 logs 記錄回報。</value></data>
+  <data name="Message_ScreenshotReadbackFailed" xml:space="preserve"><value>無法從顯示記憶體讀取截圖畫面
+1. 停用並重新啟用效果組後再試；
+2. 若輸出解析度過高或顯存不足，可嘗試減少效果器數量。</value></data>
   <data name="Overlay_EffectParameters_Unavailable" xml:space="preserve"><value>無法使用</value></data>
   <data name="Overlay_EffectParameters_BackendUnavailable" xml:space="preserve">
     <value>效果目前未處理畫面。請查看上方狀態和處理步驟；調整參數不能使其恢復。</value>
   </data>
-  <data name="Message_SourceWindowClosed" xml:space="preserve"><value>目標視窗已關閉。請重新開啟，將其切到前景後再啟用效果組。</value></data>
-  <data name="Message_SourceWindowUnresponsive" xml:space="preserve"><value>目標視窗暫時沒有回應。請等待其恢復，或重新啟動目標程式後再啟用效果組。</value></data>
-  <data name="Message_SourceWindowTooSmall" xml:space="preserve"><value>可見擷取區域小於 64 × 64 像素。請放大目標視窗，並將其完整移入螢幕後重試。</value></data>
-  <data name="Message_SourceWindowOffscreen" xml:space="preserve"><value>目標視窗位於目前連接的螢幕之外。請將其移回可見螢幕後重試。</value></data>
-  <data name="Message_SourceWindowUnsupported" xml:space="preserve"><value>不支援為這種透明視窗啟用效果組。請選擇程式的主視窗，避開透明疊加層或浮動元件。</value></data>
-  <data name="Message_SourceWindowGeometryFailed" xml:space="preserve"><value>無法讀取或調整目標視窗的位置與尺寸。請還原視窗並移到單個螢幕內再試；全螢幕模式失敗時可嘗試視窗模式。</value></data>
-  <data name="Message_ScalingAlreadyActive" xml:space="preserve"><value>已存在其他輸出視窗。請先停用目前的效果組，並關閉其他 Magpie 執行個體後重試。</value></data>
-  <data name="Message_ScalingWindowCreationFailed" xml:space="preserve"><value>無法建立輸出視窗。請重新執行 Magpie，並嘗試視窗模式；若仍失敗，請提供詳細資料與記錄。</value></data>
-  <data name="Message_DisplayLayoutFailed" xml:space="preserve"><value>目前的顯示器配置無法用於全螢幕模式。請改用最近的顯示器或嘗試視窗模式，並確認所選顯示器已連接。</value></data>
-  <data name="Message_ImportReadFailed" xml:space="preserve"><value>無法讀取所選檔案。請確認路徑可存取、檔案已完成下載或同步，然後重新選擇。</value></data>
-  <data name="Message_ImportEmpty" xml:space="preserve"><value>所選檔案為空或不包含任何效果組。請從 Magpie 匯出效果組，或取得完整的效果組檔案後重試。</value></data>
-  <data name="Message_ImportInvalidJson" xml:space="preserve"><value>檔案不是有效的 JSON。請重新下載或匯出；詳細資料提供錯誤位元組位置與解析原因，方便定位損壞內容。</value></data>
-  <data name="Message_ImportWrongFileType" xml:space="preserve"><value>所選檔案不是 Magpie 效果組檔案。請在匯出方的 Magpie「效果組」頁面使用「匯出」，取得匯出的 JSON 檔案後再匯入；檔案由他人提供時，請向對方索取該檔案。</value></data>
-  <data name="Message_ImportIncompatible" xml:space="preserve"><value>效果組項目的結構不相容。請使用相容的 Magpie 版本重新匯出。本次未匯入該檔案中的任何效果組。</value></data>
-  <data name="Message_ExportWriteFailed" xml:space="preserve"><value>效果組檔案未能完整寫入。請檢查路徑、磁碟空間與寫入權限，並重新匯出到可寫入的資料夾。</value></data>
-  <data name="Message_FileDialogFailed" xml:space="preserve"><value>Windows 檔案選擇器無法開啟或傳回位置。請重新執行 Magpie 後重試；若仍失敗，請提供詳細資料與記錄。</value></data>
+  <data name="Message_SourceWindowClosed" xml:space="preserve"><value>目標視窗已關閉
+1. 請重新開啟目標程式並維持視窗可見後，再啟用效果組。</value></data>
+  <data name="Message_SourceWindowUnresponsive" xml:space="preserve"><value>目標視窗暫時沒有回應
+1. 等待目標程式恢復正常回應或重新啟動後，再啟用效果組。</value></data>
+  <data name="Message_SourceWindowTooSmall" xml:space="preserve"><value>可擷取區域尺寸過小（小於 64 × 64 像素）
+1. 放大目標視窗並確保寬高皆至少 64 像素，且完整位於螢幕內。</value></data>
+  <data name="Message_SourceWindowOffscreen" xml:space="preserve"><value>目標視窗完全位於可見螢幕範圍之外
+1. 將目標視窗移回目前連線的顯示器內，再啟用效果組。</value></data>
+  <data name="Message_SourceWindowUnsupported" xml:space="preserve"><value>不支援對此類透明或輔助浮動視窗啟用效果組
+1. 請切換至程式的主視窗後再啟用效果組。</value></data>
+  <data name="Message_SourceWindowGeometryFailed" xml:space="preserve"><value>無法讀取或調整目標視窗的位置與尺寸
+1. 先將目標視窗還原至單一顯示器範圍內再試；
+2. 若全螢幕模式失敗，可改試視窗模式。</value></data>
+  <data name="Message_ScalingAlreadyActive" xml:space="preserve"><value>已有正在執行的效果輸出視窗
+1. 先按下快捷鍵停用目前的效果組；
+2. 若有多個 Magpie 執行個體，請結束多餘個體後再試。</value></data>
+  <data name="Message_ScalingWindowCreationFailed" xml:space="preserve"><value>無法建立效果輸出視窗
+1. 嘗試重新啟動 Magpie 或改用視窗模式執行；
+2. 若仍失敗，請附上詳細資料與 logs 記錄。</value></data>
+  <data name="Message_DisplayLayoutFailed" xml:space="preserve"><value>目前的顯示器配置無法用於全螢幕顯示
+1. 點選「開啟此設定檔」，將偏好顯示器設為「最接近來源視窗」；
+2. 確認目標顯示器已正常連接並啟用。</value></data>
+  <data name="Message_ImportReadFailed" xml:space="preserve"><value>無法讀取所選的效果組檔案
+1. 確認檔案已完整下載至本機且目前帳戶擁有讀取權限。</value></data>
+  <data name="Message_ImportEmpty" xml:space="preserve"><value>所選檔案為空，未包含任何效果組
+1. 請確認選擇的是由 Magpie「效果組 → 匯出」產生的 JSON 檔案。</value></data>
+  <data name="Message_ImportInvalidJson" xml:space="preserve"><value>檔案不是有效的 JSON 格式
+1. 展開下方技術細節查看錯誤位置；
+2. 請重新匯出或取得完整未損壞的檔案再匯入。</value></data>
+  <data name="Message_ImportWrongFileType" xml:space="preserve"><value>所選檔案不是 Magpie 的效果組檔案
+1. 請使用 Magpie「效果組」頁面的「匯出」功能產生 JSON 後再匯入。</value></data>
+  <data name="Message_ImportIncompatible" xml:space="preserve"><value>效果組檔案結構與目前版本不相容
+1. 請使用相容版本的 Magpie 重新匯出後再試（原有效果組未受影響）。</value></data>
+  <data name="Message_ExportWriteFailed" xml:space="preserve"><value>效果組檔案未能完整寫入目標位置
+1. 檢查目標路徑權限與剩餘磁碟空間，改選可寫入資料夾後重試。</value></data>
+  <data name="Message_FileDialogFailed" xml:space="preserve"><value>Windows 檔案選擇器開啟失敗
+1. 重新啟動 Magpie 後再試；若仍失敗，請附上技術細節與記錄。</value></data>
   <data name="Overlay_EffectParameters_ResetDefault" xml:space="preserve"><value>按兩下還原效果器預設值：{}</value></data>
   <data name="Overlay_Toolbar_PassThrough" xml:space="preserve"><value>對比</value></data>
-  <data name="Message_PassThroughUnavailable" xml:space="preserve"><value>暫時無法顯示原圖。請等待新擷取影格後重試；若仍無效，請停用並重新啟用效果組。需要協助時，請開啟詳細資料並提供記錄。效果仍繼續處理。</value></data>
+  <data name="Message_PassThroughUnavailable" xml:space="preserve"><value>暫時無法切換顯示原圖對比畫面
+1. 等待來源視窗送出下一個新畫面後再試；
+2. 若持續無效，請停用並重新啟用效果組（目前效果仍正常運作）。</value></data>
   <data name="Home_Toolbar_Comparison.Header" xml:space="preserve"><value>對比</value></data>
   <data name="Home_Toolbar_Comparison_ShortcutControl.Title" xml:space="preserve"><value>對比</value></data>
   <data name="Overlay_Comparison_Original" xml:space="preserve"><value>原圖</value></data>
@@ -1404,8 +1522,8 @@
   <data name="Overlay_Profiler_FrameRateWithFG" xml:space="preserve"><value>影格率（內容輸出 / 真實輸入）</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>品質</value></data>
@@ -1417,8 +1535,8 @@
   <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>品質</value></data>
@@ -1430,8 +1548,8 @@
   <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>品質</value></data>
@@ -1443,8 +1561,8 @@
   <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>品質</value></data>
@@ -1456,8 +1574,8 @@
   <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Label" xml:space="preserve"><value>光流估算方式</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_0" xml:space="preserve"><value>不使用</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD OF</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVOF</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Option_1" xml:space="preserve"><value>品質</value></data>
@@ -1500,14 +1618,28 @@
     <value>修改自動儲存，點擊套用並重新啟用後生效。0 為自動；來源應用程式的幀率上限需獨立設定。</value>
   </data>
   <data name="Message_NgxRestartRequired" xml:space="preserve">
-    <value>NVIDIA 效果執行異常。請從系統匣完全結束 Magpie 並重新開啟，再啟用 DLSSNR 或 DLSS 補幀。</value>
+    <value>NVIDIA NGX 狀態異常，需要重新啟動才能恢復
+1. 請點選「重新啟動 Magpie」重建程序環境（僅重開效果組無法解除保護）；
+2. 若重啟後仍重複發生，請查看復原說明核對執行檔版本。</value>
   </data>
-  <data name="Message_CaptureFailed_TryGraphicsCapture" xml:space="preserve"><value>請還原目標視窗，再開啟下方設定檔，將「截取方式」改為 Graphics Capture 後重新啟用效果組。仍失敗時，請複製詳細資料並附上記錄。</value></data>
-  <data name="Message_CaptureFailed_AlreadyGraphicsCapture" xml:space="preserve"><value>目前已使用 Graphics Capture。請還原目標視窗並重新啟用效果組；若仍失敗，請在詳細資料中核對失敗步驟與錯誤碼，複製詳細資料並附上記錄。</value></data>
-  <data name="Message_CreateFenceFailed_SingleAdapter" xml:space="preserve"><value>顯示卡未能建立同步資源。請更新該顯示卡驅動程式，重新啟動 Magpie 後重試；若仍失敗，請複製詳細資料並附上記錄。</value></data>
-  <data name="Message_ScreenshotIntermediateEncodeFailed" xml:space="preserve"><value>此中間結果尚未能儲存。請直接按工具列「截圖」，嘗試儲存目前畫面；目前畫面會自動儲存為 PNG。若仍失敗，請複製詳細資料並附上記錄。</value></data>
-  <data name="Message_ConfigurationRecoveredBackup" xml:space="preserve"><value>設定檔出現損壞，已載入備份。請檢查效果組與程式設定是否符合預期；損壞原件已保留，具體路徑請見詳細資料，可按「開啟設定目錄」查看。</value></data>
-  <data name="Message_ConfigurationRecoveredPartial" xml:space="preserve"><value>設定檔出現損壞，已載入能夠復原的項目，其餘設定使用預設值。請檢查效果組與快捷鍵；損壞原件已保留，具體路徑請見詳細資料，可按「開啟設定目錄」查看。</value></data>
+  <data name="Message_CaptureFailed_TryGraphicsCapture" xml:space="preserve"><value>目前的擷取方式無法擷取畫面
+1. 先還原目標視窗；
+2. 點選「開啟此設定檔」，將「擷取方式」改為 Graphics Capture 後重試。</value></data>
+  <data name="Message_CaptureFailed_AlreadyGraphicsCapture" xml:space="preserve"><value>Graphics Capture 無法擷取目標視窗
+1. 確認目標視窗未最小化且有畫面輸出；
+2. 若仍失敗，可開啟設定檔改試 Desktop Duplication，或展開技術細節查看系統錯誤碼。</value></data>
+  <data name="Message_CreateFenceFailed_SingleAdapter" xml:space="preserve"><value>顯示卡未能建立同步資源
+1. 請更新目前顯示卡驅動程式；
+2. 若為雙顯示卡環境，請檢查 Windows 圖形設定後重新啟動 Magpie 再試。</value></data>
+  <data name="Message_ScreenshotIntermediateEncodeFailed" xml:space="preserve"><value>部分中間效果畫面未能編碼儲存
+1. 請改用工具列的「截圖」按鈕直接儲存顯示畫面（會自動存為 PNG）；
+2. 若仍失敗，請展開技術細節並附上 logs 記錄。</value></data>
+  <data name="Message_ConfigurationRecoveredBackup" xml:space="preserve"><value>主設定檔已損壞，已自動從備份復原
+1. 損壞原件已保留於設定目錄，可點選「開啟設定目錄」檢視；
+2. 請檢查目前設定檔、效果組與快捷鍵是否正確。</value></data>
+  <data name="Message_ConfigurationRecoveredPartial" xml:space="preserve"><value>設定檔部分內容損壞，已載入可復原項目（其餘重設為預設值）
+1. 損壞原件已保留於設定目錄；
+2. 請檢查效果組與快捷鍵設定是否完整。</value></data>
   <data name="ErrorAdvice_ReadAccessDenied" xml:space="preserve"><value>Windows 拒絕讀取此檔案。請在檔案總管中確認目前帳戶具有讀取權限，並確認檔案已下載至本機後重新選取。</value></data>
   <data name="ErrorAdvice_OperationAccessDenied" xml:space="preserve"><value>Windows 拒絕了此步驟的存取要求。請依上方提示重試，仍失敗時請提供下方操作步驟與錯誤碼。</value></data>
   <data name="ErrorDetails_Profile" xml:space="preserve"><value>設定檔</value></data>
@@ -1534,12 +1666,18 @@
   <data name="AppSettings_CopyFailed" xml:space="preserve"><value>尚未能複製。請記錄下方路徑與錯誤碼，處理後重新啟動 Magpie。</value></data>
   <data name="AppSettings_ConfigLocationFailed" xml:space="preserve"><value>尚未能存取設定位置。請確認設定所在磁碟已連接、目前帳戶具有存取與寫入權限，然後重新啟動 Magpie。相關位置：</value></data>
   <data name="AppSettings_BackupFailed" xml:space="preserve"><value>尚未能保留設定原件。請檢查下方備份路徑的寫入權限與磁碟空間，再重新啟動 Magpie；原設定仍可用於復原。備份目標：</value></data>
-  <data name="Message_ConfigurationRepaired" xml:space="preserve"><value>已修復舊設定中的失效項目，其餘設定已保留。請檢查效果組與程式設定後重新嘗試縮放；詳細資料列出了修復項目，可按「開啟設定目錄」查看原件備份。</value></data>
-  <data name="Message_ConfigurationResetDefaults" xml:space="preserve"><value>原設定與備份均無法復原，已產生預設設定。可以重新嘗試縮放，再依需要設定效果組與快捷鍵；按「開啟設定目錄」可查看保留的原設定。</value></data>
+  <data name="Message_ConfigurationRepaired" xml:space="preserve"><value>已自動修復設定中的無效項目（其餘設定已完整保留）
+1. 展開下方技術細節可檢視修復項目；
+2. 確認無誤後即可正常啟用效果組。</value></data>
+  <data name="Message_ConfigurationResetDefaults" xml:space="preserve"><value>主設定與備份皆損壞，已重新建立預設設定
+1. 原設定檔已保留於設定目錄；
+2. 請依需求重新設定效果組與快捷鍵。</value></data>
   <data name="AppSettings_RecoveredGroup" xml:space="preserve"><value>已復原的效果組</value></data>
   <data name="AppSettings_RecoveryRecordFailed" xml:space="preserve"><value>已找到這份設定的復原記錄，但記錄暫不可用。請開啟下方目錄，從保留的原件或其他備份中選擇可用設定，取代 config.json 後重新啟動 Magpie。</value></data>
   <data name="AppSettings_RecoveryWriteFailed" xml:space="preserve"><value>尚未能完成設定復原。請檢查設定目錄的寫入權限、檔案占用與磁碟空間，再重新啟動 Magpie；已儲存的復原結果會繼續使用。相關位置：</value></data>
-  <data name="Message_CaptureMethodUnavailable" xml:space="preserve"><value>目前系統工作階段無法使用所選截取方式。請開啟下方設定檔，改選另一種截取方式後重試（可先嘗試 Graphics Capture，若已選用則嘗試 GDI）。仍失敗時，請複製詳細資料並附上記錄。</value></data>
+  <data name="Message_CaptureMethodUnavailable" xml:space="preserve"><value>目前系統工作階段無法使用所選的擷取方式
+1. 點選「開啟此設定檔」，將「擷取方式」改為 Graphics Capture 或 GDI；
+2. 切換後重新啟用效果組。</value></data>
   <data name="Overlay_EffectParameters_Applying" xml:space="preserve">
     <value>正在应用参数…</value>
   </data>
@@ -1576,14 +1714,30 @@
   <data name="EffectParam_RTXVideo_RTXVideo_VSR_strength_Option_3" xml:space="preserve">
     <value>极高</value>
   </data>
-  <data name="Message_HdrComponentExpectedHdr" xml:space="preserve"><value>HDR → SDR 前面的畫面已經是 SDR。請移除重複的 HDR → SDR，或把它移到產生 HDR 的元件之後。</value></data>
-  <data name="Message_HdrComponentExpectedSdr" xml:space="preserve"><value>SDR → HDR 或 RTX Video HDR 需要 SDR 輸入。請移除前一個 HDR 擴展元件，或在本項之前新增 HDR → SDR。</value></data>
-  <data name="Message_HdrComponentMissingPair" xml:space="preserve"><value>目前沒有可還原的相容映射。請在前面新增 HDR → SDR 並選擇相容配對，或將 SDR → HDR 改為自動／原生 SDR 映射。</value></data>
-  <data name="Message_HdrComponentInvalidParameters" xml:space="preserve"><value>HDR 元件參數超出可用範圍。請開啟效果組參數，還原該元件的預設值後重試；仍有問題時複製詳細資料。</value></data>
-  <data name="Message_HdrCaptureRequired" xml:space="preserve"><value>HDR → SDR 需要保留 HDR 來源畫面。請在 Windows 顯示設定中開啟來源應用程式所在螢幕的 HDR；處理原生 SDR 時可直接使用 SDR 效果，再按需新增 SDR → HDR。</value></data>
-  <data name="Message_HdrDisplayRequired" xml:space="preserve"><value>效果組輸出 HDR。請在 Windows 顯示設定中開啟目標螢幕的 HDR，或在效果組末尾使用 HDR → SDR 的顯示映射。跨螢幕輸出時，各目標螢幕都需要開啟 HDR。</value></data>
-  <data name="Message_HdrCaptureMethodRequired" xml:space="preserve"><value>請在目前設定中將擷取方式改為 Graphics Capture，再嘗試 HDR → SDR。此路徑可以保留 HDR 擷取的亮度範圍。</value></data>
-  <data name="Message_RtxHdrUnavailable" xml:space="preserve"><value>Nvidia VFX TrueHDR 未能完成處理。請檢查實際繪製顯示卡、NVIDIA 驅動程式及配套 VFX Core／TrueHDR 元件；仍失敗時完全結束 Magpie，重新開啟並複製詳細資料。</value></data>
+  <data name="Message_HdrComponentExpectedHdr" xml:space="preserve"><value>HDR → SDR 前方的畫面已經是 SDR
+1. 點選「開啟效果組」，移除重複的 HDR → SDR 元件；
+2. 或將它移至會產生 HDR 的元件之後。</value></data>
+  <data name="Message_HdrComponentExpectedSdr" xml:space="preserve"><value>SDR → HDR 與 TrueHDR 需要 SDR 輸入
+1. 點選「開啟效果組」，移除前方重複的 HDR 擴展元件；
+2. 或在此元件前先插入 HDR → SDR。</value></data>
+  <data name="Message_HdrComponentMissingPair" xml:space="preserve"><value>找不到配對的相容映射元件
+1. 點選「開啟效果組」，在前方新增設為相容模式的 HDR → SDR；
+2. 或將 SDR → HDR 改為自動／原生 SDR 映射模式。</value></data>
+  <data name="Message_HdrComponentInvalidParameters" xml:space="preserve"><value>HDR 元件參數超出可用範圍
+1. 點選「開啟效果組」，選取該 HDR 元件並重設為預設值；
+2. 確認參數正常後再啟用效果組。</value></data>
+  <data name="Message_HdrCaptureRequired" xml:space="preserve"><value>此 HDR → SDR 路徑需要從已開啟 HDR 的螢幕擷取畫面
+1. 請於 Windows 顯示設定為來源螢幕開啟 HDR；
+2. 若來源本身為 SDR，請移除 HDR → SDR 並直接套用一般 SDR 效果。</value></data>
+  <data name="Message_HdrDisplayRequired" xml:space="preserve"><value>目前效果組輸出 HDR，但目標顯示器未開啟 HDR
+1. 請在 Windows 顯示設定開啟目標顯示器的 HDR；
+2. 或點選「開啟效果組」，於結尾新增 HDR → SDR 輸出映射。</value></data>
+  <data name="Message_HdrCaptureMethodRequired" xml:space="preserve"><value>HDR 擷取必須使用 Graphics Capture
+1. 點選「開啟此設定檔」，將「擷取方式」切換為 Graphics Capture；
+2. 僅此擷取方式可完整保留 HDR 亮度範圍。</value></data>
+  <data name="Message_RtxHdrUnavailable" xml:space="preserve"><value>Nvidia VFX TrueHDR 未能完成處理
+1. 展開下方技術細節確認是否缺少執行檔 DLL，或檢查算繪顯示卡與 NVIDIA 驅動；
+2. 若剛還原檔案，請重新啟動 Magpie 後再試。</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Label" xml:space="preserve"><value>轉換模式</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Option_0" xml:space="preserve"><value>相容配對</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Option_1" xml:space="preserve"><value>SDR 顯示映射</value></data>
@@ -1605,7 +1759,7 @@
   <data name="FrameSync_Mode_Async.Content" xml:space="preserve"><value>Async</value></data>
   <data name="FrameSync_Mode_Reflex.Content" xml:space="preserve"><value>NVIDIA Reflex</value></data>
   <data name="Home_FrameSync_Mode.Header" xml:space="preserve"><value>同步模式</value></data>
-  <data name="Home_FrameSync_Mode.Description" xml:space="preserve"><value>Front Edge：提交節奏；Async：擷取間隔；Reflex：驅動程式基礎限幀，包含 DLSS FG。</value></data>
+  <data name="Home_FrameSync_Mode.Description" xml:space="preserve"><value>Front Edge：在送出前控制節拍（最常用）；Async：依固定間隔擷取影格，適合低開銷；Reflex：由 NVIDIA 驅動程式控制基礎限幀（DLSS 補幀時自動啟用）。</value></data>
   <data name="Overlay_FrameSync_Enable" xml:space="preserve"><value>啟用幀同步</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
@@ -1618,8 +1772,8 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_0" xml:space="preserve"><value>無</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高品質</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
@@ -1632,8 +1786,8 @@
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_0" xml:space="preserve"><value>無</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高品質（極高開銷）</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
@@ -1646,8 +1800,8 @@
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_0" xml:space="preserve"><value>無</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高品質（極高開銷）</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Label" xml:space="preserve"><value>光流品質</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Option_0" xml:space="preserve"><value>效能</value></data>
@@ -1660,8 +1814,8 @@
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_0" xml:space="preserve"><value>無</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
-  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高品質（極高開銷）</value></data>
   <data name="ScalingModes_RecoveryInvalid_Name" xml:space="preserve"><value>失效效果器</value></data>
   <data name="ScalingModes_RecoveryInvalid_Description" xml:space="preserve"><value>此項設定無法完整復原。請移除此項，並重新新增所需效果器。</value></data>
@@ -1672,15 +1826,16 @@
   <data name="ScalingModes_DuplicateNames.Message" xml:space="preserve"><value>舊設定中存在同名效果組，請使用鉛筆按鈕逐一修改名稱；效果內容和關聯設定已保留。</value></data>
   <data name="ScalingModes_NameConflict.Message" xml:space="preserve"><value>此名稱與其他效果組重複，請點擊鉛筆按鈕修改名稱。</value></data>
   <data name="ScalingModes_ImportRenamed" xml:space="preserve"><value>效果組已全部匯入，重複名稱已自動加入序號；可使用鉛筆按鈕重新命名。</value></data>
-  <data name="Message_DuplicateScalingModeNames" xml:space="preserve"><value>舊設定中存在同名效果組，請開啟「效果組」，使用鉛筆按鈕修改名稱；全部效果組已保留。</value></data>
+  <data name="Message_DuplicateScalingModeNames" xml:space="preserve"><value>設定檔中存在重複的效果組名稱（所有組別均已保留）
+1. 請前往「效果組」頁面，使用編輯按鈕為重複項目重新命名。</value></data>
   <data name="Overlay_Parameters_Edit" xml:space="preserve"><value>編輯</value></data>
   <data name="Overlay_Parameters_Preview" xml:space="preserve"><value>預覽</value></data>
   <data name="Overlay_Parameters_InputHint" xml:space="preserve"><value>Ctrl+點擊滑桿輸入數值。Esc：編輯→預覽→關閉；點擊預覽面板繼續編輯。面板開關快捷鍵：</value></data>
   <data name="Overlay_Parameters_FocusFailed" xml:space="preserve"><value>請點擊遊戲視窗恢復控制</value></data>
   <data name="Profile_Advanced_ParameterFocusSwitching.Header" xml:space="preserve"><value>參數調整焦點切換</value></data>
-  <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>參數即時調整時啟用焦點切換，但在部分視窗上執行時可能不穩定。</value></data>
+  <data name="Profile_Advanced_ParameterFocusSwitching.Description" xml:space="preserve"><value>在即時參數面板中點擊輸入框輸入數值時，暫時切換視窗焦點以便輸入；部分遊戲對切換焦點較敏感，如遇異常請關閉（仍可拖曳滑桿調整）。</value></data>
   <data name="Home_Advanced_StopEffectsOnTaskSwitch.Header" xml:space="preserve"><value>切換視窗時自動停用生效效果組</value></data>
-  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>如果在使用 DLSSNR 時切換視窗，會讓你感覺像吃了毒蘑菇，你可以嘗試啟用它。</value></data>
+  <data name="Home_Advanced_StopEffectsOnTaskSwitch.Description" xml:space="preserve"><value>切換到其他視窗時自動停用目前效果組。適合不希望背景保留效果，或切換視窗後容易出現畫面異常的應用程式。</value></data>
   <data name="EffectPicker_CustomSummary" xml:space="preserve"><value>自訂效果器；請參考作者說明。</value></data>
   <data name="EffectPicker_CustomDetails" xml:space="preserve"><value>此效果器尚無用途評審。請參考作者提供的用途、參數與組合說明。HDR 相容性待驗證。</value></data>
   <data name="EffectPicker_All" xml:space="preserve"><value>全部</value></data>
@@ -1739,7 +1894,7 @@
   <data name="Profile_Cursor_Refresh_Minimum.Description" xml:space="preserve"><value>內容更新較慢時，更新變化的游標。</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Header" xml:space="preserve"><value>最低重新整理率</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Description" xml:space="preserve"><value>游標的目標最低更新率。</value></data>
-  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>偵測並跳過相同畫面，全域生效。</value></data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>略過與上一影格完全相同的畫面以節省效能，依目前設定檔生效。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_enableInputResolutionScaling_Description" xml:space="preserve"><value>設定 NR 使用的影像尺寸。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_inputResolutionPercent_Description" xml:space="preserve"><value>設定送入 NR 模型的影像尺寸比例。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMultiplier_Description" xml:space="preserve"><value>調節全部處理層合成後的總體修正強度。</value></data>
@@ -1755,9 +1910,9 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualLowFrequencyGain_Description" xml:space="preserve"><value>調節大範圍的 NR 修正強度。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualDetailGain_Description" xml:space="preserve"><value>調節細節範圍的 NR 修正強度。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualDebugView_Description" xml:space="preserve"><value>查看各類修正和保護效果。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Description" xml:space="preserve"><value>提供運動資訊，用於殘差重投影和抗閃爍。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Description" xml:space="preserve"><value>調整運動估計的精細程度與計算開銷。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>調整運動估計的精細程度與計算開銷。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_style_Description" xml:space="preserve"><value>選擇本層 NR 的處理風格。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_intensity_Description" xml:space="preserve"><value>調節本層 NR 的處理強度。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_localToneStrength_Description" xml:space="preserve"><value>調節本層的局部色調處理強度。</value></data>
@@ -1976,9 +2131,12 @@
   <data name="Home_Toolbar_ScreenshotContent_InputAndOutput.Content" xml:space="preserve"><value>同時截圖原始輸入和最終效果</value></data>
   <data name="Home_Toolbar_ScreenshotContent_InputOnly.Content" xml:space="preserve"><value>只截圖原始輸入</value></data>
   <data name="Home_Toolbar_ScreenshotContent_OutputOnly.Content" xml:space="preserve"><value>只截圖最終效果</value></data>
-  <data name="Message_ScreenshotBusy" xml:space="preserve"><value>正在儲存截圖，請完成後重試。</value></data>
-  <data name="Message_ScreenshotPairSaved" xml:space="preserve"><value>已儲存截圖：{0}、{1}</value></data>
-  <data name="Message_ScreenshotPartialSaved" xml:space="preserve"><value>已儲存 {0}；{1} 儲存失敗，請查看錯誤詳細資訊。</value></data>
+  <data name="Message_ScreenshotBusy" xml:space="preserve"><value>上一張截圖仍在儲存中
+請稍候，待儲存完成後再試。</value></data>
+  <data name="Message_ScreenshotPairSaved" xml:space="preserve"><value>已儲存雙畫面截圖
+已分別儲存：{0}、{1}</value></data>
+  <data name="Message_ScreenshotPartialSaved" xml:space="preserve"><value>僅部分截圖儲存成功
+已儲存 {0}，但 {1} 儲存失敗。請開啟詳細資料查看原因。</value></data>
   <data name="EffectParam_NvidiaVFX_VFG_model_Option_0" xml:space="preserve"><value>效能</value></data>
   <data name="EffectParam_NvidiaVFX_VFG_model_Option_1" xml:space="preserve"><value>均衡</value></data>
   <data name="FrameRefresh_Mode.Header" xml:space="preserve"><value>設定模式</value></data>
@@ -2062,8 +2220,8 @@
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_3" xml:space="preserve"><value>品質</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_4" xml:space="preserve"><value>高品質（高開銷）</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Label" xml:space="preserve"><value>光流方法</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 光流</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 光流</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_1" xml:space="preserve"><value>AMD 硬體光流 (AMDOF)</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_2" xml:space="preserve"><value>NVIDIA 硬體光流 (NVOF)</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Option_5" xml:space="preserve"><value>最高品質（極高開銷）</value></data>
   <data name="FrameRefresh_CursorStrategy.Header" xml:space="preserve"><value>重新整理策略</value></data>
   <data name="Rtss_Management.Header" xml:space="preserve"><value>管理</value></data>
@@ -2116,8 +2274,12 @@
   <data name="Overlay_FG_IdleSubmissions" xml:space="preserve"><value>閒置重繪提交/秒（R/s）</value></data>
   <data name="Overlay_FG_Waiting" xml:space="preserve"><value>等待新畫面</value></data>
   <data name="Overlay_FG_GeneratedRate" xml:space="preserve"><value>已回報生成影格率</value></data>
-  <data name="Message_FSR3FGEffectChainUnsupported" xml:space="preserve"><value>FSR3 FG 不支援效果 {}：目前僅支援已驗證的矩形縮放和銳化。請移除此效果或更換補幀器。</value></data>
-  <data name="Message_FSR3FGHdrUnsupported" xml:space="preserve"><value>FSR3 FG 目前僅支援 SDR。請移除 HDR 元件並關閉 HDR 相容模式。</value></data>
+  <data name="Message_FSR3FGEffectChainUnsupported" xml:space="preserve"><value>FSR3 FG 補幀暫不支援效果 {}
+1. 點選「開啟效果組」，移除或替換此效果器；
+2. 或改用其他補幀方式。</value></data>
+  <data name="Message_FSR3FGHdrUnsupported" xml:space="preserve"><value>FSR3 FG 目前僅支援 SDR 輸出
+1. 點選「開啟效果組」，移除 HDR 轉換元件（例如 HDR → SDR、SDR → HDR 或 TrueHDR）；
+2. 確認為 SDR 輸入輸出後再重試。</value></data>
   <data name="Overlay_FG_SubmittedRateHelp" xml:space="preserve"><value>內容提交 / 真實輸入 FPS。生成提交不含 CPU 已知的重設影格，但 GPU 場景切換仍可能產生複製影格；不等於 SDK 呈現報告或螢幕實測影格率。R/s 單獨記錄重繪提交。</value></data>
   <data name="Overlay_FG_SubmittedRate" xml:space="preserve"><value>影格率（內容提交 / 真實輸入）</value></data>
   <data name="Overlay_FG_SubmittedGeneratedRate" xml:space="preserve"><value>已提交生成影格率</value></data>
@@ -2140,58 +2302,65 @@
     <value>效果組已停止；DLSSNR 未處理畫面。</value>
   </data>
   <data name="DlssNr_Reason_Adapter" xml:space="preserve">
-    <value>目前選取的算繪顯示卡不是 NVIDIA 顯示卡。</value>
+    <value>目前選取的算繪顯示卡並非 NVIDIA 顯示卡。</value>
   </data>
   <data name="DlssNr_Reason_Missing" xml:space="preserve">
-    <value>已確認程式目錄中缺少 nvngx_dlssnr.dll。</value>
+    <value>程式目錄中找不到 nvngx_dlssnr.dll。</value>
   </data>
   <data name="DlssNr_Reason_Load" xml:space="preserve">
-    <value>DLSSNR 執行檔案載入失敗；尚不能確定是檔案本身還是其相依元件不相容。</value>
+    <value>無法載入 DLSSNR 執行程式庫（檔案可能損壞或缺少相依元件）。</value>
   </data>
   <data name="DlssNr_Reason_Exports" xml:space="preserve">
-    <value>已載入的 DLSSNR 檔案缺少所需介面。</value>
+    <value>程式目錄中的 nvngx_dlssnr.dll 版本不相容，缺少必要介面。</value>
   </data>
   <data name="DlssNr_Reason_Compatibility" xml:space="preserve">
-    <value>NGX 不支援目前系統、圖形介面、顯示卡與執行檔案的組合；尚不能單獨歸因於顯示卡或 DLL。</value>
+    <value>目前顯示卡、驅動程式、系統或圖形介面與此 DLSSNR 執行檔不相容。</value>
   </data>
   <data name="DlssNr_Reason_Version" xml:space="preserve">
-    <value>NGX 要求更新驅動程式或功能執行庫；傳回結果未指明是哪一項。</value>
+    <value>顯示卡驅動程式或 DLSSNR 執行檔版本過舊，NGX 拒絕載入。</value>
   </data>
   <data name="DlssNr_Reason_Memory" xml:space="preserve">
-    <value>圖形介面或 NGX 傳回記憶體資源不足。</value>
+    <value>顯示記憶體或系統記憶體不足，無法建立 DLSSNR 執行個體。</value>
   </data>
   <data name="DlssNr_Reason_Access" xml:space="preserve">
-    <value>詳細資料中的操作存取失敗；這不等於已確認需要系統管理員權限。</value>
+    <value>無法讀取執行檔或寫入 NGX 資料目錄（存取遭拒）。</value>
   </data>
   <data name="DlssNr_Reason_Fault" xml:space="preserve">
-    <value>NGX 發生例外，已在本次 Magpie 處理程序中被保護性停用。</value>
+    <value>NVIDIA NGX 執行期間發生例外，已於本次程式中保護性停用。</value>
   </data>
   <data name="DlssNr_Reason_Build" xml:space="preserve">
     <value>目前 Magpie 組建未包含 DLSSNR 支援。</value>
   </data>
   <data name="DlssNr_Reason_Unknown" xml:space="preserve">
-    <value>DLSSNR 在詳細資料所示步驟失敗，現有結果還不足以確定原因。</value>
+    <value>DLSSNR 在下方所示步驟初始化或執行中斷。</value>
   </data>
   <data name="DlssNr_Advice_Restart" xml:space="preserve">
-    <value>請從系統匣完全結束 Magpie，重新開啟後啟用效果組；僅重新啟用效果組不能解除 NGX 保護。確認此處顯示「正在執行」；再次失敗時請複製診斷並回報。</value>
+    <value>1. 點選「重新啟動 Magpie」以重建程式環境（僅重開效果組無法解除保護）；
+2. 重啟後重新啟用效果組，確認顯示「DLSSNR 正在執行」。</value>
   </data>
   <data name="DlssNr_Advice_Files" xml:space="preserve">
-    <value>開啟程式目錄和復原說明。完全結束 Magpie，依本版本說明還原完整相容的執行檔案，再開啟 Magpie 並啟用效果組。確認「DLSSNR 正在執行」；仍失敗時複製診斷並回報。</value>
+    <value>1. 開啟「程式目錄」與「復原說明」，核對 nvngx_dlssnr.dll 及配套檔案；
+2. 結束 Magpie 並從完整發行套件還原相容檔案後重開驗證。</value>
   </data>
   <data name="DlssNr_Advice_Adapter" xml:space="preserve">
-    <value>開啟本次設定檔，檢查「渲染顯示卡」。僅在有相容 NVIDIA 顯示卡時改選該顯示卡；否則在此效果組中移除 DLSSNR。重新啟用效果組並檢查狀態。</value>
+    <value>1. 點選「開啟此設定檔」，於「效能 → 算繪顯示卡」選取相容的 NVIDIA 顯示卡；
+2. 若無相容顯示卡，請於效果組中移除 DLSSNR。</value>
   </data>
   <data name="DlssNr_Advice_Version" xml:space="preserve">
-    <value>在詳細資料中核對實際顯示卡、驅動程式和 DLL 版本，並對照本版本執行套件要求；只更新不符合要求的元件。重新開啟 Magpie 並啟用效果組，確認「正在執行」。要求不明確或仍失敗時，複製診斷回報。</value>
+    <value>1. 展開下方技術細節核對驅動程式與 DLL 版本；
+2. 更新 NVIDIA 驅動程式或還原隨附 DLL 後重啟 Magpie 再試。</value>
   </data>
   <data name="DlssNr_Advice_Memory" xml:space="preserve">
-    <value>先關閉其他占用顯示記憶體的程式、降低來源畫面解析度，或開啟此效果組，將大於 1 的 DLSSNR Multi Pass 層數減為 1。重新啟用後確認「正在執行」；仍失敗時複製診斷回報。</value>
+    <value>1. 關閉其他占用顯存的程式，或調降來源視窗解析度；
+2. 亦可於效果組參數中將 DLSSNR Multi Pass 層數降為 1 層後重試。</value>
   </data>
   <data name="DlssNr_Advice_Access" xml:space="preserve">
-    <value>先查看詳細資料中的失敗操作和路徑。讀取執行檔案失敗時還原可讀取的檔案；NGX 資料寫入失敗時使用目前使用者可寫的程式目錄。重新開啟 Magpie 並啟用效果組。未明確路徑或原因時，複製診斷回報，不盲目修改權限。</value>
+    <value>1. 展開下方技術細節查看存取失敗的操作與路徑；
+2. 將 Magpie 置於目前使用者具完全寫入權限的資料夾並確認執行檔可讀。</value>
   </data>
   <data name="DlssNr_Advice_Unknown" xml:space="preserve">
-    <value>開啟詳細資料，依本版本執行套件說明核對實際顯示卡和執行檔案。重新啟用一次效果組，確認「DLSSNR 正在執行」。再次失敗時，複製診斷並回報失敗步驟；可暫時移除 DLSSNR 後使用其他效果。</value>
+    <value>1. 展開下方技術細節與復原說明，核對目前顯示卡與執行檔；
+2. 重試一次並確認「DLSSNR 正在執行」；若仍失敗請暫時移除並附上診斷回報。</value>
   </data>
   <data name="DlssNr_Parameter_HdrRestricted" xml:space="preserve">
     <value>此參數僅適用於 SDR DLSSNR 路徑。HDR 處理仍可正常執行，實際狀態見上方。</value>
@@ -2200,10 +2369,14 @@
     <value>此參數不適用於目前效果器或處理模式，或由配對 HDR 元件控制；這不代表後端故障。</value>
   </data>
   <data name="Message_DlssNrStopped" xml:space="preserve">
-    <value>DLSSNR 失敗，效果組已停止。請開啟詳細資料，依偵測到的原因處理後重新啟用效果組，並確認執行狀態。</value>
+    <value>DLSSNR 執行失敗，效果組已停止
+1. 依下方原因檢查算繪顯示卡、顯存或執行檔版本；
+2. 若提示 NGX 已進入保護停用，請點選「重新啟動 Magpie」後再試。</value>
   </data>
   <data name="Message_WindowIntegrityQueryFailed" xml:space="preserve">
-    <value>無法查詢來源視窗權限，效果組未啟動。請切回目標程式，待視窗可正常操作後重新啟用效果組；仍失敗時複製診斷並附記錄回報。目前未確認目標程式權限較高。</value>
+    <value>無法確認目標視窗的執行權限（目前未確認目標程式權限較高）
+1. 請切換回目標程式並確認視窗正常運作；
+2. 返回 Magpie 重試，若仍失敗請附上記錄檔回報。</value>
   </data>
   <data name="Home_DlssNrStatus.Title" xml:space="preserve">
     <value>目前 DLSSNR 工作階段</value>
@@ -2314,7 +2487,7 @@
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMidtoneStrength_Description" xml:space="preserve"><value>調節中間調區域的 NR 明暗變化。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_processingMode_Description" xml:space="preserve"><value>逐幀對每個新擷取幀執行 NR。隔幀按設定間隔執行 NR，期間重複使用歷史增強。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualTransfer_Description" xml:space="preserve"><value>原位複用歷史幀的 NR 修正，或透過光流對齊後複用。</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>選擇 AMDOF 或 NVOF 後可用。</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>需先選取光流方法（AMD 硬體光流 AMDOF 或 NVIDIA 硬體光流 NVOF）才能調整此項。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_StackingAntiFlickerRequired" xml:space="preserve"><value>非同步疊層需要啟用抗閃爍。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration" xml:space="preserve"><value>請選擇相容的處理模式、Multi Pass、抗閃爍和光流設定。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Label" xml:space="preserve"><value>模型預設</value></data>
@@ -2804,7 +2977,7 @@
   <data name="NvidiaVfx_Upscale_Up" xml:space="preserve"><value> → Bicubic 上采樣：{}×{}</value></data>
   <data name="NvidiaVfx_Vfg_Process" xml:space="preserve"><value>SDR 圖像效果 → VFG → 每張真實／生成幀 → 首個 TrueHDR 及支持的后置效果（如有）→ 呈現</value></data>
   <data name="NvidiaVfx_Vsr_SameSize" xml:space="preserve"><value>保持輸入尺寸</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_VSR_category_Description" xml:space="preserve"><value>按素材選擇一般、高位元率或串流放大，也可選擇保持尺寸的降噪或去模糊。各分類記住各自設置；串流需 Ampere 及更新架構。修改后需重新啟動縮放。</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_VSR_category_Description" xml:space="preserve"><value>依畫面內容選擇「標準」、「高碼率」或「串流」放大分類，或選擇維持原尺寸的「降噪」或「去模糊」。各分類各自記住強度；「串流」分類需 NVIDIA RTX 30 及更新系列（Ampere+）。修改後需重新啟動縮放。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_VSR_strength_Description" xml:space="preserve"><value>選擇當前分類的處理等級；串流提供中／極高檔。可即時切換，切換時可能短暫等待模型載入。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_Denoise_strength_Description" xml:space="preserve"><value>選擇降噪處理等級，從中檔開始調節顆粒與細節的保留程度。可即時切換，切換時可能短暫等待模型載入。</value></data>
   <data name="EffectParam_NvidiaVFX_Upscale_sharpness_Description" xml:space="preserve"><value>增強放大后的邊緣清晰度；過高時容易產生邊緣光圈，0 為純放大。可即時調整。</value></data>
@@ -2816,9 +2989,9 @@
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Description" xml:space="preserve"><value>調整畫面中間調的亮度。可即時調整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Description" xml:space="preserve"><value>設置目標亮部亮度，按輸出顯示器的峰值能力調整。可即時調整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_debanding_Description" xml:space="preserve"><value>平滑漸變中的分層邊界，減輕色帶。可即時調整。</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>從連續幀估計運動，為補幀提供光流。AMDOF 可跨廠商使用；NVOF 需支持 NVIDIA 光流的渲染 GPU。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>選擇 AMDOF 后有效；性能檔側重較低開銷，質量檔使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選擇 NVOF 后有效；較高等級使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>設置相對基礎幀率的目標輸出倍率；較高倍率增加處理開銷，實際輸出受硬體與顯示節奏影響。修改后需重新啟動縮放。</value></data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>設置相對基礎幀率的目標輸出倍率；較高倍率增加處理開銷，實際輸出受硬體與顯示節奏影響。修改后需重新啟動縮放。</value></data>
   <data name="EffectParam_Color_HDR_to_SDR_mode_Description" xml:space="preserve"><value>相容配對為后續 SDR → HDR 保留恢復參數；SDR 顯示模式將畫面映射為可直接觀看的 SDR。修改后需重新啟動縮放。</value></data>
@@ -2840,27 +3013,27 @@
   <data name="EffectParam_xBR_xBR_4x_paramXbrLv2Coefficient_Description" xml:space="preserve"><value>調整斜邊的識別條件，改變斜線輪廓的重建方式。可即時調整。</value></data>
   <data name="EffectParam_xBR_xBR_4x_paramPreserveSmallDetails_Description" xml:space="preserve"><value>啟用針對孤立像素與細線的邊緣判定，幫助保留小細節。可即時調整。</value></data>
   <data name="EffectParam_xBR_xBR_NoBlend_3x_paramXbrLv2Coefficient_Description" xml:space="preserve"><value>調整斜邊識別條件，重建時從輸入調色板中選取顏色。可即時調整。</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選擇從連續幀估計運動的方式。AMDOF 可跨廠商使用；NVOF 需支持 NVIDIA 光流的渲染 GPU。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選擇 AMDOF 后有效；性能檔側重較低開銷，質量檔使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選擇 NVOF 后有效；較高等級使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選擇從連續幀估計運動的方式。AMDOF 可跨廠商使用；NVOF 需支持 NVIDIA 光流的渲染 GPU。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選擇 AMDOF 后有效；性能檔側重較低開銷，質量檔使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選擇 NVOF 后有效；較高等級使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選擇從連續幀估計運動的方式。AMDOF 可跨廠商使用；NVOF 需支持 NVIDIA 光流的渲染 GPU。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選擇 AMDOF 后有效；性能檔側重較低開銷，質量檔使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選擇 NVOF 后有效；較高等級使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選擇從連續幀估計運動的方式。AMDOF 可跨廠商使用；NVOF 需支持 NVIDIA 光流的渲染 GPU。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選擇 AMDOF 后有效；性能檔側重較低開銷，質量檔使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選擇 NVOF 后有效；較高等級使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選擇從連續幀估計運動的方式。AMDOF 可跨廠商使用；NVOF 需支持 NVIDIA 光流的渲染 GPU。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選擇 AMDOF 后有效；性能檔側重較低開銷，質量檔使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選擇 NVOF 后有效；較高等級使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>選擇從連續幀估計運動的方式。AMDOF 可跨廠商使用；NVOF 需支持 NVIDIA 光流的渲染 GPU。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>選擇 AMDOF 后有效；性能檔側重較低開銷，質量檔使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選擇 NVOF 后有效；較高等級使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>選擇從連續幀估計運動的方式。AMDOF 可跨廠商使用；NVOF 需支持 NVIDIA 光流的渲染 GPU。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>選擇 AMDOF 后有效；性能檔側重較低開銷，質量檔使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
-  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選擇 NVOF 后有效；較高等級使用更多計算進行運動估計。修改后需重新啟動縮放。</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_DLSS_DLSS_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR2_FSR2_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR3_FSR3_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_FSR4_FSR4_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_XeSS_XeSS_SR_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>選取用於估計影格間運動的光流方式：內建（若支援）、AMD 硬體光流 (AMDOF) 可跨品牌顯示卡使用，NVIDIA 硬體光流 (NVOF) 需相容 NVIDIA 顯示卡。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>選用 AMD 硬體光流 (AMDOF) 時有效；效能檔開銷較低，品質檔運動估計更精細。修改後需重新啟動縮放。</value></data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>選用 NVIDIA 硬體光流 (NVOF) 時有效；等級越高精度越高但計算開銷越大。修改後需重新啟動縮放。</value></data>
   <data name="Profile_Launch.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>啟動</value></data>
   <data name="Profile_MoreOptions.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>更多選項</value></data>
   <data name="EffectParam_CRT_CRT_Easymode_maskStrength_Description" xml:space="preserve"><value>調整熒光粉遮罩對原始畫面色彩的影響程度。</value></data>
@@ -2883,8 +3056,12 @@
   <data name="EffectParam_OKLabImageAdjustment_tint_Description" xml:space="preserve"><value>調整白平衡在綠色與洋紅之間的偏移。</value></data>
   <data name="Rtss_Failure_ProtectedLaunch" xml:space="preserve"><value>請從安裝目錄手動啟動 RTSS 或 MSI Afterburner，再重新偵測。</value></data>
   <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>無法驗證 RTSS 或 MSI Afterburner 的安裝來源。</value></data>
-  <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>所選的擷取顯示器或輸出顯示器已無法使用。請重新連接或選擇其他顯示器。</value></data>
-  <data name="Message_DisplayCaptureExclusionFailed" xml:space="preserve"><value>Windows 無法將效果輸出從目前的整個螢幕擷取中排除。請選擇另一台顯示器輸出。</value></data>
+  <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>所選的擷取來源顯示器或輸出顯示器已中斷連線
+1. 檢查顯示器連線狀態並確認畫面已開啟；
+2. 至首頁「選擇擷取來源 → 顯示器」重新選取顯示器。</value></data>
+  <data name="Message_DisplayCaptureExclusionFailed" xml:space="preserve"><value>目前系統版本無法在同一台顯示器中排除輸出畫面
+1. 至首頁「選擇擷取來源 → 顯示器」改選另一台顯示器作為輸出；
+2. 或使用 Windows 10 20H1 以上版本。</value></data>
   <data name="Settings_General_PortableMode_Description.Text" xml:space="preserve"><value>將設定與日誌儲存在應用程式安裝目錄中，方便隨身攜帶</value></data>
   <data name="Settings_ExternalTools.Header" xml:space="preserve"><value>外部工具</value></data>
   <data name="Settings_Advanced.Header" xml:space="preserve"><value>進階</value></data>
@@ -2952,4 +3129,346 @@
   <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>鎖定穿透</value></data>
   <data name="Overlay_Profiler_LockHelp" xml:space="preserve"><value>開啟後滑鼠可直接穿透浮窗操作遊戲；再次點擊工具列的效能監控圖示即可解鎖。</value></data>
   <data name="Overlay_Profiler_FGCaveatSummary" xml:space="preserve"><value>部分耗時或補幀階段無法直接量測（懸停檢視詳情）</value></data>
+  <data name="ErrorDetails_RestartMagpie" xml:space="preserve">
+    <value>重新啟動 Magpie</value>
+  </data>
+  <data name="ErrorDetails_TechnicalDetailsHeader" xml:space="preserve">
+    <value>技術細節與診斷資訊</value>
+  </data>
+  <data name="EffectParam_CAS_CAS_sharpness_Description" xml:space="preserve">
+    <value>控制對比度自適應銳化強度；數值越高細節越銳利，但過高可能產生鋸齒或雜訊。</value>
+  </data>
+  <data name="EffectParam_CAS_CAS_Scaling_sharpness_Description" xml:space="preserve">
+    <value>控制縮放同時套用的對比度自適應銳化強度；數值越高邊緣越清晰，建議從低數值微調。</value>
+  </data>
+  <data name="EffectParam_FSR_FSR_RCAS_sharpness_Description" xml:space="preserve">
+    <value>控制 FSR 強健對比度自適應銳化（RCAS）強度；通常接在主要放大器之後還原銳利細節。</value>
+  </data>
+  <data name="EffectParam_NIS_NIS_sharpness_Description" xml:space="preserve">
+    <value>NVIDIA Image Scaling 放大時的定向銳化強度；過高可能讓邊緣出現過衝白邊。</value>
+  </data>
+  <data name="EffectParam_NIS_NVSharpen_sharpness_Description" xml:space="preserve">
+    <value>NVIDIA 獨立銳化強度（維持輸入尺寸不變）。</value>
+  </data>
+  <data name="EffectParam_Sharpen_LCAS_sharpness_Description" xml:space="preserve">
+    <value>輕量化對比度自適應銳化強度，開銷極低，適合快速微調清晰度。</value>
+  </data>
+  <data name="EffectParam_Sharpen_AdaptiveSharpen_curveHeight_Description" xml:space="preserve">
+    <value>控制自適應銳化力道；數值越大銳化越明顯，但也更容易放大紋理雜訊。</value>
+  </data>
+  <data name="EffectParam_Sharpen_FineSharp_sstr_Description" xml:space="preserve">
+    <value>主要精細銳化強度，影響細微紋理與邊緣清晰度。</value>
+  </data>
+  <data name="EffectParam_Sharpen_FineSharp_cstr_Description" xml:space="preserve">
+    <value>均衡補償強度，用來抑制高銳化下出現的過衝與振鈴。</value>
+  </data>
+  <data name="EffectParam_Sharpen_FineSharp_xstr_Description" xml:space="preserve">
+    <value>二次最終銳化強度，在保持細節的同時提供輕量二次提銳。</value>
+  </data>
+  <data name="EffectParam_Sharpen_FineSharp_xrep_Description" xml:space="preserve">
+    <value>緩解二次銳化可能帶來的局部偽影與振鈴，0 為關閉。</value>
+  </data>
+  <data name="EffectParam_Sharpen_LumaSharpen_sharpStrength_Description" xml:space="preserve">
+    <value>依據亮度差異套用的銳化強度。</value>
+  </data>
+  <data name="EffectParam_Sharpen_LumaSharpen_sharpClamp_Description" xml:space="preserve">
+    <value>限制單像素允許銳化的最大幅度，用來防止白邊與過衝。</value>
+  </data>
+  <data name="EffectParam_Sharpen_LumaSharpen_pattern_Description" xml:space="preserve">
+    <value>周圍像素取樣形狀；不同模式在銳利度與平滑感上略有差異。</value>
+  </data>
+  <data name="EffectParam_Sharpen_LumaSharpen_offsetBias_Description" xml:space="preserve">
+    <value>取樣偏移距離倍率；調大可加寬銳化邊緣的作用範圍。</value>
+  </data>
+  <data name="EffectParam_Bicubic_paramB_Description" xml:space="preserve">
+    <value>三次卷積 B 參數（常見搭配：Mitchell B=0.33/C=0.33；Catmull-Rom B=0/C=0.5）；B 越高越柔和。</value>
+  </data>
+  <data name="EffectParam_Bicubic_paramC_Description" xml:space="preserve">
+    <value>三次卷積 C 銳化參數；C 越高輪廓越銳利，過高會產生振鈴。</value>
+  </data>
+  <data name="EffectParam_Lanczos_ARStrength_Description" xml:space="preserve">
+    <value>抑制 Lanczos 放大在高對比邊緣產生的暗邊與振鈴。</value>
+  </data>
+  <data name="EffectParam_Jinc_windowSinc_Description" xml:space="preserve">
+    <value>窗函數 Sinc 頻寬，影響 Jinc 縮放濾波的柔和度。</value>
+  </data>
+  <data name="EffectParam_Jinc_sinc_Description" xml:space="preserve">
+    <value>主 Sinc 銳度參數，數值越高邊緣收斂越緊湊。</value>
+  </data>
+  <data name="EffectParam_Jinc_ARStrength_Description" xml:space="preserve">
+    <value>抗振鈴強度，減少 Jinc 在銳利線條周圍產生的重影波紋。</value>
+  </data>
+  <data name="EffectParam_SGSR_EdgeSharpness_Description" xml:space="preserve">
+    <value>Snapdragon GSR 放大時的邊緣銳化權重。</value>
+  </data>
+  <data name="EffectParam_SGSR_EdgeThreshold_Description" xml:space="preserve">
+    <value>判定為邊緣的對比度閾值；越低會有越多紋理套用銳化。</value>
+  </data>
+  <data name="EffectParam_SSimDownscaler_oversharp_Description" xml:space="preserve">
+    <value>在結構相似縮圖基礎上附加的銳化補償；過高會讓細線條顯得生硬。</value>
+  </data>
+  <data name="EffectParam_Deband_threshold_Description" xml:space="preserve">
+    <value>色階斷層判定閾值；數值越高處理的漸變越多，但過高可能抹除暗部細節。</value>
+  </data>
+  <data name="EffectParam_Deband_range_Description" xml:space="preserve">
+    <value>取樣周邊像素偵測漸變的搜尋半徑。</value>
+  </data>
+  <data name="EffectParam_Deband_iterations_Description" xml:space="preserve">
+    <value>去色階斷層迭代次數；次數越多過渡越平順，但 GPU 開銷也更高。</value>
+  </data>
+  <data name="EffectParam_Deband_grain_Description" xml:space="preserve">
+    <value>於去色階斷層後疊加微量隨機顆粒，進一步遮蔽殘留色階。</value>
+  </data>
+  <data name="EffectParam_FrameRate_Filter_frameRateMode_Description" xml:space="preserve">
+    <value>控制限制器採用的目標影格率來源：「跟隨幀同步」或下方的自訂影格率上限。</value>
+  </data>
+  <data name="EffectParam_FrameRate_Filter_targetFrameRate_Description" xml:space="preserve">
+    <value>自訂模式下的目標影格率上限（FPS）。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_targetGamma_Description" xml:space="preserve">
+    <value>內容目標伽瑪（常見標準為 2.2）。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_monitorGamma_Description" xml:space="preserve">
+    <value>顯示器實際伽瑪，用來校正螢幕偏暗或泛灰。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_saturation_Description" xml:space="preserve">
+    <value>整體色彩飽和度（1.0 為原色，0 為黑白）。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_luminance_Description" xml:space="preserve">
+    <value>整體亮度縮放乘數。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_contrast_Description" xml:space="preserve">
+    <value>整體對比度強度；提高後暗部更深邃、亮部更通透。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_brightBoost_Description" xml:space="preserve">
+    <value>額外亮度補償，用於提亮畫面同時盡量保留黑位。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_blackLevel_Description" xml:space="preserve">
+    <value>黑位偏移量；微調可壓深泛灰暗部或救回過暗細節。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_r_Description" xml:space="preserve">
+    <value>單獨調整紅色通道增益（1.0 為預設）。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_g_Description" xml:space="preserve">
+    <value>單獨調整綠色通道增益（1.0 為預設）。</value>
+  </data>
+  <data name="EffectParam_ImageAdjustment_b_Description" xml:space="preserve">
+    <value>單獨調整藍色通道增益（1.0 為預設）。</value>
+  </data>
+  <data name="EffectParam_MLAA_MLAA_threshold_Description" xml:space="preserve">
+    <value>邊緣偵測敏感度閾值；數值越低會有越多邊緣被平滑抗鋸齒。</value>
+  </data>
+  <data name="EffectParam_MLAA_MLAA_strength_Description" xml:space="preserve">
+    <value>MLAA 形態抗鋸齒的平滑混和強度。</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Denoise_Bilateral_Mean_intensitySigma_Description" xml:space="preserve">
+    <value>雙邊濾波降噪強度；數值越大越平滑，建議維持較小數值以保留線條。</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Denoise_Bilateral_Median_intensitySigma_Description" xml:space="preserve">
+    <value>中值雙邊降噪強度，適合在保留動畫線條的同時去除顆粒雜訊。</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Denoise_Bilateral_Mode_intensitySigma_Description" xml:space="preserve">
+    <value>眾數雙邊降噪強度，有助於保持平塗色塊乾淨平滑。</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Thin_HQ_strength_Description" xml:space="preserve">
+    <value>動畫線條細化強度；可減輕粗線條糊在一起的感覺。</value>
+  </data>
+  <data name="EffectParam_Anime4K_Anime4K_Thin_HQ_iterations_Description" xml:space="preserve">
+    <value>線條細化迭代次數；次數越多線條越細，過高可能讓極細線條斷裂。</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Description" xml:space="preserve">
+    <value>選取 DLSS 補幀模型預設（自動／A／B／C）；一般建議維持「自動」。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Description" xml:space="preserve">
+    <value>用來視覺化診斷光流可信度的運動估計後端。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_amdOpticalFlowMode_Description" xml:space="preserve">
+    <value>選取 AMD 硬體光流 (AMDOF) 時有效；調整運動估計品質。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
+    <value>選取 NVIDIA 硬體光流 (NVOF) 時有效；較高檔位精度更高但開銷較大。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Description" xml:space="preserve">
+    <value>用來視覺化運動向量場的光流後端。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_amdOpticalFlowMode_Description" xml:space="preserve">
+    <value>選取 AMD 硬體光流 (AMDOF) 時有效。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_nvidiaOpticalFlowQuality_Description" xml:space="preserve">
+    <value>選取 NVIDIA 硬體光流 (NVOF) 時有效。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_gain_Description" xml:space="preserve">
+    <value>放大運動向量顯示的增益倍率，便於觀察細微位移。</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_4x_Experimental_historyWeight_Description" xml:space="preserve">
+    <value>歷史影格混和權重；越高抗鋸齒越平順，但動態畫面可能較容易拖影。</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_4x_Experimental_historyRejection_Description" xml:space="preserve">
+    <value>歷史影格拒絕閾值；較高值會更積極捨棄差異過大的歷史資訊以減少殘影。</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_4x_NoJitter_Experimental_historyWeight_Description" xml:space="preserve">
+    <value>歷史影格混和權重；越高抗鋸齒越平順，但動態畫面可能較容易拖影。</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_4x_NoJitter_Experimental_historyRejection_Description" xml:space="preserve">
+    <value>歷史影格拒絕閾值；較高值會更積極捨棄差異過大的歷史資訊以減少殘影。</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_T2x_Experimental_historyWeight_Description" xml:space="preserve">
+    <value>歷史影格混和權重；越高抗鋸齒越平順，但動態畫面可能較容易拖影。</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_T2x_Experimental_historyRejection_Description" xml:space="preserve">
+    <value>歷史影格拒絕閾值；較高值會更積極捨棄差異過大的歷史資訊以減少殘影。</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_T2x_NoJitter_Experimental_historyWeight_Description" xml:space="preserve">
+    <value>歷史影格混和權重；越高抗鋸齒越平順，但動態畫面可能較容易拖影。</value>
+  </data>
+  <data name="EffectParam_SMAA_SMAA_T2x_NoJitter_Experimental_historyRejection_Description" xml:space="preserve">
+    <value>歷史影格拒絕閾值；較高值會更積極捨棄差異過大的歷史資訊以減少殘影。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_sharpnessH_Description" xml:space="preserve">
+    <value>水平清晰度，控制像素在水平方向的銳利程度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_sharpnessV_Description" xml:space="preserve">
+    <value>垂直清晰度，控制垂直像素融合程度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_maskDotWidth_Description" xml:space="preserve">
+    <value>磷光點遮罩寬度（像素）。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_maskDotHeight_Description" xml:space="preserve">
+    <value>磷光點遮罩高度（像素）。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_maskStagger_Description" xml:space="preserve">
+    <value>相鄰遮罩列的橫向錯位偏移。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_maskSize_Description" xml:space="preserve">
+    <value>整體磷光點遮罩倍率。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineBeamWidthMin_Description" xml:space="preserve">
+    <value>暗部掃描線最窄光束寬度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineBeamWidthMax_Description" xml:space="preserve">
+    <value>亮部掃描線最寬光束寬度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineBrightMin_Description" xml:space="preserve">
+    <value>暗處掃描線的最低保留亮度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineBrightMax_Description" xml:space="preserve">
+    <value>亮處掃描線的最高亮度上限。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_scanlineCutoff_Description" xml:space="preserve">
+    <value>高輸出倍率時減弱掃描線的截止閾值。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_gammaInput_Description" xml:space="preserve">
+    <value>模擬 CRT 輸入伽瑪曲線。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_gammaOutput_Description" xml:space="preserve">
+    <value>模擬顯示器輸出伽瑪曲線。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_brightBoost_Description" xml:space="preserve">
+    <value>亮度補償倍率，彌補遮罩與掃描線造成的亮度損耗。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Easymode_dilation_Description" xml:space="preserve">
+    <value>亮像素水平擴散程度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_CRTGamma_Description" xml:space="preserve">
+    <value>模擬老式 CRT 顯像管伽瑪。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_monitorGamma_Description" xml:space="preserve">
+    <value>目前物理顯示器的伽瑪值。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_distance_Description" xml:space="preserve">
+    <value>虛擬觀看距離，影響畫面透視彎曲。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_cornerSize_Description" xml:space="preserve">
+    <value>CRT 四角圓角大小。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_cornerSmooth_Description" xml:space="preserve">
+    <value>圓角邊緣的平滑過渡寬度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_xTilt_Description" xml:space="preserve">
+    <value>螢幕水平傾斜角度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_yTilt_Description" xml:space="preserve">
+    <value>螢幕垂直傾斜角度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_dotMask_Description" xml:space="preserve">
+    <value>蔭罩網格強度（模擬三原色磷光點）。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_sharper_Description" xml:space="preserve">
+    <value>水平紋理取樣銳利度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_scanlineWeight_Description" xml:space="preserve">
+    <value>掃描線粗細與對比權重。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Geom_lum_Description" xml:space="preserve">
+    <value>整體顯像管發光亮度補償。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_phosphor_Description" xml:space="preserve">
+    <value>啟用或關閉磷光粉遮罩效果。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_vScanlines_Description" xml:space="preserve">
+    <value>切換為垂直掃描線（適合縱向街機遊戲）。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_inputGamma_Description" xml:space="preserve">
+    <value>輸入色彩伽瑪。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_outputGamma_Description" xml:space="preserve">
+    <value>輸出螢幕伽瑪。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_sharpness_Description" xml:space="preserve">
+    <value>水平濾鏡銳利度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_colorBoost_Description" xml:space="preserve">
+    <value>整體色彩與亮度增益，補償掃描線亮度損失。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_redBoost_Description" xml:space="preserve">
+    <value>紅色通道增益微調。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_greenBoost_Description" xml:space="preserve">
+    <value>綠色通道增益微調。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_blueBoost_Description" xml:space="preserve">
+    <value>藍色通道增益微調。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_beamMinWidth_Description" xml:space="preserve">
+    <value>暗像素掃描線最窄光束寬度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Hyllian_beamMaxWidth_Description" xml:space="preserve">
+    <value>亮像素掃描線最寬光束寬度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_maskDark_Description" xml:space="preserve">
+    <value>遮罩暗部係數，越低格柵感越明顯。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_maskLight_Description" xml:space="preserve">
+    <value>遮罩亮部係數，提高可強化亮斑質感。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_brightBoost_Description" xml:space="preserve">
+    <value>顯像管基礎亮度補償。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_hardBloomPix_Description" xml:space="preserve">
+    <value>高光輝光水平柔化程度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_hardBloomScan_Description" xml:space="preserve">
+    <value>高光輝光垂直柔化程度。</value>
+  </data>
+  <data name="EffectParam_CRT_CRT_Lottes_shape_Description" xml:space="preserve">
+    <value>掃描線像素濾波核形狀係數。</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_noScanlines_Description" xml:space="preserve">
+    <value>關閉 CRT 掃描線，僅保留電視訊號頻寬柔和感。</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_signalResolutionI_Description" xml:space="preserve">
+    <value>模擬 NTSC 色差 I 訊號頻寬。</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_signalResolutionQ_Description" xml:space="preserve">
+    <value>模擬 NTSC 色差 Q 訊號頻寬。</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_tvVerticalResolution_Description" xml:space="preserve">
+    <value>模擬電視垂直清晰度上限。</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_blackLevel_Description" xml:space="preserve">
+    <value>黑位準位，影響暗部深度。</value>
+  </data>
+  <data name="EffectParam_CRT_GTU_v050_contrast_Description" xml:space="preserve">
+    <value>整體畫面對比度。</value>
+  </data>
 </root>

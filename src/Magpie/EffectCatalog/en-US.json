@@ -3086,10 +3086,10 @@
         "upscale"
       ],
       "summary": "Reconstructs anti-aliased SDR pixel-art outlines at 2x scale.",
-      "details": "Reconstructs softened pixel-art outlines and enlarges them 2x, for SDR games and images that already have anti-aliasing. Use it as the main upscaling step. HDR compatibility mode uses nearest-neighbor 2x scaling instead.",
+      "details": "Reconstructs softened pixel-art outlines and enlarges them 2x, for SDR games and images that already have anti-aliasing. Use it as the main upscaling step. HDR input automatically falls back to nearest-neighbor 2x scaling.",
       "level": "situational",
       "recommendation": "Situational",
-      "search": "xBR\\xBR_Hybrid_2x xBR Hybrid 2x Upscaling and super resolution Pixel art xBR\\xBR_Hybrid_2x xBR Reconstructs anti-aliased SDR pixel-art outlines at 2x scale. Reconstructs softened pixel-art outlines and enlarges them 2x, for SDR games and images that already have anti-aliasing. Use it as the main upscaling step. HDR compatibility mode uses nearest-neighbor 2x scaling instead.",
+      "search": "xBR\\xBR_Hybrid_2x xBR Hybrid 2x Upscaling and super resolution Pixel art xBR\\xBR_Hybrid_2x xBR Reconstructs anti-aliased SDR pixel-art outlines at 2x scale. Reconstructs softened pixel-art outlines and enlarges them 2x, for SDR games and images that already have anti-aliasing. Use it as the main upscaling step. HDR input automatically falls back to nearest-neighbor 2x scaling.",
       "family": {
         "id": "xbr",
         "name": "xBR",
@@ -3279,10 +3279,10 @@
         "cleanup"
       ],
       "summary": "AI video enhancement with upscaling, denoising, or deblurring.",
-      "details": "Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires Ampere or newer.",
+      "details": "Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires RTX 30 series or newer (Ampere+).",
       "level": "situational",
       "recommendation": "Situational",
-      "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR Upscaling and super resolution General purpose AI video enhancement with upscaling, denoising, or deblurring. Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires Ampere or newer.",
+      "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR Upscaling and super resolution General purpose AI video enhancement with upscaling, denoising, or deblurring. Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires RTX 30 series or newer (Ampere+).",
       "family": null,
       "subfamily": null
     },
@@ -3375,10 +3375,10 @@
         "frame"
       ],
       "summary": "Generates intermediate video frames at 2x–8x frame multipliers.",
-      "details": "Adds intermediate frames to continuous video for smoother motion while keeping the image size. Start with 2x and the Balanced model, then adjust the multiplier to suit processing headroom. Takes SDR input; requires Windows x64, an Ada/Blackwell NVIDIA rendering GPU, and the matching VFX runtime.",
+      "details": "Adds intermediate frames to continuous video for smoother motion while keeping the image size. Start with 2x and the Balanced model, then adjust the multiplier to suit processing headroom. Takes SDR input; requires Windows x64, an RTX 40/50 series (Ada/Blackwell) NVIDIA rendering GPU, and the matching VFX runtime.",
       "level": "advanced",
       "recommendation": "Advanced / experimental",
-      "search": "NvidiaVFX\\VFG VFG multiplier Frame multiplier model Model Performance Balanced automaticShotDetection Automatic shot detection Nvidia VFX VFG Frame generation and frame rate Frame generation Generates intermediate video frames at 2x–8x frame multipliers. Adds intermediate frames to continuous video for smoother motion while keeping the image size. Start with 2x and the Balanced model, then adjust the multiplier to suit processing headroom. Takes SDR input; requires Windows x64, an Ada/Blackwell NVIDIA rendering GPU, and the matching VFX runtime.",
+      "search": "NvidiaVFX\\VFG VFG multiplier Frame multiplier model Model Performance Balanced automaticShotDetection Automatic shot detection Nvidia VFX VFG Frame generation and frame rate Frame generation Generates intermediate video frames at 2x–8x frame multipliers. Adds intermediate frames to continuous video for smoother motion while keeping the image size. Start with 2x and the Balanced model, then adjust the multiplier to suit processing headroom. Takes SDR input; requires Windows x64, an RTX 40/50 series (Ada/Blackwell) NVIDIA rendering GPU, and the matching VFX runtime.",
       "family": null,
       "subfamily": null
     },

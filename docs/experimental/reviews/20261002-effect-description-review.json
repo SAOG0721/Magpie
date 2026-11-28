@@ -5666,8 +5666,8 @@
         "name": "DLSS FrameGeneration",
         "subcategory": "补帧",
         "summary": "在连续画面之间补帧，可选 2×～4× 倍率。",
-        "details": "生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启喜鹊。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。",
-        "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration 在连续画面之间补帧，可选 2×～4× 倍率。 生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启喜鹊。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。 AMD 光流 更高质量"
+        "details": "生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启 Magpie。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。",
+        "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration 在连续画面之间补帧，可选 2×～4× 倍率。 生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启 Magpie。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。 AMD 光流 更高质量"
       },
       "en-US": {
         "name": "DLSS FrameGeneration",
@@ -11738,15 +11738,15 @@
         "name": "xBR Hybrid 2x",
         "subcategory": "像素画",
         "summary": "为已抗锯齿的 SDR 像素画重建轮廓，放大 2×。",
-        "details": "重建已有平滑边缘的像素画轮廓，再放大为 2×，适合经过抗锯齿处理的 SDR 游戏与图像。可直接作为主要放大步骤使用。HDR 兼容模式改用最近邻 2× 放大。",
-        "search": "xBR\\xBR_Hybrid_2x xBR Hybrid 2x 放大与超分 像素画 xBR\\xBR_Hybrid_2x xBR 为已抗锯齿的 SDR 像素画重建轮廓，放大 2×。 重建已有平滑边缘的像素画轮廓，再放大为 2×，适合经过抗锯齿处理的 SDR 游戏与图像。可直接作为主要放大步骤使用。HDR 兼容模式改用最近邻 2× 放大。"
+        "details": "重建已有平滑边缘的像素画轮廓，再放大为 2×，适合经过抗锯齿处理的 SDR 游戏与图像。可直接作为主要放大步骤使用。HDR 输入时自动回退为最近邻 2× 放大。",
+        "search": "xBR\\xBR_Hybrid_2x xBR Hybrid 2x 放大与超分 像素画 xBR\\xBR_Hybrid_2x xBR 为已抗锯齿的 SDR 像素画重建轮廓，放大 2×。 重建已有平滑边缘的像素画轮廓，再放大为 2×，适合经过抗锯齿处理的 SDR 游戏与图像。可直接作为主要放大步骤使用。HDR 输入时自动回退为最近邻 2× 放大。"
       },
       "en-US": {
         "name": "xBR Hybrid 2x",
         "subcategory": "Pixel art",
         "summary": "Reconstructs anti-aliased SDR pixel-art outlines at 2x scale.",
-        "details": "Reconstructs softened pixel-art outlines and enlarges them 2x, for SDR games and images that already have anti-aliasing. Use it as the main upscaling step. HDR compatibility mode uses nearest-neighbor 2x scaling instead.",
-        "search": "xBR\\xBR_Hybrid_2x xBR Hybrid 2x Upscaling and super resolution Pixel art xBR\\xBR_Hybrid_2x xBR Reconstructs anti-aliased SDR pixel-art outlines at 2x scale. Reconstructs softened pixel-art outlines and enlarges them 2x, for SDR games and images that already have anti-aliasing. Use it as the main upscaling step. HDR compatibility mode uses nearest-neighbor 2x scaling instead."
+        "details": "Reconstructs softened pixel-art outlines and enlarges them 2x, for SDR games and images that already have anti-aliasing. Use it as the main upscaling step. HDR input automatically falls back to nearest-neighbor 2x scaling.",
+        "search": "xBR\\xBR_Hybrid_2x xBR Hybrid 2x Upscaling and super resolution Pixel art xBR\\xBR_Hybrid_2x xBR Reconstructs anti-aliased SDR pixel-art outlines at 2x scale. Reconstructs softened pixel-art outlines and enlarges them 2x, for SDR games and images that already have anti-aliasing. Use it as the main upscaling step. HDR input automatically falls back to nearest-neighbor 2x scaling."
       }
     },
     {

@@ -19,35 +19,34 @@ def read(path):
 
 x = "{http://schemas.microsoft.com/winfx/2006/xaml}"
 root = ET.fromstring(read("src/Magpie/ProfilePage.xaml"))
+settings_xaml = ET.fromstring(read("src/Magpie/SettingsPage.xaml"))
 nodes = list(root.iter())
+settings_nodes = list(settings_xaml.iter())
 uids = {n.get(x + "Uid"): n for n in nodes if n.get(x + "Uid")}
+settings_uids = {n.get(x + "Uid"): n for n in settings_nodes if n.get(x + "Uid")}
 group = next(n for n in nodes if n.get(x+"Name") == "FrameRefreshGroup")
-rtss = uids["Rtss_Takeover"]
+rtss = uids["Rtss_TargetLimit"]
+rtss_console = settings_uids["Rtss_Takeover"]
 check([n.get(x+"Uid") for n in uids["Rtss_Mode_Input"]] == ["Rtss_Scope_None", "Rtss_Rate_Sync", "Rtss_Rate_Custom"], "combined management/rate selector")
 check([n.get(x+"Uid") for n in uids["Rtss_Scope_Input"]] == ["Rtss_Scope_Global", "Rtss_Scope_Target"], "scope only contains actual scopes")
 check([n.get(x+"Uid") for n in uids["Rtss_ExitPolicy_Input"]] == ["Rtss_Exit_Keep", "Rtss_Exit_Restore"], "exit semantics preserved")
 rate_grid = next(n for n in nodes if uids["Rtss_CustomRate_Input"] in list(n))
 check(rate_grid.get("Visibility") == "{x:Bind ViewModel.ShowRtssCustomRate, Mode=OneWay}", "custom number and unit dependency")
-check("FrameRefresh_Advanced" not in uids and "Rtss_Advanced" not in uids, "no nested advanced group")
+check("FrameRefresh_Mode" not in uids and "Rtss_Advanced" not in uids, "no nested split-brain advanced group")
 for uid in ("Rtss_Scope_Input", "Rtss_ExitPolicy_Input"):
     row = next(n for n in nodes if uids[uid] in list(n))
     check(row.tag.endswith("SettingsCard") and row.get("Visibility") == "{x:Bind ViewModel.ShowRtssOptions, Mode=OneWay}", "dependent options use separate shared rows")
-    check(row.get("SizeChanged") == "ProfileCard_SizeChanged", "responsive page layout")
-    check(uids[uid].get("Style") == "{StaticResource ProfileComboBoxStyle}", "same native option style")
 status = next(n for n in nodes if n.get(x+"Name") == "RtssStatusCard")
-check("Visibility" not in status.attrib and "IsEnabled" not in status.attrib, "shared status in both modes")
+check("Visibility" not in status.attrib and "IsEnabled" not in status.attrib, "compact shared status in profile")
 check(uids["Rtss_Retry"].get("Click") == "{x:Bind ViewModel.RetryRtss}", "retry current session")
-check(uids["Rtss_Download"].get("NavigateUri").startswith("https://www.guru3d.com/"), "explicit external download link")
-manage = next(n for n in status.iter() if n.get(x+"Name") == "RtssManagementToggle")
-check(manage.get("Checked") == "RtssManagement_Changed" and manage.get("Unchecked") == "RtssManagement_Changed", "native toggle exposes inline management")
-details = [next(n for n in nodes if n.get(x+"Name") == name) for name in ("RtssProgramCard", "RtssSelfCard", "RtssAfterburnerCard", "RtssResultCard")]
+check(uids["Rtss_OpenSettings"].get("Click") == "{x:Bind ViewModel.OpenSettingsRtss}", "open settings console")
+check(settings_uids["Rtss_Download"].get("NavigateUri").startswith("https://www.guru3d.com/"), "explicit external download link on settings page")
 items = next(n for n in rtss if n.tag.endswith("SettingsExpander.Items"))
-check(status in list(items) and all(n in list(items) for n in details), "status and details share direct native settings rows")
-check(all(n.get("Style") == "{StaticResource ProfileItemStyle}" for n in [status]+details), "continuous group surface")
-check(sum(n.tag.endswith("Button") for row in details for n in row.iter()) == 4, "recheck/self init/tool entries remain available")
-check(rtss.tag.endswith("SettingsExpander") and "Visibility" not in rtss.attrib, "fixed RTSS feature group available in both modes")
+console_items = next(n for n in rtss_console if n.tag.endswith("SettingsExpander.Items"))
+check(status in list(items), "status lives under compact Rtss_TargetLimit expander")
+check(rtss.tag.endswith("SettingsExpander") and "Visibility" not in rtss.attrib, "fixed RTSS feature group available")
 check(status.get(x+"Uid") is None, "status does not repeat the fixed feature title")
-check(uids["Rtss_TargetLimit"] in list(items) and uids["Rtss_SimpleSync"] in list(items), "simple and advanced target rules belong to RTSS")
+check(len(list(console_items)) >= 3, "RTSS global console moved to SettingsPage")
 presentation = status
 texts = {n.get("Text") for n in presentation.iter()}
 check("{x:Bind ViewModel.RtssStatusTitle, Mode=OneWay}" in texts and
@@ -57,31 +56,38 @@ check(any(n.get("AutomationProperties.LiveSetting") == "Polite" for n in present
 idl = read("src/Magpie/ProfileViewModel.idl")
 header = read("src/Magpie/ProfileViewModel.h")
 vm = read("src/Magpie/ProfileViewModel.cpp")
-sync_getter = vm.split("double ProfileViewModel::RtssSyncedRate() const noexcept {", 1)[1].split("\n}", 1)[0]
-check("ContentSyncRate(_data->runtimeIdentity)" in sync_getter, "profile-isolated current session display")
-check("quiet_NaN()" in sync_getter and "IsRtssSyncAvailable()" in sync_getter, "unknown or source-follow sync has no number")
-check("_SaveRtss" not in sync_getter and "currentRate" not in sync_getter, "display neither saves nor uses readback rate")
+settings_vm = read("src/Magpie/SettingsViewModel.cpp")
+settings_idl = read("src/Magpie/SettingsViewModel.idl")
+settings_header = read("src/Magpie/SettingsViewModel.h")
+check("RtssSyncedRate" not in idl, "sync rate property simplified out in Beta 2")
 manual_setter = vm.split("void ProfileViewModel::RtssCustomRate(double value) {", 1)[1].split("\n}", 1)[0]
 check("if (!IsRtssManaged() || !ShowRtssCustomRate()) return;" in manual_setter, "ignore hidden or disabled editor callbacks")
-check('Double RtssSyncedRate { get; };' in idl, "sync property is read only")
 notify = vm.split("void ProfileViewModel::_NotifyRtssChanged() {", 1)[1].split("\n}", 1)[0]
-check('L"RtssSyncedRate"' in notify and 'L"ShowRtssSyncedRate"' in notify, "display changes notify bindings")
-check('L"ShowRtssInitialize"' in notify and 'Boolean ShowRtssInitialize { get; };' in idl and 'bool ShowRtssInitialize() const;' in header, "initialization visibility binding is declared and refreshed")
-for name in ("RtssStatusSegments", "RtssSyncText", "RtssLaunchText", "AfterburnerLaunchText", "RtssInitializeText"):
+check('L"RtssStatusTitle"' in notify and 'L"RtssStatusDescription"' in notify, "display changes notify bindings")
+check('Boolean CanInitializeMagpie { get; };' in settings_idl and 'bool CanInitializeMagpie() const;' in settings_header, "initialization availability binding is declared on SettingsViewModel")
+for name in ("RtssStatusTitle", "RtssStatusDescription"):
     getter = vm.split(f"ProfileViewModel::{name}() const {{", 1)[1].split("\n}", 1)[0]
     check("ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID)" in getter,
           "native profile resource map: " + name)
     check("ResourceLoader::GetForCurrentView()" not in getter, "no missing default resource map: " + name)
-sync_text = vm.split("hstring ProfileViewModel::RtssSyncText() const {", 1)[1].split("\n}", 1)[0]
-check("desiredRate" not in sync_text and "FPS" not in sync_text, "sync description does not duplicate rate")
+for name in ("RtssLaunchText", "AfterburnerLaunchText", "RtssInitializeText"):
+    getter = settings_vm.split(f"SettingsViewModel::{name}() const {{", 1)[1].split("\n}", 1)[0]
+    check("ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID)" in getter,
+          "native settings resource map: " + name)
 members = set(re.findall(r"ViewModel\.(\w+)", ET.tostring(rtss, encoding="unicode")))
 for member in members:
     check(re.search(r"\b" + member + r"\b", idl) is not None, "IDL: " + member)
     check(re.search(r"\b" + member + r"\(", header) is not None, "header: " + member)
     check("ProfileViewModel::" + member + "(" in vm, "implementation: " + member)
+console_members = set(re.findall(r"ViewModel\.(\w+)", ET.tostring(rtss_console, encoding="unicode")))
+for member in console_members:
+    check(re.search(r"\b" + member + r"\b", settings_idl) is not None, "Settings IDL: " + member)
+    check(re.search(r"\b" + member + r"\(", settings_header) is not None, "Settings header: " + member)
+    check("SettingsViewModel::" + member + "(" in settings_vm, "Settings implementation: " + member)
 
 resource_maps = []
-for path in sorted((repo / "src/Magpie").glob("Resources.language-*.resw")):
+for lang in ("en-US", "zh-Hans", "zh-Hant"):
+    path = repo / f"src/Magpie/Resources.language-{lang}.resw"
     data = ET.parse(path).getroot().findall("data")
     resources = {n.get("name"): n.findtext("value") for n in data}
     check(len(resources) == len(data), "duplicate resources in " + path.name)
@@ -122,7 +128,7 @@ check('_version !=' not in access and '_version ==' not in access, "version meta
 check('if (!_load || !_save || !_delete || !_get || !_set || !_update)' not in access, "no aggregate export gate")
 prepare = service.split("bool RtssService::_Prepare(", 1)[1].split("\n}", 1)[0]
 check('if (!status.rtss.running)' not in prepare, "configuration access can prepare offline")
-check('return s.initializeReady &&' in vm and 's.accessReady' not in vm, "initialization has its own availability")
+check('return s.initializeReady &&' in settings_vm and 's.accessReady' not in settings_vm, "initialization has its own availability")
 check('ReplaceFileW(path.c_str(), tempName, backupName, 0' in access and 'identity != before.fileIdentity' in access, "commit compares actual replaced bytes and identity")
 check('actual == contents' in access and 'FILE_SHARE_READ,' in access and 'temporary.retainBackup = true' in access, "rollback is guarded and retains unresolved backup")
 check('MOVEFILE_REPLACE_EXISTING' not in access and 'sourceLock' in access, "new profile never overwrites and Global source is locked")

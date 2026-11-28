@@ -244,11 +244,12 @@ ScalingError ScalingWindow::_StartImpl(HWND hwndSrc, bool& rendererInitializatio
 		error != ScalingError::NoError) {
 		return error;
 	}
-	if (const auto error = CheckHdrComponentPrerequisites(hwndSrc, _options); error != ScalingError::NoError) {
+	if (const auto error = CheckHdrComponentPrerequisites(hwndSrc, _options, &_startupFailureContext); error != ScalingError::NoError) {
 		const auto index = _options.hdrComponents.errorIndex;
 		if (_options.hdrComponents.error != HdrComponentError::None) {
-			Logger::Get().Error(fmt::format("HDR component preflight failed at effect {}: {}", index + 1,
-				index < _options.effects.size() ? _options.effects[index].name : "unknown"));
+			const std::string effectName = index < _options.effects.size() ? _options.effects[index].name : "unknown";
+			Logger::Get().Error(fmt::format("HDR component preflight failed at effect {}: {}", index + 1, effectName));
+			_startupFailureContext = fmt::format("#{} {} ({})", index + 1, effectName, _startupFailureContext);
 		} else Logger::Get().Error("HDR display, capture or runtime prerequisites need attention");
 		return error;
 	}
@@ -500,7 +501,7 @@ ScalingError ScalingWindow::_StartMonitorCapture(bool& rendererInitializationFai
 	if (const auto error = CheckCapturePrerequisites(_options.captureMethod); error != ScalingError::NoError) {
 		return error;
 	}
-	if (const auto error = CheckMonitorHdrComponentPrerequisites(source->handle, output->handle, _options);
+	if (const auto error = CheckMonitorHdrComponentPrerequisites(source->handle, output->handle, _options, &_startupFailureContext);
 		error != ScalingError::NoError) {
 		return error;
 	}

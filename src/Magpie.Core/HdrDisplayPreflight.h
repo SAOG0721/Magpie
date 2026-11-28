@@ -38,13 +38,18 @@ inline bool IsHdrMonitorActive(HMONITOR monitor) noexcept {
 	return false;
 }
 
-inline ScalingError CheckHdrComponentSourcePrerequisites(HMONITOR source, const ScalingOptions& options) noexcept {
+inline ScalingError CheckHdrComponentSourcePrerequisites(
+	HMONITOR source, const ScalingOptions& options, std::string* outContext = nullptr
+) noexcept {
 	const auto& plan = options.hdrComponents;
+	auto setCtx = [&](std::string msg) {
+		if (outContext && outContext->empty()) *outContext = std::move(msg);
+	};
 	switch (plan.error) {
-	case HdrComponentError::ExpectedHdr: return ScalingError::HdrComponentExpectedHdr;
-	case HdrComponentError::ExpectedSdr: return ScalingError::HdrComponentExpectedSdr;
-	case HdrComponentError::MissingPair: return ScalingError::HdrComponentMissingPair;
-	case HdrComponentError::InvalidParameters: return ScalingError::HdrComponentInvalidParameters;
+	case HdrComponentError::ExpectedHdr: setCtx("HDR component expects HDR input"); return ScalingError::HdrComponentExpectedHdr;
+	case HdrComponentError::ExpectedSdr: setCtx("HDR component expects SDR input"); return ScalingError::HdrComponentExpectedSdr;
+	case HdrComponentError::MissingPair: setCtx("Unpaired HDR conversion component"); return ScalingError::HdrComponentMissingPair;
+	case HdrComponentError::InvalidParameters: setCtx("Invalid HDR conversion parameters"); return ScalingError::HdrComponentInvalidParameters;
 	default: break;
 	}
 	for (const auto& stage : plan.stages) {
@@ -58,38 +63,56 @@ inline ScalingError CheckHdrComponentSourcePrerequisites(HMONITOR source, const 
 #endif
 		for (const auto* component : required) {
 			if (Win32Helper::FileExists((directory / component).c_str())) continue;
-			Logger::Get().Error("HDR component missing: " + StrHelper::UTF16ToUTF8(component));
+			const std::string name = StrHelper::UTF16ToUTF8(component);
+			Logger::Get().Error("HDR component missing: " + name);
+			setCtx("Missing DLL: " + name);
 			return ScalingError::RtxHdrUnavailable;
 		}
 		break;
 	}
 	if (plan.captureHdr) {
-		if (options.captureMethod != CaptureMethod::GraphicsCapture) return ScalingError::HdrCaptureMethodRequired;
-		if (!IsHdrMonitorActive(source)) return ScalingError::HdrCaptureRequired;
+		if (options.captureMethod != CaptureMethod::GraphicsCapture) {
+			setCtx("HDR capture requires Graphics Capture");
+			return ScalingError::HdrCaptureMethodRequired;
+		}
+		if (!IsHdrMonitorActive(source)) {
+			setCtx("Source monitor HDR is not enabled");
+			return ScalingError::HdrCaptureRequired;
+		}
 	}
 	return ScalingError::NoError;
 }
 
 inline ScalingError CheckMonitorHdrComponentPrerequisites(
-	HMONITOR source, HMONITOR output, const ScalingOptions& options
+	HMONITOR source, HMONITOR output, const ScalingOptions& options, std::string* outContext = nullptr
 ) noexcept {
 	const auto& plan = options.hdrComponents;
 	if (!plan.enabled) return ScalingError::NoError;
-	if (const auto error = CheckHdrComponentSourcePrerequisites(source, options); error != ScalingError::NoError)
+	if (const auto error = CheckHdrComponentSourcePrerequisites(source, options, outContext); error != ScalingError::NoError)
 		return error;
-	if (plan.outputHdr && !IsHdrMonitorActive(output)) return ScalingError::HdrDisplayRequired;
+	if (plan.outputHdr && !IsHdrMonitorActive(output)) {
+		if (outContext && outContext->empty()) *outContext = "Output monitor HDR is not enabled";
+		return ScalingError::HdrDisplayRequired;
+	}
 	return ScalingError::NoError;
 }
 
-inline ScalingError CheckHdrComponentPrerequisites(HWND source, const ScalingOptions& options) noexcept {
+inline ScalingError CheckHdrComponentPrerequisites(
+	HWND source, const ScalingOptions& options, std::string* outContext = nullptr
+) noexcept {
 	const auto& plan = options.hdrComponents;
 	if (!plan.enabled) return ScalingError::NoError;
 	const HMONITOR sourceMonitor = MonitorFromWindow(source, MONITOR_DEFAULTTONEAREST);
-	if (const auto error = CheckHdrComponentSourcePrerequisites(sourceMonitor, options); error != ScalingError::NoError)
+	if (const auto error = CheckHdrComponentSourcePrerequisites(sourceMonitor, options, outContext); error != ScalingError::NoError)
 		return error;
 	if (!plan.outputHdr) return ScalingError::NoError;
-	if (options.IsWindowedMode() || options.multiMonitorUsage == MultiMonitorUsage::Closest)
-		return IsHdrMonitorActive(sourceMonitor) ? ScalingError::NoError : ScalingError::HdrDisplayRequired;
+	if (options.IsWindowedMode() || options.multiMonitorUsage == MultiMonitorUsage::Closest) {
+		if (!IsHdrMonitorActive(sourceMonitor)) {
+			if (outContext && outContext->empty()) *outContext = "Target monitor HDR is not enabled";
+			return ScalingError::HdrDisplayRequired;
+		}
+		return ScalingError::NoError;
+	}
 	RECT sourceRect{};
 	if (!GetWindowRect(source, &sourceRect)) return ScalingError::DisplayLayoutFailed;
 	bool checked = false;
@@ -101,7 +124,10 @@ inline ScalingError CheckHdrComponentPrerequisites(HWND source, const ScalingOpt
 			selected = Win32Helper::IsRectOverlap(monitor.rect, sourceRect);
 		if (!selected) continue;
 		checked = true;
-		if (!IsHdrMonitorActive(monitor.handle)) return ScalingError::HdrDisplayRequired;
+		if (!IsHdrMonitorActive(monitor.handle)) {
+			if (outContext && outContext->empty()) *outContext = "Selected output monitor HDR is not enabled";
+			return ScalingError::HdrDisplayRequired;
+		}
 	}
 	return checked ? ScalingError::NoError : ScalingError::DisplayLayoutFailed;
 }

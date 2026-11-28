@@ -19,6 +19,7 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -109,7 +110,7 @@ struct InputMock {
 	ImVec2 raw{};
 	bool FrameInputCanceled() const { return canceled; }
 	ImVec2 FrameMousePosition() const { return raw; }
-	void Tooltip(const char*, float) {}
+	void Tooltip(const char*, float, const char* = nullptr, float = -1.0f) {}
 	const char* GetHoveredWindowId() const {
 		return ImGui::GetCurrentContext()->HoveredWindow ? TOOLBAR_WINDOW_ID : nullptr;
 	}
@@ -131,6 +132,10 @@ struct OverlayDrawer {
 	ParameterPanelState _parameterPanelState = ParameterPanelState::Closed, _pendingParameterPanelState = ParameterPanelState::Edit;
 	std::optional<ImVec4> _stagedToolbarRect, _presentedToolbarRect;
 	std::vector<ImVec4> _stagedToolbarButtons, _presentedToolbarButtons;
+	std::string _activeParameterTabId;
+	bool _restoreParameterTab = false;
+	struct OKLabMock { int section = 0, color = 0, slot = 0, curve = 0, wheel = 0; };
+	std::map<uint32_t, OKLabMock> _oklabEditors;
 	ImFont* _fontUI = nullptr;
 	ImFont* _fontIcons = nullptr;
 	ImFont* _fontMonoNumbers = nullptr;
@@ -391,7 +396,7 @@ void ImGuiToolbarTests() {
 		assert(ImGui::GetBackgroundDrawList()->VtxBuffer.Size > 0);
 		std::vector<ImVec2> cyan;
 		for (const auto& vertex : ImGui::GetBackgroundDrawList()->VtxBuffer)
-			if (vertex.col == IM_COL32(0,255,255,255)) cyan.push_back(vertex.pos);
+			if (vertex.col == IM_COL32(76,194,255,165)) cyan.push_back(vertex.pos);
 		assert(cyan.size()==4);
 		assert(cyan[1].x-cyan[0].x==2 && cyan[2].y-cyan[0].y==1080);
 		assert(cyan[0].x==959 && cyan[0].y==0);

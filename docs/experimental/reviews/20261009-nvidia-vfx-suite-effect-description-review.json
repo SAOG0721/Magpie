@@ -120,15 +120,15 @@
         "name": "Nvidia VFX VSR",
         "subcategory": "通用",
         "summary": "AI 视频增强，可放大、降噪或去模糊。",
-        "details": "增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 Ampere 及更新架构。",
-        "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR 放大与超分 通用 AI 视频增强，可放大、降噪或去模糊。 增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 Ampere 及更新架构。"
+        "details": "增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。",
+        "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR 放大与超分 通用 AI 视频增强，可放大、降噪或去模糊。 增强视频画面的清晰度，适合视频播放与串流内容。先按素材选择放大、降噪或去模糊分类，再调节质量档位；降噪和去模糊保持输入尺寸。需要受支持的 NVIDIA 渲染 GPU 与配套 VFX 运行库，流媒体分类需 RTX 30 及更新系列（Ampere+）。"
       },
       "en-US": {
         "name": "Nvidia VFX VSR",
         "subcategory": "General purpose",
         "summary": "AI video enhancement with upscaling, denoising, or deblurring.",
-        "details": "Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires Ampere or newer.",
-        "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR Upscaling and super resolution General purpose AI video enhancement with upscaling, denoising, or deblurring. Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires Ampere or newer."
+        "details": "Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires RTX 30 series or newer (Ampere+).",
+        "search": "RTXVideo\\RTXVideo_VSR RTXVideo_VSR RTX Video VSR RTXVideo_VSR RTX Video Denoise RTXVideo_Denoise RTXVideo\\RTXVideo_VSR_Low RTXVideo\\RTXVideo_VSR_Medium RTXVideo\\RTXVideo_VSR_High RTXVideo\\RTXVideo_VSR_Ultra RTXVideo\\RTXVideo_Denoise_Low RTXVideo\\RTXVideo_Denoise_Medium RTXVideo\\RTXVideo_Denoise_High RTXVideo\\RTXVideo_Denoise_Ultra category Category Standard High bitrate Streaming Denoise Deblur strength Quality level Low Medium High Ultra Nvidia VFX VSR Upscaling and super resolution General purpose AI video enhancement with upscaling, denoising, or deblurring. Enhances clarity in video playback and streams. Choose an upscaling, denoising, or deblurring category for your content, then set the quality level; denoising and deblurring keep the input size. Requires a supported NVIDIA rendering GPU and matching VFX runtime. Streaming requires RTX 30 series or newer (Ampere+)."
       }
     },
     {
@@ -347,15 +347,15 @@
         "name": "Nvidia VFX VFG",
         "subcategory": "补帧",
         "summary": "在视频帧之间补帧，提供 2×～8× 帧数倍率。",
-        "details": "为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、Ada／Blackwell 架构的 NVIDIA 渲染 GPU 与配套 VFX 运行库。",
-        "search": "NvidiaVFX\\VFG VFG multiplier Frame multiplier model Model Performance Balanced automaticShotDetection Automatic shot detection Nvidia VFX VFG 补帧与帧率 补帧 在视频帧之间补帧，提供 2×～8× 帧数倍率。 为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、Ada／Blackwell 架构的 NVIDIA 渲染 GPU 与配套 VFX 运行库。"
+        "details": "为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、RTX 40 / 50 系列（Ada／Blackwell）的 NVIDIA 渲染 GPU 与配套 VFX 运行库。",
+        "search": "NvidiaVFX\\VFG VFG multiplier Frame multiplier model Model Performance Balanced automaticShotDetection Automatic shot detection Nvidia VFX VFG 补帧与帧率 补帧 在视频帧之间补帧，提供 2×～8× 帧数倍率。 为连续视频画面生成中间帧，让运动呈现更连贯，保持画面尺寸。可从 2×、均衡模型开始，再按处理余量调整倍率。处理 SDR 输入；需要 Windows x64、RTX 40 / 50 系列（Ada／Blackwell）的 NVIDIA 渲染 GPU 与配套 VFX 运行库。"
       },
       "en-US": {
         "name": "Nvidia VFX VFG",
         "subcategory": "Frame generation",
         "summary": "Generates intermediate video frames at 2x–8x frame multipliers.",
-        "details": "Adds intermediate frames to continuous video for smoother motion while keeping the image size. Start with 2x and the Balanced model, then adjust the multiplier to suit processing headroom. Takes SDR input; requires Windows x64, an Ada/Blackwell NVIDIA rendering GPU, and the matching VFX runtime.",
-        "search": "NvidiaVFX\\VFG VFG multiplier Frame multiplier model Model Performance Balanced automaticShotDetection Automatic shot detection Nvidia VFX VFG Frame generation and frame rate Frame generation Generates intermediate video frames at 2x–8x frame multipliers. Adds intermediate frames to continuous video for smoother motion while keeping the image size. Start with 2x and the Balanced model, then adjust the multiplier to suit processing headroom. Takes SDR input; requires Windows x64, an Ada/Blackwell NVIDIA rendering GPU, and the matching VFX runtime."
+        "details": "Adds intermediate frames to continuous video for smoother motion while keeping the image size. Start with 2x and the Balanced model, then adjust the multiplier to suit processing headroom. Takes SDR input; requires Windows x64, an RTX 40/50 series (Ada/Blackwell) NVIDIA rendering GPU, and the matching VFX runtime.",
+        "search": "NvidiaVFX\\VFG VFG multiplier Frame multiplier model Model Performance Balanced automaticShotDetection Automatic shot detection Nvidia VFX VFG Frame generation and frame rate Frame generation Generates intermediate video frames at 2x–8x frame multipliers. Adds intermediate frames to continuous video for smoother motion while keeping the image size. Start with 2x and the Balanced model, then adjust the multiplier to suit processing headroom. Takes SDR input; requires Windows x64, an RTX 40/50 series (Ada/Blackwell) NVIDIA rendering GPU, and the matching VFX runtime."
       },
       "source": {
         "path": "src/Effects/NvidiaVFX/VFG.hlsl",

@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 repo = Path(__file__).resolve().parents[1]
 def read(path): return (repo / path).read_text(encoding='utf-8-sig')
-xaml = ET.fromstring(read('src/Magpie/HomePage.xaml'))
+xaml = ET.fromstring(read('src/Magpie/SettingsPage.xaml'))
 uid = '{http://schemas.microsoft.com/winfx/2006/xaml}Uid'
 cards = [e.attrib[uid] for e in xaml.iter() if uid in e.attrib]
 assert cards.index('Home_Toolbar_InitialState') < cards.index('Home_Toolbar_ScreenshotContent') < cards.index('Home_Toolbar_ScreenshotSaveDirectory')
@@ -59,8 +59,8 @@ assert 'ScreenshotHelper::SaveMutex()' in renderer and 'ScreenshotHelper::SaveMu
 assert 'SaveTextureExclusive' in renderer and 'SaveTextureExclusive' in save
 assert 'TakeDisplayedScreenshot();' in renderer
 assert 'TakeDisplayedScreenshot();' in read('src/Magpie.Core/OverlayDrawer.cpp')
-assert 'Int32 ScreenshotContent;' in read('src/Magpie/HomeViewModel.idl')
-assert 'ScalingService::Get().UpdateScreenshotContent(content)' in read('src/Magpie/HomeViewModel.cpp')
+assert 'Int32 ScreenshotContent;' in read('src/Magpie/SettingsViewModel.idl')
+assert 'ScalingService::Get().UpdateScreenshotContent(content)' in read('src/Magpie/SettingsViewModel.cpp')
 assert 'window.UpdateScreenshotContent(content)' in read('src/Magpie.Core/ScalingRuntime.cpp')
 for path in ['src/Magpie.Core/Magpie.Core.vcxproj','src/Magpie.Core/Magpie.Core.vcxproj.filters']:
     project = ET.fromstring(read(path))

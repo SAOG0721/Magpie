@@ -106,6 +106,35 @@ static std::filesystem::path IssueRecordPath() {
 	return AppSettings::Get().ConfigDir() / L"last-issue.json";
 }
 
+static std::wstring TrimWide(std::wstring_view value) {
+	const auto first = value.find_first_not_of(L" \t\r\n");
+	if (first == std::wstring_view::npos) return {};
+	const auto last = value.find_last_not_of(L" \t\r\n");
+	return std::wstring(value.substr(first, last - first + 1));
+}
+
+static std::pair<std::wstring, std::wstring> SplitHeadlineAndSteps(std::wstring_view raw) {
+	std::wstring text = TrimWide(raw);
+	if (text.empty()) return {};
+	if (const auto newline = text.find(L'\n'); newline != std::wstring::npos) {
+		return {
+			TrimWide(std::wstring_view(text).substr(0, newline)),
+			TrimWide(std::wstring_view(text).substr(newline + 1))
+		};
+	}
+	const auto chineseEnd = text.find(L'。');
+	const auto englishEnd = text.find(L". ");
+	const auto sentenceEnd = (std::min)(chineseEnd, englishEnd);
+	if (sentenceEnd != std::wstring::npos) {
+		const size_t splitAt = sentenceEnd + 1;
+		return {
+			TrimWide(std::wstring_view(text).substr(0, splitAt)),
+			TrimWide(std::wstring_view(text).substr(splitAt))
+		};
+	}
+	return { std::move(text), {} };
+}
+
 void ErrorService::Initialize() noexcept {
 	try {
 		const auto path = IssueRecordPath();
@@ -119,10 +148,28 @@ void ErrorService::Initialize() noexcept {
 		if (!doc.IsObject() || !doc.HasMember("summary") || !doc["summary"].IsString() ||
 			!doc.HasMember("details") || !doc["details"].IsString()) return;
 		const auto loader = winrt::ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+		const std::wstring previousPrefix(loader.GetString(L"ErrorDetails_PreviousRunHint"));
 		_summary = winrt::hstring(fmt::format(fmt::runtime(std::wstring_view(loader.GetString(L"ErrorDetails_PreviousRun"))),
 			StrHelper::UTF8ToUTF16(doc["summary"].GetString())));
-		_details = winrt::hstring(std::wstring(loader.GetString(L"ErrorDetails_PreviousRunHint")) + L"\n\n" +
+		_details = winrt::hstring(previousPrefix + L"\n\n" +
 			StrHelper::UTF8ToUTF16(doc["details"].GetString()));
+		if (doc.HasMember("headline") && doc["headline"].IsString()) {
+			_headline = winrt::hstring(fmt::format(fmt::runtime(std::wstring_view(loader.GetString(L"ErrorDetails_PreviousRun"))),
+				StrHelper::UTF8ToUTF16(doc["headline"].GetString())));
+		} else {
+			_headline = _summary;
+		}
+		if (doc.HasMember("steps") && doc["steps"].IsString()) {
+			const std::wstring storedSteps = StrHelper::UTF8ToUTF16(doc["steps"].GetString());
+			_steps = winrt::hstring(storedSteps.empty() ? previousPrefix : previousPrefix + L"\n\n" + storedSteps);
+		} else {
+			_steps = winrt::hstring(previousPrefix);
+		}
+		if (doc.HasMember("technicalDetails") && doc["technicalDetails"].IsString()) {
+			_technicalDetails = winrt::hstring(StrHelper::UTF8ToUTF16(doc["technicalDetails"].GetString()));
+		} else {
+			_technicalDetails = winrt::hstring(StrHelper::UTF8ToUTF16(doc["details"].GetString()));
+		}
 		// Never replay actions for a previous run: unsaved drafts and profiles may have changed.
 		_action = IssueAction::None;
 		_isInformational = true;
@@ -139,8 +186,14 @@ void ErrorService::_Persist() noexcept {
 		rapidjson::Writer<rapidjson::StringBuffer> writer(json);
 		writer.StartObject();
 		const std::string summary = StrHelper::UTF16ToUTF8(_summary);
+		const std::string headline = StrHelper::UTF16ToUTF8(_headline);
+		const std::string steps = StrHelper::UTF16ToUTF8(_steps);
+		const std::string technicalDetails = StrHelper::UTF16ToUTF8(_technicalDetails);
 		const std::string details = StrHelper::UTF16ToUTF8(_details);
 		writer.Key("summary"); writer.String(summary.c_str(), static_cast<rapidjson::SizeType>(summary.size()));
+		writer.Key("headline"); writer.String(headline.c_str(), static_cast<rapidjson::SizeType>(headline.size()));
+		writer.Key("steps"); writer.String(steps.c_str(), static_cast<rapidjson::SizeType>(steps.size()));
+		writer.Key("technicalDetails"); writer.String(technicalDetails.c_str(), static_cast<rapidjson::SizeType>(technicalDetails.size()));
 		writer.Key("details"); writer.String(details.c_str(), static_cast<rapidjson::SizeType>(details.size()));
 		writer.EndObject();
 		const auto path = IssueRecordPath();
@@ -169,6 +222,8 @@ void ErrorService::SavedSuccessfully(uint64_t issueRevision) noexcept {
 	try {
 		const auto loader = winrt::ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
 		_summary = loader.GetString(L"ErrorDetails_SaveSucceeded");
+		_headline = _summary;
+		_steps = {};
 		_isInformational = true;
 		_details = winrt::hstring(std::wstring(_summary) + L"\n\n" + std::wstring(_details));
 		_action = IssueAction::None;
@@ -293,30 +348,34 @@ void ErrorService::Report(ScalingError error, std::string context, HWND target,
 				if (error == ScalingError::CreateFenceFailed &&
 					!CanSuggestAnotherAdapter(AdaptersService::Get().AdapterInfos().size()))
 					key = L"Message_CreateFenceFailed_SingleAdapter";
-				_summary = loader.GetString(key);
+				std::wstring headline;
+				std::wstring steps;
 				if (issueContext.dlssNrStatus) {
 					const auto& nr = *issueContext.dlssNrStatus;
-					_summary = winrt::hstring(std::wstring(loader.GetString(DlssNrStateKey(nr.state))) + L"\n" +
-						std::wstring(loader.GetString(DlssNrReasonKey(nr.failure.reason))) + L"\n" +
-						std::wstring(loader.GetString(DlssNrAdviceKey(nr))));
+					headline = std::wstring(loader.GetString(DlssNrStateKey(nr.state))) + L"\n" +
+						std::wstring(loader.GetString(DlssNrReasonKey(nr.failure.reason)));
+					steps = TrimWide(loader.GetString(DlssNrAdviceKey(nr)));
 					_action = GetDlssNrIssueAction(nr, issueContext.hasProfile);
+				} else {
+					std::wstring rawMessage(loader.GetString(key));
+					if (error == ScalingError::FSR3FGEffectChainUnsupported) {
+						rawMessage = fmt::format(fmt::runtime(rawMessage), StrHelper::UTF8ToUTF16(context));
+					}
+					std::tie(headline, steps) = SplitHeadlineAndSteps(rawMessage);
 				}
-				if (error == ScalingError::FSR3FGEffectChainUnsupported)
-					_summary = winrt::hstring(fmt::format(fmt::runtime(std::wstring(_summary)), StrHelper::UTF8ToUTF16(context)));
-				// Keep one complete, problem-specific sentence in the transient toast.
-				std::wstring toastSummary(_summary);
-				const auto chineseEnd = toastSummary.find(L'。');
-				const auto englishEnd = toastSummary.find(L". ");
-				const auto sentenceEnd = (std::min)(chineseEnd, englishEnd);
-				if (sentenceEnd != std::wstring::npos) toastSummary.resize(sentenceEnd + 1);
+
+				std::wstring toastSummary = headline;
+				std::replace(toastSummary.begin(), toastSummary.end(), L'\n', L' ');
+
+				std::wstring summaryText = headline;
 				if (issueContext.hasProfile) {
 					const std::wstring profile = issueContext.profileName.empty() ?
 						std::wstring(loader.GetString(L"Root_Defaults/Content")) : issueContext.profileName;
-					_summary = winrt::hstring(std::wstring(_summary) + L"\n" +
-						std::wstring(loader.GetString(L"ErrorDetails_Profile")) + L": " + profile +
+					summaryText += L"\n" + std::wstring(loader.GetString(L"ErrorDetails_Profile")) + L": " + profile +
 						(issueContext.scalingModeName.empty() ? L"" : L"; " +
-							std::wstring(loader.GetString(L"ErrorDetails_Group")) + L": " + issueContext.scalingModeName));
+							std::wstring(loader.GetString(L"ErrorDetails_Group")) + L": " + issueContext.scalingModeName);
 				}
+
 				std::wstring advice;
 				const uint32_t win32Error = HRESULT_FACILITY(systemError) == FACILITY_WIN32
 					? HRESULT_CODE(systemError) : systemError;
@@ -331,28 +390,43 @@ void ErrorService::Report(ScalingError error, std::string context, HWND target,
 				} else if (win32Error == ERROR_PATH_NOT_FOUND || win32Error == ERROR_FILE_NOT_FOUND) {
 					advice = loader.GetString(L"ErrorAdvice_PathMissing");
 				}
+
+				if (error == ScalingError::ConfigurationWriteFailed && !_startupRecoveryDetails.empty()) {
+					if (!steps.empty()) steps += L"\n\n";
+					steps += _startupRecoveryDetails;
+				}
+				if (!advice.empty()) {
+					if (!steps.empty()) steps += L"\n\n";
+					steps += TrimWide(advice);
+				}
+
 				SYSTEMTIME time{};
 				GetLocalTime(&time);
-				std::wstring details(_summary);
-				if (error == ScalingError::ConfigurationWriteFailed && !_startupRecoveryDetails.empty())
-					details += L"\n\n" + _startupRecoveryDetails;
-				if (!advice.empty()) details += L"\n\n" + advice;
-				auto field = [&](std::wstring_view key, std::wstring_view value) {
-					details += L"\n" + std::wstring(loader.GetString(key)) + L": " + std::wstring(value);
+				std::wstring technical;
+				auto field = [&](std::wstring_view fieldKey, std::wstring_view value) {
+					if (!technical.empty()) technical += L"\n";
+					technical += std::wstring(loader.GetString(fieldKey)) + L": " + std::wstring(value);
 				};
-				details += L"\n";
 				field(L"ErrorDetails_Time", fmt::format(L"{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
 					time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond));
 				field(L"ErrorDetails_Code", fmt::format(L"MP-{:03}", static_cast<int>(error)));
 #ifdef MP_VERSION_STRING
 				field(L"ErrorDetails_Version", StrHelper::UTF8ToUTF16(STRINGIFY(MP_VERSION_STRING)));
 #endif
+				if (issueContext.hasProfile) {
+					const std::wstring profile = issueContext.profileName.empty() ?
+						std::wstring(loader.GetString(L"Root_Defaults/Content")) : issueContext.profileName;
+					field(L"ErrorDetails_Profile", profile);
+					if (!issueContext.scalingModeName.empty()) {
+						field(L"ErrorDetails_Group", issueContext.scalingModeName);
+					}
+				}
 				if (!context.empty()) field(L"ErrorDetails_Context", StrHelper::UTF8ToUTF16(context));
 				if (issueContext.dlssNrStatus) {
 					const auto& nr = *issueContext.dlssNrStatus;
 					constexpr const char* stages[]{ "initialize", "load-library", "initialize-library", "create-feature", "evaluate", "resize" };
 					constexpr const char* kinds[]{ "none", "Win32", "HRESULT", "NGX", "SEH" };
-					details += StrHelper::UTF8ToUTF16(fmt::format("\nRun={} / effect=#{} / stage={} / operation={} / {}=0x{:08X}\n{}",
+					technical += StrHelper::UTF8ToUTF16(fmt::format("\nRun={} / effect=#{} / stage={} / operation={} / {}=0x{:08X}\n{}",
 						issueContext.runId, issueContext.effectIndex + 1, stages[static_cast<size_t>(nr.failure.stage)],
 						nr.failure.operation, kinds[static_cast<size_t>(nr.failure.codeKind)], nr.failure.code, nr.environment));
 				}
@@ -365,7 +439,16 @@ void ErrorService::Report(ScalingError error, std::string context, HWND target,
 				if (systemError) field(L"ErrorDetails_SystemCode", fmt::format(L"{} (0x{:08X})", systemError, systemError));
 				field(L"ErrorDetails_Count", std::to_wstring(_repeatCount));
 				field(L"ErrorDetails_Logs", (Win32Helper::GetExePath().parent_path() / L"logs").native());
-				_details = winrt::hstring(details);
+
+				std::wstring fullDetails = summaryText;
+				if (!steps.empty()) fullDetails += L"\n\n" + steps;
+				fullDetails += L"\n\n" + technical;
+
+				_headline = winrt::hstring(headline);
+				_steps = winrt::hstring(steps);
+				_technicalDetails = winrt::hstring(technical);
+				_summary = winrt::hstring(summaryText);
+				_details = winrt::hstring(fullDetails);
 				_Persist();
 				_isIssueVisible = true;
 				Changed.Invoke();

@@ -13,7 +13,10 @@ struct HomeViewModel : HomeViewModelT<HomeViewModel>, wil::notify_property_chang
 	void ShowRecentIssue(bool value);
 	hstring RecentIssueSummary() const noexcept;
 	MUXC::InfoBarSeverity RecentIssueSeverity() const noexcept;
+	bool HasRecentIssueAction() const noexcept;
+	hstring RecentIssueActionText() const;
 	bool ShowIssueHistory() const noexcept;
+	void InvokeRecentIssueAction();
 	fire_and_forget ShowRecentIssueDetails() noexcept;
 
 	hstring TimerDescription() const noexcept;

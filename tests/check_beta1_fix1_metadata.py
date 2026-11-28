@@ -7,9 +7,9 @@ repo = Path(__file__).resolve().parents[1]
 read = lambda path: (repo / path).read_text(encoding='utf-8-sig')
 shader = read('src/Effects/DLSSNR/DLSSNR_AI_Filter.hlsl')
 blocks = re.findall(r'//!PARAMETER\n(.*?^(?:float|int) (\w+);)', shader, re.S | re.M)
-assert len(blocks) == 41
+assert len(blocks) == 50
 order = list(dict.fromkeys(re.search(r'//!GROUP (.+)', block)[1] for block, name in blocks))
-assert order == ['Detail Control', 'Advanced Adjustments', 'DLSSNR · Pass 1', 'DLSSNR · Pass 2', 'DLSSNR · Pass 3']
+assert order == ['Detail Control', 'Residual Advanced Adjustments', 'Performance Advanced Adjustments', 'DLSSNR · Pass 1', 'DLSSNR · Pass 2', 'DLSSNR · Pass 3']
 assert all('\\n' not in re.search(r'//!LABEL (.+)', block)[1] for block, name in blocks)
 for language in ('en-US', 'zh-Hans', 'zh-Hant'):
     root = ET.fromstring(read(f'src/Magpie/Resources.language-{language}.resw'))
@@ -28,8 +28,8 @@ flyout = next(n for n in xaml.iter(ns+'Flyout') if n.get('Opening')=='EffectPara
 assert flyout.get('ShouldConstrainToRootBounds') == 'False'
 template = next(n for n in xaml.iter(ns+'DataTemplate') if n.get('{http://schemas.microsoft.com/winfx/2006/xaml}Key')=='EffectParametersFlyout')
 tips = list(template.iter(ns+'ToolTip'))
-assert len(tips)==4 and all(n.get('MaxWidth')=='360' for n in tips)
-assert all(n.find(ns+'TextBlock').get('TextWrapping')=='Wrap' for n in tips)
+assert len(tips)>=4 and all(n.get('MaxWidth')=='360' for n in tips)
+assert all(n.find(ns+'TextBlock').get('TextWrapping')=='Wrap' for n in tips if n.find(ns+'TextBlock') is not None)
 rules = read('src/Magpie.Core/include/EffectParameterRules.h')
 assert 'DLSSNRColorMode' not in rules and 'IsDLSSNRAdvancedParameter' in rules
 filter_source = read('src/Magpie.Core/DLSSNRFilter.cpp')

@@ -6,7 +6,10 @@ namespace Magpie {
 		Boolean ShowRecentIssue;
 		String RecentIssueSummary { get; };
 		Microsoft.UI.Xaml.Controls.InfoBarSeverity RecentIssueSeverity { get; };
+		Boolean HasRecentIssueAction { get; };
+		String RecentIssueActionText { get; };
 		Boolean ShowIssueHistory { get; };
+		void InvokeRecentIssueAction();
 		void ShowRecentIssueDetails();
 		Boolean ShowUpdateCard;
 		String UpdateCardTitle { get; };

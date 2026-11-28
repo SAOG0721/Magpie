@@ -3,11 +3,11 @@
 
 namespace Magpie {
 
-enum class IssueAction { None, Profile, Effects, RetrySave, ConfigurationDirectory, ProgramDirectory, RecoveryGuide };
+enum class IssueAction { None, Profile, Effects, RetrySave, ConfigurationDirectory, ProgramDirectory, RecoveryGuide, RestartMagpie };
 enum class FileOperation { None, Read, Write };
 
 constexpr IssueAction GetDlssNrIssueAction(const DlssNrStatus& status, bool hasProfile) noexcept {
-	if (status.restartRequired) return IssueAction::RecoveryGuide;
+	if (status.restartRequired) return IssueAction::RestartMagpie;
 	switch (status.failure.reason) {
 	case DlssNrReason::LibraryMissing:
 	case DlssNrReason::LibraryLoadFailed:
@@ -56,6 +56,8 @@ constexpr IssueAction GetIssueAction(ScalingError error) noexcept {
 	case ScalingError::ConfigurationRepaired:
 	case ScalingError::ConfigurationResetDefaults:
 	case ScalingError::ConfigurationRecoveredPartial: return IssueAction::ConfigurationDirectory;
+	case ScalingError::NgxRestartRequired: return IssueAction::RestartMagpie;
+	case ScalingError::NvidiaVsrPathUnsupported: return IssueAction::ProgramDirectory;
 	case ScalingError::HdrComponentExpectedHdr:
 	case ScalingError::HdrComponentExpectedSdr:
 	case ScalingError::HdrComponentMissingPair:
@@ -68,10 +70,14 @@ constexpr IssueAction GetIssueAction(ScalingError error) noexcept {
 	case ScalingError::EffectCompileFailed:
 	case ScalingError::EffectResourceFailed:
 	case ScalingError::NativeEffectInitFailed:
+	case ScalingError::EffectParameterConflict:
+	case ScalingError::EffectParameterLiveFailed:
 	case ScalingError::DlssNrStopped:
 	case ScalingError::DlssNrUnavailable:
 	case ScalingError::FrameGenerationInitFailed:
 	case ScalingError::FrameGenerationDisabled:
+	case ScalingError::FSR3FGEffectChainUnsupported:
+	case ScalingError::FSR3FGHdrUnsupported:
 	case ScalingError::ConflictingFrameGenerationEffects:
 	case ScalingError::OpticalFlowProviderUnavailable:
 	case ScalingError::NvidiaOpticalFlowUnsupported:
@@ -84,15 +90,21 @@ constexpr IssueAction GetIssueAction(ScalingError error) noexcept {
 	case ScalingError::XeSSMfgMultiplierUnsupported: return IssueAction::Effects;
 	case ScalingError::ScalingModeNotSelected:
 	case ScalingError::InvalidScalingMode:
+	case ScalingError::TouchSupport:
+	case ScalingError::Maximized:
+	case ScalingError::BannedInWindowedMode:
 	case ScalingError::CaptureFailed:
 	case ScalingError::HdrCaptureRequired:
 	case ScalingError::HdrCaptureMethodRequired:
 	case ScalingError::CaptureMethodUnavailable:
 	case ScalingError::CreateFenceFailed:
 	case ScalingError::GraphicsDeviceInitFailed:
+	case ScalingError::PresentationInitFailed:
 	case ScalingError::WindowedDesktopDuplication:
 	case ScalingError::Windowed3DGameMode:
-	case ScalingError::InvalidCropping: return IssueAction::Profile;
+	case ScalingError::InvalidCropping:
+	case ScalingError::DisplayCaptureTargetUnavailable:
+	case ScalingError::DisplayCaptureExclusionFailed: return IssueAction::Profile;
 	default: return IssueAction::None;
 	}
 }

@@ -18,8 +18,8 @@ xaml = ET.fromstring(read("src/Magpie/ProfilePage.xaml"))
 x = "{http://schemas.microsoft.com/winfx/2006/xaml}"
 group = next(node for node in xaml.iter() if node.get(x + "Name") == "FrameRefreshGroup")
 card = next(node for node in group if node.get(x + "Uid") == "FrameRefresh_VRR")
-assert "Visibility" not in card.attrib, "VRR is shared by both modes"
-assert not any(node.get(x + "Uid") == "FrameRefresh_Advanced" for node in group.iter())
+assert "Visibility" not in card.attrib, "VRR is always directly accessible in unified Frame Refresh"
+assert "FrameRefresh_Mode" not in ET.tostring(group, encoding="unicode")
 toggle = next(node for node in card.iter() if node.get(x + "Uid") == "FrameRefresh_VRR_Input")
 assert toggle.get("IsOn") == "{x:Bind ViewModel.IsVRREnabled, Mode=TwoWay}"
 assert toggle.get(x + "Uid") == "FrameRefresh_VRR_Input"
@@ -35,7 +35,7 @@ assert 'writer.Key("vrrEnabled"); writer.Bool(s.vrrEnabled);' in serialization
 assert '"vrr"' not in serialization, "Dormant global field was migrated"
 service = read("src/Magpie/ScalingService.cpp")
 assert "options.isVRREnabled = false;" not in service
-assert "ApplyFrameRefreshSettings(options, profile.frameRefresh, options.isSimpleFrameRefresh)" in service
+assert "ApplyFrameRefreshSettings(options, profile.frameRefresh, false)" in service
 for lang in ("en-US", "zh-Hans", "zh-Hant"):
     nodes = ET.fromstring(read(f"src/Magpie/Resources.language-{lang}.resw")).findall("data")
     values = {node.get("name"): node.findtext("value") for node in nodes}
