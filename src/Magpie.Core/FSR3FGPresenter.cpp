@@ -3,6 +3,7 @@
 #include "FSR3FGPolicy.h"
 #include "FSR3FGMotion.h"
 #include "FramePacingWait.h"
+#include "NativeBackendTiming.h"
 #include "DeviceResources.h"
 #include "DirectXHelper.h"
 #include "Logger.h"
@@ -98,6 +99,7 @@ struct FSR3FGPresenter::Impl {
 	bool externalMotionEnabled = true, externalMotionValid = false, externalMotionReset = true;
 	bool idlePresentation = false;
 	bool geometryReset = true, capacityBusy = false, fatal = false;
+	std::atomic<bool> profilerEnabled{ false };
 	uint64_t callbackDispatches = 0, interpolations = 0, resetPassThroughs = 0, baseSubmissions = 0;
 	uint64_t invalidMotionSamples = 0;
 	ffxReturnCode_t callbackResult = FFX_API_RETURN_OK;
@@ -586,7 +588,9 @@ static ffxReturnCode_t GenerateFrame(ffxDispatchDescFrameGeneration* desc, void*
 	}
 	const bool reset = desc->reset;
 	auto* cmdList = static_cast<ID3D12GraphicsCommandList*>(desc->commandList);
-	const bool recordGenTs = !reset && cmdList && impl.timestampHeap12 && impl.timestampReadback12 &&
+	const bool recordGenTs = !reset && cmdList &&
+		(impl.profilerEnabled.load(std::memory_order_relaxed) || NativeBackendTiming::Enabled) &&
+		impl.timestampHeap12 && impl.timestampReadback12 &&
 		impl.timestampMapped && impl.timestampFrequency > 0 && impl.activeTimestampSlot < BUFFER_COUNT;
 	const uint32_t baseQuery = impl.activeTimestampSlot * 4u;
 	if (recordGenTs) {
@@ -660,7 +664,12 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		return impl->Fail("D3D11/D3D12 adapter LUID mismatch");
 	D3D12_COMMAND_QUEUE_DESC queueDesc{};
 	queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+	queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
 	hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
+	if (FAILED(hr)) {
+		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
+		hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
+	}
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < BUFFER_COUNT; ++i)
 		hr = impl->device12->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocators12[i].put()));
 	if (SUCCEEDED(hr)) hr = impl->device12->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -970,7 +979,8 @@ bool FSR3FGPresenter::EndFrame(bool waitForGpu) noexcept {
 		prepare.cameraUp[1] = 1.0f; prepare.cameraRight[0] = 1.0f; prepare.cameraForward[2] = 1.0f;
 		prepare.depth = ffxApiGetResourceDX12(impl.flatDepth12.get());
 		prepare.motionVectors = ffxApiGetResourceDX12(impl.externalMotionValid ? impl.motion12[slot].get() : impl.zeroMotion12.get());
-		const bool recordPrepTs = impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
+		const bool recordPrepTs = (impl.profilerEnabled.load(std::memory_order_relaxed) || NativeBackendTiming::Enabled) &&
+			impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
 		const uint32_t baseQuery = index * 4u;
 		if (recordPrepTs) {
 			impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, baseQuery + 0);
@@ -1034,6 +1044,10 @@ bool FSR3FGPresenter::EndFrame(bool waitForGpu) noexcept {
 	impl.geometryReset = false;
 	impl.decision.submit = false;
 	return true;
+}
+
+void FSR3FGPresenter::SetProfilerEnabled(bool enabled) noexcept {
+	if (_impl) _impl->profilerEnabled.store(enabled, std::memory_order_relaxed);
 }
 
 bool FSR3FGPresenter::OnResize() noexcept {
@@ -1144,6 +1158,7 @@ void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D*, FrameGuidanceFrameId, b
 bool FSR3FGPresenter::HasIndependentOverlay() const noexcept { return false; }
 bool FSR3FGPresenter::BeginOverlayFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
 bool FSR3FGPresenter::EndOverlayFrame() noexcept { return false; }
+void FSR3FGPresenter::SetProfilerEnabled(bool) noexcept {}
 bool FSR3FGPresenter::OnResize() noexcept { return false; }
 bool FSR3FGPresenter::_ResizeOverlaySurface() noexcept { return false; }
 }

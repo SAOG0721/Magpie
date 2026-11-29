@@ -679,8 +679,8 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 		if (!_scalingRuntime || _scalingRuntime->State() != value) return;
 		if (value == ScalingState::Idle || value == ScalingState::Stopping) {
 			RtssService::Get().End();
-			if (_activeStartupSessionId != 0) {
-				ToastService::Get().EndScalingLoading(_activeStartupSessionId, false);
+			if (const uint64_t activeId = _activeStartupSessionId.load(std::memory_order_acquire); activeId != 0) {
+				ToastService::Get().EndScalingLoading(activeId, false);
 			}
 		}
 		bool shouldRestartForSmoothMotion = false;
@@ -743,7 +743,8 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 							StrHelper::UTF16ToUTF8(rollback.previousScalingModeName)));
 						if (_StartScale(rollback.isMonitorCapture ? nullptr : rollback.hwndSource,
 							prevProfile, rollback.windowedMode, true,
-							rollback.monitorCapture, rollback.overlayState)) {
+							rollback.monitorCapture, rollback.overlayState,
+							StartupReason::SwitchRollback, rollback.previousScalingModeName)) {
 							return;
 						}
 					}
@@ -796,12 +797,15 @@ void ScalingService::_ScaleForegroundWindow(bool windowedMode) {
 
 bool ScalingService::_StartScale(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
 	std::optional<MonitorCaptureTarget> monitorCapture,
-	std::optional<OverlaySessionState> initialOverlayState) {
+	std::optional<OverlaySessionState> initialOverlayState,
+	StartupReason startupReason,
+	std::wstring_view startupTargetLabel) {
 	assert(bool(hWnd) != monitorCapture.has_value());
 
 	const bool isMonitorCapture = monitorCapture.has_value();
 	const ScalingError error = _StartScaleImpl(hWnd, profile, windowedMode, force,
-		std::move(monitorCapture), std::move(initialOverlayState));
+		std::move(monitorCapture), std::move(initialOverlayState),
+		startupReason, startupTargetLabel);
 	if (error != ScalingError::NoError) {
 		std::string context;
 		const auto& modes = AppSettings::Get().ScalingModes();
@@ -849,9 +853,51 @@ void ScalingService::_SaveToolbarDock(std::weak_ptr<const uint8_t> profileIdenti
 	settings.SaveAsync();
 }
 
+uint64_t ScalingService::_BeginScalingLoading(
+	StartupReason reason,
+	const RECT& monitorRect,
+	std::span<const EffectOption> effects,
+	std::wstring_view targetLabel
+) noexcept {
+	try {
+		std::vector<StartupEffectPlanInput> planInputs;
+		planInputs.reserve(effects.size());
+		for (const auto& ef : effects) {
+			bool usesAmdOF = false;
+			bool usesNvidiaOF = false;
+			if (auto it = ef.parameters.find("opticalFlowMethod"); it != ef.parameters.end()) {
+				const int method = static_cast<int>(std::lround(it->second));
+				if (method == 1) usesAmdOF = true;
+				else if (method == 2) usesNvidiaOF = true;
+			} else if (IsFSR3FrameGenerationEffectName(ef.name)) {
+				usesAmdOF = true;
+			}
+			if (!usesAmdOF && !usesNvidiaOF && IsDLSSFrameGenerationEffectName(ef.name)) {
+				if (auto pIt = ef.parameters.find("renderPreset"); pIt != ef.parameters.end() &&
+					static_cast<int>(std::lround(pIt->second)) == 3) {
+					usesAmdOF = true;
+				}
+			}
+			planInputs.push_back(StartupEffectPlanInput{ ef.name, usesAmdOF, usesNvidiaOF });
+		}
+		const uint64_t startupSessionId = _startupSessionId.fetch_add(1, std::memory_order_relaxed) + 1;
+		_activeStartupSessionId.store(startupSessionId, std::memory_order_release);
+		ToastService::Get().BeginScalingLoading(
+			startupSessionId,
+			monitorRect,
+			StartupProgressPlan::Build(planInputs, reason),
+			std::wstring(targetLabel));
+		return startupSessionId;
+	} catch (...) {
+		return 0;
+	}
+}
+
 ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
 	std::optional<MonitorCaptureTarget> monitorCapture,
-	std::optional<OverlaySessionState> initialOverlayState) {
+	std::optional<OverlaySessionState> initialOverlayState,
+	StartupReason startupReason,
+	std::wstring_view startupTargetLabel) {
 	// ScalingRuntime::Start 会检查是否正在缩放，这里提前检查以避免无效操作
 	if (!force && _scalingRuntime->State() == ScalingState::Scaling) {
 		return ScalingError::NoError;
@@ -1231,31 +1277,20 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	};
 	loadingMonitorRect = resolveMonitorRect();
 
-	std::vector<StartupEffectPlanInput> planInputs;
-	planInputs.reserve(options.effects.size());
-	for (const auto& ef : options.effects) {
-		bool usesAmdOF = false;
-		bool usesNvidiaOF = false;
-		if (auto it = ef.parameters.find("opticalFlowMethod"); it != ef.parameters.end()) {
-			const int method = static_cast<int>(std::lround(it->second));
-			if (method == 1) usesNvidiaOF = true;
-			else if (method == 2) usesAmdOF = true;
-		} else if (IsDLSSFrameGenerationEffectName(ef.name)) {
-			if (auto pIt = ef.parameters.find("renderPreset"); pIt != ef.parameters.end() &&
-				static_cast<int>(std::lround(pIt->second)) == 2) {
-				usesAmdOF = true;
-			}
-		}
-		planInputs.push_back(StartupEffectPlanInput{ ef.name, usesAmdOF, usesNvidiaOF });
-	}
-	const uint64_t startupSessionId = ++_startupSessionId;
-	_activeStartupSessionId = startupSessionId;
-	options.startupSessionId = startupSessionId;
+	options.beginStartupProgress = [](
+		StartupReason reason,
+		const RECT& monitorRect,
+		const std::vector<EffectOption>& restartEffects,
+		std::wstring_view targetLabel
+	) noexcept -> uint64_t {
+		return ScalingService::Get()._BeginScalingLoading(reason, monitorRect, restartEffects, targetLabel);
+	};
 	options.reportStartupProgress = [](const StartupProgressEvent& ev) {
 		ToastService::Get().ReportScalingLoadingProgress(ev);
 	};
-	ToastService::Get().BeginScalingLoading(
-		startupSessionId, loadingMonitorRect, StartupProgressPlan::Build(planInputs));
+	const uint64_t startupSessionId = _BeginScalingLoading(
+		startupReason, loadingMonitorRect, options.effects, startupTargetLabel);
+	options.startupSessionId = startupSessionId;
 
 	if (!_scalingRuntime->Start(hWnd, std::move(options), force)) {
 		ToastService::Get().EndScalingLoading(startupSessionId, false);
@@ -1469,9 +1504,11 @@ void ScalingService::_HandleEffectParametersRequest(
 		Profile effectiveProfile = *frameSyncProfile;
 		effectiveProfile.scalingMode = resolvedModeIdx;
 		if (sessionOptions.monitorCapture.has_value()) {
-			_StartScale(nullptr, effectiveProfile, sessionOptions.IsWindowedMode(), true, sessionOptions.monitorCapture);
+			_StartScale(nullptr, effectiveProfile, sessionOptions.IsWindowedMode(), true,
+				sessionOptions.monitorCapture, {}, StartupReason::ParameterRestart);
 		} else {
-			_StartScale(request.hwndSource, effectiveProfile, sessionOptions.IsWindowedMode(), true);
+			_StartScale(request.hwndSource, effectiveProfile, sessionOptions.IsWindowedMode(), true,
+				{}, {}, StartupReason::ParameterRestart);
 		}
 		return;
 	}
@@ -1537,7 +1574,9 @@ void ScalingService::_HandleSwitchScalingModeRequest(
 		sessionOptions.IsWindowedMode(),
 		true,
 		sessionOptions.monitorCapture,
-		request.overlayState)) {
+		request.overlayState,
+		StartupReason::SwitchEffectGroup,
+		request.targetScalingModeName)) {
 		_pendingLiveModeSwitch = {};
 	}
 }

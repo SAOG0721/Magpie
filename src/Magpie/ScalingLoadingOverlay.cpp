@@ -49,11 +49,13 @@ void ScalingLoadingOverlay::Uninitialize() noexcept {
 	}
 }
 
-void ScalingLoadingOverlay::Begin(uint64_t sessionId, const RECT& monitorRect, StartupProgressPlan plan) noexcept {
+void ScalingLoadingOverlay::Begin(uint64_t sessionId, const RECT& monitorRect, StartupProgressPlan plan,
+	std::wstring targetLabel) noexcept {
 	if (!_EnsureWindow() || !_EnsureFactories()) {
 		return;
 	}
 
+	_targetLabel = std::move(targetLabel);
 	_monitorRect = monitorRect;
 	if (_monitorRect.right <= _monitorRect.left || _monitorRect.bottom <= _monitorRect.top) {
 		_monitorRect = RECT{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
@@ -92,10 +94,6 @@ void ScalingLoadingOverlay::Begin(uint64_t sessionId, const RECT& monitorRect, S
 	}
 
 	_Render();
-	if (!_visible) {
-		ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
-		_visible = true;
-	}
 }
 
 void ScalingLoadingOverlay::ReportProgress(const StartupProgressEvent& ev) noexcept {
@@ -368,7 +366,12 @@ std::wstring ScalingLoadingOverlay::_ResolveMessage(
 ) noexcept {
 	try {
 		const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-		const std::wstring key = StartupStageResourceKey(stage, msgIndex);
+		std::wstring key = StartupStageResourceKey(stage, msgIndex);
+		if (stage == StartupStage::SwitchEffectGroup && _targetLabel.empty()) {
+			key = L"Loading_SwitchEffectGroupFallback_0";
+		} else if (stage == StartupStage::SwitchRollback && _targetLabel.empty()) {
+			key = L"Loading_SwitchRollbackFallback_0";
+		}
 		std::wstring text(loader.GetString(key));
 		if (text.empty()) {
 			text = std::wstring(loader.GetString(L"Loading_GraphicsInit_0"));
@@ -378,6 +381,12 @@ std::wstring ScalingLoadingOverlay::_ResolveMessage(
 			const uint32_t safeStep = std::min(step, safeTotal);
 			try {
 				text = fmt::format(fmt::runtime(text), safeStep, safeTotal);
+			} catch (...) {
+			}
+		} else if ((stage == StartupStage::SwitchEffectGroup || stage == StartupStage::SwitchRollback) &&
+			!_targetLabel.empty()) {
+			try {
+				text = fmt::format(fmt::runtime(text), _targetLabel);
 			} catch (...) {
 			}
 		}
@@ -621,7 +630,8 @@ void ScalingLoadingOverlay::_Render() noexcept {
 	};
 	UpdateLayeredWindow(_hwnd, nullptr, &ptDst, &szWnd, _memDC, &ptSrc, 0, &blend, ULW_ALPHA);
 	SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-		SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
+		SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW | (_visible ? 0u : SWP_SHOWWINDOW));
+	_visible = true;
 }
 
 void ScalingLoadingOverlay::_HideAndStopTimer() noexcept {

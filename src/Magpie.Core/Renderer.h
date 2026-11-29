@@ -125,6 +125,9 @@ public:
 	bool IsPassThroughRequested() const noexcept { return _passThroughRequested; }
 	bool SetPassThroughActive(bool value) noexcept;
 	void TakeDisplayedScreenshot() noexcept;
+	void FinishStartupProgressReporting() noexcept {
+		_startupProgressDone.store(true, std::memory_order_release);
+	}
 
 	const RECT& SrcRect() const noexcept;
 
@@ -226,11 +229,12 @@ private:
 	}
 	bool _GpuOrderedSlot0Busy() const noexcept {
 		return !_frameSyncEnabled && _publicationUsesGpuOrdering &&
-			_isXeSSFrameGenerationActive &&
+			_HasProxyFrameGenerator() &&
 			_sharedTextureSlotCount == 1 && _frameSyncConsumedEvent &&
 			_lastConsumedSlot0Key.load(std::memory_order_acquire) !=
 			_sharedTextureMutexKeys[0].load(std::memory_order_acquire);
 	}
+	bool _ProxyFgFollowSourceGpuBusy() const noexcept;
 	bool _StageFrameSyncOutput(ID3D11Texture2D* output, bool isNewCaptureFrame) noexcept;
 	bool _PublishPendingFrameSyncOutput() noexcept;
 	bool _frameSyncLimiterFailed = false;
@@ -327,6 +331,7 @@ private:
 	void _ReportStartupProgress(StartupStage stage, uint32_t step = 0, uint32_t total = 0) const noexcept;
 	uint64_t _startupSessionId = 0;
 	std::function<void(const StartupProgressEvent&)> _reportStartupProgress;
+	std::atomic<bool> _startupProgressDone{ false };
 
 	void _BackendThreadProc() noexcept;
 	bool _IsDLSSFGQueueFull() const noexcept {
@@ -550,6 +555,7 @@ private:
 	std::chrono::steady_clock::time_point _nextBurstGpuPriorityCheck{};
 	bool _gpuPriorityVerified = false;
 	bool _gpuPriorityFailureLogged = false;
+	bool _gpuPriorityRealtimeDenied = false;
 	std::array<double, 16> _captureIntervalRingMs{};
 	size_t _captureIntervalRingPos = 0;
 	size_t _captureIntervalRingCount = 0;
@@ -565,6 +571,7 @@ private:
 	// to the owner lifecycle; all shared-slot and native-resource fences remain.
 	bool _publicationUsesGpuOrdering = false;
 	uint64_t _lastPublishedContentFence = 0;
+	uint64_t _armedFollowSourceFence = 0;
 	std::chrono::steady_clock::time_point _lastPublishedContentSubmitTime{};
 	double _lastFollowSourceGpuBurstMs = 0.0;
 	double _followSourceGpuBurstEmaMs = 0.0;

@@ -4,7 +4,21 @@
 
 namespace Magpie {
 
+enum class StartupReason : uint8_t {
+	InitialStart,
+	ParameterRestart,
+	SwitchEffectGroup,
+	SwitchRollback,
+	ToggleWindowedMode,
+	SourceReposition
+};
+
 enum class StartupStage : uint8_t {
+	ParameterRestart,
+	SwitchEffectGroup,
+	SwitchRollback,
+	ToggleWindowedMode,
+	SourceReposition,
 	GraphicsInit,
 	XeSSFG,
 	FSR3FG,
@@ -40,19 +54,19 @@ inline StartupStage ClassifyNativeEffectStartupStage(std::string_view effectName
 	if (effectName == "DLSSNR\\DLSSNR_AI_Filter") {
 		return StartupStage::DLSSNR;
 	}
-	if (effectName == "DLSS\\DLSS_SR") {
+	if (effectName.starts_with("DLSS\\")) {
 		return StartupStage::DLSSSR;
 	}
-	if (effectName == "XeSS\\XeSS_SR") {
+	if (effectName.starts_with("XeSS\\")) {
 		return StartupStage::XeSSSR;
 	}
-	if (effectName == "FSR4\\FSR4_SR") {
+	if (effectName.starts_with("FSR4\\")) {
 		return StartupStage::FSR4Upscaler;
 	}
-	if (effectName == "FSR2\\FSR2_SR" || effectName == "FSR3\\FSR3_SR") {
+	if (effectName.starts_with("FSR2\\") || effectName.starts_with("FSR3\\")) {
 		return StartupStage::FSRUpscaler;
 	}
-	if (effectName == "NvidiaVFX\\VFX_VFG" || effectName == "NvidiaVFX\\FrameGen") {
+	if (effectName == "NvidiaVFX\\VFG" || effectName == "NvidiaVFX\\VFX_VFG" || effectName == "NvidiaVFX\\FrameGen") {
 		return StartupStage::COUNT;
 	}
 	if (effectName.starts_with("NvidiaVFX\\") || effectName.starts_with("RTXVideo\\")) {

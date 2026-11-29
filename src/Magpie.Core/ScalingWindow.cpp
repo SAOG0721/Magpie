@@ -695,6 +695,11 @@ void ScalingWindow::Start(HWND hwndSrc, ScalingOptions&& options) noexcept {
 	// Automatic and explicit parameter restarts pass our own options back in.
 	// Self move-assignment may clear vectors/maps and lose the session.
 	if (&options != &_options) _options = std::move(options);
+	if (_options.startupSessionId != 0 && _options.reportStartupProgress) {
+		_startupProgressActive = true;
+		_options.reportStartupProgress(StartupProgressEvent{
+			_options.startupSessionId, StartupStage::GraphicsInit, 0, 0, true });
+	}
 
 	_startupFailureContext.clear();
 	_startupFailureSystemError = 0;
@@ -702,10 +707,10 @@ void ScalingWindow::Start(HWND hwndSrc, ScalingOptions&& options) noexcept {
 	bool rendererInitializationFailed = false;
 	ScalingError error = _StartImpl(hwndSrc, rendererInitializationFailed);
 	if (error != ScalingError::NoError) {
-		if (_options.reportStartupProgress) {
+		if (_startupProgressActive && _options.reportStartupProgress) {
 			_options.reportStartupProgress(StartupProgressEvent{
 				_options.startupSessionId, StartupStage::Cancelled, 0, 0, false });
-			_options.reportStartupProgress = nullptr;
+			_startupProgressActive = false;
 		}
 		if (_options.reportErrorDetails) {
 			_options.reportErrorDetails(hwndSrc, error,
@@ -726,10 +731,10 @@ void ScalingWindow::Start(HWND hwndSrc, ScalingOptions&& options) noexcept {
 
 void ScalingWindow::Stop() noexcept {
 	if (_isDestroying) return;
-	if (_isFirstFrame && _options.reportStartupProgress) {
+	if ((_isFirstFrame || _startupProgressActive) && _options.reportStartupProgress) {
 		_options.reportStartupProgress(StartupProgressEvent{
 			_options.startupSessionId, StartupStage::Cancelled, 0, 0, false });
-		_options.reportStartupProgress = nullptr;
+		_startupProgressActive = false;
 	}
 	NvidiaForegroundCompatibility::Retire();
 	if (HasHeldParameterInput()) {
@@ -947,6 +952,7 @@ void ScalingWindow::ToggleScaling(bool isWindowedMode) noexcept {
 	// 源窗口在前台时按快捷键可以切换全屏/窗口模式缩放
 	SessionWindowedMode(isWindowedMode);
 	_repositionOverlayState = _renderer->CaptureOverlayState();
+	_BeginRestartLoading(StartupReason::ToggleWindowedMode, _options.effects);
 	_isSrcRepositioning = true;
 	if (_options.IsWindowedMode()) {
 		_lastWindowedRendererWidth = _rendererRect.right - _rendererRect.left;
@@ -1021,10 +1027,13 @@ void ScalingWindow::_CompleteFrontendRender(
 		// Both regular and DLSSFG first frames enter the same admission gate.
 		if (!_Show()) return;
 		_isFirstFrame = false;
-		if (_options.reportStartupProgress) {
+		if (_startupProgressActive && _options.reportStartupProgress) {
 			_options.reportStartupProgress(StartupProgressEvent{
 				_options.startupSessionId, StartupStage::Completed, 0, 0, false });
-			_options.reportStartupProgress = nullptr;
+			_startupProgressActive = false;
+		}
+		if (_renderer) {
+			_renderer->FinishStartupProgressReporting();
 		}
 		Logger::Get().Info(fmt::format("Scaling output shown: run={} epoch={} mode={}",
 			RunId(), _sourceCoordinator.Epoch(), IsMonitorCapture() ? "Monitor" : _sourceCoordinator.ModeName()));
@@ -1035,7 +1044,38 @@ void ScalingWindow::_CompleteFrontendRender(
 	}
 }
 
+void ScalingWindow::_BeginRestartLoading(
+	StartupReason reason,
+	const std::vector<EffectOption>& nextEffects
+) noexcept {
+	if (!_options.beginStartupProgress) {
+		return;
+	}
+	HMONITOR hMon = _outputMonitor;
+	if (!hMon && Handle()) {
+		hMon = MonitorFromWindow(Handle(), MONITOR_DEFAULTTONEAREST);
+	}
+	if (!hMon && _srcTracker.Handle()) {
+		hMon = MonitorFromWindow(_srcTracker.Handle(), MONITOR_DEFAULTTONEAREST);
+	}
+	RECT monitorRect{};
+	if (hMon) {
+		MONITORINFO mi{ sizeof(MONITORINFO) };
+		if (GetMonitorInfoW(hMon, &mi)) {
+			monitorRect = mi.rcMonitor;
+		}
+	}
+	const uint64_t sessionId = _options.beginStartupProgress(reason, monitorRect, nextEffects, {});
+	if (sessionId != 0) {
+		_options.startupSessionId = sessionId;
+		_startupProgressActive = true;
+	}
+}
+
 void ScalingWindow::RestartAfterSrcRepositioned() noexcept {
+	if (!_startupProgressActive) {
+		_BeginRestartLoading(StartupReason::SourceReposition, _options.effects);
+	}
 	Start(_srcTracker.Handle(), std::move(_options));
 	if (Handle() && _renderer && _repositionOverlayState) {
 		_renderer->RestoreOverlayState(*_repositionOverlayState);
@@ -1101,6 +1141,7 @@ void ScalingWindow::RestartWithEffectParameters(
 	// teardown/startup. WM_DESTROY must not clear _options in between.
 	const auto overlayState = _renderer ? _renderer->CaptureOverlayState() : OverlaySessionState{};
 	_CancelParameterRestart();
+	_BeginRestartLoading(StartupReason::ParameterRestart, effects);
 	_isSrcRepositioning = true;
 	Destroy();
 	_isSrcRepositioning = false;
@@ -1120,6 +1161,7 @@ void ScalingWindow::CleanAfterSrcRepositioned() noexcept {
 	_repositionOverlayState.reset();
 	_pendingManualParameterRestart.reset();
 	_pendingWindowedMode.reset();
+	_startupProgressActive = false;
 	if (_options.save) {
 		_options = {};
 	}
@@ -1209,6 +1251,9 @@ void ScalingWindow::ProcessPendingParameterRestart() noexcept {
 		}
 		const auto overlayState = _restartOverlayState;
 		_CancelParameterRestart();
+		if (!_startupProgressActive) {
+			_BeginRestartLoading(StartupReason::ParameterRestart, _options.effects);
+		}
 		Logger::Get().Info("DLSSNR parameter restart: starting effect group after 500 ms pause");
 		Start(source, std::move(_options));
 		if (Handle() && _renderer) _renderer->RestoreOverlayState(overlayState);

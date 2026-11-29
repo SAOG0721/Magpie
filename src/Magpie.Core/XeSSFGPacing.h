@@ -116,13 +116,10 @@ inline int64_t QpcFromNs(int64_t ns) { return g_freq.QuadPart > 0 ? (ns * g_freq
 inline double MsFromQpc(int64_t qpc) { return g_freq.QuadPart > 0 ? (qpc * 1000.0) / g_freq.QuadPart : 0.0; }
 
 inline std::atomic<uint64_t> resetEpoch{1};
-inline std::atomic<uint64_t> drainEpoch{0};
 inline std::atomic<int64_t> sourcePeriodNs{0};
 inline std::atomic<uint64_t> outputCalls{0}, schedulerCalls{0}, extraWaitNs{0};
 inline std::atomic<int64_t> diagnosticMedianNs{0}, diagnosticUnitNs{0}, diagnosticDeadlineShiftNs{0};
 inline thread_local uint64_t workerEpoch = 0;
-inline thread_local uint64_t workerDrainEpoch = 0;
-inline thread_local bool g_drainingBurst = false;
 inline thread_local void* workerContext = nullptr;
 inline thread_local int64_t workerLastQpc = 0;
 inline void EnterContext(void* ctx) noexcept {
@@ -142,8 +139,6 @@ inline void EnterContext(void* ctx) noexcept {
         g_burstStepNs = {};
         g_lastTsIndex = {};
         g_lastTsCountPlus1 = {};
-        g_drainingBurst = false;
-        workerDrainEpoch = drainEpoch.load(std::memory_order_acquire);
         workerEpoch = epoch; workerContext = ctx;
     }
     workerLastQpc = now.QuadPart;
@@ -361,18 +356,6 @@ inline void TryPace(void* ctx, void* arg5, void* arg6, uint64_t arg7, bool isLas
         if (index < 1 || index >= count)
             return;
     }
-    const uint64_t requestedDrain = drainEpoch.load(std::memory_order_acquire);
-    if (requestedDrain != workerDrainEpoch)
-    {
-        workerDrainEpoch = requestedDrain;
-        g_drainingBurst = true;
-    }
-    if (g_drainingBurst)
-    {
-        if (isLast)
-            g_drainingBurst = false;
-        return;
-    }
     if (g_schedNative != nullptr && SchedulerUsable(ctx))
     {
         if (!isLast)
@@ -440,21 +423,6 @@ inline void* TsDetour(void* a1, int64_t* out, void* lookup, void* timing, uint32
     if (!g_enabled) return result;
     if (out == nullptr || timing == nullptr || index == 0 || index > 3 || countPlus1 < 3 || countPlus1 > 4 || index >= countPlus1)
         return result;
-
-    const uint64_t requestedDrain = drainEpoch.load(std::memory_order_acquire);
-    if (requestedDrain != workerDrainEpoch)
-    {
-        workerDrainEpoch = requestedDrain;
-        g_drainingBurst = true;
-    }
-    if (g_drainingBurst)
-    {
-        g_lastTsIndex = 0;
-        if (index + 1 >= countPlus1)
-            g_drainingBurst = false;
-        diagnosticDeadlineShiftNs.store(0, std::memory_order_relaxed);
-        return result;
-    }
 
     const int64_t median = *reinterpret_cast<const int64_t*>(reinterpret_cast<const uint8_t*>(timing) + 8);
     const int64_t inputPeriod = sourcePeriodNs.load(std::memory_order_relaxed);

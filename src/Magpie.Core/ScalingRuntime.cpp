@@ -95,10 +95,6 @@ bool ScalingRuntime::Start(HWND hwndSrc, ScalingOptions&& options, bool force) {
 			cancelStartup();
 			return;
 		}
-		if (reportStartup) {
-			reportStartup(StartupProgressEvent{
-				startupSessionId, StartupStage::GraphicsInit, 0, 0, true });
-		}
 		scalingWindow.Start(hwndSrc, std::move(options));
 		if (_quitting.load(std::memory_order_acquire) ||
 			_commandGeneration.load(std::memory_order_acquire) != generation) {

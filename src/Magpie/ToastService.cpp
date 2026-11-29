@@ -68,9 +68,10 @@ void ToastService::ShowMessageInApp(
 void ToastService::BeginScalingLoading(
 	uint64_t sessionId,
 	const RECT& monitorRect,
-	StartupProgressPlan plan) noexcept {
-	_Dispatcher().TryEnqueue([this, sessionId, monitorRect, plan = std::move(plan)]() mutable {
-		_loadingOverlay.Begin(sessionId, monitorRect, std::move(plan));
+	StartupProgressPlan plan,
+	std::wstring targetLabel) noexcept {
+	_Dispatcher().TryEnqueue([this, sessionId, monitorRect, plan = std::move(plan), targetLabel = std::move(targetLabel)]() mutable {
+		_loadingOverlay.Begin(sessionId, monitorRect, std::move(plan), std::move(targetLabel));
 	});
 }
 

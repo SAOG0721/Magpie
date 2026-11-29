@@ -21,7 +21,8 @@ public:
 	void Initialize() noexcept;
 	void Uninitialize() noexcept;
 
-	void Begin(uint64_t sessionId, const RECT& monitorRect, StartupProgressPlan plan) noexcept;
+	void Begin(uint64_t sessionId, const RECT& monitorRect, StartupProgressPlan plan,
+		std::wstring targetLabel = {}) noexcept;
 	void ReportProgress(const StartupProgressEvent& ev) noexcept;
 	void End(uint64_t sessionId, bool completed) noexcept;
 
@@ -66,6 +67,7 @@ private:
 	winrt::com_ptr<ID2D1Bitmap> _iconBitmap;
 	UINT _iconBitmapDpi = 0;
 	std::wstring _textFormatLocale;
+	std::wstring _targetLabel;
 
 	StartupProgressController _controller;
 	std::chrono::steady_clock::time_point _lastTick{};

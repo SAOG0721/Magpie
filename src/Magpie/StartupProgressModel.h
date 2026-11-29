@@ -25,6 +25,11 @@ struct StartupEffectPlanInput {
 
 inline float StartupStageWeight(StartupStage stage) noexcept {
 	switch (stage) {
+	case StartupStage::ParameterRestart: return 8.0f;
+	case StartupStage::SwitchEffectGroup: return 10.0f;
+	case StartupStage::SwitchRollback: return 10.0f;
+	case StartupStage::ToggleWindowedMode: return 8.0f;
+	case StartupStage::SourceReposition: return 8.0f;
 	case StartupStage::GraphicsInit: return 6.0f;
 	case StartupStage::XeSSFG: return 22.0f;
 	case StartupStage::FSR3FG: return 20.0f;
@@ -49,6 +54,11 @@ inline float StartupStageWeight(StartupStage stage) noexcept {
 
 inline uint32_t StartupStageMessageCount(StartupStage stage) noexcept {
 	switch (stage) {
+	case StartupStage::ParameterRestart: return 2;
+	case StartupStage::SwitchEffectGroup: return 2;
+	case StartupStage::SwitchRollback: return 1;
+	case StartupStage::ToggleWindowedMode: return 1;
+	case StartupStage::SourceReposition: return 1;
 	case StartupStage::GraphicsInit: return 2;
 	case StartupStage::XeSSFG: return 2;
 	case StartupStage::FSR3FG: return 2;
@@ -73,6 +83,11 @@ inline uint32_t StartupStageMessageCount(StartupStage stage) noexcept {
 
 inline const wchar_t* StartupStageKeyPrefix(StartupStage stage) noexcept {
 	switch (stage) {
+	case StartupStage::ParameterRestart: return L"Loading_ParameterRestart";
+	case StartupStage::SwitchEffectGroup: return L"Loading_SwitchEffectGroup";
+	case StartupStage::SwitchRollback: return L"Loading_SwitchRollback";
+	case StartupStage::ToggleWindowedMode: return L"Loading_ToggleWindowedMode";
+	case StartupStage::SourceReposition: return L"Loading_SourceReposition";
 	case StartupStage::GraphicsInit: return L"Loading_GraphicsInit";
 	case StartupStage::XeSSFG: return L"Loading_XeSSFG";
 	case StartupStage::FSR3FG: return L"Loading_FSR3FG";
@@ -105,20 +120,32 @@ inline std::wstring StartupStageResourceKey(StartupStage stage, uint32_t msgInde
 }
 
 inline bool IsXeSSFrameGenerationEffectName(std::string_view name) noexcept {
-	return name == "XeSS\\XeSS_FG" || name == "XeSS\\XeSS_FG_X2" ||
-		name == "XeSS\\XeSS_MFG" || name == "XeSS\\XeSS_FG_MFG";
+	return name == "XeSSFG\\XeSS_FrameGeneration" ||
+		name == "XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV" ||
+		name == "XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV";
 }
 
 inline bool IsFSR3FrameGenerationEffectName(std::string_view name) noexcept {
-	return name == "FSR3\\FSR3_FG" || name == "FSR3\\FSR3_FrameGen";
+	return name == "FSR3FG\\FSR3_FrameGeneration";
 }
 
 inline bool IsDLSSFrameGenerationEffectName(std::string_view name) noexcept {
-	return name == "DLSS\\DLSS_FG" || name == "DLSS\\DLSS_FrameGen";
+	return name == "DLSSFG\\DLSS_FrameGeneration";
 }
 
 inline bool IsNvidiaVfxFrameGenerationEffectName(std::string_view name) noexcept {
-	return name == "NvidiaVFX\\VFX_VFG" || name == "NvidiaVFX\\FrameGen";
+	return name == "NvidiaVFX\\VFG";
+}
+
+inline StartupStage StartupReasonOpeningStage(StartupReason reason) noexcept {
+	switch (reason) {
+	case StartupReason::ParameterRestart: return StartupStage::ParameterRestart;
+	case StartupReason::SwitchEffectGroup: return StartupStage::SwitchEffectGroup;
+	case StartupReason::SwitchRollback: return StartupStage::SwitchRollback;
+	case StartupReason::ToggleWindowedMode: return StartupStage::ToggleWindowedMode;
+	case StartupReason::SourceReposition: return StartupStage::SourceReposition;
+	default: return StartupStage::COUNT;
+	}
 }
 
 struct StartupStageSpan {
@@ -132,9 +159,16 @@ struct StartupProgressPlan {
 
 	std::vector<StartupStageSpan> spans;
 
-	static StartupProgressPlan Build(std::span<const StartupEffectPlanInput> effects) {
+	static StartupProgressPlan Build(
+		std::span<const StartupEffectPlanInput> effects,
+		StartupReason reason = StartupReason::InitialStart
+	) {
 		std::vector<StartupStage> stages;
-		stages.reserve(effects.size() + 8);
+		stages.reserve(effects.size() + 9);
+		if (const StartupStage opening = StartupReasonOpeningStage(reason);
+			opening != StartupStage::COUNT) {
+			stages.push_back(opening);
+		}
 		stages.push_back(StartupStage::GraphicsInit);
 
 		bool hasXeSSFG = false;

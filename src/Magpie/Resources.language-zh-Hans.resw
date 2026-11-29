@@ -3963,4 +3963,31 @@
   <data name="Loading_FirstFrameWarmup_1" xml:space="preserve">
     <value>正在完成首帧 GPU 预热，马上就好…</value>
   </data>
+  <data name="Loading_ParameterRestart_0" xml:space="preserve">
+    <value>正在应用新参数并重启效果组，请稍候…</value>
+  </data>
+  <data name="Loading_ParameterRestart_1" xml:space="preserve">
+    <value>正在按新参数重建渲染管线，马上恢复画面…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroup_0" xml:space="preserve">
+    <value>正在切换到效果组「{}」…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroup_1" xml:space="preserve">
+    <value>正在加载效果组「{}」，马上就位…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroupFallback_0" xml:space="preserve">
+    <value>正在切换效果组，请稍候…</value>
+  </data>
+  <data name="Loading_SwitchRollback_0" xml:space="preserve">
+    <value>切换未成功，正在恢复效果组「{}」…</value>
+  </data>
+  <data name="Loading_SwitchRollbackFallback_0" xml:space="preserve">
+    <value>切换未成功，正在恢复原效果组…</value>
+  </data>
+  <data name="Loading_ToggleWindowedMode_0" xml:space="preserve">
+    <value>正在切换窗口／全屏模式，重建输出管线…</value>
+  </data>
+  <data name="Loading_SourceReposition_0" xml:space="preserve">
+    <value>检测到源窗口变化，正在重新适配画面…</value>
+  </data>
 </root>

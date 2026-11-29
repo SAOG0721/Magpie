@@ -19,6 +19,7 @@ public:
 	bool BeginIdleFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept override;
 	bool EndFrame(bool waitForGpu = false) noexcept override;
+	void SetProfilerEnabled(bool enabled) noexcept override;
 	bool WaitForFrameCapacity(DWORD timeout) noexcept override;
 	bool WasFrameCapacityBusy() const noexcept override;
 	bool HasFatalError() const noexcept override;

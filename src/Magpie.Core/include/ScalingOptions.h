@@ -587,6 +587,12 @@ struct ScalingOptions {
 
 	void (*showToast)(HWND hwndTarget, std::wstring_view msg) noexcept = nullptr;
 	uint64_t startupSessionId = 0;
+	std::function<uint64_t(
+		StartupReason reason,
+		const RECT& monitorRect,
+		const std::vector<EffectOption>& effects,
+		std::wstring_view targetLabel
+	)> beginStartupProgress;
 	std::function<void(const StartupProgressEvent&)> reportStartupProgress;
 	std::function<void(HWND hwndTarget, ScalingError error)> showError;
 	std::function<void(HWND hwndTarget, ScalingError error,

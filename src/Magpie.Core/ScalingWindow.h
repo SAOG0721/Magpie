@@ -197,6 +197,7 @@ private:
 	void _HideOutputForSourceTransition() noexcept;
 	bool _EstablishWindowCoordination() noexcept;
 	void _CancelParameterRestart() noexcept;
+	void _BeginRestartLoading(StartupReason reason, const std::vector<EffectOption>& nextEffects) noexcept;
 
 	// 确保渲染窗口长宽比不变，且限制最小和最大尺寸。必须提供 width 和 height 之一，另一个
 	// 应为 0。如果 isRendererSize 为真，传入的 width 和 height 为渲染矩形尺寸，否则为缩
@@ -322,6 +323,7 @@ private:
 
 	// 第一帧渲染完成后再显示
 	bool _isFirstFrame = false;
+	bool _startupProgressActive = false;
 	bool _isResizingOrMoving = false;
 	// 用于区分调整大小和移动
 	bool _isPreparingForResizing = false;

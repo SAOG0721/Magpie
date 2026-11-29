@@ -4,6 +4,8 @@
 #include "EffectParameterPersistence.h"
 #include "ScalingOptions.h"
 #include "SourceWindowRelations.h"
+#include <atomic>
+#include <span>
 #include <variant>
 
 namespace Magpie {
@@ -139,11 +141,21 @@ private:
 
 	bool _StartScale(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
 		std::optional<MonitorCaptureTarget> monitorCapture = {},
-		std::optional<OverlaySessionState> initialOverlayState = {});
+		std::optional<OverlaySessionState> initialOverlayState = {},
+		StartupReason startupReason = StartupReason::InitialStart,
+		std::wstring_view startupTargetLabel = {});
 
 	ScalingError _StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
 		std::optional<MonitorCaptureTarget> monitorCapture,
-		std::optional<OverlaySessionState> initialOverlayState = {});
+		std::optional<OverlaySessionState> initialOverlayState = {},
+		StartupReason startupReason = StartupReason::InitialStart,
+		std::wstring_view startupTargetLabel = {});
+	uint64_t _BeginScalingLoading(
+		StartupReason reason,
+		const RECT& monitorRect,
+		std::span<const EffectOption> effects,
+		std::wstring_view targetLabel = {}
+	) noexcept;
 	void _SaveToolbarDock(std::weak_ptr<const uint8_t> profileIdentity,
 		bool windowed, ToolbarDock dock, uint32_t runId);
 	void _HandleEffectParametersRequest(
@@ -193,8 +205,8 @@ private:
 	bool _isCurCountdownWindowedMode = false;
 
 	HWND _hwndCurSrc = NULL;
-	uint64_t _startupSessionId = 0;
-	uint64_t _activeStartupSessionId = 0;
+	std::atomic<uint64_t> _startupSessionId = 0;
+	std::atomic<uint64_t> _activeStartupSessionId = 0;
 	bool _isManualCaptureActive = false;
 	bool _isManualMonitorCapture = false;
 	bool _isManualCaptureScalingModeOverridden = false;

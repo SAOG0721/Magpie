@@ -16,6 +16,7 @@ int main() {
 	assert(ClassifyNativeEffectStartupStage("FSR4\\FSR4_SR") == StartupStage::FSR4Upscaler);
 	assert(ClassifyNativeEffectStartupStage("NvidiaVFX\\VSR") == StartupStage::NvidiaVfx);
 	assert(ClassifyNativeEffectStartupStage("RTXVideo\\RTXVideo_HDR") == StartupStage::NvidiaVfx);
+	assert(ClassifyNativeEffectStartupStage("NvidiaVFX\\VFG") == StartupStage::COUNT);
 	assert(ClassifyNativeEffectStartupStage("NvidiaVFX\\VFX_VFG") == StartupStage::COUNT);
 	assert(ClassifyNativeEffectStartupStage("Anime4K\\Anime4K_Upscale_CNN_M_x2") == StartupStage::COUNT);
 
@@ -23,7 +24,7 @@ int main() {
 	{
 		const std::vector<StartupEffectPlanInput> dlssNrChain{
 			{ "DLSSNR\\DLSSNR_AI_Filter", true, false },
-			{ "DLSS\\DLSS_FG", true, false }
+			{ "DLSSFG\\DLSS_FrameGeneration", true, false }
 		};
 		const StartupProgressPlan plan = StartupProgressPlan::Build(dlssNrChain);
 		assert(plan.spans.size() == 8);
@@ -50,7 +51,7 @@ int main() {
 	{
 		const std::vector<StartupEffectPlanInput> xessChain{
 			{ "Lanczos", false, false },
-			{ "XeSS\\XeSS_FG_X2", false, true }
+			{ "XeSSFG\\XeSS_FrameGeneration", false, true }
 		};
 		const StartupProgressPlan plan = StartupProgressPlan::Build(xessChain);
 		assert(plan.spans[0].stage == StartupStage::GraphicsInit);
@@ -59,6 +60,53 @@ int main() {
 		assert(plan.spans[3].stage == StartupStage::ShaderCompile);
 		assert(plan.spans[4].stage == StartupStage::NvidiaOpticalFlow);
 		assert(plan.spans[5].stage == StartupStage::FirstFrameWarmup);
+	}
+
+	{
+		const std::vector<StartupEffectPlanInput> fsr3AndVfxChain{
+			{ "FSR3FG\\FSR3_FrameGeneration", true, false },
+			{ "NvidiaVFX\\VFG", false, false }
+		};
+		const StartupProgressPlan plan = StartupProgressPlan::Build(fsr3AndVfxChain);
+		assert(plan.spans[0].stage == StartupStage::GraphicsInit);
+		assert(plan.spans[1].stage == StartupStage::FSR3FG);
+		assert(plan.spans[2].stage == StartupStage::NvidiaRuntime);
+		assert(plan.spans[3].stage == StartupStage::CaptureInit);
+		assert(plan.spans[4].stage == StartupStage::ShaderCompile);
+		assert(plan.spans[5].stage == StartupStage::NvidiaVfxFG);
+		assert(plan.spans[6].stage == StartupStage::AmdOpticalFlow);
+		assert(plan.spans[7].stage == StartupStage::FirstFrameWarmup);
+	}
+
+	// 2b. Restart / switch / toggle / reposition opening stages
+	{
+		const std::vector<StartupEffectPlanInput> basic{ { "Lanczos", false, false } };
+		const struct {
+			StartupReason reason;
+			StartupStage expectedOpening;
+			const wchar_t* expectedKey0;
+		} cases[] = {
+			{ StartupReason::ParameterRestart, StartupStage::ParameterRestart, L"Loading_ParameterRestart_0" },
+			{ StartupReason::SwitchEffectGroup, StartupStage::SwitchEffectGroup, L"Loading_SwitchEffectGroup_0" },
+			{ StartupReason::SwitchRollback, StartupStage::SwitchRollback, L"Loading_SwitchRollback_0" },
+			{ StartupReason::ToggleWindowedMode, StartupStage::ToggleWindowedMode, L"Loading_ToggleWindowedMode_0" },
+			{ StartupReason::SourceReposition, StartupStage::SourceReposition, L"Loading_SourceReposition_0" },
+		};
+		for (const auto& c : cases) {
+			const StartupProgressPlan plan = StartupProgressPlan::Build(basic, c.reason);
+			assert(plan.spans.size() == 5);
+			assert(plan.spans[0].stage == c.expectedOpening);
+			assert(plan.spans[1].stage == StartupStage::GraphicsInit);
+			assert(plan.spans.back().stage == StartupStage::FirstFrameWarmup);
+			assert(std::abs(plan.spans.front().start - 0.0f) < 1e-5f);
+			assert(std::abs(plan.spans.back().end - StartupProgressPlan::MAX_PRE_COMPLETE_PROGRESS) < 1e-5f);
+			assert(StartupStageResourceKey(c.expectedOpening, 0) == c.expectedKey0);
+			StartupProgressController ctrl;
+			ctrl.Begin(99, plan);
+			assert(ctrl.CurrentStage() == c.expectedOpening);
+			assert(ctrl.OnEvent({ 99, StartupStage::GraphicsInit, 0, 0, true }));
+			assert(ctrl.CurrentStage() == StartupStage::GraphicsInit);
+		}
 	}
 
 	// 3. Controller: immediate visibility (no delay threshold), monotonic progress, creep, rotation

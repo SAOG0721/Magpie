@@ -469,26 +469,51 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	if (!force && now < _nextGpuPriorityCheck) return;
 	_nextGpuPriorityCheck = now + std::chrono::milliseconds(100);
 
+	constexpr NTSTATUS kStatusPrivilegeNotHeld = static_cast<NTSTATUS>(0xC0000061L);
+	constexpr NTSTATUS kStatusAccessDenied = static_cast<NTSTATUS>(0xC0000022L);
+	const auto priorityName = [](D3DKMT_SCHEDULINGPRIORITYCLASS value) noexcept {
+		return value == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME ? "REALTIME" : "HIGH";
+	};
+
+	D3DKMT_SCHEDULINGPRIORITYCLASS desired = _gpuPriorityRealtimeDenied
+		? D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH
+		: D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME;
+
 	D3DKMT_SCHEDULINGPRIORITYCLASS actual{};
 	NTSTATUS status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
-	if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) {
+	if (status == STATUS_SUCCESS && actual == desired) {
 		if (!_gpuPriorityVerified) {
-			Logger::Get().Info("GPU process priority verified: HIGH");
+			Logger::Get().Info(fmt::format("GPU process priority verified: {}", priorityName(desired)));
 		}
 		_gpuPriorityVerified = true;
 		_gpuPriorityFailureLogged = false;
 		return;
 	}
 	const int previous = status == STATUS_SUCCESS ? static_cast<int>(actual) : -1;
-	// Use HIGH uniformly across the process (avoiding REALTIME preemption
-	// conflicts with WDDM 3.2 / HAGS while staying above normal games).
-	status = D3DKMTSetProcessSchedulingPriorityClass(
-		GetCurrentProcess(), D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+	// Prefer REALTIME so post-processing can preempt uncapped games under GPU
+	// saturation; fall back to HIGH only if the OS denies REALTIME privilege.
+	status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
+	if (desired == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME &&
+		(status == kStatusPrivilegeNotHeld || status == kStatusAccessDenied)) {
+		_gpuPriorityRealtimeDenied = true;
+		Logger::Get().Info(fmt::format(
+			"REALTIME GPU process priority denied (status={:#x}); falling back to HIGH",
+			static_cast<uint32_t>(status)));
+		desired = D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
+		if (previous == static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH)) {
+			Logger::Get().Info("GPU process priority verified: HIGH");
+			_gpuPriorityVerified = true;
+			_gpuPriorityFailureLogged = false;
+			return;
+		}
+		status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
+	}
 	if (status == STATUS_SUCCESS) {
 		status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
-		if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) {
+		if (status == STATUS_SUCCESS && actual == desired) {
 			Logger::Get().Info(fmt::format(
-				"GPU process priority restored: previous={} actual=HIGH", previous));
+				"GPU process priority restored: previous={} actual={}",
+				previous, priorityName(desired)));
 			_gpuPriorityVerified = true;
 			_gpuPriorityFailureLogged = false;
 			return;
@@ -498,11 +523,12 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	if (!_gpuPriorityFailureLogged) {
 		_gpuPriorityFailureLogged = true;
 		if (status != STATUS_SUCCESS) {
-			Logger::Get().NTError("Ensure HIGH GPU process priority failed; will retry", status);
+			Logger::Get().NTError(fmt::format("Ensure {} GPU process priority failed; will retry",
+				priorityName(desired)).c_str(), status);
 		} else {
 			Logger::Get().Error(fmt::format(
-				"GPU priority verification failed: expected=HIGH actual={}; will retry",
-				static_cast<int>(actual)));
+				"GPU priority verification failed: expected={} actual={}; will retry",
+				priorityName(desired), static_cast<int>(actual)));
 		}
 	}
 }
@@ -523,7 +549,9 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 			if (it == effect.parameters.end() || it->second == 0.0f) {
 				_hasDlssNrAdaptive = true;
 			}
-		} else if (effect.name.starts_with("RTXVideo\\") ||
+		} else if (effect.name.starts_with("DLSS\\") ||
+			effect.name.starts_with("NvidiaVFX\\") ||
+			effect.name.starts_with("RTXVideo\\") ||
 			effect.name.starts_with("DLSSFG\\") ||
 			effect.name.starts_with("XeSSFG\\") ||
 			effect.name.starts_with("FSR3FG\\") ||
@@ -629,6 +657,7 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 	const ScalingOptions& startupOptions = ScalingWindow::Get().Options();
 	_startupSessionId = startupOptions.startupSessionId;
 	_reportStartupProgress = startupOptions.reportStartupProgress;
+	_startupProgressDone.store(false, std::memory_order_release);
 
 	_EnsureGpuPriority(true);
 	_UpdateOverlayRefreshRate();
@@ -818,7 +847,8 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 }
 
 void Renderer::_ReportStartupProgress(StartupStage stage, uint32_t step, uint32_t total) const noexcept {
-	if (!_reportStartupProgress || (_sessionLifetime && _sessionLifetime->IsStopping())) {
+	if (!_reportStartupProgress || _startupProgressDone.load(std::memory_order_acquire) ||
+		(_sessionLifetime && _sessionLifetime->IsStopping())) {
 		return;
 	}
 	_reportStartupProgress(StartupProgressEvent{
@@ -3270,8 +3300,10 @@ void Renderer::_ApplyPendingEffectParameters() noexcept {
 			succeeded = true;
 		} else if (valid && candidate.name == NVIDIA_VFX_VFG_ID && _nvidiaVfxFrameGenerator && changedNames.size() == 1 && changedNames.front() == "model") {
 			const float model = candidate.parameters.at("model");
+			ScalingWindow::Get().Options().parameterSession->Applying(true);
 			succeeded = NvidiaVfxVfgModelValid(model) &&
 				_nvidiaVfxFrameGenerator->ApplyModel(_backendResources, _vfxSourceTexture.get(), uint32_t(model));
+			ScalingWindow::Get().Options().parameterSession->Applying(false, !succeeded);
 			if (succeeded) {
 				_runtimeEffectOptions[effectIdx] = std::move(candidate);
 				_vfxExecutionPlan.settings = _nvidiaVfxFrameGenerator->Settings();
@@ -3502,6 +3534,7 @@ ID3D11Texture2D* Renderer::_ResizeEffects() noexcept {
 		ID3D11Texture2D* result = _BuildEffects();
 		if (result) {
 			_overlayDrawer.UpdateAfterActiveEffectsChanged();
+			_SyncBackendProfilingState();
 			if (_effectsProfiler.IsProfiling()) {
 				uint32_t passes = 0;
 				for (auto* desc : _activeEffectDescs) passes += uint32_t(desc->passes.size());
@@ -3888,6 +3921,7 @@ bool Renderer::_InitializeDLSSFrameGenerator(
 	_dlssFgRealPublishFailure = 0;
 	_dlssFrameGenerator = std::move(frameGenerator);
 	_dlssFrameGenerator->SetReflexController(&_reflex);
+	_SyncBackendProfilingState();
 	return true;
 }
 
@@ -3957,9 +3991,20 @@ bool Renderer::_DrainBackendPublication() noexcept {
 	dc->Flush();
 	if (!_WaitForPublicationFence(value, registration, "Wait for backend publication lifecycle drain")) return false;
 	_lastPublishedContentFence = 0;
+	_armedFollowSourceFence = 0;
 	Logger::Get().Info(fmt::format("Backend publication lifecycle drain: value={} cpuMs={:.3f}", value,
 		std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()));
 	return true;
+}
+
+bool Renderer::_ProxyFgFollowSourceGpuBusy() const noexcept {
+	return !_frameSyncEnabled &&
+		!ScalingWindow::Get().Options().IsBenchmarkMode() &&
+		_publicationUsesGpuOrdering &&
+		_HasProxyFrameGenerator() &&
+		_d3dFence && _fenceEvent &&
+		_lastPublishedContentFence > 0 &&
+		_d3dFence->GetCompletedValue() < _lastPublishedContentFence;
 }
 
 bool Renderer::_WaitForPublicationFence(uint64_t value, HRESULT registration, const char* operation) noexcept {
@@ -4291,9 +4336,11 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		}
 		const std::string& name = _runtimeEffectOptions[i].name;
 		const bool isAudited = name == "DLSSNR\\DLSSNR_AI_Filter" ||
+			name == "DLSS\\DLSS_SR" ||
+			name == "FSR2\\FSR2_SR" ||
 			name == "RTXVideo\\RTXVideo_VSR" ||
 			name == "RTXVideo\\RTXVideo_HDR" ||
-			name == "RTXVideo\\RTXVideo_Upscale";
+			name == NVIDIA_VFX_UPSCALE_ID;
 		if (!isAudited) {
 			onlyAuditedNative = false;
 			break;
@@ -4307,6 +4354,7 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		onlyAuditedNative && !_nvidiaVfxFrameGenerator;
 	_publicationUsesGpuOrdering = auditedWgcNative || auditedFg;
 	_lastPublishedContentFence = 0;
+	_armedFollowSourceFence = 0;
 	Logger::Get().Info(fmt::format(
 		"Backend publication policy: mode={} publicationCpuWait={} deferredLifecycleDrain={}; CPU timings measure API wall time, not GPU duration",
 		_publicationUsesGpuOrdering ? "gpu-ordered" : "cpu-completion",
@@ -4442,6 +4490,7 @@ void Renderer::_BackendThreadProc() noexcept {
 					std::chrono::steady_clock::now() - _lastPublishedContentSubmitTime).count());
 			}
 			_lastPublishedContentFence = 0;
+			_armedFollowSourceFence = 0;
 		}
 		bool waitedForContent = false;
 		FrameTrace::Scope traceWait(FrameTrace::Event::BackendWait);
@@ -4487,6 +4536,35 @@ void Renderer::_BackendThreadProc() noexcept {
 			if (MsgWaitForMultipleObjectsEx(1, &consumed, 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
 				_StopForBackendWaitFailure("Wait for GPU-ordered slot consumption", HRESULT_FROM_WIN32(GetLastError()));
 				continue;
+			}
+		} else if (_ProxyFgFollowSourceGpuBusy()) {
+			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::PublicationAck),
+				_lastPublishedContentFence);
+			waitedForContent = true;
+			if (_armedFollowSourceFence != _lastPublishedContentFence) {
+				ResetEvent(_fenceEvent.get());
+				const HRESULT armHr = _d3dFence->SetEventOnCompletion(_lastPublishedContentFence, _fenceEvent.get());
+				if (FAILED(armHr)) {
+					_lastPublishedContentFence = 0;
+					_armedFollowSourceFence = 0;
+				} else {
+					_armedFollowSourceFence = _lastPublishedContentFence;
+				}
+			}
+			if (_armedFollowSourceFence == _lastPublishedContentFence && _lastPublishedContentFence > 0) {
+				HANDLE fenceHandle = _fenceEvent.get();
+				if (MsgWaitForMultipleObjectsEx(1, &fenceHandle, 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
+					_StopForBackendWaitFailure("Wait for follow-source GPU completion", HRESULT_FROM_WIN32(GetLastError()));
+					continue;
+				}
+				if (_d3dFence->GetCompletedValue() >= _lastPublishedContentFence) {
+					if (_lastPublishedContentSubmitTime != std::chrono::steady_clock::time_point{}) {
+						recordFollowSourceGpuBurst(std::chrono::duration<double, std::milli>(
+							std::chrono::steady_clock::now() - _lastPublishedContentSubmitTime).count());
+					}
+					_lastPublishedContentFence = 0;
+					_armedFollowSourceFence = 0;
+				}
 			}
 		} else if (!_pendingFrameSyncOutput) {
 			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::Capture),
@@ -4544,7 +4622,7 @@ void Renderer::_BackendThreadProc() noexcept {
 			_PublishPassThroughOnly();
 		}
 		if (_FrameSyncBlocksCapture()) continue;
-		if (_GpuOrderedSlot0Busy()) continue;
+		if (_GpuOrderedSlot0Busy() || _ProxyFgFollowSourceGpuBusy()) continue;
 		// Refresh StepTimer's frame-start timestamp before accepting new input.
 		if (waitedForContent) continue;
 		if (!_pendingEffectParameterUpdates.empty()) {
@@ -6052,6 +6130,7 @@ bool Renderer::_PublishBackendTexture(
 		} else {
 			_lastFollowSourceGpuBurstMs = fenceMs;
 			_lastPublishedContentFence = 0;
+			_armedFollowSourceFence = 0;
 		}
 	}
 	_publicationTransactionTotalMs += transactionMs;

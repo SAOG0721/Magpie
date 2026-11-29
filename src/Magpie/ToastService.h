@@ -32,7 +32,8 @@ public:
 	void BeginScalingLoading(
 		uint64_t sessionId,
 		const RECT& monitorRect,
-		StartupProgressPlan plan) noexcept;
+		StartupProgressPlan plan,
+		std::wstring targetLabel = {}) noexcept;
 
 	void ReportScalingLoadingProgress(const StartupProgressEvent& ev) noexcept;
 

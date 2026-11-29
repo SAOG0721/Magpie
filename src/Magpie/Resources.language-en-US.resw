@@ -3963,4 +3963,31 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Loading_FirstFrameWarmup_1" xml:space="preserve">
     <value>Finishing first-frame GPU warmup, almost there…</value>
   </data>
+  <data name="Loading_ParameterRestart_0" xml:space="preserve">
+    <value>Applying new parameters and restarting effects…</value>
+  </data>
+  <data name="Loading_ParameterRestart_1" xml:space="preserve">
+    <value>Rebuilding the pipeline with updated parameters…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroup_0" xml:space="preserve">
+    <value>Switching to effect group “{}”…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroup_1" xml:space="preserve">
+    <value>Loading effect group “{}”, almost ready…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroupFallback_0" xml:space="preserve">
+    <value>Switching effect group…</value>
+  </data>
+  <data name="Loading_SwitchRollback_0" xml:space="preserve">
+    <value>Switch failed—restoring effect group “{}”…</value>
+  </data>
+  <data name="Loading_SwitchRollbackFallback_0" xml:space="preserve">
+    <value>Switch failed—restoring previous effect group…</value>
+  </data>
+  <data name="Loading_ToggleWindowedMode_0" xml:space="preserve">
+    <value>Switching windowed / fullscreen mode…</value>
+  </data>
+  <data name="Loading_SourceReposition_0" xml:space="preserve">
+    <value>Source window changed—rebuilding output pipeline…</value>
+  </data>
 </root>
