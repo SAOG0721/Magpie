@@ -19,7 +19,7 @@ int multiplier;
 //!OPTION 0 Auto (Default)
 //!OPTION 1 A (Standard)
 //!OPTION 2 B (UI Recomposition - No Effect)
-//!OPTION 3 C (Performance Mode)
+//!OPTION 3 C - Performance Mode (Requires Motion Vectors)
 int renderPreset;
 
 //!PARAMETER

@@ -474,7 +474,7 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	D3DKMT_SCHEDULINGPRIORITYCLASS actual{};
 	NTSTATUS status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
 	if (status == STATUS_SUCCESS && actual == desired) {
-		if (force || !_gpuPriorityVerified) {
+		if (!_gpuPriorityVerified) {
 			Logger::Get().Info(fmt::format("GPU process priority verified: {}", priorityName(desired)));
 		}
 		_gpuPriorityVerified = true;
@@ -1945,6 +1945,10 @@ bool Renderer::_UsesVrrCaptureRefresh() const noexcept {
 		ScalingWindow::Get().Options().captureMethod == CaptureMethod::GraphicsCapture;
 }
 
+bool Renderer::HasIndependentOverlay() const noexcept {
+	return _presenter && _presenter->HasIndependentOverlay();
+}
+
 bool Renderer::HasPendingOverlayInput() const noexcept {
 	return _overlayDrawer.HasPendingInput();
 }
@@ -2822,12 +2826,18 @@ ID3D11Texture2D* Renderer::_BuildEffects() noexcept {
 				auto it = effects[i].parameters.find(std::string(name));
 				return it == effects[i].parameters.end() ? defaultValue : it->second;
 			};
+			const DLSSFGRenderPreset renderPreset = ParseDLSSFGRenderPreset(getParameter("renderPreset", 0.0f));
+			MotionVectorRequest motionRequest = ParseDlssOpticalFlowRequest(effects[i]);
+			if (DLSSFGRequiresOpticalFlow(renderPreset) && motionRequest.method == OpticalFlowMethod::None) {
+				motionRequest = { OpticalFlowMethod::Amd, static_cast<uint8_t>(AmdOpticalFlowMode::Quality) };
+				Logger::Get().Info("DLSSFG preset C requires motion vectors; defaulting optical flow to AMDOF Quality");
+			}
 			dlssFrameGenerationSettings = DLSSFrameGenerationSettings{
 				.multiplier = std::clamp(
 					(uint32_t)std::lround(getParameter("multiplier", 2.0f)),
 					2u, 4u),
-				.renderPreset = ParseDLSSFGRenderPreset(getParameter("renderPreset", 0.0f)),
-				.motionRequest = ParseDlssOpticalFlowRequest(effects[i])
+				.renderPreset = renderPreset,
+				.motionRequest = motionRequest
 			};
 		}
 
@@ -4228,10 +4238,18 @@ void Renderer::_BackendThreadProc() noexcept {
 	const auto recordFollowSourceGpuBurst = [this](double burstMs) noexcept {
 		_lastFollowSourceGpuBurstMs = burstMs;
 		if (burstMs <= 0.0 || burstMs >= 250.0) return;
-		if (_followSourceGpuBurstEmaMs >= 0.8 &&
+		const bool burstSpike = _followSourceGpuBurstEmaMs >= 0.8 &&
 			burstMs >= _followSourceGpuBurstEmaMs * 1.8 &&
-			(burstMs - _followSourceGpuBurstEmaMs) >= 1.5) {
-			_EnsureGpuPriority(true);
+			(burstMs - _followSourceGpuBurstEmaMs) >= 1.5;
+		if (burstSpike) {
+			const auto now = std::chrono::steady_clock::now();
+			if (now >= _nextBurstGpuPriorityCheck) {
+				_nextBurstGpuPriorityCheck = now + std::chrono::milliseconds(250);
+				_EnsureGpuPriority(true);
+			}
+			// Gently track sustained workload transitions (e.g. NVOF/DLSSNR warmup)
+			// so the EMA converges instead of latching on every frame.
+			_followSourceGpuBurstEmaMs = _followSourceGpuBurstEmaMs * 0.90 + burstMs * 0.10;
 		} else {
 			_followSourceGpuBurstEmaMs = _followSourceGpuBurstEmaMs > 0.0
 				? (_followSourceGpuBurstEmaMs * 0.85 + burstMs * 0.15)
@@ -4483,6 +4501,7 @@ void Renderer::_BackendThreadProc() noexcept {
 				_followSourcePacer.Reset();
 				_followSourcePaceIntervalNs.store(0, std::memory_order_release);
 				_followSourceGpuBurstEmaMs = 0.0;
+				_nextBurstGpuPriorityCheck = {};
 				if (_backendScreenshotRequest &&
 					_backendScreenshotRequest->state.load() == SceneScreenshotState::Pending)
 					_FailScreenshotRequest(_backendScreenshotRequest, "Capture interrupted before screenshot handoff completed", ERROR_CANCELLED, true);
@@ -4963,6 +4982,7 @@ void Renderer::_BackendRender(
 			_followSourcePacer.Reset();
 			_followSourcePaceIntervalNs.store(0, std::memory_order_release);
 			_followSourceGpuBurstEmaMs = 0.0;
+			_nextBurstGpuPriorityCheck = {};
 			_EnsureGpuPriority(true);
 			_nativeOutputIdleClock.Reset();
 			std::ranges::fill(_refreshedNativeOutputVersions, 0);
@@ -5637,6 +5657,8 @@ void Renderer::_CompleteBackendFrame(
 			_effectsProfiler.SetOpticalFlowTiming(OpticalFlowMethod::None, 0.0f);
 		} else if (_frameGuidanceService.IsInitialized() && _frameGuidanceService.LastGpuSample() > 0) {
 			_effectsProfiler.SetOpticalFlowTiming(preferred.method, static_cast<float>(_frameGuidanceService.LastGpuMilliseconds()));
+		} else {
+			_effectsProfiler.SetOpticalFlowTiming(preferred.method, 0.0f);
 		}
 	}
 

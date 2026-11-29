@@ -23,6 +23,7 @@
 #include "EffectDesc.h"
 #include "EffectParameterValue.h"
 #include "EffectParameterRules.h"
+#include "DLSSFGParameters.h"
 #include "EffectParameterPopupLayout.h"
 #include "HdrParameterPolicy.h"
 #include "NvidiaVfxParameterPolicy.h"
@@ -560,6 +561,14 @@ void EffectParametersViewModel::_ScalingModeParameter_PropertyChanged(
 			}, [&](std::string_view name, float value) { values[StrHelper::UTF8ToUTF16(name)] = value; })) {
 				_SynchronizeParameters();
 			}
+		} else if (_effectInfo->name == L"DLSSFG\\DLSS_FrameGeneration") {
+			auto& values = _Data();
+			if (NormalizeDLSSFGParameterEdit(effectName, [&](std::string_view name, float fallback) {
+				const auto it = values.find(StrHelper::UTF8ToUTF16(name));
+				return it == values.end() ? fallback : it->second;
+			}, [&](std::string_view name, float value) { values[StrHelper::UTF8ToUTF16(name)] = value; })) {
+				_SynchronizeParameters();
+			}
 		}
 	}
 	_RefreshConditionalVisibility();
@@ -598,6 +607,7 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 	const bool wasSynchronizing = std::exchange(_synchronizing, true);
 	auto reset = wil::scope_exit([this, wasSynchronizing] { _synchronizing = wasSynchronizing; });
 	const bool dlssnr = effect == "DLSSNR\\DLSSNR_AI_Filter";
+	const bool dlssfg = effect == "DLSSFG\\DLSS_FrameGeneration";
 	std::wstring validation;
 	if (dlssnr && !IsDLSSNRPerformanceConfigurationValid(getValue)) {
 		validation = StrHelper::UTF8ToUTF16(EffectParameterLocalization::Resource(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration"));
@@ -808,6 +818,11 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 			for (int value : parameter->ChoiceValues()) allowed.push_back(IsDLSSNRChoiceEnabled(name, value, getValue));
 			parameter->ChoiceAvailability(std::move(allowed), to_hstring(
 				EffectParameterLocalization::DLSSNRChoiceReason(name, getValue)));
+		} else if (dlssfg && parameter->IsChoice()) {
+			std::vector<bool> allowed;
+			for (int value : parameter->ChoiceValues()) allowed.push_back(IsDLSSFGChoiceEnabled(name, value, getValue));
+			parameter->ChoiceAvailability(std::move(allowed), to_hstring(
+				EffectParameterLocalization::DLSSFGChoiceReason()));
 		}
 		if (IsOKLab()) {
 			if (parameter->Tooltip().empty() && parameter->Index() < _cachedTooltips.size()) {

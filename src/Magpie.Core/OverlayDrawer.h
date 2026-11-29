@@ -211,6 +211,7 @@ private:
 	ImFont* _fontIcons = nullptr; // 图标字体
 
 	std::chrono::steady_clock::time_point _lastUpdateTime{};
+	std::chrono::steady_clock::time_point _lastDrawTime{};
 	std::chrono::steady_clock::time_point _lastProfilerDrawTime{};
 	uint64_t _profilerGeneration = 0;
 	std::array<float, 3> _profilerGraphMax{};
@@ -231,6 +232,7 @@ private:
 	SmallVector<float> _latestAvgExternalTimings;
 	std::pair<float, uint32_t> _opticalFlowTimingStatistics{};
 	float _latestAvgOpticalFlowTiming = 0.0f;
+	OpticalFlowMethod _lastOpticalFlowMethod = OpticalFlowMethod::None;
 
 	SmallVector<uint32_t> _timelineColors;
 	std::vector<std::vector<EffectParameterDesc>> _localizedEffectParameters;

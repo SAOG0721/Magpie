@@ -2632,7 +2632,8 @@
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_0" xml:space="preserve"><value>自动（默认）</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_1" xml:space="preserve"><value>A（标准）</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_2" xml:space="preserve"><value>B（UI 重建 - 不生效）</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_3" xml:space="preserve"><value>C（性能模式）</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_3" xml:space="preserve"><value>C - 性能模式（依赖运动矢量）</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_FlowRequired" xml:space="preserve"><value>C 模型（性能模式）依赖运动矢量，必须选择一种光流方法，或切换至其他模型预设。</value></data>
   <data name="Overlay_Profiler_GraphFPS" xml:space="preserve"><value>帧率</value></data>
   <data name="Overlay_Profiler_GraphInterval" xml:space="preserve"><value>帧间隔</value></data>
   <data name="Overlay_Profiler_GraphEffects" xml:space="preserve"><value>效果器耗时</value></data>
@@ -3351,7 +3352,7 @@
     <value>线条细化迭代次数；次数越多线条越细，但也可能使极细线条断续。</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Description" xml:space="preserve">
-    <value>选择 DLSS 补帧模型预设（自动／A／B／C）；通常保持“自动”即可。修改后需重新启动缩放。</value>
+    <value>选择 DLSS 补帧模型预设（自动／A／B／C）；通常保持“自动”即可。C 模型（性能模式）依赖运动矢量，选择时若当前为无光流将自动切换至 AMD 光流（质量）。修改后需重新启动缩放。</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Description" xml:space="preserve">
     <value>用于可视化诊断光流可信度的运动估计后端（与常规重重建效果器共享配置）。修改后需重新启动缩放。</value>

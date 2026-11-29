@@ -3,8 +3,9 @@
 
 namespace Magpie {
 
-// One Renderer-owned D3D11 NVOF session. The NVIDIA driver DLL is resolved at
-// runtime; the application never links or redistributes nvofapi64.dll.
+// One Renderer-owned D3D12 NVOF session with shared D3D11/D3D12 surfaces and
+// fences. Both d3d12.dll and nvofapi64.dll are resolved at runtime; the
+// application never redistributes nvofapi64.dll.
 class NvidiaOpticalFlowProvider final : public IMotionVectorProvider {
 public:
 	struct Impl;

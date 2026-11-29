@@ -31,6 +31,11 @@ struct EffectParameterLocalization {
 			"Select AMDOF or NVOF to use this option.");
 	}
 
+	static std::string DLSSFGChoiceReason() {
+		return Resource(L"EffectParam_DLSSFG_DLSS_FrameGeneration_FlowRequired",
+			"Preset C (Performance Mode) requires motion vectors. Select AMDOF or NVOF, or switch to another preset.");
+	}
+
 	// Display-only help shared by XAML and the runtime overlay. DLSSNR names
 	// show purpose only; other effects retain their descriptor-based numeric help.
 	static std::string Tooltip(std::string_view effect, const EffectParameterDesc& parameter,

@@ -8,6 +8,7 @@
 #include "EffectParameterValue.h"
 #include "EffectParameterPopupLayout.h"
 #include "EffectParameterRules.h"
+#include "DLSSFGParameters.h"
 #include "EffectParameterLocalization.h"
 #include "FrameSourceBase.h"
 #include "ImGuiFontsCacheManager.h"
@@ -189,6 +190,7 @@ void OverlayDrawer::Draw(
 		return;
 	}
 
+	_lastDrawTime = steady_clock::now();
 	_lastFPS = fps;
 	_lastFrameRateText = _FormatFrameRate(fps);
 	const bool needsLayoutFollowUp = std::exchange(_isFirstFrame, false);
@@ -570,6 +572,20 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 	}
 	if (_CalcToolbarAlpha() != _lastToolbarAlpha) {
 		return true;
+	}
+	const auto& scalingWindow = ScalingWindow::Get();
+	const auto& renderer = scalingWindow.Renderer();
+	// On a shared swap chain, every incoming content frame already redraws the
+	// overlay. Defer passive telemetry changes (500 ms GPU %, 1 s FPS text) to
+	// the next content frame while active (>= 5 FPS) to avoid standalone
+	// out-of-band Present() calls that cause periodic frametime dips.
+	const bool allowPassiveStandaloneRedraw =
+		renderer.HasIndependentOverlay() ||
+		scalingWindow.IsResizingOrMoving() ||
+		_lastDrawTime == steady_clock::time_point{} ||
+		steady_clock::now() - _lastDrawTime >= 200ms;
+	if (!allowPassiveStandaloneRedraw) {
+		return false;
 	}
 	if (_isToolbarVisible && _lastToolbarAlpha > FLOAT_EPSILON<float>) {
 		const GpuTelemetrySnapshot snap = _GpuTelemetry().Snapshot();
@@ -3053,10 +3069,14 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				if (ImGui::BeginCombo("##value", preview)) {
 					for (const EffectParameterChoice& choice : parameter.choices) {
 						const bool isSelected = choice.value == selectedValue;
-						const bool choiceEnabled = effectName != "DLSSNR\\DLSSNR_AI_Filter" ||
-							IsDLSSNRChoiceEnabled(parameter.name, choice.value, [&](std::string_view name, float fallback) {
-								return getDraftValue(effectIdx, description, name, fallback);
-							});
+						auto draftLookup = [&](std::string_view name, float fallback) {
+							return getDraftValue(effectIdx, description, name, fallback);
+						};
+						const bool choiceEnabled = effectName == "DLSSNR\\DLSSNR_AI_Filter"
+							? IsDLSSNRChoiceEnabled(parameter.name, choice.value, draftLookup)
+							: effectName == "DLSSFG\\DLSS_FrameGeneration"
+								? IsDLSSFGChoiceEnabled(parameter.name, choice.value, draftLookup)
+								: true;
 						if (!choiceEnabled && parameter.name == "multiPass") continue;
 						ImGui::BeginDisabled(!choiceEnabled);
 						if (ImGui::Selectable(choice.label.c_str(), isSelected) && choiceEnabled) {
@@ -3066,10 +3086,10 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 						if (isSelected) ImGui::SetItemDefaultFocus();
 						ImGui::EndDisabled();
 						if (!choiceEnabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-							_imguiImpl.Tooltip(EffectParameterLocalization::DLSSNRChoiceReason(
-								parameter.name, [&](std::string_view name, float fallback) {
-									return getDraftValue(effectIdx, description, name, fallback);
-								}).c_str(), parameterScale);
+							const std::string reason = effectName == "DLSSFG\\DLSS_FrameGeneration"
+								? EffectParameterLocalization::DLSSFGChoiceReason()
+								: EffectParameterLocalization::DLSSNRChoiceReason(parameter.name, draftLookup);
+							_imguiImpl.Tooltip(reason.c_str(), parameterScale);
 						}
 					}
 					ImGui::EndCombo();
@@ -3180,6 +3200,13 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				value = NormalizeEffectParameterInput(parameter, value);
 				if (effectName == "DLSSNR\\DLSSNR_AI_Filter") {
 					NormalizeDLSSNRParameterEdit(parameter.name, [&](std::string_view name, float fallback) {
+						return getDraftValue(effectIdx, description, name, fallback);
+					}, [&](std::string_view name, float normalized) {
+						for (size_t p = 0; p < description.params.size(); ++p)
+							if (description.params[p].name == name) _draftEffectParameterValues[effectIdx][p] = normalized;
+					});
+				} else if (effectName == "DLSSFG\\DLSS_FrameGeneration") {
+					NormalizeDLSSFGParameterEdit(parameter.name, [&](std::string_view name, float fallback) {
 						return getDraftValue(effectIdx, description, name, fallback);
 					}, [&](std::string_view name, float normalized) {
 						for (size_t p = 0; p < description.params.size(); ++p)
@@ -4096,6 +4123,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		for (auto& value : _latestAvgExternalTimings) value = 0.0f;
 		_opticalFlowTimingStatistics = {};
 		_latestAvgOpticalFlowTiming = 0.0f;
+		_lastOpticalFlowMethod = OpticalFlowMethod::None;
 		_profilerGraphMax = {};
 		_profilerOutputProfile = {};
 	}
@@ -4244,6 +4272,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		for (auto& value : _latestAvgExternalTimings) value = 0.0f;
 		_opticalFlowTimingStatistics = {};
 		_latestAvgOpticalFlowTiming = 0.0f;
+		_lastOpticalFlowMethod = OpticalFlowMethod::None;
 		_lastExternalTimingsUpdateTime = {};
 	} else {
 		if (_externalTimingsStatistics.size() != nEffect) {
@@ -4264,6 +4293,11 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 					_latestAvgExternalTimings[i] = rawExt;
 				}
 			}
+		}
+		if (profile.opticalFlowMethod != _lastOpticalFlowMethod) {
+			_lastOpticalFlowMethod = profile.opticalFlowMethod;
+			_opticalFlowTimingStatistics = {};
+			_latestAvgOpticalFlowTiming = 0.0f;
 		}
 		if (profile.opticalFlowTimeMs > 1e-3f) {
 			_opticalFlowTimingStatistics.first += profile.opticalFlowTimeMs;

@@ -8,7 +8,8 @@
 #include "ScalingWindow.h"
 
 #ifdef MP_ENABLE_NVIDIA_OPTICAL_FLOW
-#include <nvOpticalFlowD3D11.h>
+#include <d3d12.h>
+#include <nvOpticalFlowD3D12.h>
 
 namespace Magpie {
 
@@ -64,6 +65,18 @@ T GetExport(HMODULE module, const char* name) noexcept {
 
 bool HasFormat(const std::vector<DXGI_FORMAT>& formats, DXGI_FORMAT value) {
 	return std::find(formats.begin(), formats.end(), value) != formats.end();
+}
+
+bool WaitForFence(ID3D12Fence* fence, uint64_t value, HANDLE reusableEvent = nullptr) noexcept {
+	if (!value || !fence || fence->GetCompletedValue() >= value) return true;
+	wil::unique_event_nothrow tempEvent;
+	HANDLE waitHandle = reusableEvent;
+	if (!waitHandle) {
+		if (FAILED(tempEvent.create())) return false;
+		waitHandle = tempEvent.get();
+	}
+	if (FAILED(fence->SetEventOnCompletion(value, waitHandle))) return false;
+	return WaitForSingleObject(waitHandle, 5000) == WAIT_OBJECT_0;
 }
 
 constexpr std::array<float, 2> DecodeS105(int16_t x, int16_t y) noexcept {
@@ -159,15 +172,27 @@ struct NvofTimingWindow {
 
 struct NvidiaOpticalFlowProvider::Impl {
 	using CreateApiFn = NV_OF_STATUS(NVOFAPI*)(
-		uint32_t, NV_OF_D3D11_API_FUNCTION_LIST*);
+		uint32_t, NV_OF_D3D12_API_FUNCTION_LIST*);
 	using GetMaxVersionFn = NV_OF_STATUS(NVOFAPI*)(uint32_t*);
 	static constexpr uint32_t INPUT_RING_SIZE = 4;
-	static constexpr uint32_t FLOW_RING_SIZE = 2;
-	static constexpr uint32_t GPU_QUERY_SLOT_COUNT = 4;
-	struct GpuQuerySlot {
-		winrt::com_ptr<ID3D11Query> disjoint;
-		winrt::com_ptr<ID3D11Query> start;
-		winrt::com_ptr<ID3D11Query> end;
+	static constexpr uint32_t FLOW_RING_SIZE = 4;
+	static constexpr uint32_t GPU_TIMING_SLOT_COUNT = 4;
+
+	struct D3D12TimingSlot {
+		winrt::com_ptr<ID3D12CommandAllocator> allocStart;
+		winrt::com_ptr<ID3D12CommandAllocator> allocEnd;
+		uint64_t fenceValue = 0;
+		uint64_t generation = 0;
+		bool pending = false;
+	};
+
+	struct D3D11TimingSlot {
+		winrt::com_ptr<ID3D11Query> preDisjoint;
+		winrt::com_ptr<ID3D11Query> preStart;
+		winrt::com_ptr<ID3D11Query> preEnd;
+		winrt::com_ptr<ID3D11Query> postDisjoint;
+		winrt::com_ptr<ID3D11Query> postStart;
+		winrt::com_ptr<ID3D11Query> postEnd;
 		uint64_t generation = 0;
 		bool pending = false;
 	};
@@ -175,32 +200,79 @@ struct NvidiaOpticalFlowProvider::Impl {
 	~Impl() { DestroySession(); }
 
 	void DestroySession() noexcept {
-		if (session && api.nvOFUnregisterResourceD3D11) {
+		// 1. Drain all pending GPU work (OFA, D3D12 timestamp CLs, and D3D11 Densify).
+		if (fence12 && lastSubmittedFence) {
+			WaitForFence(fence12.get(), lastSubmittedFence, fenceEvent.get());
+		}
+		if (queue12 && fence12) {
+			const uint64_t drain12 = ++fenceValue;
+			if (SUCCEEDED(queue12->Signal(fence12.get(), drain12))) {
+				WaitForFence(fence12.get(), drain12, fenceEvent.get());
+			}
+		}
+		if (context && fence11 && fence12) {
+			const uint64_t drain11 = ++fenceValue;
+			if (SUCCEEDED(context->Signal(fence11.get(), drain11))) {
+				context->Flush();
+				WaitForFence(fence12.get(), drain11, fenceEvent.get());
+			}
+		}
+
+		// 2. Unregister all NVOF D3D12 resources.
+		if (session && api.nvOFUnregisterResourceD3D12) {
 			for (NvOFGPUBufferHandle& handle : registeredInput) {
 				if (handle) {
-					api.nvOFUnregisterResourceD3D11(handle);
+					NV_OF_UNREGISTER_RESOURCE_PARAMS_D3D12 unreg{ handle };
+					api.nvOFUnregisterResourceD3D12(&unreg);
 					handle = nullptr;
 				}
 			}
 			for (NvOFGPUBufferHandle& handle : registeredFlow) {
 				if (handle) {
-					api.nvOFUnregisterResourceD3D11(handle);
+					NV_OF_UNREGISTER_RESOURCE_PARAMS_D3D12 unreg{ handle };
+					api.nvOFUnregisterResourceD3D12(&unreg);
 					handle = nullptr;
 				}
 			}
 		}
 		for (NvOFGPUBufferHandle& handle : registeredInput) handle = nullptr;
 		for (NvOFGPUBufferHandle& handle : registeredFlow) handle = nullptr;
+
+		// 3. Release registered ID3D12Resources BEFORE nvOFDestroy(session) to avoid
+		// an NVIDIA driver (nvwgf2umx.dll) access violation when nvOFExecuteD3D12
+		// was invoked with explicit fence points.
+		for (auto& texture : input12) texture = nullptr;
+		for (auto& texture : flow12) texture = nullptr;
+
+		// 4. Destroy the NVOF session.
 		if (session && api.nvOFDestroy) {
 			api.nvOFDestroy(session);
 		}
 		session = nullptr;
 		api = {};
-		if (module) {
-			FreeLibrary(module);
-			module = nullptr;
-		}
 
+		// 5. Release D3D12 timing resources, queue, fence, and device.
+		if (timestampReadback12 && timestampMapped) {
+			timestampReadback12->Unmap(0, nullptr);
+			timestampMapped = nullptr;
+		}
+		timestampReadback12 = nullptr;
+		timestampHeap12 = nullptr;
+		timestampFrequency = 0;
+		tsListStart = nullptr;
+		tsListEnd = nullptr;
+		for (D3D12TimingSlot& slot : d3d12TimingSlots) {
+			slot.allocStart = nullptr;
+			slot.allocEnd = nullptr;
+			slot.fenceValue = 0;
+			slot.generation = 0;
+			slot.pending = false;
+		}
+		queue12 = nullptr;
+		fence12 = nullptr;
+		device12 = nullptr;
+
+		// 6. Release D3D11 textures, views, shaders, timing queries, and fence.
 		for (auto& texture : input) texture = nullptr;
 		for (auto& uav : inputUav) uav = nullptr;
 		for (auto& texture : flow) texture = nullptr;
@@ -214,16 +286,37 @@ struct NvidiaOpticalFlowProvider::Impl {
 		hdrToNvofShader = nullptr;
 		hdrSourceSrv = nullptr;
 		hdrSourceTexture = nullptr;
-		for (GpuQuerySlot& slot : gpuQuerySlots) {
-			slot.disjoint = nullptr;
-			slot.start = nullptr;
-			slot.end = nullptr;
+		for (D3D11TimingSlot& slot : d3d11TimingSlots) {
+			slot.preDisjoint = nullptr;
+			slot.preStart = nullptr;
+			slot.preEnd = nullptr;
+			slot.postDisjoint = nullptr;
+			slot.postStart = nullptr;
+			slot.postEnd = nullptr;
 			slot.generation = 0;
 			slot.pending = false;
 		}
+		fence11 = nullptr;
+
+		// 7. Unload driver DLLs last after all COM objects are released.
+		if (module) {
+			FreeLibrary(module);
+			module = nullptr;
+		}
+		if (d3d12Module) {
+			FreeLibrary(d3d12Module);
+			d3d12Module = nullptr;
+		}
+
+		inputSlotFence = {};
+		flowSlotFence = {};
+		fenceValue = 0;
+		lastSubmittedFence = 0;
 		gpuTimingWindow = {};
-		recentGpuTiming.Reset();
-		nextGpuQuerySlot = 0;
+		d3d12TimingWindow.Reset();
+		d3d11TimingWindow.Reset();
+		nextD3d12TimingSlot = 0;
+		nextD3d11TimingSlot = 0;
 		gpuTimingSampleCount = 0;
 		timingGeneration = 0;
 		gpuTimingAvailable = false;
@@ -243,71 +336,173 @@ struct NvidiaOpticalFlowProvider::Impl {
 		extent = {};
 	}
 
-	bool CreateGpuTimingQueries() noexcept {
-		D3D11_QUERY_DESC desc{ .Query = D3D11_QUERY_TIMESTAMP_DISJOINT };
-		for (GpuQuerySlot& slot : gpuQuerySlots) {
-			if (FAILED(device->CreateQuery(&desc, slot.disjoint.put()))) return false;
-			desc.Query = D3D11_QUERY_TIMESTAMP;
-			if (FAILED(device->CreateQuery(&desc, slot.start.put())) ||
-				FAILED(device->CreateQuery(&desc, slot.end.put()))) return false;
-			desc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
-		}
-		return true;
-	}
-
-	void PollGpuTimings() noexcept {
-		for (GpuQuerySlot& slot : gpuQuerySlots) {
-			if (!slot.pending) continue;
-			D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint{};
-			if (context->GetData(
-				slot.disjoint.get(), &disjoint, sizeof(disjoint),
-				D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) continue;
-			uint64_t start = 0;
-			uint64_t end = 0;
-			const bool ready = context->GetData(
-				slot.start.get(), &start, sizeof(start),
-				D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK &&
-				context->GetData(
-					slot.end.get(), &end, sizeof(end),
-					D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK;
-			if (!ready) continue;
-			slot.pending = false;
-			if (slot.generation != timingGeneration) continue;
-			if (disjoint.Disjoint || !disjoint.Frequency || end < start) continue;
-			const double sampleMs = double(end - start) * 1000.0 / double(disjoint.Frequency);
-			gpuTimingWindow.Add(sampleMs);
-			recentGpuTiming.Add(sampleMs);
-			++gpuTimingSampleCount;
-			if constexpr (NativeBackendTiming::Enabled) {
-				if (gpuTimingSampleCount <= 4 || gpuTimingSampleCount % 120 == 0) {
-					const NvofTimingSummary timing = gpuTimingWindow.Summarize();
-					Logger::Get().Info(fmt::format(
-						"Frame Guidance NVOF GPU interval: profile={} samples={} avg={:.3f} ms "
-						"p95={:.3f} ms p99={:.3f} ms max={:.3f} ms",
-						profileLabel, timing.count, timing.average, timing.p95,
-						timing.p99, timing.maximum));
+	bool CreateGpuTimingResources() noexcept {
+		bool d3d12Ok = false;
+		UINT64 freq = 0;
+		if (queue12 && SUCCEEDED(queue12->GetTimestampFrequency(&freq)) && freq > 0) {
+			D3D12_QUERY_HEAP_DESC qh{};
+			qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+			qh.Count = GPU_TIMING_SLOT_COUNT * 2;
+			HRESULT hr = device12->CreateQueryHeap(&qh, IID_PPV_ARGS(timestampHeap12.put()));
+			if (SUCCEEDED(hr)) {
+				D3D12_HEAP_PROPERTIES hp{ .Type = D3D12_HEAP_TYPE_READBACK };
+				D3D12_RESOURCE_DESC rd{};
+				rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+				rd.Width = GPU_TIMING_SLOT_COUNT * 2 * sizeof(uint64_t);
+				rd.Height = 1;
+				rd.DepthOrArraySize = 1;
+				rd.MipLevels = 1;
+				rd.SampleDesc.Count = 1;
+				rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+				void* mapped = nullptr;
+				hr = device12->CreateCommittedResource(
+					&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST,
+					nullptr, IID_PPV_ARGS(timestampReadback12.put()));
+				if (SUCCEEDED(hr)) {
+					hr = timestampReadback12->Map(0, nullptr, &mapped);
+				}
+				if (SUCCEEDED(hr) && mapped) {
+					timestampMapped = static_cast<const uint64_t*>(mapped);
+					timestampFrequency = freq;
+					for (D3D12TimingSlot& slot : d3d12TimingSlots) {
+						hr = device12->CreateCommandAllocator(
+							D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(slot.allocStart.put()));
+						if (FAILED(hr)) break;
+						hr = device12->CreateCommandAllocator(
+							D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(slot.allocEnd.put()));
+						if (FAILED(hr)) break;
+					}
+					if (SUCCEEDED(hr)) {
+						hr = device12->CreateCommandList(
+							0, D3D12_COMMAND_LIST_TYPE_DIRECT, d3d12TimingSlots[0].allocStart.get(), nullptr,
+							IID_PPV_ARGS(tsListStart.put()));
+					}
+					if (SUCCEEDED(hr)) hr = tsListStart->Close();
+					if (SUCCEEDED(hr)) {
+						hr = device12->CreateCommandList(
+							0, D3D12_COMMAND_LIST_TYPE_DIRECT, d3d12TimingSlots[0].allocEnd.get(), nullptr,
+							IID_PPV_ARGS(tsListEnd.put()));
+					}
+					if (SUCCEEDED(hr)) hr = tsListEnd->Close();
+					d3d12Ok = SUCCEEDED(hr);
+				}
+			}
+			if (!d3d12Ok) {
+				if (timestampReadback12 && timestampMapped) {
+					timestampReadback12->Unmap(0, nullptr);
+					timestampMapped = nullptr;
+				}
+				timestampReadback12 = nullptr;
+				timestampHeap12 = nullptr;
+				timestampFrequency = 0;
+				tsListStart = nullptr;
+				tsListEnd = nullptr;
+				for (D3D12TimingSlot& slot : d3d12TimingSlots) {
+					slot.allocStart = nullptr;
+					slot.allocEnd = nullptr;
+					slot.pending = false;
 				}
 			}
 		}
+
+		bool d3d11Ok = true;
+		for (D3D11TimingSlot& slot : d3d11TimingSlots) {
+			D3D11_QUERY_DESC qd{ D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
+			if (FAILED(device->CreateQuery(&qd, slot.preDisjoint.put())) ||
+				FAILED(device->CreateQuery(&qd, slot.postDisjoint.put()))) {
+				d3d11Ok = false;
+				break;
+			}
+			qd.Query = D3D11_QUERY_TIMESTAMP;
+			if (FAILED(device->CreateQuery(&qd, slot.preStart.put())) ||
+				FAILED(device->CreateQuery(&qd, slot.preEnd.put())) ||
+				FAILED(device->CreateQuery(&qd, slot.postStart.put())) ||
+				FAILED(device->CreateQuery(&qd, slot.postEnd.put()))) {
+				d3d11Ok = false;
+				break;
+			}
+		}
+		if (!d3d11Ok) {
+			for (D3D11TimingSlot& slot : d3d11TimingSlots) {
+				slot.preDisjoint = nullptr;
+				slot.preStart = nullptr;
+				slot.preEnd = nullptr;
+				slot.postDisjoint = nullptr;
+				slot.postStart = nullptr;
+				slot.postEnd = nullptr;
+				slot.pending = false;
+			}
+		}
+		return d3d12Ok && d3d11Ok;
 	}
 
-	GpuQuerySlot* BeginGpuTiming() noexcept {
+	void PollGpuTimings() noexcept {
+		if (!gpuTimingAvailable) return;
+		const uint64_t completed = fence12 ? fence12->GetCompletedValue() : 0;
+		if (completed != UINT64_MAX && timestampMapped && timestampFrequency > 0) {
+			for (uint32_t i = 0; i < GPU_TIMING_SLOT_COUNT; ++i) {
+				D3D12TimingSlot& slot = d3d12TimingSlots[i];
+				if (!slot.pending || completed < slot.fenceValue) continue;
+				const uint64_t t0 = timestampMapped[i * 2u + 0];
+				const uint64_t t1 = timestampMapped[i * 2u + 1];
+				slot.pending = false;
+				if (slot.generation != timingGeneration) continue;
+				if (t1 < t0) continue;
+				const double ofMs = double(t1 - t0) * 1000.0 / double(timestampFrequency);
+				d3d12TimingWindow.Add(ofMs);
+				const double totalMs = ofMs + d3d11TimingWindow.Mean();
+				gpuTimingWindow.Add(totalMs);
+				++gpuTimingSampleCount;
+				if constexpr (NativeBackendTiming::Enabled) {
+					if (gpuTimingSampleCount <= 4 || gpuTimingSampleCount % 120 == 0) {
+						const NvofTimingSummary timing = gpuTimingWindow.Summarize();
+						Logger::Get().Info(fmt::format(
+							"Frame Guidance NVOF GPU interval: profile={} samples={} d3d12OfMs={:.3f} "
+							"d3d11PrePostMs={:.3f} avg={:.3f} ms p95={:.3f} ms p99={:.3f} ms max={:.3f} ms",
+							profileLabel, timing.count, d3d12TimingWindow.Mean(), d3d11TimingWindow.Mean(),
+							timing.average, timing.p95, timing.p99, timing.maximum));
+					}
+				}
+			}
+		}
+
+		for (D3D11TimingSlot& slot : d3d11TimingSlots) {
+			if (!slot.pending) continue;
+			D3D11_QUERY_DATA_TIMESTAMP_DISJOINT preDisjoint{};
+			D3D11_QUERY_DATA_TIMESTAMP_DISJOINT postDisjoint{};
+			uint64_t preStart = 0, preEnd = 0, postStart = 0, postEnd = 0;
+			if (context->GetData(slot.preDisjoint.get(), &preDisjoint, sizeof(preDisjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+				context->GetData(slot.preStart.get(), &preStart, sizeof(preStart), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+				context->GetData(slot.preEnd.get(), &preEnd, sizeof(preEnd), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+				context->GetData(slot.postDisjoint.get(), &postDisjoint, sizeof(postDisjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+				context->GetData(slot.postStart.get(), &postStart, sizeof(postStart), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+				context->GetData(slot.postEnd.get(), &postEnd, sizeof(postEnd), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+				continue;
+			}
+			slot.pending = false;
+			if (slot.generation != timingGeneration) continue;
+			if (preDisjoint.Disjoint || !preDisjoint.Frequency || preEnd < preStart ||
+				postDisjoint.Disjoint || !postDisjoint.Frequency || postEnd < postStart) {
+				continue;
+			}
+			const double preMs = double(preEnd - preStart) * 1000.0 / double(preDisjoint.Frequency);
+			const double postMs = double(postEnd - postStart) * 1000.0 / double(postDisjoint.Frequency);
+			d3d11TimingWindow.Add(preMs + postMs);
+		}
+	}
+
+	D3D11TimingSlot* AcquireD3D11TimingSlot() noexcept {
 		if (!gpuTimingAvailable || (!timingEnabled && !NativeBackendTiming::Enabled)) return nullptr;
-		PollGpuTimings();
-		GpuQuerySlot& slot =
-			gpuQuerySlots[nextGpuQuerySlot++ % GPU_QUERY_SLOT_COUNT];
+		D3D11TimingSlot& slot = d3d11TimingSlots[nextD3d11TimingSlot++ % GPU_TIMING_SLOT_COUNT];
 		if (slot.pending) return nullptr;
 		slot.generation = timingGeneration;
-		context->Begin(slot.disjoint.get());
-		context->End(slot.start.get());
 		return &slot;
 	}
 
-	void EndGpuTiming(GpuQuerySlot* slot) noexcept {
-		if (!slot) return;
-		context->End(slot->end.get());
-		context->End(slot->disjoint.get());
-		slot->pending = true;
+	uint32_t AcquireD3D12TimingSlot() noexcept {
+		if (!gpuTimingAvailable || (!timingEnabled && !NativeBackendTiming::Enabled)) return GPU_TIMING_SLOT_COUNT;
+		const uint32_t idx = nextD3d12TimingSlot++ % GPU_TIMING_SLOT_COUNT;
+		return d3d12TimingSlots[idx].pending ? GPU_TIMING_SLOT_COUNT : idx;
 	}
 
 	bool QueryFormats(
@@ -315,13 +510,13 @@ struct NvidiaOpticalFlowProvider::Impl {
 		std::vector<DXGI_FORMAT>& formats
 	) noexcept {
 		uint32_t count = 0;
-		if (api.nvOFGetSurfaceFormatCountD3D11(
+		if (api.nvOFGetSurfaceFormatCountD3D12(
 			session, usage, NV_OF_MODE_OPTICALFLOW, &count) != NV_OF_SUCCESS ||
 			count == 0 || count > 64) {
 			return false;
 		}
 		formats.resize(count);
-		return api.nvOFGetSurfaceFormatD3D11(
+		return api.nvOFGetSurfaceFormatD3D12(
 			session, usage, NV_OF_MODE_OPTICALFLOW,
 			formats.data()) == NV_OF_SUCCESS;
 	}
@@ -341,20 +536,62 @@ struct NvidiaOpticalFlowProvider::Impl {
 		return values;
 	}
 
-	bool Register(ID3D11Resource* resource, NvOFGPUBufferHandle& handle) noexcept {
-		return api.nvOFRegisterResourceD3D11 &&
-			api.nvOFRegisterResourceD3D11(
-				session, resource, &handle) == NV_OF_SUCCESS && handle;
+	bool CreateSharedTexture(
+		DXGI_FORMAT format,
+		uint32_t width,
+		uint32_t height,
+		UINT bindFlags,
+		winrt::com_ptr<ID3D11Texture2D>& texture11,
+		winrt::com_ptr<ID3D12Resource>& texture12
+	) noexcept {
+		D3D11_TEXTURE2D_DESC desc{
+			.Width = width,
+			.Height = height,
+			.MipLevels = 1,
+			.ArraySize = 1,
+			.Format = format,
+			.SampleDesc = { 1, 0 },
+			.Usage = D3D11_USAGE_DEFAULT,
+			.BindFlags = bindFlags,
+			.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE
+		};
+		HRESULT hr = device->CreateTexture2D(&desc, nullptr, texture11.put());
+		winrt::com_ptr<IDXGIResource1> dxgiResource;
+		if (SUCCEEDED(hr)) hr = texture11->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
+		HANDLE rawHandle = nullptr;
+		if (SUCCEEDED(hr)) hr = dxgiResource->CreateSharedHandle(
+			nullptr, GENERIC_ALL, nullptr, &rawHandle);
+		wil::unique_handle handle(rawHandle);
+		if (SUCCEEDED(hr)) hr = device12->OpenSharedHandle(
+			handle.get(), IID_PPV_ARGS(texture12.put()));
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create NVOF shared texture failed", hr);
+			return false;
+		}
+		return true;
+	}
+
+	bool Register(ID3D12Resource* resource, NvOFGPUBufferHandle& handle) noexcept {
+		if (!api.nvOFRegisterResourceD3D12 || !resource) return false;
+		NV_OF_REGISTER_RESOURCE_PARAMS_D3D12 reg{};
+		reg.resource = resource;
+		reg.hOFGpuBuffer = &handle;
+		return api.nvOFRegisterResourceD3D12(session, &reg) == NV_OF_SUCCESS && handle;
 	}
 
 	bool CreateTextures() noexcept {
-		const UINT sourceBind = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		const UINT sourceBind = inputDxgiFormat == DXGI_FORMAT_NV12
+			? D3D11_BIND_SHADER_RESOURCE
+			: (D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		for (uint32_t i = 0; i < INPUT_RING_SIZE; ++i) {
-			input[i] = DirectXHelper::CreateTexture2D(
-				device, inputDxgiFormat, extent.width, extent.height,
-				sourceBind);
-			if (!input[i] || FAILED(device->CreateUnorderedAccessView(
-				input[i].get(), nullptr, inputUav[i].put()))) {
+			if (!CreateSharedTexture(
+				inputDxgiFormat, extent.width, extent.height,
+				sourceBind, input[i], input12[i])) {
+				return false;
+			}
+			if ((sourceBind & D3D11_BIND_UNORDERED_ACCESS) != 0 &&
+				FAILED(device->CreateUnorderedAccessView(
+					input[i].get(), nullptr, inputUav[i].put()))) {
 				return false;
 			}
 		}
@@ -362,10 +599,13 @@ struct NvidiaOpticalFlowProvider::Impl {
 		const uint32_t flowWidth = (extent.width + gridSize - 1) / gridSize;
 		const uint32_t flowHeight = (extent.height + gridSize - 1) / gridSize;
 		for (uint32_t i = 0; i < FLOW_RING_SIZE; ++i) {
-			flow[i] = DirectXHelper::CreateTexture2D(
-				device, DXGI_FORMAT_R16G16_SINT, flowWidth, flowHeight,
-				D3D11_BIND_SHADER_RESOURCE);
-			if (!flow[i] || FAILED(device->CreateShaderResourceView(
+			if (!CreateSharedTexture(
+				DXGI_FORMAT_R16G16_SINT, flowWidth, flowHeight,
+				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
+				flow[i], flow12[i])) {
+				return false;
+			}
+			if (FAILED(device->CreateShaderResourceView(
 				flow[i].get(), nullptr, flowSrv[i].put()))) {
 				return false;
 			}
@@ -388,10 +628,10 @@ struct NvidiaOpticalFlowProvider::Impl {
 		}
 
 		for (uint32_t i = 0; i < INPUT_RING_SIZE; ++i) {
-			if (!Register(input[i].get(), registeredInput[i])) return false;
+			if (!Register(input12[i].get(), registeredInput[i])) return false;
 		}
 		for (uint32_t i = 0; i < FLOW_RING_SIZE; ++i) {
-			if (!Register(flow[i].get(), registeredFlow[i])) return false;
+			if (!Register(flow12[i].get(), registeredFlow[i])) return false;
 		}
 		return true;
 	}
@@ -452,6 +692,46 @@ struct NvidiaOpticalFlowProvider::Impl {
 			return false;
 		}
 
+		d3d12Module = LoadLibraryExW(
+			L"d3d12.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		if (!d3d12Module) {
+			Logger::Get().Warn("NVOF unavailable: d3d12.dll was not found");
+			return false;
+		}
+		auto createD3D12Device = GetExport<PFN_D3D12_CREATE_DEVICE>(
+			d3d12Module, "D3D12CreateDevice");
+		if (!createD3D12Device || FAILED(createD3D12Device(
+			deviceResources.GetGraphicsAdapter(), D3D_FEATURE_LEVEL_12_0,
+			IID_PPV_ARGS(device12.put())))) {
+			Logger::Get().Warn("NVOF unavailable: failed to create D3D12 device");
+			return false;
+		}
+
+		D3D12_COMMAND_QUEUE_DESC queueDesc{};
+		queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
+		HRESULT hr = device12->CreateCommandQueue(
+			&queueDesc, IID_PPV_ARGS(queue12.put()));
+		if (FAILED(hr)) {
+			queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
+			hr = device12->CreateCommandQueue(
+				&queueDesc, IID_PPV_ARGS(queue12.put()));
+		}
+		if (SUCCEEDED(hr)) hr = device->CreateFence(
+			0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(fence11.put()));
+		HANDLE rawFence = nullptr;
+		if (SUCCEEDED(hr)) hr = fence11->CreateSharedHandle(
+			nullptr, GENERIC_ALL, nullptr, &rawFence);
+		wil::unique_handle fenceHandle(rawFence);
+		if (SUCCEEDED(hr)) hr = device12->OpenSharedHandle(
+			fenceHandle.get(), IID_PPV_ARGS(fence12.put()));
+		if (SUCCEEDED(hr) && !fenceEvent) hr = fenceEvent.create();
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create NVOF D3D12 queue/fence failed", hr);
+			initializationError = OpticalFlowInitializationError::InteropFailed;
+			return false;
+		}
+
 		module = LoadLibraryExW(
 			L"nvofapi64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
 		if (!module) {
@@ -460,7 +740,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 			return false;
 		}
 		auto createApi = GetExport<CreateApiFn>(
-			module, "NvOFAPICreateInstanceD3D11");
+			module, "NvOFAPICreateInstanceD3D12");
 		if (!createApi) return false;
 		uint32_t driverVersion = NV_OF_API_VERSION;
 		if (auto getMaxVersion = GetExport<GetMaxVersionFn>(
@@ -472,13 +752,14 @@ struct NvidiaOpticalFlowProvider::Impl {
 			}
 		}
 		if (createApi(NV_OF_API_VERSION, &api) != NV_OF_SUCCESS ||
-			!api.nvCreateOpticalFlowD3D11 || !api.nvOFInit ||
-			!api.nvOFExecute || !api.nvOFRegisterResourceD3D11 ||
-			!api.nvOFUnregisterResourceD3D11) {
+			!api.nvCreateOpticalFlowD3D12 || !api.nvOFInit ||
+			!api.nvOFGetSurfaceFormatCountD3D12 || !api.nvOFGetSurfaceFormatD3D12 ||
+			!api.nvOFRegisterResourceD3D12 || !api.nvOFUnregisterResourceD3D12 ||
+			!api.nvOFExecuteD3D12 || !api.nvOFDestroy) {
 			return false;
 		}
-		if (api.nvCreateOpticalFlowD3D11(
-			device, context, &session) != NV_OF_SUCCESS || !session) {
+		if (api.nvCreateOpticalFlowD3D12(
+			device12.get(), &session) != NV_OF_SUCCESS || !session) {
 			return false;
 		}
 
@@ -551,7 +832,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		if (status != NV_OF_SUCCESS || !CreateTextures() || !CreatePostProcess()) {
 			return false;
 		}
-		gpuTimingAvailable = CreateGpuTimingQueries();
+		gpuTimingAvailable = CreateGpuTimingResources();
 		if constexpr (NativeBackendTiming::Enabled) {
 			if (!gpuTimingAvailable) {
 				Logger::Get().Warn(
@@ -564,7 +845,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		previousSlot = 0;
 		flowSlot = 0;
 		Logger::Get().Info(fmt::format(
-			"Frame Guidance NVOF initialized: profile={} grid={}x{} perf={} "
+			"Frame Guidance NVOF initialized (D3D12): profile={} grid={}x{} perf={} "
 			"driverApi={}.{} cost=none bidirectional=false input={}x{} output={}x{} "
 			"convention=current-to-previous/source-pixels/S10.5-self-test-passed",
 			profile.label, gridSize, gridSize, profile.perfLabel,
@@ -634,13 +915,25 @@ struct NvidiaOpticalFlowProvider::Impl {
 	DeviceResources* resources = nullptr;
 	ID3D11Device5* device = nullptr;
 	ID3D11DeviceContext4* context = nullptr;
+	HMODULE d3d12Module = nullptr;
 	HMODULE module = nullptr;
-	NV_OF_D3D11_API_FUNCTION_LIST api{};
+	winrt::com_ptr<ID3D12Device> device12;
+	winrt::com_ptr<ID3D12CommandQueue> queue12;
+	winrt::com_ptr<ID3D11Fence> fence11;
+	winrt::com_ptr<ID3D12Fence> fence12;
+	wil::unique_event_nothrow fenceEvent;
+	uint64_t fenceValue = 0;
+	uint64_t lastSubmittedFence = 0;
+	std::array<uint64_t, INPUT_RING_SIZE> inputSlotFence{};
+	std::array<uint64_t, FLOW_RING_SIZE> flowSlotFence{};
+	NV_OF_D3D12_API_FUNCTION_LIST api{};
 	NvOFHandle session = nullptr;
 	std::array<NvOFGPUBufferHandle, INPUT_RING_SIZE> registeredInput{};
 	std::array<NvOFGPUBufferHandle, FLOW_RING_SIZE> registeredFlow{};
 	std::array<winrt::com_ptr<ID3D11Texture2D>, INPUT_RING_SIZE> input;
+	std::array<winrt::com_ptr<ID3D12Resource>, INPUT_RING_SIZE> input12;
 	std::array<winrt::com_ptr<ID3D11Texture2D>, FLOW_RING_SIZE> flow;
+	std::array<winrt::com_ptr<ID3D12Resource>, FLOW_RING_SIZE> flow12;
 	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, FLOW_RING_SIZE> flowSrv;
 	winrt::com_ptr<ID3D11Texture2D> motion;
 	winrt::com_ptr<ID3D11Texture2D> confidence;
@@ -670,12 +963,21 @@ struct NvidiaOpticalFlowProvider::Impl {
 			return count >= 4 ? (sum - minVal - maxVal) / double(count - 2) : sum / double(count);
 		}
 	};
-	std::array<GpuQuerySlot, GPU_QUERY_SLOT_COUNT> gpuQuerySlots;
+	winrt::com_ptr<ID3D12QueryHeap> timestampHeap12;
+	winrt::com_ptr<ID3D12Resource> timestampReadback12;
+	const uint64_t* timestampMapped = nullptr;
+	uint64_t timestampFrequency = 0;
+	winrt::com_ptr<ID3D12GraphicsCommandList> tsListStart;
+	winrt::com_ptr<ID3D12GraphicsCommandList> tsListEnd;
+	std::array<D3D12TimingSlot, GPU_TIMING_SLOT_COUNT> d3d12TimingSlots;
+	std::array<D3D11TimingSlot, GPU_TIMING_SLOT_COUNT> d3d11TimingSlots;
 	NvofTimingWindow gpuTimingWindow;
-	TrimmedMean8 recentGpuTiming;
+	TrimmedMean8 d3d12TimingWindow;
+	TrimmedMean8 d3d11TimingWindow;
 	FrameGuidanceExtent extent{};
 	FrameGuidanceResetReason resetReason = FrameGuidanceResetReason::Initialize;
-	uint32_t nextGpuQuerySlot = 0;
+	uint32_t nextD3d12TimingSlot = 0;
+	uint32_t nextD3d11TimingSlot = 0;
 	uint32_t gridSize = 0;
 	uint32_t previousSlot = 0;
 	uint32_t flowSlot = 0;
@@ -743,6 +1045,15 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 	const bool hadPrevious = impl.historyValid;
 	const auto previousFrame = impl.previousFrame;
 	const uint32_t currentSlot = (impl.previousSlot + 1) % Impl::INPUT_RING_SIZE;
+	if (!WaitForFence(impl.fence12.get(), impl.inputSlotFence[currentSlot], impl.fenceEvent.get())) {
+		impl.historyValid = false;
+		impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
+		return false;
+	}
+
+	const bool timingActive = impl.gpuTimingAvailable && (impl.timingEnabled || NativeBackendTiming::Enabled);
+	if (timingActive) impl.PollGpuTimings();
+
 	const bool isHdrInput = frameDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
 	if (isHdrInput && impl.hdrSourceTexture != frame.color) {
 		impl.hdrSourceSrv = nullptr;
@@ -750,7 +1061,16 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 			frame.color, nullptr, impl.hdrSourceSrv.put()))) return false;
 		impl.hdrSourceTexture = frame.color;
 	}
-	Impl::GpuQuerySlot* gpuTiming = impl.historyValid ? impl.BeginGpuTiming() : nullptr;
+	if (isHdrInput && !impl.inputUav[currentSlot]) {
+		return false;
+	}
+
+	Impl::D3D11TimingSlot* d3d11Timing = (impl.historyValid && timingActive)
+		? impl.AcquireD3D11TimingSlot() : nullptr;
+	if (d3d11Timing) {
+		impl.context->Begin(d3d11Timing->preDisjoint.get());
+		impl.context->End(d3d11Timing->preStart.get());
+	}
 	if (isHdrInput) {
 		ID3D11ShaderResourceView* srv = impl.hdrSourceSrv.get();
 		ID3D11UnorderedAccessView* uav = impl.inputUav[currentSlot].get();
@@ -767,39 +1087,155 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 	} else {
 		impl.context->CopyResource(impl.input[currentSlot].get(), frame.color);
 	}
+	if (d3d11Timing) {
+		impl.context->End(d3d11Timing->preEnd.get());
+		impl.context->End(d3d11Timing->preDisjoint.get());
+	}
+
 	if (!impl.historyValid) {
 		impl.ClearDenseOutput();
+		const uint64_t fInit = ++impl.fenceValue;
+		if (FAILED(impl.context->Signal(impl.fence11.get(), fInit))) {
+			impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
+			return false;
+		}
+		impl.context->Flush();
+		impl.lastSubmittedFence = std::max(impl.lastSubmittedFence, fInit);
 		impl.previousSlot = currentSlot;
 		impl.historyValid = true;
 	} else {
 		const uint32_t outputSlot = impl.flowSlot;
 		impl.flowSlot = (impl.flowSlot + 1) % Impl::FLOW_RING_SIZE;
-		NV_OF_EXECUTE_INPUT_PARAMS inputParams{
-			.inputFrame = impl.registeredInput[currentSlot],
-			.referenceFrame = impl.registeredInput[impl.previousSlot],
-			.disableTemporalHints = impl.resetReason == FrameGuidanceResetReason::None ?
-				NV_OF_FALSE : NV_OF_TRUE
-		};
-		NV_OF_EXECUTE_OUTPUT_PARAMS outputParams{
-			.outputBuffer = impl.registeredFlow[outputSlot],
-			.outputCostBuffer = nullptr,
-			.bwdOutputBuffer = nullptr,
-			.bwdOutputCostBuffer = nullptr
-		};
-		const auto begin = NativeBackendTiming::Now();
-		if (gpuTiming) {
-			impl.context->Flush();
+		if (!WaitForFence(impl.fence12.get(), impl.flowSlotFence[outputSlot], impl.fenceEvent.get())) {
+			impl.historyValid = false;
+			impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
+			return false;
 		}
-		const bool succeeded = impl.api.nvOFExecute(
-			impl.session, &inputParams, &outputParams) == NV_OF_SUCCESS &&
-			impl.Densify(outputSlot);
-		impl.EndGpuTiming(gpuTiming);
-		if (!succeeded) {
+
+		const uint64_t fInputReady = ++impl.fenceValue;
+		if (FAILED(impl.context->Signal(impl.fence11.get(), fInputReady))) {
+			impl.historyValid = false;
+			impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
+			return false;
+		}
+		impl.context->Flush();
+		impl.lastSubmittedFence = std::max(impl.lastSubmittedFence, fInputReady);
+
+		uint32_t d3d12TsSlot = timingActive ? impl.AcquireD3D12TimingSlot() : Impl::GPU_TIMING_SLOT_COUNT;
+		uint64_t fOfWait = fInputReady;
+		if (d3d12TsSlot < Impl::GPU_TIMING_SLOT_COUNT) {
+			Impl::D3D12TimingSlot& tsSlot = impl.d3d12TimingSlots[d3d12TsSlot];
+			HRESULT hr = impl.queue12->Wait(impl.fence12.get(), fInputReady);
+			if (SUCCEEDED(hr)) hr = tsSlot.allocStart->Reset();
+			if (SUCCEEDED(hr)) hr = impl.tsListStart->Reset(tsSlot.allocStart.get(), nullptr);
+			if (SUCCEEDED(hr)) {
+				impl.tsListStart->EndQuery(
+					impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, d3d12TsSlot * 2u);
+				hr = impl.tsListStart->Close();
+			}
+			if (SUCCEEDED(hr)) {
+				ID3D12CommandList* startLists[]{ impl.tsListStart.get() };
+				impl.queue12->ExecuteCommandLists(1, startLists);
+				const uint64_t fTsStart = ++impl.fenceValue;
+				hr = impl.queue12->Signal(impl.fence12.get(), fTsStart);
+				if (SUCCEEDED(hr)) {
+					fOfWait = fTsStart;
+					impl.lastSubmittedFence = std::max(impl.lastSubmittedFence, fTsStart);
+				}
+			}
+			if (FAILED(hr)) {
+				d3d12TsSlot = Impl::GPU_TIMING_SLOT_COUNT;
+			}
+		}
+
+		NV_OF_FENCE_POINT waitFp{ impl.fence12.get(), fOfWait };
+		const uint64_t fOfDone = ++impl.fenceValue;
+		NV_OF_FENCE_POINT signalFp{ impl.fence12.get(), fOfDone };
+
+		NV_OF_EXECUTE_INPUT_PARAMS_D3D12 inputParams{};
+		inputParams.inputFrame = impl.registeredInput[currentSlot];
+		inputParams.referenceFrame = impl.registeredInput[impl.previousSlot];
+		inputParams.disableTemporalHints = impl.resetReason == FrameGuidanceResetReason::None
+			? NV_OF_FALSE : NV_OF_TRUE;
+		inputParams.numFencePoints = 1;
+		inputParams.fencePoint = &waitFp;
+
+		NV_OF_EXECUTE_OUTPUT_PARAMS_D3D12 outputParams{};
+		outputParams.outputBuffer = impl.registeredFlow[outputSlot];
+		outputParams.fencePoint = &signalFp;
+
+		const auto begin = NativeBackendTiming::Now();
+		const NV_OF_STATUS ofStatus = impl.api.nvOFExecuteD3D12(
+			impl.session, &inputParams, &outputParams);
+		if (ofStatus != NV_OF_SUCCESS) {
 			impl.historyValid = false;
 			impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
 			Logger::Get().Warn(fmt::format(
-				"Frame Guidance NVOF failed at frameId={}", frame.frameId));
+				"Frame Guidance NVOF D3D12 execute failed (status={}) at frameId={}",
+				static_cast<int32_t>(ofStatus), frame.frameId));
 			return false;
+		}
+		impl.inputSlotFence[currentSlot] = fOfDone;
+		impl.inputSlotFence[impl.previousSlot] = fOfDone;
+		impl.lastSubmittedFence = std::max(impl.lastSubmittedFence, fOfDone);
+
+		if (d3d12TsSlot < Impl::GPU_TIMING_SLOT_COUNT) {
+			Impl::D3D12TimingSlot& tsSlot = impl.d3d12TimingSlots[d3d12TsSlot];
+			HRESULT hr = impl.queue12->Wait(impl.fence12.get(), fOfDone);
+			if (SUCCEEDED(hr)) hr = tsSlot.allocEnd->Reset();
+			if (SUCCEEDED(hr)) hr = impl.tsListEnd->Reset(tsSlot.allocEnd.get(), nullptr);
+			if (SUCCEEDED(hr)) {
+				impl.tsListEnd->EndQuery(
+					impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, d3d12TsSlot * 2u + 1u);
+				impl.tsListEnd->ResolveQueryData(
+					impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP,
+					d3d12TsSlot * 2u, 2, impl.timestampReadback12.get(),
+					d3d12TsSlot * 2u * sizeof(uint64_t));
+				hr = impl.tsListEnd->Close();
+			}
+			if (SUCCEEDED(hr)) {
+				ID3D12CommandList* endLists[]{ impl.tsListEnd.get() };
+				impl.queue12->ExecuteCommandLists(1, endLists);
+				const uint64_t fTsEnd = ++impl.fenceValue;
+				if (SUCCEEDED(impl.queue12->Signal(impl.fence12.get(), fTsEnd))) {
+					tsSlot.fenceValue = fTsEnd;
+					tsSlot.generation = impl.timingGeneration;
+					tsSlot.pending = true;
+					impl.lastSubmittedFence = std::max(impl.lastSubmittedFence, fTsEnd);
+				}
+			}
+		}
+
+		if (FAILED(impl.context->Wait(impl.fence11.get(), fOfDone))) {
+			impl.historyValid = false;
+			impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
+			return false;
+		}
+		if (d3d11Timing) {
+			impl.context->Begin(d3d11Timing->postDisjoint.get());
+			impl.context->End(d3d11Timing->postStart.get());
+		}
+		const bool densifyOk = impl.Densify(outputSlot);
+		if (d3d11Timing) {
+			impl.context->End(d3d11Timing->postEnd.get());
+			impl.context->End(d3d11Timing->postDisjoint.get());
+			if (densifyOk) {
+				d3d11Timing->pending = true;
+			}
+		}
+		if (!densifyOk) {
+			impl.historyValid = false;
+			impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
+			Logger::Get().Warn(fmt::format(
+				"Frame Guidance NVOF densify failed at frameId={}", frame.frameId));
+			return false;
+		}
+		const uint64_t fPostDone = ++impl.fenceValue;
+		if (SUCCEEDED(impl.context->Signal(impl.fence11.get(), fPostDone))) {
+			impl.flowSlotFence[outputSlot] = fPostDone;
+			impl.lastSubmittedFence = std::max(impl.lastSubmittedFence, fPostDone);
+		} else {
+			impl.flowSlotFence[outputSlot] = fOfDone;
 		}
 		impl.previousSlot = currentSlot;
 		const auto elapsed = NativeBackendTiming::ElapsedMilliseconds(begin);
@@ -826,8 +1262,8 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 		.metadata = metadata
 	};
 	if (hadPrevious && !isZero) {
-		output.motionPair = {frame.frameId, previousFrame.frameId,
-			frame.captureSequence, previousFrame.captureSequence, true};
+		output.motionPair = { frame.frameId, previousFrame.frameId,
+			frame.captureSequence, previousFrame.captureSequence, true };
 	}
 	impl.previousFrame = frame;
 	impl.resetReason = FrameGuidanceResetReason::None;
@@ -860,7 +1296,7 @@ NvidiaOpticalFlowProvider::InitializationError() const noexcept {
 
 double NvidiaOpticalFlowProvider::LastGpuMilliseconds() const noexcept {
 	if (!_impl || !_impl->gpuTimingAvailable) return -1.0;
-	return _impl->recentGpuTiming.Mean();
+	return _impl->d3d12TimingWindow.Mean() + _impl->d3d11TimingWindow.Mean();
 }
 
 uint64_t NvidiaOpticalFlowProvider::LastGpuSampleCount() const noexcept {
@@ -872,7 +1308,8 @@ void NvidiaOpticalFlowProvider::SetTimingEnabled(bool enabled) noexcept {
 	if (_impl && _impl->timingEnabled != enabled) {
 		_impl->timingEnabled = enabled;
 		++_impl->timingGeneration;
-		_impl->recentGpuTiming.Reset();
+		_impl->d3d12TimingWindow.Reset();
+		_impl->d3d11TimingWindow.Reset();
 		_impl->gpuTimingWindow = {};
 		_impl->gpuTimingSampleCount = 0;
 	}

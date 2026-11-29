@@ -58,6 +58,7 @@ public:
 	bool Render(bool force = false, bool waitForGpu = false) noexcept;
 	bool RenderOverlay() noexcept;
 	bool HasFrameGeneration() const noexcept { return _hasFrameGeneration; }
+	bool HasIndependentOverlay() const noexcept;
 	PresentationRateSnapshot PresentationRate() const noexcept { return _presentationRate.Get(); }
 	PresentationProfilerSnapshot PresentationProfile(ProfilerHistory::Time now) const noexcept {
 		return _presentationRate.Profile(now);
@@ -533,6 +534,7 @@ private:
 	// Frontend-owned before backend creation; backend-owned for the session.
 	void _EnsureGpuPriority(bool force = false) noexcept;
 	std::chrono::steady_clock::time_point _nextGpuPriorityCheck{};
+	std::chrono::steady_clock::time_point _nextBurstGpuPriorityCheck{};
 	bool _gpuPriorityVerified = false;
 	bool _gpuPriorityFailureLogged = false;
 	bool _gpuPriorityRealtimeDenied = false;

@@ -262,7 +262,9 @@ void ScalingRuntime::UpdateEffectParameterFromSettings(uint32_t modeIdx, std::ws
 		const auto it = std::ranges::find(parameters, parameter, &EffectParameterDesc::name);
 		if (it == parameters.end()) return;
 		const float normalized = NormalizeEffectParameterValue(*it, value);
-		if (vsrCategoryEdit) {
+		if (vsrCategoryEdit ||
+			(effect.name == "DLSSFG\\DLSS_FrameGeneration" &&
+				(parameter == "renderPreset" || parameter == "opticalFlowMethod"))) {
 			EffectParameterSessionState::Snapshot snapshot;
 			options.parameterSession->ReadIfChanged(snapshot);
 			if (effectIdx < snapshot.desired.size()) {

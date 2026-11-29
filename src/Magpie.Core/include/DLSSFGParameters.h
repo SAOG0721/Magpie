@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 
 namespace Magpie {
 // Stable effect values, independent of display order or SDK enum ordinals.
@@ -17,6 +18,28 @@ constexpr const char* DLSSFGRenderPresetName(DLSSFGRenderPreset preset) noexcept
     case DLSSFGRenderPreset::C: return "C";
     default: return "Auto";
     }
+}
+constexpr bool DLSSFGRequiresOpticalFlow(DLSSFGRenderPreset preset) noexcept {
+    return preset == DLSSFGRenderPreset::C;
+}
+template<class GetValue>
+bool IsDLSSFGChoiceEnabled(std::string_view parameter, int value, GetValue&& getValue) noexcept {
+    if (parameter == "opticalFlowMethod" && value == 0 &&
+        DLSSFGRequiresOpticalFlow(ParseDLSSFGRenderPreset(getValue("renderPreset", 0.f)))) {
+        return false;
+    }
+    return true;
+}
+template<class GetValue, class SetValue>
+bool NormalizeDLSSFGParameterEdit(std::string_view parameter, GetValue&& getValue, SetValue&& setValue) {
+    if ((parameter == "renderPreset" || parameter == "opticalFlowMethod") &&
+        DLSSFGRequiresOpticalFlow(ParseDLSSFGRenderPreset(getValue("renderPreset", 0.f))) &&
+        getValue("opticalFlowMethod", 0.f) == 0.f) {
+        setValue("opticalFlowMethod", 1.f);
+        setValue("amdOpticalFlowMode", 1.f);
+        return true;
+    }
+    return false;
 }
 // These application requests are resolved at Feature creation. INI remains
 // Auto; NVIDIA driver profile overrides can take precedence over both keys.

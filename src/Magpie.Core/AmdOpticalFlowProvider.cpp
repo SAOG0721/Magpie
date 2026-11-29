@@ -154,6 +154,7 @@ struct AmdOpticalFlowProvider::Impl {
 		timestampHeap12 = nullptr;
 		timestampFrequency = 0;
 		slotD3d12Fence = {};
+		slotD3d12Generation = {};
 		slotHasD3d12Ts = {};
 		nextD3d12TsSlot = 0;
 		for (auto& slot : d3d11TimingSlots) {
@@ -163,12 +164,14 @@ struct AmdOpticalFlowProvider::Impl {
 			slot.postDisjoint = nullptr;
 			slot.postStart = nullptr;
 			slot.postEnd = nullptr;
+			slot.generation = 0;
 			slot.pending = false;
 		}
 		nextD3d11TsSlot = 0;
 		d3d12TimingWindow.Reset();
 		d3d11TimingWindow.Reset();
 		gpuTimingSampleCount = 0;
+		timingGeneration = 0;
 		gpuTimingAvailable = false;
 		commandList12 = nullptr;
 		allocators12 = {};
@@ -648,6 +651,7 @@ struct AmdOpticalFlowProvider::Impl {
 		winrt::com_ptr<ID3D11Query> postDisjoint;
 		winrt::com_ptr<ID3D11Query> postStart;
 		winrt::com_ptr<ID3D11Query> postEnd;
+		uint64_t generation = 0;
 		bool pending = false;
 	};
 
@@ -723,6 +727,7 @@ struct AmdOpticalFlowProvider::Impl {
 				const uint64_t t0 = timestampMapped[i * 2u + 0];
 				const uint64_t t1 = timestampMapped[i * 2u + 1];
 				slotHasD3d12Ts[i] = 0;
+				if (slotD3d12Generation[i] != timingGeneration) continue;
 				if (t1 >= t0) {
 					d3d12TimingWindow.Add(double(t1 - t0) * 1000.0 / double(timestampFrequency));
 					++gpuTimingSampleCount;
@@ -743,6 +748,7 @@ struct AmdOpticalFlowProvider::Impl {
 				continue;
 			}
 			slot.pending = false;
+			if (slot.generation != timingGeneration) continue;
 			if (preDisjoint.Disjoint || !preDisjoint.Frequency || preEnd < preStart ||
 				postDisjoint.Disjoint || !postDisjoint.Frequency || postEnd < postStart) {
 				continue;
@@ -756,7 +762,9 @@ struct AmdOpticalFlowProvider::Impl {
 	D3D11TimingSlot* AcquireD3D11TimingSlot() noexcept {
 		if (!gpuTimingAvailable || (!timingEnabled && !NativeBackendTiming::Enabled)) return nullptr;
 		auto& slot = d3d11TimingSlots[nextD3d11TsSlot++ % D3D11_TS_SLOTS];
-		return slot.pending ? nullptr : &slot;
+		if (slot.pending) return nullptr;
+		slot.generation = timingGeneration;
+		return &slot;
 	}
 
 	DeviceResources* owner = nullptr;
@@ -813,6 +821,7 @@ struct AmdOpticalFlowProvider::Impl {
 	const uint64_t* timestampMapped = nullptr;
 	uint64_t timestampFrequency = 0;
 	std::array<uint64_t, D3D12_TS_SLOTS> slotD3d12Fence{};
+	std::array<uint64_t, D3D12_TS_SLOTS> slotD3d12Generation{};
 	std::array<uint8_t, D3D12_TS_SLOTS> slotHasD3d12Ts{};
 	uint32_t nextD3d12TsSlot = 0;
 	std::array<D3D11TimingSlot, D3D11_TS_SLOTS> d3d11TimingSlots;
@@ -820,6 +829,7 @@ struct AmdOpticalFlowProvider::Impl {
 	TrimmedMean8 d3d12TimingWindow;
 	TrimmedMean8 d3d11TimingWindow;
 	uint64_t gpuTimingSampleCount = 0;
+	uint64_t timingGeneration = 0;
 	bool gpuTimingAvailable = false;
 	bool timingEnabled = false;
 	bool contextCreated = false;
@@ -945,6 +955,7 @@ bool AmdOpticalFlowProvider::BeginFrame(
 	impl.ringSlot = (slot + 1) % Impl::RING_SIZE;
 	if (d3d12TsSlot < Impl::D3D12_TS_SLOTS) {
 		impl.slotD3d12Fence[d3d12TsSlot] = outputReady;
+		impl.slotD3d12Generation[d3d12TsSlot] = impl.timingGeneration;
 		impl.slotHasD3d12Ts[d3d12TsSlot] = 1;
 	}
 	if (FAILED(impl.queue12->Signal(impl.fence12.get(), outputReady)) || FAILED(
@@ -1051,7 +1062,13 @@ uint64_t AmdOpticalFlowProvider::LastGpuSampleCount() const noexcept {
 
 void AmdOpticalFlowProvider::SetTimingEnabled(bool enabled) noexcept {
 	_timingEnabled = enabled;
-	if (_impl) _impl->timingEnabled = enabled;
+	if (_impl && _impl->timingEnabled != enabled) {
+		_impl->timingEnabled = enabled;
+		++_impl->timingGeneration;
+		_impl->d3d12TimingWindow.Reset();
+		_impl->d3d11TimingWindow.Reset();
+		_impl->gpuTimingSampleCount = 0;
+	}
 }
 
 }

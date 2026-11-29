@@ -2466,7 +2466,8 @@
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_0" xml:space="preserve"><value>自動（預設）</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_1" xml:space="preserve"><value>A（標準）</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_2" xml:space="preserve"><value>B（UI 重建 - 不生效）</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_3" xml:space="preserve"><value>C（效能模式）</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_3" xml:space="preserve"><value>C - 效能模式（依賴運動向量）</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_FlowRequired" xml:space="preserve"><value>C 模型（效能模式）依賴運動向量，必須選取一種光流方法，或切換至其他模型預設。</value></data>
   <data name="Overlay_Profiler_GraphFPS" xml:space="preserve"><value>幀率</value></data>
   <data name="Overlay_Profiler_GraphInterval" xml:space="preserve"><value>幀間隔</value></data>
   <data name="Overlay_Profiler_GraphEffects" xml:space="preserve"><value>效果器耗時</value></data>
@@ -3290,7 +3291,7 @@
     <value>線條細化迭代次數；次數越多線條越細，過高可能讓極細線條斷裂。</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Description" xml:space="preserve">
-    <value>選取 DLSS 補幀模型預設（自動／A／B／C）；一般建議維持「自動」。修改後需重新啟動縮放。</value>
+    <value>選取 DLSS 補幀模型預設（自動／A／B／C）；一般建議維持「自動」。C 模型（效能模式）依賴運動向量，選取時若目前為無光流將自動切換至 AMD 光流（品質）。修改後需重新啟動縮放。</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Description" xml:space="preserve">
     <value>用來視覺化診斷光流可信度的運動估計後端。修改後需重新啟動縮放。</value>

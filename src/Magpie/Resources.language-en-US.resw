@@ -2632,7 +2632,8 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_0" xml:space="preserve"><value>Auto (Default)</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_1" xml:space="preserve"><value>A (Standard)</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_2" xml:space="preserve"><value>B (UI Recomposition - No Effect)</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_3" xml:space="preserve"><value>C (Performance Mode)</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_3" xml:space="preserve"><value>C - Performance Mode (Requires Motion Vectors)</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_FlowRequired" xml:space="preserve"><value>Preset C (Performance Mode) requires motion vectors. Select AMDOF or NVOF, or switch to another preset.</value></data>
   <data name="Overlay_Profiler_GraphFPS" xml:space="preserve"><value>Frame rate</value></data>
   <data name="Overlay_Profiler_GraphInterval" xml:space="preserve"><value>Frame interval</value></data>
   <data name="Overlay_Profiler_GraphEffects" xml:space="preserve"><value>Effect time</value></data>
@@ -3351,7 +3352,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Number of thinning passes. Too many iterations can break very thin strokes.</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Description" xml:space="preserve">
-    <value>Select the DLSS Frame Generation model preset (Auto / A / B / C). Auto is recommended. Restart scaling to apply changes.</value>
+    <value>Select the DLSS Frame Generation model preset (Auto / A / B / C). Auto is recommended. Preset C (Performance Mode) requires motion vectors and switches optical flow from None to AMDOF Quality automatically. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Description" xml:space="preserve">
     <value>Selects the optical flow backend visualized by this diagnostic confidence overlay. Restart scaling to apply changes.</value>
