@@ -54,29 +54,29 @@ inline float StartupStageWeight(StartupStage stage) noexcept {
 
 inline uint32_t StartupStageMessageCount(StartupStage stage) noexcept {
 	switch (stage) {
-	case StartupStage::ParameterRestart: return 2;
-	case StartupStage::SwitchEffectGroup: return 2;
-	case StartupStage::SwitchRollback: return 1;
-	case StartupStage::ToggleWindowedMode: return 1;
-	case StartupStage::SourceReposition: return 1;
-	case StartupStage::GraphicsInit: return 2;
-	case StartupStage::XeSSFG: return 2;
-	case StartupStage::FSR3FG: return 2;
-	case StartupStage::NvidiaRuntime: return 1;
-	case StartupStage::CaptureInit: return 1;
-	case StartupStage::ShaderCompile: return 3;
-	case StartupStage::DLSSNR: return 4;
-	case StartupStage::DLSSSR: return 3;
-	case StartupStage::XeSSSR: return 2;
-	case StartupStage::FSRUpscaler: return 1;
-	case StartupStage::FSR4Upscaler: return 2;
-	case StartupStage::NvidiaVfx: return 3;
-	case StartupStage::DLSSFG: return 2;
-	case StartupStage::NvidiaVfxFG: return 2;
-	case StartupStage::AmdOpticalFlow: return 1;
-	case StartupStage::NvidiaOpticalFlow: return 1;
-	case StartupStage::OverlayFonts: return 1;
-	case StartupStage::FirstFrameWarmup: return 2;
+	case StartupStage::ParameterRestart: return 4;
+	case StartupStage::SwitchEffectGroup: return 4;
+	case StartupStage::SwitchRollback: return 3;
+	case StartupStage::ToggleWindowedMode: return 3;
+	case StartupStage::SourceReposition: return 3;
+	case StartupStage::GraphicsInit: return 4;
+	case StartupStage::XeSSFG: return 4;
+	case StartupStage::FSR3FG: return 4;
+	case StartupStage::NvidiaRuntime: return 3;
+	case StartupStage::CaptureInit: return 3;
+	case StartupStage::ShaderCompile: return 5;
+	case StartupStage::DLSSNR: return 6;
+	case StartupStage::DLSSSR: return 5;
+	case StartupStage::XeSSSR: return 4;
+	case StartupStage::FSRUpscaler: return 3;
+	case StartupStage::FSR4Upscaler: return 4;
+	case StartupStage::NvidiaVfx: return 5;
+	case StartupStage::DLSSFG: return 4;
+	case StartupStage::NvidiaVfxFG: return 4;
+	case StartupStage::AmdOpticalFlow: return 3;
+	case StartupStage::NvidiaOpticalFlow: return 3;
+	case StartupStage::OverlayFonts: return 3;
+	case StartupStage::FirstFrameWarmup: return 4;
 	default: return 1;
 	}
 }
@@ -117,6 +117,19 @@ inline std::wstring StartupStageResourceKey(StartupStage stage, uint32_t msgInde
 	key.push_back(L'_');
 	key += std::to_wstring(idx);
 	return key;
+}
+
+inline constexpr uint32_t STARTUP_FALLBACK_MESSAGE_COUNT = 3;
+
+inline std::wstring StartupFallbackResourceKey(StartupStage stage, uint32_t msgIndex) {
+	const uint32_t idx = msgIndex % STARTUP_FALLBACK_MESSAGE_COUNT;
+	if (stage == StartupStage::SwitchEffectGroup) {
+		return L"Loading_SwitchEffectGroupFallback_" + std::to_wstring(idx);
+	}
+	if (stage == StartupStage::SwitchRollback) {
+		return L"Loading_SwitchRollbackFallback_" + std::to_wstring(idx);
+	}
+	return StartupStageResourceKey(stage, msgIndex);
 }
 
 inline bool IsXeSSFrameGenerationEffectName(std::string_view name) noexcept {
@@ -244,8 +257,12 @@ public:
 	static constexpr float CREEP_TAU_SEC = 2.20f;
 	static constexpr float CREEP_MAX_FRACTION = 0.90f;
 
-	void Begin(uint64_t sessionId, StartupProgressPlan plan) noexcept {
+	void Begin(uint64_t sessionId, StartupProgressPlan plan, uint64_t randomSeed = 0) noexcept {
 		_sessionId = sessionId;
+		_rngState = randomSeed != 0 ? randomSeed : (sessionId ^ 0xA0761D6478BD642FULL);
+		if (_rngState == 0) {
+			_rngState = 1;
+		}
 		_plan = std::move(plan);
 		if (_plan.spans.empty()) {
 			_plan = StartupProgressPlan::Build({});
@@ -269,11 +286,11 @@ public:
 
 		_step = 0;
 		_total = 0;
-		_messageIndex = 0;
+		_messageIndex = _PickInitialMessageIndex(_currentStage);
 		_messageElapsedSec = 0.0f;
 		_hasPreviousMessage = false;
 		_previousStage = _currentStage;
-		_previousMessageIndex = 0;
+		_previousMessageIndex = _messageIndex;
 		_previousStep = 0;
 		_previousTotal = 0;
 		_messageFadeProgress = 1.0f;
@@ -338,7 +355,8 @@ public:
 		}
 
 		if (ev.stage != _currentStage || ev.step != _step || ev.total != _total) {
-			_TriggerMessageTransition(ev.stage, 0, ev.step, ev.total);
+			const uint32_t nextIdx = (ev.stage != _currentStage) ? _PickInitialMessageIndex(ev.stage) : _messageIndex;
+			_TriggerMessageTransition(ev.stage, nextIdx, ev.step, ev.total);
 		}
 		_stageElapsedSec = 0.0f;
 		if (ev.stage == StartupStage::ShaderCompile && ev.total > 0) {
@@ -416,7 +434,7 @@ public:
 			_messageElapsedSec += dtSec;
 			if (_messageElapsedSec >= MESSAGE_ROTATE_SEC) {
 				_messageElapsedSec -= MESSAGE_ROTATE_SEC;
-				const uint32_t nextIdx = (_messageIndex + 1) % msgCount;
+				const uint32_t nextIdx = _PickRotatedMessageIndex(_currentStage, _messageIndex);
 				_TriggerMessageTransition(_currentStage, nextIdx, _step, _total);
 			}
 		}
@@ -442,6 +460,27 @@ public:
 	float ShimmerPhase() const noexcept { return _shimmerPhase; }
 
 private:
+	uint64_t _NextRandomUint64() noexcept {
+		uint64_t z = (_rngState += 0x9E3779B97F4A7C15ULL);
+		z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+		z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+		return z ^ (z >> 31);
+	}
+
+	uint32_t _PickInitialMessageIndex(StartupStage stage) noexcept {
+		const uint32_t count = StartupStageMessageCount(stage);
+		return count > 1 ? static_cast<uint32_t>(_NextRandomUint64() % count) : 0u;
+	}
+
+	uint32_t _PickRotatedMessageIndex(StartupStage stage, uint32_t currentIdx) noexcept {
+		const uint32_t count = StartupStageMessageCount(stage);
+		if (count <= 1) {
+			return 0u;
+		}
+		const uint32_t offset = 1u + static_cast<uint32_t>(_NextRandomUint64() % (count - 1u));
+		return (currentIdx + offset) % count;
+	}
+
 	void _TriggerMessageTransition(StartupStage nextStage, uint32_t nextMsgIndex, uint32_t nextStep, uint32_t nextTotal) noexcept {
 		_previousStage = _currentStage;
 		_previousMessageIndex = _messageIndex;
@@ -458,6 +497,7 @@ private:
 	}
 
 	uint64_t _sessionId = 0;
+	uint64_t _rngState = 0x9E3779B97F4A7C15ULL;
 	StartupProgressPlan _plan;
 	size_t _spanCursor = 0;
 

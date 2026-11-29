@@ -7,6 +7,7 @@
 #include "resource.h"
 #include <ShellScalingApi.h>
 #include <fmt/xchar.h>
+#include <random>
 #include <winrt/Windows.ApplicationModel.Resources.h>
 
 using namespace winrt::Windows::ApplicationModel::Resources;
@@ -84,8 +85,19 @@ void ScalingLoadingOverlay::Begin(uint64_t sessionId, const RECT& monitorRect, S
 	_EnsureTextFormat();
 	_EnsureIconBitmap(_dpi);
 
-	_controller.Begin(sessionId, std::move(plan));
-	_lastTick = std::chrono::steady_clock::now();
+	const auto now = std::chrono::steady_clock::now();
+	uint64_t seed = static_cast<uint64_t>(now.time_since_epoch().count()) ^
+		(sessionId * 0x9E3779B97F4A7C15ULL);
+	try {
+		std::random_device rd;
+		seed ^= (static_cast<uint64_t>(rd()) << 32) ^ static_cast<uint64_t>(rd());
+	} catch (...) {
+	}
+	if (seed == 0) {
+		seed = 1;
+	}
+	_controller.Begin(sessionId, std::move(plan), seed);
+	_lastTick = now;
 	// Advance one tiny tick so the first painted frame already has crisp non-zero alpha.
 	_controller.Tick(0.016f);
 
@@ -367,10 +379,9 @@ std::wstring ScalingLoadingOverlay::_ResolveMessage(
 	try {
 		const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
 		std::wstring key = StartupStageResourceKey(stage, msgIndex);
-		if (stage == StartupStage::SwitchEffectGroup && _targetLabel.empty()) {
-			key = L"Loading_SwitchEffectGroupFallback_0";
-		} else if (stage == StartupStage::SwitchRollback && _targetLabel.empty()) {
-			key = L"Loading_SwitchRollbackFallback_0";
+		if ((stage == StartupStage::SwitchEffectGroup || stage == StartupStage::SwitchRollback) &&
+			_targetLabel.empty()) {
+			key = StartupFallbackResourceKey(stage, msgIndex);
 		}
 		std::wstring text(loader.GetString(key));
 		if (text.empty()) {

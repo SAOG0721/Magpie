@@ -227,35 +227,12 @@ private:
 		return _IsFrameSyncPublicationPending() &&
 			(!_frameSyncCaptureAheadEnabled || _pendingFrameSyncOutput);
 	}
-	bool _UsesProxyFgDoubleBuffer() const noexcept {
-		return !_frameSyncEnabled && _HasProxyFrameGenerator();
-	}
-	uint32_t _FrontendContentSlot() const noexcept {
-		return _UsesProxyFgDoubleBuffer()
-			? (_nextFrontendFifoSlot % _sharedTextureSlotCount)
-			: std::min(_latestSharedTextureSlot.load(std::memory_order_acquire),
-				_sharedTextureSlotCount - 1);
-	}
-	bool _ProxyFgNextSlotBusy() const noexcept {
-		if (!_UsesProxyFgDoubleBuffer() || _sharedTextureSlotCount == 0 || !_frameSyncConsumedEvent) {
-			return false;
-		}
-		const uint32_t nextSlot = _nextBackendSharedTextureSlot % _sharedTextureSlotCount;
-		return _lastConsumedSlotKeys[nextSlot].load(std::memory_order_acquire) !=
-			_sharedTextureMutexKeys[nextSlot].load(std::memory_order_acquire);
-	}
-	void _AcknowledgeProxyFgSlot(uint32_t sharedTextureSlot, uint64_t consumedKey) noexcept {
-		if (!_UsesProxyFgDoubleBuffer() || sharedTextureSlot >= _sharedTextureSlotCount) {
-			return;
-		}
-		_lastConsumedSlotKeys[sharedTextureSlot].store(consumedKey, std::memory_order_release);
-		if (consumedKey != 0 &&
-			(sharedTextureSlot % _sharedTextureSlotCount) == (_nextFrontendFifoSlot % _sharedTextureSlotCount)) {
-			_nextFrontendFifoSlot = (sharedTextureSlot + 1) % _sharedTextureSlotCount;
-		}
-		if (_frameSyncConsumedEvent) {
-			SetEvent(_frameSyncConsumedEvent.get());
-		}
+	bool _GpuOrderedSlot0Busy() const noexcept {
+		return !_frameSyncEnabled && _publicationUsesGpuOrdering &&
+			_HasProxyFrameGenerator() &&
+			_sharedTextureSlotCount == 1 && _frameSyncConsumedEvent &&
+			_lastConsumedSlot0Key.load(std::memory_order_acquire) !=
+			_sharedTextureMutexKeys[0].load(std::memory_order_acquire);
 	}
 	bool _ProxyFgFollowSourceGpuBusy() const noexcept;
 	bool _StageFrameSyncOutput(ID3D11Texture2D* output, bool isNewCaptureFrame) noexcept;
@@ -291,7 +268,6 @@ private:
 		bool idleRedraw = false;
 		uint64_t overlayRevision = 0;
 		uint64_t contentKey = 0;
-		uint32_t sharedTextureSlot = 0;
 		uint32_t diagnosticReasons = 0;
 		FrameUpdateReason updateReason = FrameUpdateReason::RenderRefresh;
 	};
@@ -472,7 +448,6 @@ private:
 	std::array<uint64_t, MAX_SHARED_TEXTURE_SLOTS> _lastAccessMutexKeys{};
 	std::array<uint64_t, MAX_SHARED_TEXTURE_SLOTS> _lastPassThroughAccessKeys{};
 	std::array<uint64_t, MAX_SHARED_TEXTURE_SLOTS> _discardedFrontendKeys{};
-	uint32_t _nextFrontendFifoSlot = 0;
 	std::array<std::mutex, MAX_SHARED_TEXTURE_SLOTS> _sharedTextureAccessMutexes;
 	winrt::com_ptr<ID3D11Texture2D> _frontendBaseTexture;
 	winrt::com_ptr<ID3D11Texture2D> _frontendPresentedBaseTexture;
@@ -632,8 +607,7 @@ private:
 		_sharedTextureMutexKeys{};
 	std::array<std::atomic<uint64_t>, MAX_SHARED_TEXTURE_SLOTS>
 		_passThroughMutexKeys{};
-	std::array<std::atomic<uint64_t>, MAX_SHARED_TEXTURE_SLOTS>
-		_lastConsumedSlotKeys{};
+	std::atomic<uint64_t> _lastConsumedSlot0Key = 0;
 	std::array<std::atomic<bool>, MAX_SHARED_TEXTURE_SLOTS>
 		_sharedTextureContainsGeneratedFrame{};
 	std::array<std::atomic<FrameUpdateReason>, MAX_SHARED_TEXTURE_SLOTS> _sharedTextureUpdateReasons{};

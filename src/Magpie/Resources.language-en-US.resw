@@ -3990,4 +3990,154 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Loading_SourceReposition_0" xml:space="preserve">
     <value>Source window changed—rebuilding output pipeline…</value>
   </data>
+  <data name="Loading_GraphicsInit_2" xml:space="preserve">
+    <value>Warming up the graphics engine and rolling out the red carpet…</value>
+  </data>
+  <data name="Loading_GraphicsInit_3" xml:space="preserve">
+    <value>Assigning VRAM seats and preparing the render pipeline…</value>
+  </data>
+  <data name="Loading_CaptureInit_1" xml:space="preserve">
+    <value>Setting up the capture channel and locking onto the window…</value>
+  </data>
+  <data name="Loading_CaptureInit_2" xml:space="preserve">
+    <value>Linking the capture pipeline to catch every frame…</value>
+  </data>
+  <data name="Loading_NvidiaRuntime_1" xml:space="preserve">
+    <value>Waking up the NVIDIA NGX runtime and checking components…</value>
+  </data>
+  <data name="Loading_NvidiaRuntime_2" xml:space="preserve">
+    <value>Initializing the NVIDIA acceleration runtime…</value>
+  </data>
+  <data name="Loading_XeSSFG_2" xml:space="preserve">
+    <value>Warming up XeSS Frame Generation for extra smoothness…</value>
+  </data>
+  <data name="Loading_XeSSFG_3" xml:space="preserve">
+    <value>Linking the XeSS frame-gen engine for silky transitions…</value>
+  </data>
+  <data name="Loading_FSR3FG_2" xml:space="preserve">
+    <value>Preparing the FSR 3 frame-gen pipeline for an FPS lift…</value>
+  </data>
+  <data name="Loading_FSR3FG_3" xml:space="preserve">
+    <value>Calibrating the FSR 3 frame-gen clock, almost smooth…</value>
+  </data>
+  <data name="Loading_ShaderCompile_3" xml:space="preserve">
+    <value>Forging shader pipelines to perfection ({0}/{1})…</value>
+  </data>
+  <data name="Loading_ShaderCompile_4" xml:space="preserve">
+    <value>Compiling effect shaders, serving shortly ({0}/{1})…</value>
+  </data>
+  <data name="Loading_DLSSNR_4" xml:space="preserve">
+    <value>Loading DLSS NR reconstruction weights for crisp details…</value>
+  </data>
+  <data name="Loading_DLSSNR_5" xml:space="preserve">
+    <value>Warming up the DLSS NR neural filter pixel by pixel…</value>
+  </data>
+  <data name="Loading_DLSSSR_3" xml:space="preserve">
+    <value>Tuning DLSS Super Resolution to boost sharpness…</value>
+  </data>
+  <data name="Loading_DLSSSR_4" xml:space="preserve">
+    <value>Warming up DLSS neural upscaling, crisp details ahead…</value>
+  </data>
+  <data name="Loading_XeSSSR_2" xml:space="preserve">
+    <value>Preparing the XeSS upscaling pipeline for clean edges…</value>
+  </data>
+  <data name="Loading_XeSSSR_3" xml:space="preserve">
+    <value>Loading XeSS inference weights for sharp visuals…</value>
+  </data>
+  <data name="Loading_FSRUpscaler_1" xml:space="preserve">
+    <value>Building the FSR upscaling pipeline for crisp clarity…</value>
+  </data>
+  <data name="Loading_FSRUpscaler_2" xml:space="preserve">
+    <value>Warming up FidelityFX upscaling kernels, almost crisp…</value>
+  </data>
+  <data name="Loading_FSR4Upscaler_2" xml:space="preserve">
+    <value>Warming up the FSR 4 neural upscaler for fine details…</value>
+  </data>
+  <data name="Loading_FSR4Upscaler_3" xml:space="preserve">
+    <value>Initializing the FSR 4 inference pipeline…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_3" xml:space="preserve">
+    <value>Waking the RTX Video enhancement engine…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_4" xml:space="preserve">
+    <value>Loading NVIDIA video enhancement weights, hang tight…</value>
+  </data>
+  <data name="Loading_DLSSFG_2" xml:space="preserve">
+    <value>Warming up DLSS Frame Generation for smoother motion…</value>
+  </data>
+  <data name="Loading_DLSSFG_3" xml:space="preserve">
+    <value>Initializing DLSS frame-gen scheduling, high FPS ahead…</value>
+  </data>
+  <data name="Loading_NvidiaVfxFG_2" xml:space="preserve">
+    <value>Warming up NVIDIA video frame generation for smooth motion…</value>
+  </data>
+  <data name="Loading_NvidiaVfxFG_3" xml:space="preserve">
+    <value>Preparing the VFX frame-gen context, smoothness inbound…</value>
+  </data>
+  <data name="Loading_AmdOpticalFlow_1" xml:space="preserve">
+    <value>Initializing AMD Optical Flow to track pixel motion…</value>
+  </data>
+  <data name="Loading_AmdOpticalFlow_2" xml:space="preserve">
+    <value>Warming up FidelityFX motion vectors, nearly ready…</value>
+  </data>
+  <data name="Loading_NvidiaOpticalFlow_1" xml:space="preserve">
+    <value>Waking the optical flow engine to radar-track motion…</value>
+  </data>
+  <data name="Loading_NvidiaOpticalFlow_2" xml:space="preserve">
+    <value>Starting NVIDIA motion vectors to align frame movement…</value>
+  </data>
+  <data name="Loading_OverlayFonts_1" xml:space="preserve">
+    <value>Packing the overlay font atlas for crisp text…</value>
+  </data>
+  <data name="Loading_OverlayFonts_2" xml:space="preserve">
+    <value>Warming the overlay text cache—instant next time…</value>
+  </data>
+  <data name="Loading_FirstFrameWarmup_2" xml:space="preserve">
+    <value>All set—bringing the first frame onto the stage…</value>
+  </data>
+  <data name="Loading_FirstFrameWarmup_3" xml:space="preserve">
+    <value>Lighting up the first output frame, showtime…</value>
+  </data>
+  <data name="Loading_ParameterRestart_2" xml:space="preserve">
+    <value>Refreshing settings and recalibrating the effect chain…</value>
+  </data>
+  <data name="Loading_ParameterRestart_3" xml:space="preserve">
+    <value>Parameters updated—restarting the render pipeline…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroup_2" xml:space="preserve">
+    <value>Swapping to effect group “{}”, fresh visuals ahead…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroup_3" xml:space="preserve">
+    <value>Handing off to effect group “{}”, hang tight…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroupFallback_1" xml:space="preserve">
+    <value>Switching effect group, fresh output inbound…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroupFallback_2" xml:space="preserve">
+    <value>Loading the new effect group, just a moment…</value>
+  </data>
+  <data name="Loading_SwitchRollback_1" xml:space="preserve">
+    <value>New effect group unavailable—rolling back to “{}”…</value>
+  </data>
+  <data name="Loading_SwitchRollback_2" xml:space="preserve">
+    <value>Switch hit a snag—safely returning to “{}”…</value>
+  </data>
+  <data name="Loading_SwitchRollbackFallback_1" xml:space="preserve">
+    <value>Switch hit a snag—safely restoring the previous setup…</value>
+  </data>
+  <data name="Loading_SwitchRollbackFallback_2" xml:space="preserve">
+    <value>New setup could not start—restoring your previous effects…</value>
+  </data>
+  <data name="Loading_ToggleWindowedMode_1" xml:space="preserve">
+    <value>Adjusting display mode and rebinding the output window…</value>
+  </data>
+  <data name="Loading_ToggleWindowedMode_2" xml:space="preserve">
+    <value>Toggling scaling display mode, returning shortly…</value>
+  </data>
+  <data name="Loading_SourceReposition_1" xml:space="preserve">
+    <value>Source window moved or resized—realigning viewport…</value>
+  </data>
+  <data name="Loading_SourceReposition_2" xml:space="preserve">
+    <value>Following source window changes and recalibrating…</value>
+  </data>
 </root>

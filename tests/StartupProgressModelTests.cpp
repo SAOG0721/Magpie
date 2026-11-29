@@ -139,14 +139,15 @@ int main() {
 		const float pShader4 = ctrl.DisplayedProgress();
 		assert(pShader4 > pShader0);
 
-		// Enter DLSS NR: black-box creep moves forward smoothly over 4 seconds and rotates all 4 messages
+		// Enter DLSS NR: black-box creep moves forward smoothly over 4 seconds and rotates without immediate repeats
 		assert(ctrl.OnEvent({ 42, StartupStage::DLSSNR, 1, 1, true }));
 		assert(ctrl.CurrentStage() == StartupStage::DLSSNR);
-		assert(ctrl.MessageIndex() == 0);
+		assert(ctrl.MessageIndex() < StartupStageMessageCount(StartupStage::DLSSNR));
 		assert(ctrl.HasPreviousMessage());
 		const float pDlssStart = ctrl.DisplayedProgress();
 
-		uint32_t maxSeenMsgIdx = 0;
+		uint32_t prevMsgIdx = ctrl.MessageIndex();
+		uint32_t rotations = 0;
 		float prevP = pDlssStart;
 		for (int i = 0; i < 260; ++i) { // ~4.16 seconds
 			ctrl.Tick(0.016f);
@@ -154,10 +155,16 @@ int main() {
 			assert(curP >= prevP - 1e-6f);
 			assert(curP <= StartupProgressPlan::MAX_PRE_COMPLETE_PROGRESS + 1e-5f);
 			prevP = curP;
-			if (ctrl.MessageIndex() > maxSeenMsgIdx) maxSeenMsgIdx = ctrl.MessageIndex();
+			const uint32_t curMsgIdx = ctrl.MessageIndex();
+			assert(curMsgIdx < StartupStageMessageCount(StartupStage::DLSSNR));
+			if (curMsgIdx != prevMsgIdx) {
+				assert(ctrl.PreviousMessageIndex() == prevMsgIdx);
+				prevMsgIdx = curMsgIdx;
+				++rotations;
+			}
 		}
 		assert(prevP > pDlssStart + 0.10f);
-		assert(maxSeenMsgIdx >= 2); // Rotated at least twice in >3.3s
+		assert(rotations >= 2); // Rotated at least twice in >3.3s
 
 		// Dynamic unscheduled OverlayFonts stage keeps progress monotonic
 		const float pBeforeFonts = ctrl.DisplayedProgress();
@@ -205,12 +212,47 @@ int main() {
 		assert(pt3.y == 116);
 	}
 
-	// 6. Resource key formatting sanity check
+	// 6. Resource key formatting, >=3 variants per active stage, and multi-seed randomization coverage
+	for (uint32_t s = 0; s < static_cast<uint32_t>(StartupStage::COUNT); ++s) {
+		const StartupStage stage = static_cast<StartupStage>(s);
+		if (stage == StartupStage::Completed || stage == StartupStage::Cancelled) {
+			continue;
+		}
+		assert(StartupStageMessageCount(stage) >= 3u);
+	}
 	assert(StartupStageResourceKey(StartupStage::DLSSNR, 0) == L"Loading_DLSSNR_0");
-	assert(StartupStageResourceKey(StartupStage::DLSSNR, 3) == L"Loading_DLSSNR_3");
-	assert(StartupStageResourceKey(StartupStage::DLSSNR, 4) == L"Loading_DLSSNR_0");
-	assert(StartupStageResourceKey(StartupStage::ShaderCompile, 2) == L"Loading_ShaderCompile_2");
+	assert(StartupStageResourceKey(StartupStage::DLSSNR, 5) == L"Loading_DLSSNR_5");
+	assert(StartupStageResourceKey(StartupStage::DLSSNR, 6) == L"Loading_DLSSNR_0");
+	assert(StartupStageResourceKey(StartupStage::ShaderCompile, 4) == L"Loading_ShaderCompile_4");
+	assert(StartupStageResourceKey(StartupStage::ShaderCompile, 5) == L"Loading_ShaderCompile_0");
+	assert(StartupFallbackResourceKey(StartupStage::SwitchEffectGroup, 0) == L"Loading_SwitchEffectGroupFallback_0");
+	assert(StartupFallbackResourceKey(StartupStage::SwitchEffectGroup, 2) == L"Loading_SwitchEffectGroupFallback_2");
+	assert(StartupFallbackResourceKey(StartupStage::SwitchEffectGroup, 3) == L"Loading_SwitchEffectGroupFallback_0");
+	assert(StartupFallbackResourceKey(StartupStage::SwitchRollback, 1) == L"Loading_SwitchRollbackFallback_1");
+	assert(StartupFallbackResourceKey(StartupStage::SwitchRollback, 3) == L"Loading_SwitchRollbackFallback_0");
 
-	std::cout << "Startup progress model, easing, rotation, cancellation and 3/4 placement tests passed.\n";
+	{
+		const std::vector<StartupEffectPlanInput> dlssNrChain{
+			{ "DLSSNR\\DLSSNR_AI_Filter", true, false }
+		};
+		const StartupProgressPlan plan = StartupProgressPlan::Build(dlssNrChain);
+		uint32_t seenGraphicsMask = 0;
+		uint32_t seenCaptureMask = 0;
+		uint32_t seenDlssNrMask = 0;
+		for (uint64_t seed = 1; seed <= 96; ++seed) {
+			StartupProgressController ctrl;
+			ctrl.Begin(seed, plan, seed);
+			seenGraphicsMask |= (1u << ctrl.MessageIndex());
+			assert(ctrl.OnEvent({ seed, StartupStage::CaptureInit, 0, 0, true }));
+			seenCaptureMask |= (1u << ctrl.MessageIndex());
+			assert(ctrl.OnEvent({ seed, StartupStage::DLSSNR, 1, 1, true }));
+			seenDlssNrMask |= (1u << ctrl.MessageIndex());
+		}
+		assert(seenGraphicsMask == ((1u << StartupStageMessageCount(StartupStage::GraphicsInit)) - 1u));
+		assert(seenCaptureMask == ((1u << StartupStageMessageCount(StartupStage::CaptureInit)) - 1u));
+		assert(seenDlssNrMask == ((1u << StartupStageMessageCount(StartupStage::DLSSNR)) - 1u));
+	}
+
+	std::cout << "Startup progress model, easing, randomization, rotation, cancellation and 3/4 placement tests passed.\n";
 	return 0;
 }

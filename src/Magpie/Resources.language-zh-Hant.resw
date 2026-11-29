@@ -3929,4 +3929,154 @@
   <data name="Loading_SourceReposition_0" xml:space="preserve">
     <value>偵測到來源視窗變化，正在重新調整畫面…</value>
   </data>
+  <data name="Loading_GraphicsInit_2" xml:space="preserve">
+    <value>正在熱身圖形引擎，為像素鋪好紅毯…</value>
+  </data>
+  <data name="Loading_GraphicsInit_3" xml:space="preserve">
+    <value>正在分配顯示記憶體工位，準備接管算繪管線…</value>
+  </data>
+  <data name="Loading_CaptureInit_1" xml:space="preserve">
+    <value>正在架設畫面擷取通道，鎖定目標視窗…</value>
+  </data>
+  <data name="Loading_CaptureInit_2" xml:space="preserve">
+    <value>正在連通畫面擷取管線，準備接收每一格…</value>
+  </data>
+  <data name="Loading_NvidiaRuntime_1" xml:space="preserve">
+    <value>正在喚醒 NVIDIA NGX 執行環境，檢查元件中…</value>
+  </data>
+  <data name="Loading_NvidiaRuntime_2" xml:space="preserve">
+    <value>正在初始化 NVIDIA 加速環境，準備就緒中…</value>
+  </data>
+  <data name="Loading_XeSSFG_2" xml:space="preserve">
+    <value>正在預熱 XeSS 補幀管線，為流暢度加點料…</value>
+  </data>
+  <data name="Loading_XeSSFG_3" xml:space="preserve">
+    <value>正在對接 XeSS 補幀引擎，影格過渡準備中…</value>
+  </data>
+  <data name="Loading_FSR3FG_2" xml:space="preserve">
+    <value>正在準備 FSR 3 補幀管線，幫影格率加把勁…</value>
+  </data>
+  <data name="Loading_FSR3FG_3" xml:space="preserve">
+    <value>正在校準 FSR 3 影格生成時脈，馬上絲滑流暢…</value>
+  </data>
+  <data name="Loading_ShaderCompile_3" xml:space="preserve">
+    <value>正在鍛造著色器管線，火候剛正好（{0}/{1}）…</value>
+  </data>
+  <data name="Loading_ShaderCompile_4" xml:space="preserve">
+    <value>正在編譯濾鏡著色器，馬上上菜（{0}/{1}）…</value>
+  </data>
+  <data name="Loading_DLSSNR_4" xml:space="preserve">
+    <value>正在載入 DLSS NR 降噪重建權重，細節即將拉滿…</value>
+  </data>
+  <data name="Loading_DLSSNR_5" xml:space="preserve">
+    <value>正在預熱 DLSS NR 神經濾鏡，準備逐像素精雕…</value>
+  </data>
+  <data name="Loading_DLSSSR_3" xml:space="preserve">
+    <value>正在調校 DLSS 超解析度模型，準備拉高清晰度…</value>
+  </data>
+  <data name="Loading_DLSSSR_4" xml:space="preserve">
+    <value>正在熱身 DLSS 神經放大管線，細節馬上上線…</value>
+  </data>
+  <data name="Loading_XeSSSR_2" xml:space="preserve">
+    <value>正在準備 XeSS 超解析度管線，邊緣細節精修中…</value>
+  </data>
+  <data name="Loading_XeSSSR_3" xml:space="preserve">
+    <value>正在載入 XeSS 推論權重，準備清晰起飛…</value>
+  </data>
+  <data name="Loading_FSRUpscaler_1" xml:space="preserve">
+    <value>正在搭建 FSR 超解析度管線，準備銳利升級…</value>
+  </data>
+  <data name="Loading_FSRUpscaler_2" xml:space="preserve">
+    <value>正在預熱 FidelityFX 放大核心，馬上呈現高清…</value>
+  </data>
+  <data name="Loading_FSR4Upscaler_2" xml:space="preserve">
+    <value>正在預熱 FSR 4 神經超解析度引擎，細節拉滿中…</value>
+  </data>
+  <data name="Loading_FSR4Upscaler_3" xml:space="preserve">
+    <value>正在初始化 FSR 4 推論管線，顯示卡加速運轉中…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_3" xml:space="preserve">
+    <value>正在喚醒 RTX Video 增強引擎，畫質升級中…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_4" xml:space="preserve">
+    <value>正在載入 NVIDIA 視訊增強權重，稍等片刻…</value>
+  </data>
+  <data name="Loading_DLSSFG_2" xml:space="preserve">
+    <value>正在熱身 DLSS 補幀模型，準備解鎖絲滑高影格…</value>
+  </data>
+  <data name="Loading_DLSSFG_3" xml:space="preserve">
+    <value>正在初始化 DLSS 影格生成排程，高影格率馬上送達…</value>
+  </data>
+  <data name="Loading_NvidiaVfxFG_2" xml:space="preserve">
+    <value>正在預熱 NVIDIA 視訊補幀引擎，動作更順滑…</value>
+  </data>
+  <data name="Loading_NvidiaVfxFG_3" xml:space="preserve">
+    <value>正在準備 VFX 補幀推論內容，絲滑即將上線…</value>
+  </data>
+  <data name="Loading_AmdOpticalFlow_1" xml:space="preserve">
+    <value>正在初始化 AMD 光流估算，追蹤畫面運動軌跡…</value>
+  </data>
+  <data name="Loading_AmdOpticalFlow_2" xml:space="preserve">
+    <value>正在預熱 FidelityFX 運動向量管線，馬上就緒…</value>
+  </data>
+  <data name="Loading_NvidiaOpticalFlow_1" xml:space="preserve">
+    <value>正在喚醒光流加速器，為畫面裝上運動雷達…</value>
+  </data>
+  <data name="Loading_NvidiaOpticalFlow_2" xml:space="preserve">
+    <value>正在啟動 NVIDIA 運動向量引擎，校準影格位移…</value>
+  </data>
+  <data name="Loading_OverlayFonts_1" xml:space="preserve">
+    <value>正在排版覆蓋層字體圖集，字跡清晰就位中…</value>
+  </data>
+  <data name="Loading_OverlayFonts_2" xml:space="preserve">
+    <value>正在預熱介面文字算繪快取，下次直接秒開…</value>
+  </data>
+  <data name="Loading_FirstFrameWarmup_2" xml:space="preserve">
+    <value>全部就緒，正在把首格畫面送上舞台…</value>
+  </data>
+  <data name="Loading_FirstFrameWarmup_3" xml:space="preserve">
+    <value>正在點亮首格輸出，好戲馬上開場…</value>
+  </data>
+  <data name="Loading_ParameterRestart_2" xml:space="preserve">
+    <value>正在重新整理參數設定，重新校準效果鏈…</value>
+  </data>
+  <data name="Loading_ParameterRestart_3" xml:space="preserve">
+    <value>參數已更新，正在無縫重新啟動算繪管線…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroup_2" xml:space="preserve">
+    <value>正在換裝效果組「{}」，新畫質準備登場…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroup_3" xml:space="preserve">
+    <value>正在接管為效果組「{}」，請稍候片刻…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroupFallback_1" xml:space="preserve">
+    <value>正在切換效果組合，馬上呈現新畫面…</value>
+  </data>
+  <data name="Loading_SwitchEffectGroupFallback_2" xml:space="preserve">
+    <value>正在載入新的效果組，請稍等片刻…</value>
+  </data>
+  <data name="Loading_SwitchRollback_1" xml:space="preserve">
+    <value>新效果組未能就緒，正在退回至「{}」…</value>
+  </data>
+  <data name="Loading_SwitchRollback_2" xml:space="preserve">
+    <value>切換受阻，正在安全切回效果組「{}」…</value>
+  </data>
+  <data name="Loading_SwitchRollbackFallback_1" xml:space="preserve">
+    <value>切換受阻，正在為您安全退回至原效果…</value>
+  </data>
+  <data name="Loading_SwitchRollbackFallback_2" xml:space="preserve">
+    <value>新設定未能生效，正在恢復先前的畫面設定…</value>
+  </data>
+  <data name="Loading_ToggleWindowedMode_1" xml:space="preserve">
+    <value>正在調整顯示形態，無縫銜接新視窗…</value>
+  </data>
+  <data name="Loading_ToggleWindowedMode_2" xml:space="preserve">
+    <value>正在切換縮放顯示模式，馬上恢復畫面…</value>
+  </data>
+  <data name="Loading_SourceReposition_1" xml:space="preserve">
+    <value>來源視窗尺寸或位置已變，正在重新對齊視埠…</value>
+  </data>
+  <data name="Loading_SourceReposition_2" xml:space="preserve">
+    <value>正在跟進來源視窗變動，重新校準縮放畫面…</value>
+  </data>
 </root>

@@ -95,26 +95,15 @@ struct Renderer {
   std::array<Ptr<ID3D11Texture2D>,2> _frontendSharedTextures;
   std::array<Ptr<IDXGIKeyedMutex>,2> _frontendSharedTextureMutexes, _frontendSharedMotionTextureMutexes;
   std::array<std::mutex,2> _sharedTextureAccessMutexes;
-  std::array<std::atomic<uint64_t>,2> _sharedTextureCaptureSequences{}, _sharedTextureResourceGenerations{}, _sharedTextureMutexKeys{}, _lastConsumedSlotKeys{};
+  std::array<std::atomic<uint64_t>,2> _sharedTextureCaptureSequences{}, _sharedTextureResourceGenerations{}, _sharedTextureMutexKeys{};
   std::array<uint64_t,2> _lastAccessMutexKeys{}, _discardedFrontendKeys{};
-  std::atomic<uint64_t> _activeCaptureSequence{2}, _activeResourceGeneration{1}, _frameSyncAcknowledgedKey{2};
-  uint32_t _nextFrontendFifoSlot = 0;
+  std::atomic<uint64_t> _activeCaptureSequence{2}, _activeResourceGeneration{1}, _frameSyncAcknowledgedKey{2}, _lastConsumedSlot0Key{0};
   bool _frameSyncEnabled=true, _frameSyncUsesSharedSlot=true, _frontendBaseValid=true, _frontendBaseNeedsPresent=false;
-  bool _frameSyncCaptureAheadEnabled=false, _pendingFrameSyncOutput=false, _proxyFg=false;
+  bool _frameSyncCaptureAheadEnabled=false, _pendingFrameSyncOutput=false;
   Event _frameSyncConsumedEvent;
   std::array<Event,2> _sharedTextureAvailableEvents;
   int pending = 1;
   PassThrough _passThroughFrames;
-  bool _UsesProxyFgDoubleBuffer() const noexcept { return !_frameSyncEnabled && _proxyFg; }
-  uint32_t _FrontendContentSlot() const noexcept { return _UsesProxyFgDoubleBuffer() ? (_nextFrontendFifoSlot % _sharedTextureSlotCount) : 0; }
-  void _AcknowledgeProxyFgSlot(uint32_t slot, uint64_t key) noexcept {
-    if (!_UsesProxyFgDoubleBuffer() || slot >= _sharedTextureSlotCount) return;
-    _lastConsumedSlotKeys[slot].store(key, std::memory_order_release);
-    if (key != 0 && (slot % _sharedTextureSlotCount) == (_nextFrontendFifoSlot % _sharedTextureSlotCount)) {
-      _nextFrontendFifoSlot = (slot + 1) % _sharedTextureSlotCount;
-    }
-    if (_frameSyncConsumedEvent) SetEvent(_frameSyncConsumedEvent.get());
-  }
   FrontendBaseResult _UpdateFrontendBase(uint32_t sharedTextureSlot) noexcept;
   bool frontend(uint32_t sharedTextureSlot, bool stableBaseOnly, bool* droppedFrame) {
     *droppedFrame = false;
@@ -175,23 +164,11 @@ int main() {
     Renderer r; seed(r); acquireResult=-1; bool dropped=false;
     assert(!r.frontend(0,false,&dropped) && !dropped && releases==0 && signals==0);
   }
-  // Unpaced consumption without Proxy FG must not mutate the single-slot acknowledgement.
+  // Unpaced consumption must not mutate the single-slot acknowledgement.
   {
     Renderer r; seed(r); r._frameSyncEnabled=false; bool dropped=false;
     assert(!r.frontend(0,false,&dropped) && dropped);
-    assert(r._frameSyncAcknowledgedKey==2 && signals==0);
-  }
-  // Proxy FG 2-slot FIFO acknowledges dropped slot 0 and advances to slot 1.
-  {
-    Renderer r; seed(r,0); r._frameSyncEnabled=false; r._proxyFg=true;
-    r._sharedTextureCaptureSequences[1]=2; r._sharedTextureResourceGenerations[1]=1;
-    r._sharedTextureMutexKeys[1]=1;
-    assert(r._FrontendContentSlot()==0);
-    bool dropped=false;
-    assert(!r.frontend(r._FrontendContentSlot(),false,&dropped) && dropped);
-    assert(r._lastConsumedSlotKeys[0]==4 && r._FrontendContentSlot()==1);
-    assert(r._frameSyncAcknowledgedKey==2 && signals==1 && releases==1 && presents==0);
-    assert(r.frontend(r._FrontendContentSlot(),false,&dropped) && !dropped && presents==1);
+    assert(r._frameSyncAcknowledgedKey==2 && r._lastConsumedSlot0Key==4 && signals==1);
   }
   // DLSS ring drops complete the FIFO job and return the actual slot once.
   {
