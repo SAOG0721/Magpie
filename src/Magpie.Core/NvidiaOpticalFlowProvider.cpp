@@ -8,6 +8,7 @@
 #include "ScalingWindow.h"
 
 #ifdef MP_ENABLE_NVIDIA_OPTICAL_FLOW
+#include "D3D12QueueHelper.h"
 #include <d3d12.h>
 #include <nvOpticalFlowD3D12.h>
 
@@ -707,16 +708,8 @@ struct NvidiaOpticalFlowProvider::Impl {
 			return false;
 		}
 
-		D3D12_COMMAND_QUEUE_DESC queueDesc{};
-		queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
-		HRESULT hr = device12->CreateCommandQueue(
-			&queueDesc, IID_PPV_ARGS(queue12.put()));
-		if (FAILED(hr)) {
-			queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-			hr = device12->CreateCommandQueue(
-				&queueDesc, IID_PPV_ARGS(queue12.put()));
-		}
+		HRESULT hr = CreatePrioritizedD3D12CommandQueue(
+			device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, queue12, "NVOF");
 		if (SUCCEEDED(hr)) hr = device->CreateFence(
 			0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(fence11.put()));
 		HANDLE rawFence = nullptr;

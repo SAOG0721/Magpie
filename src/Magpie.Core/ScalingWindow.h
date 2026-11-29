@@ -197,6 +197,8 @@ private:
 	void _HideOutputForSourceTransition() noexcept;
 	bool _EstablishWindowCoordination() noexcept;
 	void _CancelParameterRestart() noexcept;
+	void _ElevateProcessPriority() noexcept;
+	void _RestoreProcessPriority() noexcept;
 	void _BeginRestartLoading(StartupReason reason, const std::vector<EffectOption>& nextEffects) noexcept;
 
 	// 确保渲染窗口长宽比不变，且限制最小和最大尺寸。必须提供 width 和 height 之一，另一个
@@ -289,6 +291,7 @@ private:
 	std::optional<OverlaySessionState> _repositionOverlayState;
 	std::optional<bool> _pendingWindowedMode;
 	std::optional<std::pair<std::vector<EffectOption>, FrameRefreshSettings>> _pendingManualParameterRestart;
+	std::optional<DWORD> _savedProcessPriorityClass;
 	std::unique_ptr<class Renderer> _renderer;
 	std::unique_ptr<class CursorManager> _cursorManager;
 

@@ -991,6 +991,46 @@ bool Win32Helper::IsProcessElevated() noexcept {
 	return result;
 }
 
+bool Win32Helper::EnableIncreaseBasePriorityPrivilege() noexcept {
+	static const bool enabled = []() noexcept {
+		wil::unique_handle token;
+		if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, token.put())) {
+			Logger::Get().Info(fmt::format(
+				"OpenProcessToken for SeIncreaseBasePriorityPrivilege unavailable (err={})",
+				GetLastError()));
+			return false;
+		}
+
+		LUID luid{};
+		if (!LookupPrivilegeValueW(nullptr, SE_INC_BASE_PRIORITY_NAME, &luid)) {
+			Logger::Get().Info(fmt::format(
+				"LookupPrivilegeValueW(SeIncreaseBasePriorityPrivilege) failed (err={})",
+				GetLastError()));
+			return false;
+		}
+
+		TOKEN_PRIVILEGES tp{};
+		tp.PrivilegeCount = 1;
+		tp.Privileges[0].Luid = luid;
+		tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+
+		SetLastError(ERROR_SUCCESS);
+		const BOOL ok = AdjustTokenPrivileges(token.get(), FALSE, &tp, sizeof(tp), nullptr, nullptr);
+		const DWORD lastError = GetLastError();
+		if (!ok || lastError != ERROR_SUCCESS) {
+			Logger::Get().Info(fmt::format(
+				"SeIncreaseBasePriorityPrivilege not held or denied (ok={}, err={})",
+				bool(ok), lastError));
+			return false;
+		}
+
+		Logger::Get().Info("Enabled SeIncreaseBasePriorityPrivilege for REALTIME GPU scheduling");
+		return true;
+	}();
+
+	return enabled;
+}
+
 // 获取进程的完整性级别
 // https://devblogs.microsoft.com/oldnewthing/20221017-00/?p=107291
 bool Win32Helper::GetProcessIntegrityLevel(HANDLE hQueryToken, DWORD& integrityLevel) noexcept {

@@ -6,6 +6,7 @@
 #include "Logger.h"
 
 #ifdef MP_ENABLE_FSR3_ZEROMV
+#include "D3D12QueueHelper.h"
 #include "FSR3UpscaleFence.h"
 #include <d3d12.h>
 #include <ffx_api.h>
@@ -323,14 +324,8 @@ bool FSR3ZeroMVUpscaler::Initialize(
 		Logger::Get().ComError("Create FSR3 D3D12 device failed", hr);
 		return false;
 	}
-	D3D12_COMMAND_QUEUE_DESC queueDesc{};
-	queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-	queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
-	hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	if (FAILED(hr)) {
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-		hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	}
+	hr = CreatePrioritizedD3D12CommandQueue(
+		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "FSR3ZeroMV");
 	if (SUCCEEDED(hr)) hr = impl->device12->CreateCommandAllocator(
 		D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocator12.put()));
 	if (SUCCEEDED(hr)) hr = impl->device12->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,

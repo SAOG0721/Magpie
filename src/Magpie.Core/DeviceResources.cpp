@@ -260,7 +260,7 @@ bool DeviceResources::_TryCreateD3DDevice(const winrt::com_ptr<IDXGIAdapter1>& a
 		return false;
 	}
 	if (auto dxgiDevice = _d3dDevice.try_as<IDXGIDevice>()) {
-		dxgiDevice->SetGPUThreadPriority(5);
+		dxgiDevice->SetGPUThreadPriority(7);
 	}
 
 	_d3dDC = d3dDC.try_as<ID3D11DeviceContext4>();

@@ -50,6 +50,7 @@ public:
 		}
 		return true;
 	}
+	void ClearWaiting() noexcept { _waiting = false; }
 	void Reset() noexcept { _acquired = _waiting = false; }
 private:
 	bool _acquired = false;

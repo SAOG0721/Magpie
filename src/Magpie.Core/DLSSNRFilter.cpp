@@ -89,6 +89,7 @@ DLSSNRSettings ParseDLSSNRSettings(const EffectOption& option, bool hdrEnabled) 
 }
 
 #ifdef MP_ENABLE_DLSSNR
+#include "D3D12QueueHelper.h"
 #include <d3d12.h>
 #include <nvsdk_ngx.h>
 #include <atomic>
@@ -858,7 +859,15 @@ struct DLSSNRFilter::Submission {
 	bool Complete(DLSSNRFilter& owner) noexcept;
 	// The worker is destroyed/joined before its immutable job and GPU references.
 	Job job;
-	DLSSNRSubmissionWorker worker{Wake, GetCurrentThreadId()};
+	DLSSNRSubmissionWorker worker{
+		Wake,
+		GetCurrentThreadId(),
+		[]() noexcept {
+			if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL)) {
+				Logger::Get().Win32Warn("SetThreadPriority(ABOVE_NORMAL) failed for DLSSNR submission thread");
+			}
+		}
+	};
 	bool pending = false;
 };
 
@@ -2939,16 +2948,8 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 	impl->coreRegistered = true;
 	impl->device12.copy_from(ngxCore.Device());
 	impl->failure.operation = "Create DLSSNR graphics resources";
-	HRESULT hr = S_OK;
-	D3D12_COMMAND_QUEUE_DESC queueDesc{};
-	queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-	queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
-	hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	if (FAILED(hr)) {
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-		hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-		Logger::Get().Warn("DLSSNR D3D12 queue uses normal priority; high priority unavailable");
-	}
+	HRESULT hr = CreatePrioritizedD3D12CommandQueue(
+		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "DLSSNR");
 	if (SUCCEEDED(hr)) {
 		hr = impl->device12->CreateCommandAllocator(
 			D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocator12.put()));

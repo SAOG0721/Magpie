@@ -15,6 +15,7 @@
 #include <dcomp.h>
 
 #ifdef MP_ENABLE_FSR3_FRAME_GENERATION
+#include "D3D12QueueHelper.h"
 #include <d3d12.h>
 #include <ffx_api.h>
 #include <dx12/ffx_api_dx12.h>
@@ -662,14 +663,8 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	if (FAILED(_deviceResources->GetGraphicsAdapter()->GetDesc1(&adapter)) ||
 		luid.LowPart != adapter.AdapterLuid.LowPart || luid.HighPart != adapter.AdapterLuid.HighPart)
 		return impl->Fail("D3D11/D3D12 adapter LUID mismatch");
-	D3D12_COMMAND_QUEUE_DESC queueDesc{};
-	queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-	queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
-	hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	if (FAILED(hr)) {
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-		hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	}
+	hr = CreatePrioritizedD3D12CommandQueue(
+		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "FSR3FG");
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < BUFFER_COUNT; ++i)
 		hr = impl->device12->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocators12[i].put()));
 	if (SUCCEEDED(hr)) hr = impl->device12->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -840,6 +835,25 @@ void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFra
 	if (impl.geometryReset) impl.decision.reset |= static_cast<uint32_t>(FSR3FGReset::Geometry);
 }
 
+static bool CheckFrameCapacity(FSR3FGPresenter::Impl& impl) noexcept {
+	const DWORD result = impl.frameLatencyGate.TryAcquire(impl.frameLatencyWaitableObject.get());
+	impl.capacityBusy = result == WAIT_TIMEOUT;
+	if (impl.capacityBusy) {
+		const auto now = std::chrono::steady_clock::now();
+		if (impl.capacityWaitStarted == std::chrono::steady_clock::time_point{}) impl.capacityWaitStarted = now;
+		if (now - impl.capacityWaitStarted >= std::chrono::seconds(3)) return impl.Fail("frame capacity stalled for 3 seconds");
+		return false;
+	}
+	impl.capacityWaitStarted = {};
+	if (result != WAIT_OBJECT_0) return impl.Fail("frame capacity wait failed");
+	return true;
+}
+
+bool FSR3FGPresenter::PrepareFrame() noexcept {
+	if (!_impl || _impl->fatal) return false;
+	return CheckFrameCapacity(*_impl);
+}
+
 bool FSR3FGPresenter::BeginFrame(winrt::com_ptr<ID3D11Texture2D>& tex,
 	winrt::com_ptr<ID3D11RenderTargetView>& rtv, POINT& offset) noexcept {
 	return _BeginFrame(tex, rtv, offset, false);
@@ -858,16 +872,7 @@ bool FSR3FGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& tex,
 	impl.decision = idle ? impl.history.Replay() :
 		impl.history.Next(impl.sourceSample, false, impl.geometryReset);
 	if (!impl.decision.submit) return false;
-	const DWORD result = impl.frameLatencyGate.TryAcquire(impl.frameLatencyWaitableObject.get());
-	impl.capacityBusy = result == WAIT_TIMEOUT;
-	if (impl.capacityBusy) {
-		const auto now = std::chrono::steady_clock::now();
-		if (impl.capacityWaitStarted == std::chrono::steady_clock::time_point{}) impl.capacityWaitStarted = now;
-		if (now - impl.capacityWaitStarted >= std::chrono::seconds(3)) return impl.Fail("frame capacity stalled for 3 seconds");
-		return false;
-	}
-	impl.capacityWaitStarted = {};
-	if (result != WAIT_OBJECT_0) return impl.Fail("frame capacity wait failed");
+	if (!CheckFrameCapacity(impl)) return false;
 	const uint32_t slot = impl.activeSlot;
 	if (impl.slotFenceValues[slot] > 0) {
 		const HRESULT waitHr = impl.context11->Wait(impl.fence11.get(), impl.slotFenceValues[slot]);
@@ -1063,7 +1068,10 @@ bool FSR3FGPresenter::OnResize() noexcept {
 	ReleaseSizeDependentResources(impl);
 	impl.sourceMotion = {};
 	impl.lastMotionWidth = 0; impl.lastMotionHeight = 0;
-	impl.frameLatencyGate.Reset(); impl.frameLatencyWaitableObject.reset();
+	impl.frameLatencyGate.ClearWaiting();
+	impl.capacityBusy = false;
+	impl.capacityWaitStarted = {};
+	impl.frameLatencyWaitableObject.reset();
 	_RefreshVRREnvironment(true);
 	HRESULT hr = impl.swapChain->ResizeBuffers(BUFFER_COUNT, size.cx, size.cy, ColorFormat(impl.hdrEnabled), _vrr.ResizeFlags());
 	if (SUCCEEDED(hr)) hr = impl.swapChain->SetColorSpace1(
@@ -1141,6 +1149,7 @@ bool FSR3FGPresenter::_Initialize(HWND) noexcept {
 	Logger::Get().Error("FSR3FG is unavailable in this build (EnableFSR3FrameGeneration=false or unsupported architecture)");
 	return false;
 }
+bool FSR3FGPresenter::PrepareFrame() noexcept { return false; }
 bool FSR3FGPresenter::BeginFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
 bool FSR3FGPresenter::BeginIdleFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
 bool FSR3FGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&, bool) noexcept { return false; }

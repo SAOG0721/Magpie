@@ -13,7 +13,9 @@ namespace Magpie {
 class DLSSNRSubmissionWorker {
 public:
 	using Wake = void(*)(uintptr_t) noexcept;
-	DLSSNRSubmissionWorker(Wake wake, uintptr_t owner) noexcept : _wake(wake), _owner(owner) {}
+	using ThreadInit = void(*)() noexcept;
+	DLSSNRSubmissionWorker(Wake wake, uintptr_t owner, ThreadInit onStart = nullptr) noexcept
+		: _wake(wake), _owner(owner), _onStart(onStart) {}
 	DLSSNRSubmissionWorker(const DLSSNRSubmissionWorker&) = delete;
 	DLSSNRSubmissionWorker& operator=(const DLSSNRSubmissionWorker&) = delete;
 	~DLSSNRSubmissionWorker() {
@@ -56,6 +58,7 @@ public:
 
 private:
 	void _Run() noexcept {
+		if (_onStart) _onStart();
 		std::unique_lock lock(_mutex);
 		for (;;) {
 			_changed.wait(lock, [this] { return _stopping || bool(_work); });
@@ -80,6 +83,7 @@ private:
 	std::function<void()> _work;
 	Wake _wake;
 	uintptr_t _owner;
+	ThreadInit _onStart = nullptr;
 	bool _outstanding = false, _completed = false, _stopping = false;
 };
 

@@ -277,14 +277,15 @@ void OverlayDrawer::Draw(
 		ImGui::SetNextWindowSize({ textSize.x + padding.x * 2, textSize.y + padding.y * 2 });
 		ImGui::SetNextWindowPos({ ImGui::GetIO().DisplaySize.x - margin,
 			ImGui::GetIO().DisplaySize.y - margin }, ImGuiCond_Always, { 1.0f, 1.0f });
-		// The explicit background alpha overrides ImGui's style alpha.
-		ImGui::SetNextWindowBgAlpha((_isHdrOverlay ? 1.0f : 0.86f) * comparisonAlpha);
 		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, comparisonAlpha);
-		const bool amberPill = originalActive;
-		if (amberPill) {
-			ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.32f, 0.21f, 0.04f, _isHdrOverlay ? 1.0f : 0.90f));
-			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.68f, 0.15f, 0.95f));
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.93f, 0.72f, 1.0f));
+		if (originalActive) {
+			ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.149f, 0.157f, 0.173f, _isHdrOverlay ? 1.0f : 0.90f));
+			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.561f, 0.588f, 0.635f, 0.90f));
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.898f, 0.914f, 0.941f, 1.00f));
+		} else {
+			ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.024f, 0.416f, 0.741f, _isHdrOverlay ? 1.0f : 0.94f));
+			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.298f, 0.761f, 1.000f, 0.92f));
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.000f, 1.000f, 1.000f, 1.00f));
 		}
 		if (ImGui::Begin("##passThroughStatus", nullptr,
 			ImGuiWindowFlags_NoDecoration |
@@ -293,7 +294,7 @@ void OverlayDrawer::Draw(
 			ImGui::TextUnformatted(statusText.c_str());
 		}
 		ImGui::End();
-		if (amberPill) ImGui::PopStyleColor(3);
+		ImGui::PopStyleColor(3);
 		ImGui::PopStyleVar();
 	}
 

@@ -571,8 +571,10 @@ private:
 	// to the owner lifecycle; all shared-slot and native-resource fences remain.
 	bool _publicationUsesGpuOrdering = false;
 	uint64_t _lastPublishedContentFence = 0;
+	uint64_t _prevPublishedContentFence = 0;
 	uint64_t _armedFollowSourceFence = 0;
 	std::chrono::steady_clock::time_point _lastPublishedContentSubmitTime{};
+	std::chrono::steady_clock::time_point _prevPublishedContentSubmitTime{};
 	double _lastFollowSourceGpuBurstMs = 0.0;
 	double _followSourceGpuBurstEmaMs = 0.0;
 

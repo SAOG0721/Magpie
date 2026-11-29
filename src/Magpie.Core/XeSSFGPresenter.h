@@ -23,6 +23,8 @@ public:
 	);
 	~XeSSFGPresenter() noexcept override;
 
+	bool PrepareFrame() noexcept override;
+
 	bool BeginFrame(
 		winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,

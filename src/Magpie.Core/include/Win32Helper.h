@@ -139,6 +139,8 @@ struct Win32Helper {
 
 	static bool IsProcessElevated() noexcept;
 
+	static bool EnableIncreaseBasePriorityPrivilege() noexcept;
+
 	static bool GetProcessIntegrityLevel(HANDLE hQueryToken, DWORD& integrityLevel) noexcept;
 
 	static DWORD GetCurrentProcessIntegrityLevel() noexcept;

@@ -467,7 +467,7 @@ void Renderer::_UpdateCaptureJitterRatio(int64_t timestamp100ns) noexcept {
 void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	const auto now = std::chrono::steady_clock::now();
 	if (!force && now < _nextGpuPriorityCheck) return;
-	_nextGpuPriorityCheck = now + std::chrono::milliseconds(100);
+	_nextGpuPriorityCheck = now + std::chrono::milliseconds(25);
 
 	constexpr NTSTATUS kStatusPrivilegeNotHeld = static_cast<NTSTATUS>(0xC0000061L);
 	constexpr NTSTATUS kStatusAccessDenied = static_cast<NTSTATUS>(0xC0000022L);
@@ -659,6 +659,7 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 	_reportStartupProgress = startupOptions.reportStartupProgress;
 	_startupProgressDone.store(false, std::memory_order_release);
 
+	Win32Helper::EnableIncreaseBasePriorityPrivilege();
 	_EnsureGpuPriority(true);
 	_UpdateOverlayRefreshRate();
 
@@ -872,6 +873,7 @@ void Renderer::OnSourceFocusChanged() noexcept {
 		Render();
 	}
 	_backendThreadDispatcher.TryEnqueue([this, sourceForeground]() {
+		_EnsureGpuPriority(true);
 		// Same-capture quality/refresh work still needs this frame's guidance.
 		// Reset providers together with the next accepted input, before BeginFrame.
 		_sourceFocusHistoryResetPending = true;
@@ -3991,7 +3993,10 @@ bool Renderer::_DrainBackendPublication() noexcept {
 	dc->Flush();
 	if (!_WaitForPublicationFence(value, registration, "Wait for backend publication lifecycle drain")) return false;
 	_lastPublishedContentFence = 0;
+	_prevPublishedContentFence = 0;
 	_armedFollowSourceFence = 0;
+	_lastPublishedContentSubmitTime = {};
+	_prevPublishedContentSubmitTime = {};
 	Logger::Get().Info(fmt::format("Backend publication lifecycle drain: value={} cpuMs={:.3f}", value,
 		std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()));
 	return true;
@@ -4003,8 +4008,8 @@ bool Renderer::_ProxyFgFollowSourceGpuBusy() const noexcept {
 		_publicationUsesGpuOrdering &&
 		_HasProxyFrameGenerator() &&
 		_d3dFence && _fenceEvent &&
-		_lastPublishedContentFence > 0 &&
-		_d3dFence->GetCompletedValue() < _lastPublishedContentFence;
+		_prevPublishedContentFence > 0 &&
+		_d3dFence->GetCompletedValue() < _prevPublishedContentFence;
 }
 
 bool Renderer::_WaitForPublicationFence(uint64_t value, HRESULT registration, const char* operation) noexcept {
@@ -4354,7 +4359,10 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		onlyAuditedNative && !_nvidiaVfxFrameGenerator;
 	_publicationUsesGpuOrdering = auditedWgcNative || auditedFg;
 	_lastPublishedContentFence = 0;
+	_prevPublishedContentFence = 0;
 	_armedFollowSourceFence = 0;
+	_lastPublishedContentSubmitTime = {};
+	_prevPublishedContentSubmitTime = {};
 	Logger::Get().Info(fmt::format(
 		"Backend publication policy: mode={} publicationCpuWait={} deferredLifecycleDrain={}; CPU timings measure API wall time, not GPU duration",
 		_publicationUsesGpuOrdering ? "gpu-ordered" : "cpu-completion",
@@ -4368,6 +4376,9 @@ void Renderer::_BackendThreadProc() noexcept {
 #ifdef _DEBUG
 	SetThreadDescription(GetCurrentThread(), L"Magpie-缩放后端线程");
 #endif
+	if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL)) {
+		Logger::Get().Win32Warn("SetThreadPriority(ABOVE_NORMAL) failed for backend thread");
+	}
 
 	winrt::init_apartment(winrt::apartment_type::single_threaded);
 	const auto cleanupBackend = wil::scope_exit([this] {
@@ -4483,14 +4494,28 @@ void Renderer::_BackendThreadProc() noexcept {
 		}
 		bool fpsUpdated = false;
 		if (ActiveFrameSyncBackend() != _appliedFrameSyncBackend) _UpdateFrameRateLimits();
-		if (_lastPublishedContentFence > 0 && _d3dFence &&
-			_d3dFence->GetCompletedValue() >= _lastPublishedContentFence) {
-			if (_lastPublishedContentSubmitTime != std::chrono::steady_clock::time_point{}) {
-				recordFollowSourceGpuBurst(std::chrono::duration<double, std::milli>(
-					std::chrono::steady_clock::now() - _lastPublishedContentSubmitTime).count());
+		if (_d3dFence && (_lastPublishedContentFence > 0 || _prevPublishedContentFence > 0)) {
+			const uint64_t completed = _d3dFence->GetCompletedValue();
+			const auto completedAt = std::chrono::steady_clock::now();
+			if (_lastPublishedContentFence > 0 && completed >= _lastPublishedContentFence) {
+				if (_lastPublishedContentSubmitTime != std::chrono::steady_clock::time_point{}) {
+					recordFollowSourceGpuBurst(std::chrono::duration<double, std::milli>(
+						completedAt - _lastPublishedContentSubmitTime).count());
+				}
+				_lastPublishedContentFence = 0;
+				_prevPublishedContentFence = 0;
+				_lastPublishedContentSubmitTime = {};
+				_prevPublishedContentSubmitTime = {};
+				_armedFollowSourceFence = 0;
+			} else if (_prevPublishedContentFence > 0 && completed >= _prevPublishedContentFence) {
+				if (_prevPublishedContentSubmitTime != std::chrono::steady_clock::time_point{}) {
+					recordFollowSourceGpuBurst(std::chrono::duration<double, std::milli>(
+						completedAt - _prevPublishedContentSubmitTime).count());
+				}
+				_prevPublishedContentFence = 0;
+				_prevPublishedContentSubmitTime = {};
+				_armedFollowSourceFence = 0;
 			}
-			_lastPublishedContentFence = 0;
-			_armedFollowSourceFence = 0;
 		}
 		bool waitedForContent = false;
 		FrameTrace::Scope traceWait(FrameTrace::Event::BackendWait);
@@ -4539,30 +4564,41 @@ void Renderer::_BackendThreadProc() noexcept {
 			}
 		} else if (_ProxyFgFollowSourceGpuBusy()) {
 			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::PublicationAck),
-				_lastPublishedContentFence);
+				_prevPublishedContentFence);
 			waitedForContent = true;
-			if (_armedFollowSourceFence != _lastPublishedContentFence) {
+			if (_armedFollowSourceFence != _prevPublishedContentFence) {
 				ResetEvent(_fenceEvent.get());
-				const HRESULT armHr = _d3dFence->SetEventOnCompletion(_lastPublishedContentFence, _fenceEvent.get());
+				const HRESULT armHr = _d3dFence->SetEventOnCompletion(_prevPublishedContentFence, _fenceEvent.get());
 				if (FAILED(armHr)) {
-					_lastPublishedContentFence = 0;
+					_prevPublishedContentFence = 0;
+					_prevPublishedContentSubmitTime = {};
 					_armedFollowSourceFence = 0;
 				} else {
-					_armedFollowSourceFence = _lastPublishedContentFence;
+					_armedFollowSourceFence = _prevPublishedContentFence;
 				}
 			}
-			if (_armedFollowSourceFence == _lastPublishedContentFence && _lastPublishedContentFence > 0) {
+			if (_armedFollowSourceFence == _prevPublishedContentFence && _prevPublishedContentFence > 0) {
 				HANDLE fenceHandle = _fenceEvent.get();
 				if (MsgWaitForMultipleObjectsEx(1, &fenceHandle, 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
 					_StopForBackendWaitFailure("Wait for follow-source GPU completion", HRESULT_FROM_WIN32(GetLastError()));
 					continue;
 				}
-				if (_d3dFence->GetCompletedValue() >= _lastPublishedContentFence) {
-					if (_lastPublishedContentSubmitTime != std::chrono::steady_clock::time_point{}) {
+				const uint64_t completed = _d3dFence->GetCompletedValue();
+				if (completed >= _prevPublishedContentFence) {
+					const auto completedAt = std::chrono::steady_clock::now();
+					if (_lastPublishedContentFence > 0 && completed >= _lastPublishedContentFence) {
+						if (_lastPublishedContentSubmitTime != std::chrono::steady_clock::time_point{}) {
+							recordFollowSourceGpuBurst(std::chrono::duration<double, std::milli>(
+								completedAt - _lastPublishedContentSubmitTime).count());
+						}
+						_lastPublishedContentFence = 0;
+						_lastPublishedContentSubmitTime = {};
+					} else if (_prevPublishedContentSubmitTime != std::chrono::steady_clock::time_point{}) {
 						recordFollowSourceGpuBurst(std::chrono::duration<double, std::milli>(
-							std::chrono::steady_clock::now() - _lastPublishedContentSubmitTime).count());
+							completedAt - _prevPublishedContentSubmitTime).count());
 					}
-					_lastPublishedContentFence = 0;
+					_prevPublishedContentFence = 0;
+					_prevPublishedContentSubmitTime = {};
 					_armedFollowSourceFence = 0;
 				}
 			}
@@ -6125,12 +6161,17 @@ bool Renderer::_PublishBackendTexture(
 		std::chrono::steady_clock::now() - transactionEnd).count();
 	if (IsContentUpdate(publicationMetadata.updateReason)) {
 		if (!waitForCopy) {
+			_prevPublishedContentFence = _lastPublishedContentFence;
+			_prevPublishedContentSubmitTime = _lastPublishedContentSubmitTime;
 			_lastPublishedContentFence = _fenceValue;
 			_lastPublishedContentSubmitTime = transactionEnd;
 		} else {
 			_lastFollowSourceGpuBurstMs = fenceMs;
 			_lastPublishedContentFence = 0;
+			_prevPublishedContentFence = 0;
 			_armedFollowSourceFence = 0;
+			_lastPublishedContentSubmitTime = {};
+			_prevPublishedContentSubmitTime = {};
 		}
 	}
 	_publicationTransactionTotalMs += transactionMs;

@@ -7,6 +7,7 @@
 
 #ifdef MP_ENABLE_AMD_OPTICAL_FLOW
 #include "AmdOpticalFlowRefinement.h"
+#include "D3D12QueueHelper.h"
 #include <d3d12.h>
 #include <ffx_dx12.h>
 #include <ffx_opticalflow.h>
@@ -351,16 +352,8 @@ struct AmdOpticalFlowProvider::Impl {
 		}
 		initializationError = OpticalFlowInitializationError::InteropFailed;
 
-		D3D12_COMMAND_QUEUE_DESC queueDesc{};
-		queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
-		HRESULT hr = device12->CreateCommandQueue(
-			&queueDesc, IID_PPV_ARGS(queue12.put()));
-		if (FAILED(hr)) {
-			queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-			hr = device12->CreateCommandQueue(
-				&queueDesc, IID_PPV_ARGS(queue12.put()));
-		}
+		HRESULT hr = CreatePrioritizedD3D12CommandQueue(
+			device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, queue12, "AMDOF");
 		for (uint32_t i = 0; SUCCEEDED(hr) && i < RING_SIZE; ++i) {
 			hr = device12->CreateCommandAllocator(
 				D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(allocators12[i].put()));

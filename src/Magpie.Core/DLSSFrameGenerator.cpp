@@ -13,6 +13,7 @@
 #include "ReflexController.h"
 
 #ifdef MP_ENABLE_DLSS_FRAME_GENERATION
+#include "D3D12QueueHelper.h"
 #include <d3d12.h>
 #include <nvsdk_ngx.h>
 #include <nvsdk_ngx_helpers_dlssg.h>
@@ -470,16 +471,8 @@ bool DLSSFrameGenerator::Initialize(
 	}
 	impl->coreRegistered = true;
 	impl->device12.copy_from(ngxCore.Device());
-	HRESULT hr = S_OK;
-
-	D3D12_COMMAND_QUEUE_DESC queueDesc{};
-	queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-	queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
-	hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	if (FAILED(hr)) {
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-		hr = impl->device12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	}
+	HRESULT hr = CreatePrioritizedD3D12CommandQueue(
+		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "DLSSFG");
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < Impl::SLOT_COUNT; ++i) {
 		hr = impl->device12->CreateCommandAllocator(
 			D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocators12[i].put()));

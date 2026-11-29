@@ -79,6 +79,7 @@
     <ClInclude Include="include\CursorRefreshSettings.h" />
     <ClInclude Include="DDS.h" />
     <ClInclude Include="DDSHelper.h" />
+    <ClInclude Include="D3D12QueueHelper.h" />
     <ClInclude Include="DesktopDuplicationFrameSource.h" />
     <ClInclude Include="DeviceResources.h" />
     <ClInclude Include="DwmSharedSurfaceFrameSource.h" />

@@ -14,6 +14,7 @@ public:
 	struct ImplDeleter { void operator()(Impl* impl) const noexcept; };
 	FSR3FGPresenter();
 	~FSR3FGPresenter() noexcept override;
+	bool PrepareFrame() noexcept override;
 	bool BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept override;
 	bool BeginIdleFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,

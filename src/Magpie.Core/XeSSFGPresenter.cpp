@@ -10,6 +10,7 @@
 #include <dcomp.h>
 
 #ifdef MP_ENABLE_XESS_FRAME_GENERATION
+#include "D3D12QueueHelper.h"
 #include "XeSSFGCompatibility.h"
 #include <d3d12.h>
 #include <xell/xell_d3d12.h>
@@ -529,16 +530,8 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		return false;
 	}
 
-	D3D12_COMMAND_QUEUE_DESC queueDesc{};
-	queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-	queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
-	hr = impl->device12->CreateCommandQueue(
-		&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	if (FAILED(hr)) {
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-		hr = impl->device12->CreateCommandQueue(
-			&queueDesc, IID_PPV_ARGS(impl->queue12.put()));
-	}
+	hr = CreatePrioritizedD3D12CommandQueue(
+		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "XeSSFG");
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < BUFFER_COUNT; ++i) {
 		hr = impl->device12->CreateCommandAllocator(
 			D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -892,6 +885,31 @@ void XeSSFGPresenter::SetSourceTiming(uint64_t frameId, uint64_t sequence,
 	_impl->sourceSample = {frameId, sequence, generation, timestamp100ns};
 }
 
+static bool CheckFrameCapacity(XeSSFGPresenter::Impl& impl) noexcept {
+	impl.capacityBusy = false;
+	const DWORD capacity = impl.frameLatencyGate.TryAcquire(impl.frameLatencyWaitableObject.get());
+	if (capacity == WAIT_TIMEOUT) {
+		impl.capacityBusy = true;
+		const auto now = std::chrono::steady_clock::now();
+		if (impl.capacityWaitStarted == std::chrono::steady_clock::time_point{}) impl.capacityWaitStarted = now;
+		if (now - impl.capacityWaitStarted >= std::chrono::seconds(3)) return impl.Fail("XeSSFG frame capacity stalled for 3 seconds");
+		return false;
+	}
+	impl.capacityWaitStarted = {};
+	if (capacity != WAIT_OBJECT_0) {
+		Logger::Get().Win32Error("XeSSFG frame latency wait failed");
+		return impl.Fail("XeSSFG frame capacity wait failed");
+	}
+	return true;
+}
+
+bool XeSSFGPresenter::PrepareFrame() noexcept {
+	if (!_impl || _impl->fatal || !_impl->color11[0] || !_impl->colorRtv11[0]) {
+		return false;
+	}
+	return CheckFrameCapacity(*_impl);
+}
+
 bool XeSSFGPresenter::BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept {
 	return _BeginFrame(frameTex, frameRtv, drawOffset, false);
@@ -929,20 +947,7 @@ bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		if (impl.compatibility.Patched()) impl.compatibility.Reset();
 	}
 	impl.idlePresentation = idle;
-	impl.capacityBusy = false;
-	const DWORD capacity = impl.frameLatencyGate.TryAcquire(impl.frameLatencyWaitableObject.get());
-	if (capacity == WAIT_TIMEOUT) {
-		impl.capacityBusy = true;
-		const auto now = std::chrono::steady_clock::now();
-		if (impl.capacityWaitStarted == std::chrono::steady_clock::time_point{}) impl.capacityWaitStarted = now;
-		if (now - impl.capacityWaitStarted >= std::chrono::seconds(3)) return impl.Fail("XeSSFG frame capacity stalled for 3 seconds");
-		return false;
-	}
-	impl.capacityWaitStarted = {};
-	if (capacity != WAIT_OBJECT_0) {
-		Logger::Get().Win32Error("XeSSFG frame latency wait failed");
-		return impl.Fail("XeSSFG frame capacity wait failed");
-	}
+	if (!CheckFrameCapacity(impl)) return false;
 	const auto sleepStart = std::chrono::steady_clock::now();
 	// Keep the SDK marker lifecycle even with XeLL pacing disabled.
 	xellSleep(impl.xell, impl.frameId);
@@ -1339,7 +1344,9 @@ bool XeSSFGPresenter::OnResize() noexcept {
 		return false;
 	}
 	ReleaseSizeDependentResources(impl);
-	impl.frameLatencyGate.Reset();
+	impl.frameLatencyGate.ClearWaiting();
+	impl.capacityBusy = false;
+	impl.capacityWaitStarted = {};
 	impl.frameLatencyWaitableObject.reset();
 	_RefreshVRREnvironment(true);
 	const UINT flags = _vrr.ResizeFlags();
@@ -1403,6 +1410,8 @@ bool XeSSFGPresenter::_Initialize(HWND) noexcept {
 	return false;
 }
 void XeSSFGPresenter::SetSourceTiming(uint64_t, uint64_t, uint64_t, int64_t) noexcept {}
+
+bool XeSSFGPresenter::PrepareFrame() noexcept { return false; }
 
 bool XeSSFGPresenter::BeginFrame(
 	winrt::com_ptr<ID3D11Texture2D>&,
