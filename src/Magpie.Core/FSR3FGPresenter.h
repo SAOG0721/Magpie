@@ -33,6 +33,10 @@ public:
 	}
 	float LastFrameGenGpuMilliseconds() const noexcept override;
 	uint32_t LastFrameGenSubFrames() const noexcept override { return 1; }
+	// Accepts source-resolution R16G16_FLOAT motion directly; RemapFSR3FGMotion
+	// point-samples and scales coordinates and vectors from motionWidth/motionHeight
+	// to destinationRect content dimensions without a 4K AdapterCache pass.
+	bool AcceptsSourceResolutionMotion() const noexcept { return true; }
 	void SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFrameId frameId,
 		bool requiresHistoryReset, const RECT& destinationRect) noexcept override;
 	bool HasIndependentOverlay() const noexcept override;

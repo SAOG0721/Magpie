@@ -33,6 +33,7 @@ public:
 	bool ApplyModel(DeviceResources& resources, ID3D11Texture2D* input, uint32_t model) noexcept;
 	void RequestHistoryReset() noexcept;
 	bool Drain() noexcept;
+	void SetProfilerEnabled(bool enabled) noexcept { _profilerEnabled = enabled; }
 	uint32_t Multiplier() const noexcept { return _settings.multiplier; }
 	float LastGpuMilliseconds() const noexcept;
 	uint32_t LastGeneratedCount() const noexcept;
@@ -41,5 +42,6 @@ private:
 	struct Impl;
 	[[maybe_unused]] std::unique_ptr<Impl> _impl;
 	NvidiaVfxFrameGenerationSettings _settings{};
+	bool _profilerEnabled = false;
 };
 }

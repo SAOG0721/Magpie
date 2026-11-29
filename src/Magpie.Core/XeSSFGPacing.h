@@ -188,16 +188,57 @@ inline void NoteFrame(uint64_t index, uint64_t count, int64_t nowQpc)
     if (g_periodNs > 0 && g_freq.QuadPart > 0)
         g_intervalQpc = QpcFromNs(g_periodNs / (static_cast<int64_t>(count) + 1));
 }
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
+struct HighResWaitableTimer
+{
+    HANDLE handle = nullptr;
+    HighResWaitableTimer() noexcept
+    {
+        handle = CreateWaitableTimerExW(
+            nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    }
+    ~HighResWaitableTimer()
+    {
+        if (handle != nullptr)
+            CloseHandle(handle);
+    }
+    HighResWaitableTimer(const HighResWaitableTimer&) = delete;
+    HighResWaitableTimer& operator=(const HighResWaitableTimer&) = delete;
+};
+
 inline void WaitUntil(int64_t targetQpc)
 {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
+    if (now.QuadPart >= targetQpc)
+        return;
 
-    const int64_t yieldBelow = QpcFromNs(200000); // 200 us
+    const int64_t spinMargin = QpcFromNs(400000); // 400 us
+    if ((targetQpc - now.QuadPart) > spinMargin)
+    {
+        thread_local HighResWaitableTimer timer;
+        if (timer.handle != nullptr)
+        {
+            const int64_t sleep100ns = NsFromQpc((targetQpc - now.QuadPart) - spinMargin) / 100;
+            if (sleep100ns > 0)
+            {
+                LARGE_INTEGER dueTime{};
+                dueTime.QuadPart = -sleep100ns;
+                if (SetWaitableTimer(timer.handle, &dueTime, 0, nullptr, nullptr, FALSE))
+                {
+                    WaitForSingleObject(timer.handle, INFINITE);
+                    QueryPerformanceCounter(&now);
+                }
+            }
+        }
+    }
 
     while (now.QuadPart < targetQpc)
     {
-        if ((targetQpc - now.QuadPart) > yieldBelow)
+        if ((targetQpc - now.QuadPart) > spinMargin)
             Sleep(0);
         else
             YieldProcessor();
@@ -345,6 +386,16 @@ inline int64_t Detour(void* ctx, uint32_t a2, uint32_t a3, uint64_t a4, void* ar
     }
 
     outputCalls.fetch_add(1, std::memory_order_relaxed);
+    if (!outputProfiler.Active())
+    {
+        if (!g_enabled)
+            return g_native(ctx, a2, a3, a4, arg5, arg6, arg7);
+        LARGE_INTEGER before{};
+        QueryPerformanceCounter(&before);
+        const auto result = g_native(ctx, a2, a3, a4, arg5, arg6, arg7);
+        RecordOutput(before.QuadPart, 0, result);
+        return result;
+    }
     LARGE_INTEGER before{}, after{};
     QueryPerformanceCounter(&before);
     const auto submission = outputProfiler.Begin();

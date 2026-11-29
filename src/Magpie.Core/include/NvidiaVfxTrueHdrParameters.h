@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -9,6 +10,7 @@ namespace Magpie {
 struct NvidiaVfxTrueHdrTunables {
 	// SDK order: contrast, saturation, middle gray, luminance, debanding off.
 	std::array<uint32_t, 5> values{100, 100, 50, 1000, 0};
+	uint32_t targetPeakNits = 1000;
 	bool operator==(const NvidiaVfxTrueHdrTunables&) const = default;
 };
 
@@ -17,14 +19,19 @@ template<class Effect> std::optional<NvidiaVfxTrueHdrTunables> ReadNvidiaVfxTrue
 	constexpr const char* keys[]{"contrast", "saturation", "middleGray", "peakNits", "debanding"};
 	constexpr float defaults[]{100, 100, 50, 1000, 1};
 	constexpr float minimum[]{0, 0, 10, 400, 0};
-	constexpr float maximum[]{200, 200, 100, 2000, 1};
+	constexpr float maximum[]{200, 200, 100, 4000, 1};
 	NvidiaVfxTrueHdrTunables result;
 	for (size_t i = 0; i < result.values.size(); ++i) {
 		const auto it = option.parameters.find(keys[i]);
 		const float value = it == option.parameters.end() ? defaults[i] : it->second;
 		if (!std::isfinite(value) || value < minimum[i] || value > maximum[i] || std::floor(value) != value)
 			return std::nullopt;
-		result.values[i] = i == 4 ? (value == 0 ? 1u : 0u) : uint32_t(value);
+		if (i == 3) {
+			result.targetPeakNits = uint32_t(value);
+			result.values[3] = std::min<uint32_t>(uint32_t(value), 1000u);
+		} else {
+			result.values[i] = i == 4 ? (value == 0 ? 1u : 0u) : uint32_t(value);
+		}
 	}
 	return result;
 }

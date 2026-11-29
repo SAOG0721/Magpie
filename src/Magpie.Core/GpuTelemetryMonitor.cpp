@@ -310,6 +310,20 @@ void GpuTelemetryMonitor::SetActive(bool active) noexcept {
 	_workerCv.notify_all();
 }
 
+void GpuTelemetryMonitor::SetPollInterval(std::chrono::milliseconds interval) noexcept {
+	const auto clamped = std::clamp(interval, std::chrono::milliseconds(50), std::chrono::milliseconds(2000));
+	bool shortened = false;
+	{
+		std::scoped_lock lock(_workerMutex);
+		if (_pollInterval == clamped) return;
+		shortened = clamped < _pollInterval;
+		_pollInterval = clamped;
+	}
+	if (shortened) {
+		_workerCv.notify_all();
+	}
+}
+
 GpuTelemetrySnapshot GpuTelemetryMonitor::Snapshot() const noexcept {
 	auto lock = _snapshotLock.lock_shared();
 	return _snapshot;
@@ -321,16 +335,24 @@ void GpuTelemetryMonitor::_WorkerProc() noexcept {
 	impl.InitD3dkmt(_adapterLuid);
 
 	while (true) {
+		std::chrono::milliseconds interval{ 500 };
 		{
 			std::unique_lock lock(_workerMutex);
 			_workerCv.wait(lock, [this] { return _stopping || _active; });
 			if (_stopping) break;
+			interval = _pollInterval;
 		}
 
 		_SampleOnce(impl);
 
 		std::unique_lock lock(_workerMutex);
-		_workerCv.wait_for(lock, std::chrono::milliseconds(500), [this] { return _stopping || !_active; });
+		const auto deadline = std::chrono::steady_clock::now() + interval;
+		while (!_stopping && _active) {
+			const auto target = std::min(deadline, std::chrono::steady_clock::now() + _pollInterval);
+			if (_workerCv.wait_until(lock, target) == std::cv_status::timeout) {
+				break;
+			}
+		}
 		if (_stopping) break;
 		if (!_active) {
 			impl.hasPrevNodeSample = false;

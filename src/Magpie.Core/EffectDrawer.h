@@ -139,6 +139,8 @@ private:
 	ID3D11Texture2D* _hdrInputSource = nullptr;
 	bool _hdrEnabled = false;
 	bool _inputAliased = false;
+	bool _isMarkerAlias = false;
+	uint32_t _markerPassCount = 0;
 	HdrComponentStage _component;
 	HdrTransformParameters _componentTransform;
 	std::unique_ptr<OKLabRuntime> _oklab;

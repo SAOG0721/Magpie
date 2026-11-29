@@ -99,6 +99,7 @@ private:
 	// Persistent linear buffers for explicit RGBA/BGRA edge conversions.
 	NvCVImage _inputBridge, _outputBridge;
 	winrt::com_ptr<ID3D11Texture2D> _inputTexture, _outputTexture;
+	D3D11_TEXTURE2D_DESC _inputDesc{}, _outputDesc{};
 	using SynchronizeFn = NvCV_Status(NvVFX_API*)(CUstream);
 	SynchronizeFn _synchronize = nullptr;
 };

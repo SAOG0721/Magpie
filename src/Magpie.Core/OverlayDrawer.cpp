@@ -78,7 +78,9 @@ bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions&
 		Logger::Get().Error("初始化 ImGuiImpl 失败");
 		return false;
 	}
-	_gpuTelemetry.Initialize(deviceResources.GetGraphicsAdapter());
+	if (!_sharedGpuTelemetry) {
+		_gpuTelemetry.Initialize(deviceResources.GetGraphicsAdapter());
+	}
 
 	_dpiScale = GetDpiForWindow(ScalingWindow::Get().Handle()) / float(USER_DEFAULT_SCREEN_DPI);
 
@@ -538,13 +540,15 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 		return false;
 	}
 	// Independent overlays also need timing refreshes when the FPS text is
-	// unchanged. Refresh smoothly (~30 Hz) when live graphs are expanded so
-	// rolling charts do not stutter on proxy FG layers, and at 5 Hz otherwise.
+	// unchanged. Refresh smoothly (~30 Hz) when live graphs are expanded on
+	// low-FPS/idle scenes, and let incoming content frames drive chart updates
+	// during active gameplay (>= 20 FPS) to avoid competing standalone presents.
 	if (_isProfilerVisible) {
 		const bool smoothGraphs = _overlayOptions &&
 			_overlayOptions->profiler.graphsExpanded &&
 			!_overlayOptions->profiler.compactHud &&
-			!_overlayOptions->profiler.windowCollapsed;
+			!_overlayOptions->profiler.windowCollapsed &&
+			fps < 20;
 		if (steady_clock::now() - _lastProfilerDrawTime >= (smoothGraphs ? 33ms : 200ms)) return true;
 	}
 	if (_isEffectParametersVisible) {
@@ -565,7 +569,7 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 		return true;
 	}
 	if (_isToolbarVisible && _lastToolbarAlpha > FLOAT_EPSILON<float>) {
-		const GpuTelemetrySnapshot snap = _gpuTelemetry.Snapshot();
+		const GpuTelemetrySnapshot snap = _GpuTelemetry().Snapshot();
 		const int curGpu = (snap.valid && snap.usagePercent) ? int(std::lround(*snap.usagePercent)) : -1;
 		if (curGpu != _lastToolbarGpuUsage) {
 			return true;
@@ -1449,7 +1453,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		// Center Telemetry Pill: FPS + Color-Coded GPU Usage % (strictly geometrically centered)
 		ImGui::NewLine();
 		const std::string fpsText = _FormatFrameRate(fps);
-		const GpuTelemetrySnapshot gpuTel = _gpuTelemetry.Snapshot();
+		const GpuTelemetrySnapshot gpuTel = _GpuTelemetry().Snapshot();
 		const int gpuPct = (gpuTel.valid && gpuTel.usagePercent) ? int(std::lround(*gpuTel.usagePercent)) : -1;
 		_lastToolbarGpuUsage = gpuPct;
 		const std::string sepText = " \xC2\xB7 ";
@@ -4151,7 +4155,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	}
 
 	const ImGuiStyle& style = ImGui::GetStyle();
-	const GpuTelemetrySnapshot gpuTel = _gpuTelemetry.Snapshot();
+	const GpuTelemetrySnapshot gpuTel = _GpuTelemetry().Snapshot();
 
 	// Single-row compact top control bar: [Compact] [Lock] ... [Settings Gear Popup]
 	if (!_overlayOptions->profiler.clickThrough) {
@@ -4942,8 +4946,24 @@ void OverlayDrawer::_ClearStatesIfNoVisibleWindow() noexcept {
 	ClearStates();
 }
 
+void OverlayDrawer::SetGpuTelemetryMonitor(
+	GpuTelemetryMonitor* monitor,
+	std::function<void()> onActiveChanged
+) noexcept {
+	_sharedGpuTelemetry = monitor;
+	_onGpuTelemetryActiveChanged = std::move(onActiveChanged);
+	if (_sharedGpuTelemetry) {
+		_gpuTelemetry.SetActive(false);
+	}
+	_SyncGpuTelemetryActive();
+}
+
 void OverlayDrawer::_SyncGpuTelemetryActive() noexcept {
-	_gpuTelemetry.SetActive(_isProfilerVisible || _isToolbarVisible);
+	if (_onGpuTelemetryActiveChanged) {
+		_onGpuTelemetryActiveChanged();
+	} else {
+		_GpuTelemetry().SetActive(_isProfilerVisible || _isToolbarVisible);
+	}
 }
 
 bool OverlayDrawer::IsInToolbarRevealZone(POINT screenPoint) const noexcept {

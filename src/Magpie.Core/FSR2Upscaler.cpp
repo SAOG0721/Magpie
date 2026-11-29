@@ -111,10 +111,9 @@ bool FSR2Upscaler::Initialize(
 	desc.device = reinterpret_cast<decltype(&ffxGetDeviceDX11)>(_getDevice)(_device);
 	desc.maxRenderSize = { inDesc.Width, inDesc.Height };
 	desc.displaySize = { outDesc.Width, outDesc.Height };
-	desc.flags = FFX_FSR2_ENABLE_AUTO_EXPOSURE |
+	desc.flags = (_hdrProtocol.hdrColorInput ? FFX_FSR2_ENABLE_HIGH_DYNAMIC_RANGE : FFX_FSR2_ENABLE_AUTO_EXPOSURE) |
 		(_hdrProtocol.depthInverted ? FFX_FSR2_ENABLE_DEPTH_INVERTED : 0) |
 		(_hdrProtocol.depthInfinite ? FFX_FSR2_ENABLE_DEPTH_INFINITE : 0);
-	if (_hdrProtocol.hdrColorInput) desc.flags |= FFX_FSR2_ENABLE_HIGH_DYNAMIC_RANGE;
 	ec = reinterpret_cast<decltype(&ffxFsr2ContextCreate)>(_contextCreate)(
 		static_cast<FfxFsr2Context*>(_context), &desc);
 	if (ec != FFX_OK) { Logger::Get().Error(fmt::format("ffxFsr2ContextCreate failed ({})", (int)ec)); _Reset(); return false; }

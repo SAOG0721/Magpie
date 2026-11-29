@@ -23,8 +23,12 @@ cbuffer Transform : register(b0) {
     uint mode;
     uint preserveAlpha;
     float normalizationScale;
+    float logPeakDenom;
+    float invLogPeakDenom;
+    float2 _padding;
 };
 Texture2D<float4> sourceTexture : register(t0);
+Buffer<float> pqLut : register(t1);
 RWTexture2D<float4> outputTexture : register(u0);
 
 float DecodeSrgb(float value) {
@@ -95,22 +99,18 @@ float EncodeTransfer(float value, uint transfer) {
 float3 MapHdrToSdr(float3 value) {
     float whiteScale = sdrWhiteNits / 80.0;
     float peak = max(hdrPeakNits / 80.0, whiteScale);
-    float normalizedPeak = peak * exposure / whiteScale;
     float3 normalized = clamp(value, 0.0, peak) * exposure / whiteScale;
     float curveShoulder = max(shoulder, 0.001);
     // Keep this peak-normalized logarithmic bridge paired with the CPU version.
     // White occupies less than 1 when the source has HDR headroom.
-    return saturate(log(1.0 + normalized / curveShoulder) /
-        log(1.0 + normalizedPeak / curveShoulder));
+    return saturate(log(1.0 + normalized / curveShoulder) * invLogPeakDenom);
 }
 float3 MapSdrToHdr(float3 value) {
     float whiteScale = sdrWhiteNits / 80.0;
     float peak = max(hdrPeakNits / 80.0, whiteScale);
-    float normalizedPeak = peak * exposure / whiteScale;
     float3 mapped = saturate(value);
     float curveShoulder = max(shoulder, 0.001);
-    float3 normalized = curveShoulder * (exp(mapped *
-        log(1.0 + normalizedPeak / curveShoulder)) - 1.0);
+    float3 normalized = curveShoulder * (exp(mapped * logPeakDenom) - 1.0);
     return min(normalized * whiteScale * inverseExposure, peak);
 }
 [numthreads(8, 8, 1)]
@@ -119,14 +119,6 @@ void Main(uint3 id : SV_DispatchThreadID) {
     outputTexture.GetDimensions(width, height);
     if (id.x >= width || id.y >= height) return;
     float4 value = sourceTexture.Load(int3(id.xy, 0));
-    if (mode == 9) {
-        // RGBA8 is a byte carrier, not an 8-bit HDR conversion. Load (never
-        // filter) and reconstruct the original little-endian packed word.
-        uint4 bytes = uint4(round(saturate(value) * 255.0));
-        uint packed = bytes.x | (bytes.y << 8) | (bytes.z << 16) | (bytes.w << 24);
-        value = float4(float3(packed & 1023u, (packed >> 10) & 1023u,
-            (packed >> 20) & 1023u) / 1023.0, float((packed >> 30) & 3u) / 3.0);
-    }
     float3 result;
     if (mode == 0) {
         float3 mapped = MapHdrToSdr(value.rgb);
@@ -181,52 +173,63 @@ void Main(uint3 id : SV_DispatchThreadID) {
 			EncodePq(rec2020.r * 80.0),
 			EncodePq(rec2020.g * 80.0),
 			EncodePq(rec2020.b * 80.0));
-	} else if (mode == 6 || mode == 9) {
+	} else if (mode == 6) {
 		float3 rec2020 = float3(
 			DecodePq(value.r) / 80.0,
 			DecodePq(value.g) / 80.0,
 			DecodePq(value.b) / 80.0);
 		result = Rec2020ToRec709(rec2020);
+	} else if (mode == 9) {
+		// RGBA8 is a byte carrier, not an 8-bit HDR conversion. Load (never
+		// filter) and reconstruct the original little-endian packed word.
+		uint4 bytes = uint4(round(saturate(value) * 255.0));
+		uint packed = bytes.x | (bytes.y << 8) | (bytes.z << 16) | (bytes.w << 24);
+		value.a = float((packed >> 30) & 3u) / 3.0;
+		float3 rec2020 = float3(
+			pqLut[packed & 1023u],
+			pqLut[(packed >> 10) & 1023u],
+			pqLut[(packed >> 20) & 1023u]);
+		result = Rec2020ToRec709(rec2020);
+		if (hdrPeakNits > 1000.5) {
+			float Y = dot(max(result, 0.0), float3(0.2126, 0.7152, 0.0722)) * 80.0;
+			if (Y > 203.0) {
+				const float K = 203.0;
+				const float S = 990.0;
+				const float D = S - K;
+				float E = max(hdrPeakNits, 1000.0) - K;
+				float u = saturate((Y - K) / D);
+				float mappedY = K + D * u + (E - D) * (u * u);
+				if (Y > S) {
+					mappedY = min(hdrPeakNits, mappedY + (Y - S) * (1.0 + 2.0 * (E - D) / D));
+				}
+				result *= (mappedY / max(Y, 1e-4));
+			}
+		}
 	} else {
 		result = value.rgb;
 	}
     outputTexture[id.xy] = float4(result, preserveAlpha != 0 ? value.a : 1.0);
 }
 )";
-
-struct AdapterConstants {
-	float exposure;
-	float inverseExposure;
-	float sdrWhiteScale;
-	float hdrPeakNits;
-	float shoulder;
-	float referenceWhiteNits;
-	float sdrWhiteNits;
-	uint32_t inputTransfer;
-	uint32_t outputTransfer;
-	uint32_t mode;
-	uint32_t preserveAlpha;
-	float normalizationScale;
-	float _padding[4]{};
-};
-static_assert(sizeof(AdapterConstants) == 64, "HDR adapter constant buffer layout must match HLSL");
 }
 
 bool HdrSurfaceAdapter::Initialize(
 	DeviceResources& deviceResources,
 	BackendDescriptorStore& descriptorStore
 ) noexcept {
-	if (_shader && _constants &&
+	if (_shader && _constants && _pqLut && _pqLutSrv &&
 		_deviceResources == &deviceResources && _descriptorStore == &descriptorStore) {
 		return true;
 	}
 	_deviceResources = &deviceResources;
 	_descriptorStore = &descriptorStore;
+	_lastCbValid = false;
 	winrt::com_ptr<ID3DBlob> blob;
 	if (!DirectXHelper::CompileComputeShader(HLSL, "Main", blob.put(), "HdrSurfaceAdapter", nullptr, {}, true)) {
 		return false;
 	}
-	HRESULT hr = deviceResources.GetD3DDevice()->CreateComputeShader(
+	ID3D11Device* device = deviceResources.GetD3DDevice();
+	HRESULT hr = device->CreateComputeShader(
 		blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, _shader.put());
 	if (FAILED(hr)) {
 		Logger::Get().ComError("创建 HDR 表面适配器 Compute Shader 失败", hr);
@@ -238,7 +241,36 @@ bool HdrSurfaceAdapter::Initialize(
 		.BindFlags = D3D11_BIND_CONSTANT_BUFFER,
 		.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE
 	};
-	return SUCCEEDED(deviceResources.GetD3DDevice()->CreateBuffer(&desc, nullptr, _constants.put()));
+	if (FAILED(device->CreateBuffer(&desc, nullptr, _constants.put()))) {
+		return false;
+	}
+	constexpr double m1 = 2610.0 / 16384.0;
+	constexpr double m2 = 2523.0 / 32.0;
+	constexpr double c1 = 3424.0 / 4096.0;
+	constexpr double c2 = 2413.0 / 128.0;
+	constexpr double c3 = 2392.0 / 128.0;
+	std::array<float, 1024> lut{};
+	for (uint32_t i = 0; i < 1024; ++i) {
+		const double v = double(i) / 1023.0;
+		const double p = std::pow(v, 1.0 / m2);
+		const double nits = std::pow(std::max(p - c1, 0.0) / std::max(c2 - c3 * p, 1e-6), 1.0 / m1) * 10000.0;
+		lut[i] = static_cast<float>(nits / 80.0);
+	}
+	const D3D11_BUFFER_DESC lutDesc{
+		.ByteWidth = static_cast<UINT>(lut.size() * sizeof(float)),
+		.Usage = D3D11_USAGE_IMMUTABLE,
+		.BindFlags = D3D11_BIND_SHADER_RESOURCE
+	};
+	const D3D11_SUBRESOURCE_DATA lutData{ .pSysMem = lut.data() };
+	if (FAILED(device->CreateBuffer(&lutDesc, &lutData, _pqLut.put()))) {
+		return false;
+	}
+	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+	srvDesc.Format = DXGI_FORMAT_R32_FLOAT;
+	srvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+	srvDesc.Buffer.FirstElement = 0;
+	srvDesc.Buffer.NumElements = static_cast<UINT>(lut.size());
+	return SUCCEEDED(device->CreateShaderResourceView(_pqLut.get(), &srvDesc, _pqLutSrv.put()));
 }
 
 bool HdrSurfaceAdapter::_Convert(
@@ -250,8 +282,8 @@ bool HdrSurfaceAdapter::_Convert(
 	uint32_t mode,
 	float normalizationScale
 ) const noexcept {
-	if (!_deviceResources || !_descriptorStore || !_shader || !_constants || !input || !output ||
-		!parameters.IsValid()) return false;
+	if (!_deviceResources || !_descriptorStore || !_shader || !_constants || !_pqLutSrv ||
+		!input || !output || !parameters.IsValid()) return false;
 	D3D11_TEXTURE2D_DESC inputDesc{}, outputDesc{};
 	input->GetDesc(&inputDesc);
 	output->GetDesc(&outputDesc);
@@ -269,30 +301,42 @@ bool HdrSurfaceAdapter::_Convert(
 		parameters,
 		hdrToSdr ? HdrTransferFunction::Linear : transfer,
 		hdrToSdr ? transfer : HdrTransferFunction::Linear);
+	const float whiteScale = parameters.sdrWhiteNits / 80.0f;
+	const float peak = std::max(base.hdrPeakNits / 80.0f, whiteScale);
+	const float normalizedPeak = peak * base.exposure / std::max(whiteScale, 1e-6f);
+	const float curveShoulder = std::max(base.shoulder, 0.001f);
+	const float logPeakDenom = std::log(1.0f + normalizedPeak / curveShoulder);
+	const float invLogPeakDenom = logPeakDenom > 0.0f ? 1.0f / logPeakDenom : 0.0f;
 	const AdapterConstants constants{
 		base.exposure, base.inverseExposure, base.sdrWhiteScale, base.hdrPeakNits,
 		base.shoulder, parameters.referenceWhiteNits, parameters.sdrWhiteNits,
 		base.inputTransfer, base.outputTransfer, mode,
-		parameters.preserveAlpha ? 1u : 0u, normalizationScale
+		parameters.preserveAlpha ? 1u : 0u, normalizationScale,
+		logPeakDenom, invLogPeakDenom
 	};
-	D3D11_MAPPED_SUBRESOURCE mapped{};
 	ID3D11DeviceContext4* context = _deviceResources->GetD3DDC();
-	if (FAILED(context->Map(_constants.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
-		Logger::Get().Error(fmt::format("HDR adapter constants map failed: mode={}", mode));
-		return false;
+	if (!_lastCbValid || _lastCb != constants) {
+		D3D11_MAPPED_SUBRESOURCE mapped{};
+		if (FAILED(context->Map(_constants.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+			Logger::Get().Error(fmt::format("HDR adapter constants map failed: mode={}", mode));
+			return false;
+		}
+		memcpy(mapped.pData, &constants, sizeof(constants));
+		context->Unmap(_constants.get(), 0);
+		_lastCb = constants;
+		_lastCbValid = true;
 	}
-	memcpy(mapped.pData, &constants, sizeof(constants));
-	context->Unmap(_constants.get(), 0);
 	context->CSSetShader(_shader.get(), nullptr, 0);
 	ID3D11Buffer* constantBuffer = _constants.get();
 	context->CSSetConstantBuffers(0, 1, &constantBuffer);
-	context->CSSetShaderResources(0, 1, &inputSrv);
+	ID3D11ShaderResourceView* srvs[2] = { inputSrv, _pqLutSrv.get() };
+	context->CSSetShaderResources(0, 2, srvs);
 	context->CSSetUnorderedAccessViews(0, 1, &outputUav, nullptr);
 	context->Dispatch((outputDesc.Width + 7) / 8, (outputDesc.Height + 7) / 8, 1);
-	ID3D11ShaderResourceView* nullSrv = nullptr;
+	ID3D11ShaderResourceView* nullSrvs[2] = { nullptr, nullptr };
 	ID3D11UnorderedAccessView* nullUav = nullptr;
 	ID3D11Buffer* nullBuffer = nullptr;
-	context->CSSetShaderResources(0, 1, &nullSrv);
+	context->CSSetShaderResources(0, 2, nullSrvs);
 	context->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
 	context->CSSetConstantBuffers(0, 1, &nullBuffer);
 	context->CSSetShader(nullptr, nullptr, 0);

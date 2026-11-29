@@ -78,9 +78,16 @@ public:
 	// is visible to the frontend, rather than inside Draw or completion polling.
 	virtual void ServiceAfterOutput() noexcept {}
 	virtual NvidiaVfxRuntimeMeasurements TakeNvidiaVfxMeasurements() noexcept { return {}; }
+	virtual void SetRuntimeTelemetry(double /*totalGpuBusyPercent*/, double /*intervalJitterRatio*/,
+		bool /*profilerEnabled*/) noexcept {}
 	virtual bool SupportsNvidiaVfxCudaInput(ID3D11Texture2D*) const noexcept { return false; }
 	virtual bool DrawNvidiaVfxCudaInput(const NativeEffectDrawContext&,
 		const NvidiaVfxCudaFrame&) noexcept { return false; }
+	virtual bool CanProduceCudaOutput(ID3D11Texture2D*) const noexcept { return false; }
+	virtual bool DrawToCudaOutput(const NativeEffectDrawContext&,
+		const NvidiaVfxCudaFrame* = nullptr) noexcept { return false; }
+	virtual bool TryGetLastCudaOutput(NvidiaVfxCudaFrame&) noexcept { return false; }
+	virtual bool ExportLastCudaOutput(ID3D11Texture2D*) noexcept { return false; }
 
 	virtual EffectParameterApplyMode GetParameterApplyMode(
 		std::string_view /*parameterName*/

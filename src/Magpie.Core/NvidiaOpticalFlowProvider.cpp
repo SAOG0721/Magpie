@@ -277,7 +277,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 	}
 
 	GpuQuerySlot* BeginGpuTiming() noexcept {
-		if (!gpuTimingAvailable) return nullptr;
+		if (!gpuTimingAvailable || (!timingEnabled && !NativeBackendTiming::Enabled)) return nullptr;
 		PollGpuTimings();
 		GpuQuerySlot& slot =
 			gpuQuerySlots[nextGpuQuerySlot++ % GPU_QUERY_SLOT_COUNT];
@@ -663,6 +663,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 	ID3D11Texture2D* hdrSourceTexture = nullptr;
 	winrt::com_ptr<ID3D11ComputeShader> hdrToNvofShader;
 	bool gpuTimingAvailable = false;
+	bool timingEnabled = false;
 	bool historyValid = false;
 	FrameGuidanceFrame previousFrame{};
 	OpticalFlowInitializationError initializationError =
@@ -681,6 +682,7 @@ bool NvidiaOpticalFlowProvider::Initialize(
 	DeviceResources& resources,
 	FrameGuidanceExtent sourceExtent
 ) noexcept {
+	_impl->timingEnabled = _timingEnabled;
 	return _impl->CreateSession(resources, sourceExtent, _quality);
 }
 
@@ -812,6 +814,7 @@ bool NvidiaOpticalFlowProvider::Resize(
 	FrameGuidanceExtent sourceExtent
 ) noexcept {
 	if (!_impl->resources) return false;
+	_impl->timingEnabled = _timingEnabled;
 	const bool result = _impl->CreateSession(
 		*_impl->resources, sourceExtent, _quality);
 	if (result) _impl->resetReason = FrameGuidanceResetReason::Resize;
@@ -830,6 +833,11 @@ double NvidiaOpticalFlowProvider::LastGpuMilliseconds() const noexcept {
 
 uint64_t NvidiaOpticalFlowProvider::LastGpuSampleCount() const noexcept {
 	return _impl ? _impl->gpuTimingSampleCount : 0;
+}
+
+void NvidiaOpticalFlowProvider::SetTimingEnabled(bool enabled) noexcept {
+	_timingEnabled = enabled;
+	if (_impl) _impl->timingEnabled = enabled;
 }
 
 }
@@ -859,6 +867,7 @@ NvidiaOpticalFlowProvider::InitializationError() const noexcept {
 }
 double NvidiaOpticalFlowProvider::LastGpuMilliseconds() const noexcept { return -1.0; }
 uint64_t NvidiaOpticalFlowProvider::LastGpuSampleCount() const noexcept { return 0; }
+void NvidiaOpticalFlowProvider::SetTimingEnabled(bool enabled) noexcept { _timingEnabled = enabled; }
 
 }
 

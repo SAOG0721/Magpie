@@ -66,7 +66,9 @@ int main() {
 	assert(independent.stages[3].pairIndex == 2 && HdrComponentTransform(independent,3).sdrWhiteNits == 80);
 	for (float value : {-1.0f, 0.5f, 3.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()})
 		assert(BuildHdrComponentPlan(Effects{{"Color\\SDR_to_HDR",{{"mode",value}}}}).error == HdrComponentError::InvalidParameters);
-	for (float value : {399.0f, 2001.0f, 1000.5f})
+	for (float value : {400.0f, 1000.0f, 2000.0f, 4000.0f})
+		assert(BuildHdrComponentPlan(Effects{{"RTXVideo\\RTXVideo_HDR",{{"peakNits",value}}}}).error == HdrComponentError::None);
+	for (float value : {399.0f, 4001.0f, 1000.5f})
 		assert(BuildHdrComponentPlan(Effects{{"RTXVideo\\RTXVideo_HDR",{{"peakNits",value}}}}).error == HdrComponentError::InvalidParameters);
 	for (float white : {8.f, 203.f, 1000.f, 1500.f, 4000.f, 10000.f}) {
 		const auto p = BuildHdrComponentPlan(Effects{{"Color\\SDR_to_HDR",{{"nativeWhiteNits",white}}}});

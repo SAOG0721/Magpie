@@ -1,4 +1,5 @@
 #include "RtxVideoBridge.h"
+#include <algorithm>
 #include <d3d10.h>
 #include <nvsdk_ngx.h>
 #include <nvsdk_ngx_helpers_truehdr.h>
@@ -116,13 +117,13 @@ HRESULT DrawImpl(Instance* state, ID3D11Texture2D* input, ID3D11Texture2D* outpu
 	input->GetDesc(&in); output->GetDesc(&out);
 	if (!MagpieRtxHdrEndpointsSupported(in, out) ||
 		settings->contrast > 200 || settings->saturation > 200 || settings->middleGray < 10 || settings->middleGray > 100 ||
-		settings->maxLuminance < 400 || settings->maxLuminance > 2000) return E_INVALIDARG;
+		settings->maxLuminance < 400 || settings->maxLuminance > 4000) return E_INVALIDARG;
 	NVSDK_NGX_D3D11_TRUEHDR_Eval_Params eval{};
 	eval.pInput = input; eval.pOutput = output;
 	eval.InputSubrectBR.Width = in.Width; eval.InputSubrectBR.Height = in.Height;
 	eval.OutputSubrectBR.Width = out.Width; eval.OutputSubrectBR.Height = out.Height;
 	eval.Contrast = settings->contrast; eval.Saturation = settings->saturation;
-	eval.MiddleGray = settings->middleGray; eval.MaxLuminance = settings->maxLuminance;
+	eval.MiddleGray = settings->middleGray; eval.MaxLuminance = std::min<uint32_t>(settings->maxLuminance, 1000u);
 	const auto result = NGX_D3D11_EVALUATE_TRUEHDR_EXT(state->context, state->feature, state->parameters, &eval);
 	*status = static_cast<uint32_t>(result);
 	return NVSDK_NGX_SUCCEED(result) ? S_OK : E_FAIL;

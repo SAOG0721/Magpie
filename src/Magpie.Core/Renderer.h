@@ -394,9 +394,17 @@ private:
 	std::unique_ptr<PresenterBase> _presenter;
 	
 	CursorDrawer _cursorDrawer;
+	GpuTelemetryMonitor _gpuTelemetry;
 	OverlayDrawer _overlayDrawer;
+	bool _hasHeavyGpuWorkload = false;
+	bool _hasDlssNrAdaptive = false;
+	void _SyncGpuTelemetryState() noexcept;
+	void _SyncBackendProfilingState() noexcept;
 	PassThroughFrames _passThroughFrames;
 	bool _isPassThroughActive = false;
+	std::atomic<bool> _passThroughDemand = false;
+	std::atomic<bool> _passThroughRefreshPending = false;
+	std::atomic<bool> _passThroughBackendDirty = false;
 
 	// Ring capacity is independent of the SDK's 2–8x multiplier. Reuse the
 	// reference-image capacity and apply backpressure rather than allocating
@@ -411,6 +419,7 @@ private:
 	std::array<winrt::com_ptr<IDXGIKeyedMutex>, MAX_SHARED_TEXTURE_SLOTS>
 		_frontendSharedMotionTextureMutexes;
 	std::array<uint64_t, MAX_SHARED_TEXTURE_SLOTS> _lastAccessMutexKeys{};
+	std::array<uint64_t, MAX_SHARED_TEXTURE_SLOTS> _lastPassThroughAccessKeys{};
 	std::array<uint64_t, MAX_SHARED_TEXTURE_SLOTS> _discardedFrontendKeys{};
 	std::array<std::mutex, MAX_SHARED_TEXTURE_SLOTS> _sharedTextureAccessMutexes;
 	winrt::com_ptr<ID3D11Texture2D> _frontendBaseTexture;
@@ -515,9 +524,20 @@ private:
 	std::atomic<uint64_t> _successfulPresentCalls = 0, _failedPresentCalls = 0;
 	// Frontend-owned before backend creation; backend-owned for the session.
 	void _EnsureGpuPriority(bool force = false) noexcept;
+	int _DesiredGpuPriority(std::chrono::steady_clock::time_point now) noexcept;
 	std::chrono::steady_clock::time_point _nextGpuPriorityCheck{};
 	bool _gpuPriorityVerified = false;
 	bool _gpuPriorityFailureLogged = false;
+	bool _gpuPriorityYielded = false;
+	uint32_t _gpuHighLoadSamples = 0;
+	std::chrono::steady_clock::time_point _gpuHighLoadSince{};
+	std::chrono::steady_clock::time_point _gpuLowLoadSince{};
+	std::array<double, 16> _captureIntervalRingMs{};
+	size_t _captureIntervalRingPos = 0;
+	size_t _captureIntervalRingCount = 0;
+	int64_t _lastJitterCaptureTimestamp100ns = 0;
+	double _captureIntervalJitterRatio = 1.0;
+	void _UpdateCaptureJitterRatio(int64_t timestamp100ns) noexcept;
 	EffectsProfiler _effectsProfiler;
 
 	winrt::com_ptr<ID3D11Fence> _d3dFence;
@@ -554,6 +574,9 @@ private:
 	// 可由所有线程访问
 	std::array<std::atomic<uint64_t>, MAX_SHARED_TEXTURE_SLOTS>
 		_sharedTextureMutexKeys{};
+	std::array<std::atomic<uint64_t>, MAX_SHARED_TEXTURE_SLOTS>
+		_passThroughMutexKeys{};
+	std::atomic<uint64_t> _lastConsumedSlot0Key = 0;
 	std::array<std::atomic<bool>, MAX_SHARED_TEXTURE_SLOTS>
 		_sharedTextureContainsGeneratedFrame{};
 	std::array<std::atomic<FrameUpdateReason>, MAX_SHARED_TEXTURE_SLOTS> _sharedTextureUpdateReasons{};

@@ -31,7 +31,7 @@ int middleGray;
 //!LABEL Peak brightness (nits)
 //!DEFAULT 1000
 //!MIN 400
-//!MAX 2000
+//!MAX 4000
 //!STEP 1
 int peakNits;
 

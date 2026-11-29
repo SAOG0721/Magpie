@@ -83,6 +83,7 @@ public:
 		}
 		_libraryInfo = filter->LibraryInfo();
 		filter->SetHdrBoundary(_hdrBoundary);
+		ForwardRuntimeTelemetry(*filter, _totalGpuBusyPercent, _intervalJitterRatio, _profilerEnabled);
 		_filter = std::move(filter);
 		if (antiFlicker) {
 			_failure.operation = "Initialize DLSSNR anti-flicker resources";
@@ -94,6 +95,7 @@ public:
 				_rawOutput.get(), output, antiFlicker, hdr,
 				NormalizeDLSSNRAntiFlickerTimeMs(Value("antiFlickerTimeMs", DLSSNR_ANTI_FLICKER_TIME_DEFAULT_MS)),
 				recoverNvidiaHistory)) return false;
+			_filter->ConfigureTemporalHistory(*_temporal);
 		}
 		ConfigureDetail();
 		if (_adaptiveEnabled) {
@@ -109,6 +111,12 @@ public:
 	void SetHdrBoundary(HdrEffectBoundaryContext context) noexcept override {
 		NativeEffectBackend::SetHdrBoundary(std::move(context));
 		if (_filter) _filter->SetHdrBoundary(_hdrBoundary);
+	}
+	void SetRuntimeTelemetry(double totalGpuBusyPercent, double intervalJitterRatio, bool profilerEnabled) noexcept override {
+		_totalGpuBusyPercent = totalGpuBusyPercent;
+		_intervalJitterRatio = intervalJitterRatio;
+		_profilerEnabled = profilerEnabled;
+		if (_filter) ForwardRuntimeTelemetry(*_filter, totalGpuBusyPercent, intervalJitterRatio, profilerEnabled);
 	}
 	FrameGuidanceRequirements GetFrameGuidanceRequirements() const noexcept override {
 		FrameGuidanceRequirements result = _filter ? _filter->GetFrameGuidanceRequirements() : FrameGuidanceRequirements{};
@@ -304,6 +312,19 @@ private:
 			_forceOutputVersion = false;
 		}
 	}
+	template<class T>
+	static void ForwardRuntimeTelemetry(T& filter, double busy, double jitter, bool profiler) noexcept {
+		if constexpr (requires(T& f) { f.SetRuntimeTelemetry(busy, jitter, profiler); }) {
+			filter.SetRuntimeTelemetry(busy, jitter, profiler);
+		}
+	}
+	template<class T>
+	static void ReadFilterTelemetry(const T& filter, double& busy, double& jitter) noexcept {
+		if constexpr (requires(const T& f) { f.TotalGpuBusyPercent(); f.IntervalJitterRatio(); }) {
+			if (busy < 0.0) busy = filter.TotalGpuBusyPercent();
+			if (jitter == 1.0) jitter = filter.IntervalJitterRatio();
+		}
+	}
 	static double Now() noexcept {
 		return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
@@ -324,6 +345,9 @@ private:
 		const bool recoveryReady = _filter->GetRecoveryResolution(recovery.full);
 		const double previousTarget = _adaptive.Target();
 		const double captureTime = CaptureTime(context);
+		double totalGpuBusy = _totalGpuBusyPercent;
+		double intervalJitter = _intervalJitterRatio;
+		ReadFilterTelemetry(*_filter, totalGpuBusy, intervalJitter);
 		const auto next = _adaptive.Observe({
 			.now = now,
 			.captureTime = captureTime,
@@ -357,7 +381,9 @@ private:
 			.hasHotResolution = hotReady,
 			.hasRecoveryResolution = recoveryReady,
 			.hotResolution = hot,
-			.recoveryResolution = recovery
+			.recoveryResolution = recovery,
+			.totalGpuBusyPercent = totalGpuBusy,
+			.intervalJitterRatio = intervalJitter
 		});
 		if (_adaptive.Target() != previousTarget) {
 			Logger::Get().Info(fmt::format("DLSSNR adaptive target: targetFps={:.3f} source={}",
@@ -430,6 +456,9 @@ private:
 	double _publicationMs = -1;
 	double _lastPublishedAt = 0;
 	double _switchPrepareMs = 0, _switchCaptureTime = 0;
+	double _totalGpuBusyPercent = -1.0;
+	double _intervalJitterRatio = 1.0;
+	bool _profilerEnabled = false;
 };
 
 }

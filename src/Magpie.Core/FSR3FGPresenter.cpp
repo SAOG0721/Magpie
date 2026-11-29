@@ -86,6 +86,7 @@ struct FSR3FGPresenter::Impl {
 	ffxContext fgContext = nullptr, swapchainContext = nullptr;
 	uint64_t fgVersionId = 0, swapchainVersionId = 0;
 	uint32_t width = 0, height = 0;
+	uint32_t lastMotionWidth = 0, lastMotionHeight = 0;
 	bool hdrEnabled = false;
 	RECT generationRect{};
 	FSR3FGHistory history;
@@ -810,8 +811,18 @@ void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFra
 		}
 		impl.slotFenceValues[slot] = 0;
 	}
+	const uint32_t contentWidth = uint32_t(rect.right - rect.left);
+	const uint32_t contentHeight = uint32_t(rect.bottom - rect.top);
+	const auto& motionDesc = impl.sourceMotion.Desc();
+	if (impl.lastMotionWidth != motionDesc.Width || impl.lastMotionHeight != motionDesc.Height) {
+		impl.lastMotionWidth = motionDesc.Width;
+		impl.lastMotionHeight = motionDesc.Height;
+		Logger::Get().Info(fmt::format(
+			"FSR3FG motion remap input: {}x{} -> content {}x{}",
+			motionDesc.Width, motionDesc.Height, contentWidth, contentHeight));
+	}
 	RemapFSR3FGMotion(impl.context11, impl.motionShader11.get(), impl.motionConstants11.get(),
-		impl.sourceMotion, impl.motionUav11[slot].get(), uint32_t(rect.right - rect.left), uint32_t(rect.bottom - rect.top));
+		impl.sourceMotion, impl.motionUav11[slot].get(), contentWidth, contentHeight);
 	impl.externalMotionValid = true;
 	impl.externalMotionReset = requiresHistoryReset;
 }
@@ -1033,6 +1044,7 @@ bool FSR3FGPresenter::OnResize() noexcept {
 	impl.fgContext = nullptr;
 	ReleaseSizeDependentResources(impl);
 	impl.sourceMotion = {};
+	impl.lastMotionWidth = 0; impl.lastMotionHeight = 0;
 	impl.frameLatencyGate.Reset(); impl.frameLatencyWaitableObject.reset();
 	_RefreshVRREnvironment(true);
 	HRESULT hr = impl.swapChain->ResizeBuffers(BUFFER_COUNT, size.cx, size.cy, ColorFormat(impl.hdrEnabled), _vrr.ResizeFlags());

@@ -32,7 +32,10 @@ struct NvidiaVfxImageBackend::Impl {
 	EffectsProfiler adaptationProfiler;
 	NvidiaVfxImageKind kind = NvidiaVfxImageKind::Vsr;
 	EffectOption settings;
+	uint32_t inputWidth = 0, inputHeight = 0, outputWidth = 0, outputHeight = 0;
+	DXGI_FORMAT inputFormat = DXGI_FORMAT_UNKNOWN, outputFormat = DXGI_FORMAT_UNKNOWN;
 	bool usable = true;
+	bool hasCudaOutput = false;
 	uint64_t parameterRevision = 0;
 	static constexpr const char* hdrSelectors[] = {
 		NVVFXTRUEHDR_CONTRAST, NVVFXTRUEHDR_SATURATION, NVVFXTRUEHDR_MIDDLE_GRAY,
@@ -170,6 +173,12 @@ bool NvidiaVfxImageBackend::Initialize(DeviceResources& resources, ID3D11Texture
 	candidate->session.effect = candidate->CreateCandidate(option);
 	if (!candidate->session.effect) return false;
 	candidate->settings = option;
+	candidate->inputWidth = in.Width;
+	candidate->inputHeight = in.Height;
+	candidate->inputFormat = in.Format;
+	candidate->outputWidth = out.Width;
+	candidate->outputHeight = out.Height;
+	candidate->outputFormat = out.Format;
 	_impl = std::move(candidate); _option = option; _kind = kind;
 	return true;
 #else
@@ -179,6 +188,19 @@ bool NvidiaVfxImageBackend::Initialize(DeviceResources& resources, ID3D11Texture
 #endif
 }
 bool NvidiaVfxImageBackend::Resize(DeviceResources& resources, ID3D11Texture2D* input, ID3D11Texture2D* output) noexcept {
+#ifdef MP_ENABLE_NVIDIA_VFX
+	if (_impl && _impl->usable && _impl->resources == &resources && input && output) {
+		D3D11_TEXTURE2D_DESC in{}, out{};
+		input->GetDesc(&in);
+		output->GetDesc(&out);
+		if (in.Width == _impl->inputWidth && in.Height == _impl->inputHeight &&
+			in.Format == _impl->inputFormat && in.SampleDesc.Count == 1 &&
+			out.Width == _impl->outputWidth && out.Height == _impl->outputHeight &&
+			out.Format == _impl->outputFormat && out.SampleDesc.Count == 1) {
+			return true;
+		}
+	}
+#endif
 	return Initialize(resources, input, output, _option, _kind);
 }
 bool NvidiaVfxImageBackend::Drain() noexcept {
@@ -193,6 +215,7 @@ bool NvidiaVfxImageBackend::Drain() noexcept {
 bool NvidiaVfxImageBackend::Draw(const NativeEffectDrawContext& context) noexcept {
 #ifdef MP_ENABLE_NVIDIA_VFX
 	if (!_impl || !_impl->usable) return false;
+	_impl->hasCudaOutput = false;
 	NvidiaVfxContextScope scope(_impl->session.Context());
 	if (!scope || !_impl->session.Import(context.input, _impl->session.input) ||
 		!_impl->session.Run("Run image effect")) return false;
@@ -213,8 +236,8 @@ bool NvidiaVfxImageBackend::_ExportTrueHdr(const NativeEffectDrawContext& contex
 #ifdef MP_ENABLE_NVIDIA_VFX
 	if (!_impl->session.ExportPackedHdr10(_impl->session.output, _impl->packedHdr.get())) return false;
 	HdrTransformParameters parameters;
-	const auto peak = _option.parameters.find("peakNits");
-	parameters.hdrPeakNits = peak == _option.parameters.end() ? 1000.f : peak->second;
+	const auto tunables = ReadNvidiaVfxTrueHdrTunables(_option);
+	parameters.hdrPeakNits = tunables ? float(tunables->targetPeakNits) : 1000.f;
 	// Decode PQ and BT.2020 explicitly into the 80-nit canonical scRGB domain.
 	return _impl->adapter.ConvertPackedHdr10ToCanonical(_impl->packedHdr.get(), context.output, parameters);
 #else
@@ -230,7 +253,7 @@ NvidiaVfxRuntimeMeasurements NvidiaVfxImageBackend::TakeNvidiaVfxMeasurements() 
 }
 bool NvidiaVfxImageBackend::SupportsNvidiaVfxCudaInput(ID3D11Texture2D* source) const noexcept {
 #if defined(MP_ENABLE_NVIDIA_VFX) && defined(MP_ENABLE_NVIDIA_VFX_CUDA_HANDOFF)
-	if (!_impl || _kind != NvidiaVfxImageKind::TrueHdr || !source || _hdrBoundary.plan.requiresBoundedMapping) return false;
+	if (!_impl || !_impl->usable || !source || _hdrBoundary.plan.requiresBoundedMapping) return false;
 	D3D11_TEXTURE2D_DESC desc{}; source->GetDesc(&desc);
 	const auto format = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? NVCV_BGRA : NVCV_RGBA;
 	return (desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
@@ -245,6 +268,7 @@ bool NvidiaVfxImageBackend::DrawNvidiaVfxCudaInput(const NativeEffectDrawContext
 	const NvidiaVfxCudaFrame& frame) noexcept {
 #if defined(MP_ENABLE_NVIDIA_VFX) && defined(MP_ENABLE_NVIDIA_VFX_CUDA_HANDOFF)
 	if (!SupportsNvidiaVfxCudaInput(context.input) || !frame.image || !frame.producer) return false;
+	_impl->hasCudaOutput = false;
 	auto& session = _impl->session;
 	const auto& image = *frame.image;
 	if (image.width != session.input.width || image.height != session.input.height ||
@@ -260,9 +284,84 @@ bool NvidiaVfxImageBackend::DrawNvidiaVfxCudaInput(const NativeEffectDrawContext
 	const bool released = frame.producer->WaitFor(session);
 	if (!released) session.Synchronize();
 	const bool restored = NvidiaVfxSucceeded(NvVFX_SetImage(session.effect, NVVFX_INPUT_IMAGE, &session.input), "Restore owned TrueHDR input");
-	return ran && released && restored && _ExportTrueHdr(context);
+	if (!ran || !released || !restored) return false;
+	if (_kind != NvidiaVfxImageKind::TrueHdr) {
+		if (!_impl->nativeUpscale) return session.Export(session.output, context.output);
+		if (!session.Export(session.output, _impl->nativeUpscale.get()) ||
+			!_impl->adaptation.Draw(_impl->adaptationProfiler)) return false;
+		_impl->resources->GetD3DDC()->ClearState();
+		_impl->resources->GetD3DDC()->CopyResource(context.output, _impl->adaptation.GetOutputTexture());
+		return true;
+	}
+	return _ExportTrueHdr(context);
 #else
 	(void)context; (void)frame; return false;
+#endif
+}
+bool NvidiaVfxImageBackend::CanProduceCudaOutput(ID3D11Texture2D* output) const noexcept {
+#if defined(MP_ENABLE_NVIDIA_VFX) && defined(MP_ENABLE_NVIDIA_VFX_CUDA_HANDOFF)
+	if (!_impl || !_impl->usable || _kind == NvidiaVfxImageKind::TrueHdr || _impl->nativeUpscale ||
+		!output || _hdrBoundary.plan.requiresBoundedMapping) return false;
+	D3D11_TEXTURE2D_DESC desc{}; output->GetDesc(&desc);
+	const auto format = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? NVCV_BGRA : NVCV_RGBA;
+	return (desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
+		desc.SampleDesc.Count == 1 && desc.Width == _impl->session.output.width &&
+		desc.Height == _impl->session.output.height && format == _impl->session.output.pixelFormat;
+#else
+	(void)output;
+	return false;
+#endif
+}
+bool NvidiaVfxImageBackend::DrawToCudaOutput(const NativeEffectDrawContext& context,
+	const NvidiaVfxCudaFrame* inputFrame) noexcept {
+#if defined(MP_ENABLE_NVIDIA_VFX) && defined(MP_ENABLE_NVIDIA_VFX_CUDA_HANDOFF)
+	if (!CanProduceCudaOutput(context.output)) return false;
+	_impl->hasCudaOutput = false;
+	auto& session = _impl->session;
+	if (inputFrame) {
+		if (!SupportsNvidiaVfxCudaInput(context.input) || !inputFrame->image || !inputFrame->producer) return false;
+		const auto& image = *inputFrame->image;
+		if (image.width != session.input.width || image.height != session.input.height ||
+			image.pixelFormat != session.input.pixelFormat ||
+			image.componentType != NVCV_U8 || image.gpuMem != NVCV_GPU ||
+			(image.pixelFormat != NVCV_RGBA && image.pixelFormat != NVCV_BGRA)) return false;
+		NvidiaVfxContextScope scope(session.Context());
+		if (!scope || !session.WaitFor(*inputFrame->producer)) return false;
+		const bool bound = NvidiaVfxSucceeded(NvVFX_SetImage(session.effect, NVVFX_INPUT_IMAGE, inputFrame->image), "Borrow CUDA image");
+		const bool ran = bound && session.Run("Run image effect on CUDA image");
+		const bool released = inputFrame->producer->WaitFor(session);
+		if (!released) session.Synchronize();
+		const bool restored = NvidiaVfxSucceeded(NvVFX_SetImage(session.effect, NVVFX_INPUT_IMAGE, &session.input), "Restore owned image input");
+		if (!ran || !released || !restored) return false;
+		_impl->hasCudaOutput = true;
+		return true;
+	}
+	NvidiaVfxContextScope scope(session.Context());
+	if (!scope || !session.Import(context.input, session.input) ||
+		!session.Run("Run image effect")) return false;
+	_impl->hasCudaOutput = true;
+	return true;
+#else
+	(void)context; (void)inputFrame; return false;
+#endif
+}
+NvidiaVfxCudaFrame NvidiaVfxImageBackend::GetLastCudaOutput() noexcept {
+#if defined(MP_ENABLE_NVIDIA_VFX) && defined(MP_ENABLE_NVIDIA_VFX_CUDA_HANDOFF)
+	if (_impl && _impl->usable && _impl->hasCudaOutput &&
+		_kind != NvidiaVfxImageKind::TrueHdr && !_impl->nativeUpscale) {
+		return NvidiaVfxCudaFrame{ &_impl->session.output, &_impl->session };
+	}
+#endif
+	return {};
+}
+bool NvidiaVfxImageBackend::ExportLastCudaOutput(ID3D11Texture2D* output) noexcept {
+#if defined(MP_ENABLE_NVIDIA_VFX) && defined(MP_ENABLE_NVIDIA_VFX_CUDA_HANDOFF)
+	if (!_impl || !_impl->usable || !_impl->hasCudaOutput || !output ||
+		_kind == NvidiaVfxImageKind::TrueHdr || _impl->nativeUpscale) return false;
+	NvidiaVfxContextScope scope(_impl->session.Context());
+	return scope && _impl->session.Export(_impl->session.output, output);
+#else
+	(void)output; return false;
 #endif
 }
 EffectParameterApplyMode NvidiaVfxImageBackend::GetParameterApplyMode(std::string_view name) const noexcept {
@@ -281,6 +380,12 @@ bool NvidiaVfxImageBackend::ApplyParameters(const EffectOption& option, std::spa
 		// Slider values are normalized before reaching this boundary. A duplicate
 		// desired value does not wait on the GPU or call into the SDK again.
 		if (*previous == *candidate) return true;
+		if (previous->values == candidate->values) {
+			++_impl->parameterRevision;
+			_impl->session.ParameterRevision(_impl->parameterRevision);
+			_impl->settings = option; _option = option;
+			return true;
+		}
 		NvidiaVfxContextScope scope(_impl->session.Context());
 		if (!scope || !_impl->session.Synchronize()) return false;
 		_impl->session.ParameterRevision(_impl->parameterRevision + 1);

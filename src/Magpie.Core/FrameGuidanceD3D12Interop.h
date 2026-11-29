@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameGuidanceTypes.h"
+#include <array>
 #include <d3d12.h>
 
 namespace Magpie {
@@ -29,22 +30,30 @@ public:
 		_lastConsumerFenceValue = fenceValue;
 	}
 
-	ID3D12Resource* Motion() const noexcept { return _motion12.get(); }
-	ID3D12Resource* Depth() const noexcept { return _depth12.get(); }
+	ID3D12Resource* Motion() const noexcept { return _activeMotion12; }
+	ID3D12Resource* Depth() const noexcept { return _activeDepth12; }
 
 private:
+	static constexpr size_t CACHE_CAPACITY = 4;
+	struct CacheEntry {
+		ID3D11Texture2D* key = nullptr;
+		winrt::com_ptr<ID3D12Resource> resource;
+		uint64_t lastUsed = 0;
+	};
+
 	bool _WaitForConsumer() noexcept;
 	bool _OpenShared(
 		ID3D11Texture2D* texture11,
 		winrt::com_ptr<ID3D12Resource>& texture12
 	) noexcept;
+	ID3D12Resource* _LookupOrOpen(ID3D11Texture2D* texture11) noexcept;
 
 	ID3D12Device* _device = nullptr;
 	ID3D12Fence* _consumerFence = nullptr;
-	ID3D11Texture2D* _motion11 = nullptr;
-	ID3D11Texture2D* _depth11 = nullptr;
-	winrt::com_ptr<ID3D12Resource> _motion12;
-	winrt::com_ptr<ID3D12Resource> _depth12;
+	std::array<CacheEntry, CACHE_CAPACITY> _cache{};
+	ID3D12Resource* _activeMotion12 = nullptr;
+	ID3D12Resource* _activeDepth12 = nullptr;
+	uint64_t _useSerial = 0;
 	uint64_t _lastConsumerFenceValue = 0;
 };
 

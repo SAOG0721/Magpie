@@ -32,6 +32,9 @@ static bool ClearEffectTexture(
 }
 
 EffectDrawer::~EffectDrawer() {
+	if (_isMarkerAlias) {
+		return;
+	}
 	// [0] 若为别名输入，由前一个 EffectDrawer 或捕获源管理；自建输入则需清理缓存
 	if (!_textures.empty() && _textures[0] && !_inputAliased && _descriptorStore) {
 		_descriptorStore->RemoveCache(_textures[0].get());
@@ -99,6 +102,20 @@ bool EffectDrawer::Initialize(
 	if (outputSize.cx <= 0 || outputSize.cy <= 0) {
 		Logger::Get().Error("非法的输出尺寸");
 		return false;
+	}
+
+	if (ClassifyFrameGenerationEffect(desc.name) != FrameGenerationEffectKind::None &&
+		desc.passes.size() == 1 &&
+		outputSize.cx == inputSize.cx && outputSize.cy == inputSize.cy) {
+		_isMarkerAlias = true;
+		_hdrEnabled = false;
+		_inputAliased = true;
+		_hdrInputSource = *inOutTexture;
+		_textures.resize(std::max<size_t>(desc.textures.size(), 2));
+		_textures[0].copy_from(*inOutTexture);
+		_textures[1].copy_from(*inOutTexture);
+		_markerPassCount = static_cast<uint32_t>(desc.passes.size());
+		return true;
 	}
 
 	_samplers.resize(desc.samplers.size());
@@ -273,6 +290,12 @@ bool EffectDrawer::Initialize(
 }
 
 bool EffectDrawer::Draw(EffectsProfiler& profiler) const noexcept {
+	if (_isMarkerAlias) {
+		for (uint32_t i = 0; i < _markerPassCount; ++i) {
+			profiler.OnEndPass(_d3dDC, false);
+		}
+		return true;
+	}
 	if (!PrepareHdrInput()) {
 		Logger::Get().Error("准备 HDR 效果输入失败");
 		return false;
@@ -328,6 +351,9 @@ bool EffectDrawer::_DrawHdrComponent() const noexcept {
 }
 
 void EffectDrawer::DrawForExport(const EffectDesc& desc, uint32_t passIdx) const noexcept {
+	if (_isMarkerAlias) {
+		return;
+	}
 	if (_component.kind != HdrComponentKind::None) {
 		// RTX output has already been produced by its native backend. Its marker
 		// shader must never overwrite that FP16 output during screenshot export.
@@ -359,6 +385,13 @@ bool EffectDrawer::ResizeTextures(
 	DeviceResources& deviceResources,
 	ID3D11Texture2D** inOutTexture
 ) noexcept {
+	if (_isMarkerAlias) {
+		_hdrInputSource = *inOutTexture;
+		if (_textures.size() < 2) _textures.resize(2);
+		_textures[0].copy_from(*inOutTexture);
+		_textures[1].copy_from(*inOutTexture);
+		return true;
+	}
 	bool anyChange = false;
 
 	SIZE inputSize{};
@@ -712,6 +745,9 @@ bool EffectDrawer::UpdateParameters(
 	const EffectOption& option,
 	DeviceResources& deviceResources
 ) noexcept {
+	if (_isMarkerAlias) {
+		return true;
+	}
 	if ((desc.flags & EffectFlags::InlineParams) ||
 		_textures.size() < 2 || !_textures[0] || !_textures[1]) {
 		return false;

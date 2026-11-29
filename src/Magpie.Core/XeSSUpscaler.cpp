@@ -62,7 +62,7 @@ void ConvertToRgba(uint3 tid : SV_DispatchThreadID) {
     if (tid.x >= width || tid.y >= height) return;
     float4 color = InputColor.Load(int3(tid.xy, 0));
     // XeSS-SR does not preserve alpha; make the shared color contract opaque.
-    OutputColor[tid.xy] = float4(color.bgr, 1.0);
+    OutputColor[tid.xy] = float4(color.rgb, 1.0);
 }
 )";
 

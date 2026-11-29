@@ -49,6 +49,7 @@ public:
 		std::optional<uint64_t> sourceReflexFrameId = std::nullopt) noexcept;
 	void RequestHistoryReset() noexcept;
 	void SetReflexController(ReflexController* controller) noexcept;
+	void SetProfilerEnabled(bool enabled) noexcept;
 	bool Drain() noexcept;
 
 	FrameGuidanceRequirements GetFrameGuidanceRequirements() const noexcept;
@@ -63,6 +64,7 @@ public:
 private:
 	// 仅在 MP_ENABLE_DLSS_FRAME_GENERATION 构建中使用；无 SDK 的 CI 构建里 ClangCL -Werror 会报未使用
 	[[maybe_unused]] std::unique_ptr<Impl> _impl;
+	[[maybe_unused]] bool _profilerEnabled = false;
 	DLSSFrameGenerationSettings _requestedSettings{};
 };
 

@@ -150,6 +150,9 @@ public:
 	void InvalidateHotResolution() noexcept;
 	DLSSNRPerformanceSnapshot GetPerformanceSnapshot() const noexcept;
 	void ConfigureTemporalHistory(DLSSNRTemporal& temporal) const noexcept;
+	void SetRuntimeTelemetry(double totalGpuBusyPercent, double intervalJitterRatio, bool profilerEnabled) noexcept;
+	double TotalGpuBusyPercent() const noexcept { return _totalGpuBusyPercent; }
+	double IntervalJitterRatio() const noexcept { return _intervalJitterRatio; }
 	DlssNrFailure GetDlssNrFailure() const override { return _failure; }
 	const std::string& LibraryInfo() const noexcept { return _libraryInfo; }
 
@@ -177,7 +180,7 @@ private:
 	bool InitializationReady() noexcept;
 	void ServiceRetiredResolutions() noexcept;
 	bool DrawPerformance(const NativeEffectDrawContext& context) noexcept;
-	bool PublishPerformanceResult() noexcept;
+	bool PublishPerformanceResult(bool asyncFlush = true) noexcept;
 	bool SubmitPerformanceInput(bool background) noexcept;
 	bool CompositeInferenceOutput(const NativeEffectDrawContext& context) noexcept;
 	bool DrawInference(const NativeEffectDrawContext& context, bool background = false,
@@ -194,6 +197,11 @@ private:
 	[[maybe_unused]] uint64_t _outputVersionBase = 0;
 	[[maybe_unused]] bool _foregroundQueue = false;
 	[[maybe_unused]] bool _collectForegroundTiming = true;
+	[[maybe_unused]] mutable bool _temporalAttached = false;
+	[[maybe_unused]] ID3D11Texture2D* _lastTemporalResidual = nullptr;
+	[[maybe_unused]] double _totalGpuBusyPercent = -1.0;
+	[[maybe_unused]] double _intervalJitterRatio = 1.0;
+	[[maybe_unused]] bool _profilerEnabled = false;
 	DlssNrFailure _failure;
 	std::string _libraryInfo;
 	// 仅在 MP_ENABLE_DLSSNR 构建中使用；无 SDK 的 CI 构建里 ClangCL -Werror 会报未使用

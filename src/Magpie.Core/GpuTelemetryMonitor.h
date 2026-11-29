@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <optional>
@@ -29,6 +30,7 @@ public:
 
 	void Initialize(IDXGIAdapter4* adapter) noexcept;
 	void SetActive(bool active) noexcept;
+	void SetPollInterval(std::chrono::milliseconds interval) noexcept;
 	GpuTelemetrySnapshot Snapshot() const noexcept;
 
 private:
@@ -48,6 +50,7 @@ private:
 	std::mutex _workerMutex;
 	std::condition_variable _workerCv;
 	std::thread _workerThread;
+	std::chrono::milliseconds _pollInterval{ 500 };
 	bool _active = false;
 	bool _stopping = false;
 };

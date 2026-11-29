@@ -25,6 +25,29 @@ cbuffer Settings : register(b0) {
     uint4 Region; // x, y, exclusive right, exclusive bottom
     float ChromaStrength; uint EnforceZero; uint UseReuseValidity; uint BypassHistory;
 };
+groupshared float4 TileInput[100];
+groupshared float4 TileResidual[100];
+bool EnforceZeroEnabled() { return (EnforceZero & 1) != 0; }
+bool RawIsResidual() { return (EnforceZero & 2) != 0; }
+void LoadTemporalTileSample(uint idx, int2 tileOrigin, bool rawIsResidual) {
+    uint ty = idx / 10;
+    uint tx = idx % 10;
+    int2 coord = clamp(tileOrigin + int2(tx, ty), int2(0, 0), int2(Size) - 1);
+    float4 inVal = Input.Load(int3(coord, 0));
+    float4 rawVal = Raw.Load(int3(coord, 0));
+    float3 resVal = rawIsResidual ? rawVal.rgb : (rawVal.rgb - Base.Load(int3(coord, 0)).rgb);
+    TileInput[idx] = inVal;
+    TileResidual[idx] = float4(resVal, all(isfinite(resVal)) ? 1.0 : 0.0);
+}
+void LoadTemporalTile(uint2 group, uint lane) {
+    [branch] if (HistoryWeight > 0 && !BypassHistory) {
+        int2 tileOrigin = int2(group * 8) - 1;
+        bool rawIsResidual = RawIsResidual();
+        LoadTemporalTileSample(lane, tileOrigin, rawIsResidual);
+        if (lane < 36) LoadTemporalTileSample(lane + 64, tileOrigin, rawIsResidual);
+    }
+    GroupMemoryBarrierWithGroupSync();
+}
 float4 FinalTemporalColor(float4 color) {
     float3 result = color.rgb;
     [branch] if (Hdr) result = clamp(color.rgb,-65504,65504);
@@ -108,46 +131,69 @@ bool TemporalPosition(int2 p, bool localMatch, float2 offset, out float2 previou
     previous=p+offset;
     return Inside(p) && PreviousFootprintInside(previous);
 }
-TemporalPatch MatchTemporalPatch(int2 p, float3 current, bool localMatch, float2 offset, float errorLimit) {
+float4 FetchPreviousGuide(float2 previous, bool useLoad) {
+    float4 result = 0;
+    if (useLoad) result = PreviousGuide.Load(int3(int2(previous), 0));
+    else result = PreviousGuide.SampleLevel(LinearClamp, (previous + .5) / Size, 0);
+    return result;
+}
+TemporalPatch MatchTemporalPatch(int2 p, uint2 local, float3 current, bool localMatch, float2 offset, float errorLimit) {
     TemporalPatch patch;
     patch.lo=patch.hi=current;
     patch.confidence=0;
     if (!TemporalPosition(p,localMatch,offset,patch.previous)) return patch;
-    float error=0, maximumError=0;
-    bool valid=true;
-    [unroll] for (int y=-1; y<=1; ++y) {
-        [unroll] for (int x=-1; x<=1; ++x) {
-            int2 n=p+int2(x,y);
-            float2 previousN;
-            if (!TemporalPosition(n,localMatch,offset,previousN)) { valid=false; continue; }
-            // Keep patches on the same side of a motion discontinuity.
-            if (!localMatch && UseMotion && any(abs((previousN-n)-(patch.previous-p))>2)) {
-                valid=false; continue;
+    const bool useLoad = !UseMotion && (!localMatch || all(frac(offset) == 0));
+    // Test center pixel (0,0) first to reject mismatched/disoccluded pixels early.
+    uint centerIdx=(local.y+1)*10+(local.x+1);
+    float4 input0=TileInput[centerIdx];
+    float4 res0=TileResidual[centerIdx];
+    float4 old0=FetchPreviousGuide(patch.previous, useLoad);
+    if (all(isfinite(input0)) && all(isfinite(old0)) && old0.a>=.999 && res0.a>=.5) {
+        float e0=LocalHistoryColorError(Guide(input0.rgb),old0.rgb);
+        if (e0<=errorLimit && e0<.10) {
+            float error=e0/9, maximumError=e0;
+            patch.lo=min(patch.lo,res0.rgb);
+            patch.hi=max(patch.hi,res0.rgb);
+            bool valid=true;
+            [loop] for (int y=-1; y<=1; ++y) {
+                [unroll] for (int x=-1; x<=1; ++x) {
+                    if (x==0 && y==0) continue;
+                    int2 n=p+int2(x,y);
+                    float2 previousN;
+                    if (!TemporalPosition(n,localMatch,offset,previousN)) { valid=false; continue; }
+                    // Keep patches on the same side of a motion discontinuity.
+                    if (!localMatch && UseMotion && any(abs((previousN-n)-(patch.previous-p))>2)) {
+                        valid=false; continue;
+                    }
+                    uint tileIdx=uint(int(local.y)+1+y)*10+uint(int(local.x)+1+x);
+                    float4 inputN=TileInput[tileIdx];
+                    float4 old=FetchPreviousGuide(previousN, useLoad);
+                    float4 resN=TileResidual[tileIdx];
+                    if (!all(isfinite(inputN)) || !all(isfinite(old)) || old.a<.999 || resN.a<.5) { valid=false; continue; }
+                    float e=LocalHistoryColorError(Guide(inputN.rgb),old.rgb);
+                    error+=e/9;
+                    maximumError=max(maximumError,e);
+                    patch.lo=min(patch.lo,resN.rgb);
+                    patch.hi=max(patch.hi,resN.rgb);
+                }
             }
-            float4 inputN=Input.Load(int3(n,0));
-            float4 old=PreviousGuide.SampleLevel(LinearClamp,(previousN+.5)/Size,0);
-            float3 residualN=Raw.Load(int3(n,0)).rgb-Base.Load(int3(n,0)).rgb;
-            if (!all(isfinite(inputN)) || !all(isfinite(old)) || old.a<.999 ||
-                !all(isfinite(residualN))) { valid=false; continue; }
-            float e=LocalHistoryColorError(Guide(inputN.rgb),old.rgb);
-            error+=e/9;
-            maximumError=max(maximumError,e);
-            patch.lo=min(patch.lo,residualN);
-            patch.hi=max(patch.hi,residualN);
+            if (valid && maximumError<=errorLimit)
+                patch.confidence=(1-smoothstep(.008,.04,error))*(1-smoothstep(.025,.10,maximumError));
         }
     }
-    if (valid && maximumError<=errorLimit)
-        patch.confidence=(1-smoothstep(.008,.04,error))*(1-smoothstep(.025,.10,maximumError));
     return patch;
 }
-void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, float recoveryTrust) {
+)hlsl" + R"hlsl(
+void ProcessTemporal(uint2 pixel, uint2 local, bool recoverNvidiaHistory, float2 offset, float recoveryTrust) {
     int2 p=pixel;
     if (any(pixel>=Size)) return;
+    const bool rawIsResidual = RawIsResidual();
     float4 original = Input.Load(int3(p,0));
-    float4 base = Base.Load(int3(p,0));
+    float4 base = rawIsResidual ? original : Base.Load(int3(p,0));
     float4 raw = Raw.Load(int3(p,0));
+    float4 rawColor = rawIsResidual ? float4(base.rgb + raw.rgb, original.a) : raw;
     bool finiteInput = all(isfinite(original));
-    bool finiteCurrent = finiteInput && all(isfinite(base)) && all(isfinite(raw));
+    bool finiteCurrent = finiteInput && (rawIsResidual || all(isfinite(base))) && all(isfinite(raw));
     NextGuide[p] = finiteInput ? float4(Guide(original.rgb),1) : 0;
     if (!finiteCurrent) {
         NextHistory[p] = 0;
@@ -156,10 +202,10 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
     }
     if (BypassHistory) {
         NextHistory[p] = 0;
-        Output[p] = FinalTemporalColor(raw);
+        Output[p] = FinalTemporalColor(rawColor);
         return;
     }
-    float3 current = raw.rgb - base.rgb;
+    float3 current = rawIsResidual ? raw.rgb : (raw.rgb - base.rgb);
     // Invalid or only partially trusted enhancement must not be resurrected
     // through the post-filter. Current-frame lightweight NR remains intact.
     float reuse = 1;
@@ -168,7 +214,7 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
         bool sparse = (UseReuseValidity & 2) != 0;
         if (!isfinite(validity) || (sparse ? validity <= 0 : validity < .999)) {
             NextHistory[p] = 0;
-            Output[p] = FinalTemporalColor(raw);
+            Output[p] = FinalTemporalColor(rawColor);
             return;
         }
         if (sparse) reuse = saturate(validity);
@@ -179,9 +225,9 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
     float historyWeight = HistoryWeight * reuse;
     // New SDR detail mode has an exact zero-current contract. Do not retain a
     // prior correction at pixels where the total correction has vanished.
-    if (EnforceZero && all(current == 0)) {
+    if (EnforceZeroEnabled() && all(current == 0)) {
         NextHistory[p] = 0;
-        Output[p] = FinalTemporalColor(raw);
+        Output[p] = FinalTemporalColor(rawColor);
         return;
     }
     float3 detail = 0;
@@ -189,7 +235,7 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
         float3 low;
         if (!Reconstruct(p, Guide(original.rgb), low)) {
             NextHistory[p] = 0;
-            Output[p] = FinalTemporalColor(raw);
+            Output[p] = FinalTemporalColor(rawColor);
             return;
         }
         detail = current-low; // Exact current high-frequency complement, not temporally filtered.
@@ -197,17 +243,17 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
     }
     // F stores conditional amplitude in RGB and 1+support in alpha. Missing
     // observations update support only; they never average zeros into amplitude.
-    float3 delta = abs(Guide(raw.rgb)-Guide(base.rgb));
+    float3 delta = abs(Guide(rawColor.rgb)-Guide(base.rgb));
     float observed = smoothstep(.005,.02,max(delta.r,max(delta.g,delta.b)));
     float support = observed;
     float3 result = current;
     if (historyWeight > 0) {
-        TemporalPatch patch=MatchTemporalPatch(p,current,false,0,1);
+        TemporalPatch patch=MatchTemporalPatch(p,local,current,false,0,1);
         if (recoverNvidiaHistory && patch.confidence<.5) {
             if (recoveryTrust>0) {
-                TemporalPatch local=MatchTemporalPatch(p,current,true,offset,1);
-                local.confidence*=recoveryTrust;
-                if (local.confidence>patch.confidence) patch=local;
+                TemporalPatch localPatch=MatchTemporalPatch(p,local,current,true,offset,1);
+                localPatch.confidence*=recoveryTrust;
+                if (localPatch.confidence>patch.confidence) patch=localPatch;
             }
             // A stationary patch needs no textured landmark. Verify every
             // color in the footprint before keeping history at this pixel.
@@ -215,7 +261,7 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
                 float4 same=PreviousGuide.Load(int3(p,0));
                 if (all(isfinite(same)) && same.a>=.999 &&
                     LocalHistoryColorError(Guide(original.rgb),same.rgb)<=LocalHistoryExactError) {
-                    TemporalPatch stationary=MatchTemporalPatch(p,current,true,0,LocalHistoryExactError);
+                    TemporalPatch stationary=MatchTemporalPatch(p,local,current,true,0,LocalHistoryExactError);
                     if (stationary.confidence>patch.confidence) patch=stationary;
                 }
             }
@@ -226,6 +272,7 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
             float4 old = 0;
             bool historyValid = true;
             if (Route == 4) historyValid = GatherHistory(previous, Guide(original.rgb), old);
+            else if (UseMotion == 0) old = History.Load(int3(int2(previous), 0));
             else old = History.SampleLevel(LinearClamp, (previous+.5)/Size, 0);
             if (historyValid && all(isfinite(old)) && old.a >= .999) {
                 // Include the center and permit a stable correction to decay even
@@ -268,14 +315,16 @@ void ProcessTemporal(uint2 pixel, bool recoverNvidiaHistory, float2 offset, floa
     // FP16 history is signed; its alpha marks a valid observation, not opacity.
     NextHistory[p] = float4(clamp(result,-65504,65504),Route == 3 ? 1+support : 1);
     float3 color = base.rgb + detail + (Route == 3 ? support*result : result);
-    Output[p] = FinalTemporalColor(float4(color,raw.a));
+    Output[p] = FinalTemporalColor(float4(color,rawColor.a));
 }
 [numthreads(8,8,1)]
-void main(uint3 id : SV_DispatchThreadID) {
-    ProcessTemporal(id.xy,false,0,0);
+void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
+    LoadTemporalTile(group.xy, lane);
+    ProcessTemporal(id.xy, uint2(lane % 8, lane / 8), false, 0, 0);
 }
 [numthreads(8,8,1)]
 void mainNvidiaAlternating(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
+    LoadTemporalTile(group.xy, lane);
     float2 offset=0;
     float patchError=1;
     bool recovered=false;
@@ -299,7 +348,7 @@ void mainNvidiaAlternating(uint3 id : SV_DispatchThreadID, uint3 group : SV_Grou
         const LocalHistoryPatch patch={int2(group.xy*8),Size,Region,float2(1,1),3,true,false,false};
         recovered=FindLocalHistoryOffset(PreviousGuide,LinearClamp,patch,lane,color,needsRecovery,offset,patchError);
     }
-    ProcessTemporal(id.xy,allowRecovery,offset,recovered ? LocalHistoryTrust(patchError) : 0);
+    ProcessTemporal(id.xy, uint2(lane % 8, lane / 8), allowRecovery, offset, recovered ? LocalHistoryTrust(patchError) : 0);
 }
 )hlsl";
 
@@ -323,16 +372,22 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 r = 0, g = 0;
     float count = 0;
     bool valid = true;
+    const bool rawIsResidual = (EnforceZero & 2) != 0;
     [unroll] for (uint y=0; y<2; ++y) {
         [unroll] for (uint x=0; x<2; ++x) {
             uint2 p = id.xy*2+uint2(x,y);
             if (any(p >= Size)) continue; // Odd dimensions retain their last sample.
             if (any(p < Region.xy) || any(p >= Region.zw)) { valid = false; continue; }
             float4 i = Input.Load(int3(p,0));
-            float4 b = Base.Load(int3(p,0));
             float4 o = Raw.Load(int3(p,0));
-            if (!all(isfinite(i)) || !all(isfinite(b)) || !all(isfinite(o))) { valid = false; continue; }
-            r += o.rgb-b.rgb;
+            if (rawIsResidual) {
+                if (!all(isfinite(i)) || !all(isfinite(o))) { valid = false; continue; }
+                r += o.rgb;
+            } else {
+                float4 b = Base.Load(int3(p,0));
+                if (!all(isfinite(i)) || !all(isfinite(b)) || !all(isfinite(o))) { valid = false; continue; }
+                r += o.rgb-b.rgb;
+            }
             g += Hdr ? i.rgb/(1+abs(i.rgb)) : i.rgb;
             count += 1;
         }

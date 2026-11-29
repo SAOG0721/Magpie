@@ -11,15 +11,39 @@ int main() {
 	Effect option;
 	const auto original = *ReadNvidiaVfxTrueHdrTunables(option);
 	assert((original.values == std::array<uint32_t, 5>{100, 100, 50, 1000, 0}));
+	assert(original.targetPeakNits == 1000);
 	constexpr const char* keys[]{"contrast", "saturation", "middleGray", "peakNits", "debanding"};
-	constexpr float lo[]{0, 0, 10, 400, 0}, hi[]{200, 200, 100, 2000, 1};
+	constexpr float lo[]{0, 0, 10, 400, 0}, hi[]{200, 200, 100, 4000, 1};
 	for (size_t i = 0; i < 5; ++i) {
 		for (float v : {lo[i], hi[i]}) { option.parameters = {{keys[i], v}}; assert(ReadNvidiaVfxTrueHdrTunables(option)); }
 		for (float v : {lo[i] - 1, hi[i] + 1, lo[i] + .5f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
 			option.parameters = {{keys[i], v}}; assert(!ReadNvidiaVfxTrueHdrTunables(option));
 		}
 	}
-	option.parameters = {{"debanding", 0}};
+	for (uint32_t v : {400u, 1000u}) {
+		option.parameters = {{"peakNits", float(v)}};
+		const auto t = ReadNvidiaVfxTrueHdrTunables(option);
+		assert(t && t->values[3] == v && t->targetPeakNits == v);
+	}
+	for (uint32_t v : {1500u, 2000u, 4000u}) {
+		option.parameters = {{"peakNits", float(v)}};
+		const auto t = ReadNvidiaVfxTrueHdrTunables(option);
+		assert(t && t->values[3] == 1000u && t->targetPeakNits == v);
+	}
+	option.parameters = {{"peakNits", 4001.f}};
+	assert(!ReadNvidiaVfxTrueHdrTunables(option));
+	{
+		option.parameters = {{"peakNits", 1500.f}};
+		const auto t1500 = *ReadNvidiaVfxTrueHdrTunables(option);
+		option.parameters = {{"peakNits", 2000.f}};
+		const auto t2000 = *ReadNvidiaVfxTrueHdrTunables(option);
+		int sdkCalls = 0;
+		assert(UpdateNvidiaVfxTrueHdrTunables(t1500, t2000, [&](size_t, uint32_t) { ++sdkCalls; return true; }) == NvidiaVfxTrueHdrUpdate::Applied);
+		assert(sdkCalls == 0);
+		assert(UpdateNvidiaVfxTrueHdrTunables(t2000, t2000, [&](size_t, uint32_t) { ++sdkCalls; return true; }) == NvidiaVfxTrueHdrUpdate::Unchanged);
+		assert(sdkCalls == 0);
+	}
+	option.parameters = {{"debanding", 0.f}};
 	assert(ReadNvidiaVfxTrueHdrTunables(option)->values[4] == 1);
 	int calls = 0;
 	assert(UpdateNvidiaVfxTrueHdrTunables(original, original, [&](size_t, uint32_t) { ++calls; return true; }) == NvidiaVfxTrueHdrUpdate::Unchanged);

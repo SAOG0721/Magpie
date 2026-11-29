@@ -82,12 +82,14 @@ bool FindLocalHistoryOffset(Texture2D<float4> history, SamplerState linearSample
 
     // Search in source-pixel units. An integer displacement in the source
     // can be fractional in a downsampled reconstruction.
+    uint localBest=0xffffffff;
     const uint side=uint(2*patch.radius+1);
     [loop] for (uint candidate=lane;candidate<side*side;candidate+=64) {
         int2 delta=int2(candidate%side,candidate/side)-patch.radius;
         float error=LocalHistoryPatchError(history,linearSampler,patch,delta*patch.scale);
-        InterlockedMin(LocalHistoryBestOffset,LocalHistoryScore(error,uint(dot(float2(delta),float2(delta))),candidate));
+        localBest=min(localBest,LocalHistoryScore(error,uint(dot(float2(delta),float2(delta))),candidate));
     }
+    if (localBest!=0xffffffff) InterlockedMin(LocalHistoryBestOffset,localBest);
     GroupMemoryBarrierWithGroupSync();
     uint chosen=LocalHistoryBestOffset&255;
     int2 coarse=int2(chosen%side,chosen/side)-patch.radius;

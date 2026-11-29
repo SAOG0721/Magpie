@@ -9,6 +9,11 @@ bool FrameGuidanceD3D12Interop::Initialize(
 	ID3D12Device* device,
 	ID3D12Fence* consumerFence
 ) noexcept {
+	_cache = {};
+	_activeMotion12 = nullptr;
+	_activeDepth12 = nullptr;
+	_useSerial = 0;
+	_lastConsumerFenceValue = 0;
 	_device = device;
 	_consumerFence = consumerFence;
 	return _device && _consumerFence;
@@ -45,6 +50,42 @@ bool FrameGuidanceD3D12Interop::_OpenShared(
 		handle.get(), IID_PPV_ARGS(texture12.put())));
 }
 
+ID3D12Resource* FrameGuidanceD3D12Interop::_LookupOrOpen(
+	ID3D11Texture2D* texture11
+) noexcept {
+	if (!texture11) return nullptr;
+	for (auto& entry : _cache) {
+		if (entry.key == texture11 && entry.resource) {
+			entry.lastUsed = ++_useSerial;
+			return entry.resource.get();
+		}
+	}
+	CacheEntry* target = nullptr;
+	for (auto& entry : _cache) {
+		if (!entry.key) {
+			target = &entry;
+			break;
+		}
+	}
+	if (!target) {
+		// Evicting an existing shared D3D12 resource requires the consumer
+		// queue to have retired any command lists still referencing it.
+		if (!_WaitForConsumer()) return nullptr;
+		target = &_cache[0];
+		for (size_t i = 1; i < _cache.size(); ++i) {
+			if (_cache[i].lastUsed < target->lastUsed) {
+				target = &_cache[i];
+			}
+		}
+	}
+	winrt::com_ptr<ID3D12Resource> opened;
+	if (!_OpenShared(texture11, opened)) return nullptr;
+	target->key = texture11;
+	target->resource = std::move(opened);
+	target->lastUsed = ++_useSerial;
+	return target->resource.get();
+}
+
 bool FrameGuidanceD3D12Interop::Update(
 	const FrameGuidanceView& view,
 	FrameGuidanceFrameId frameId,
@@ -55,22 +96,14 @@ bool FrameGuidanceD3D12Interop::Update(
 		view.motionUnit != FrameGuidanceMotionUnit::SourcePixels) {
 		return false;
 	}
-	if (_motion11 == view.motion.texture && _depth11 == view.depth.texture &&
-		_motion12 && _depth12) {
-		return true;
-	}
-	if (!_WaitForConsumer()) return false;
-	winrt::com_ptr<ID3D12Resource> motion;
-	winrt::com_ptr<ID3D12Resource> depth;
-	if (!_OpenShared(view.motion.texture, motion) ||
-		!_OpenShared(view.depth.texture, depth)) {
+	ID3D12Resource* motion = _LookupOrOpen(view.motion.texture);
+	ID3D12Resource* depth = motion ? _LookupOrOpen(view.depth.texture) : nullptr;
+	if (!motion || !depth) {
 		Logger::Get().Warn("Open Frame Guidance D3D11/D3D12 resources failed");
 		return false;
 	}
-	_motion11 = view.motion.texture;
-	_depth11 = view.depth.texture;
-	_motion12 = std::move(motion);
-	_depth12 = std::move(depth);
+	_activeMotion12 = motion;
+	_activeDepth12 = depth;
 	return true;
 }
 
@@ -106,7 +139,7 @@ void FrameGuidanceD3D12Interop::Transition(
 	for (uint32_t i = 0; i < ARRAYSIZE(barriers); ++i) {
 		barriers[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		barriers[i].Transition = {
-			i == 0 ? _motion12.get() : _depth12.get(),
+			i == 0 ? _activeMotion12 : _activeDepth12,
 			D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after
 		};
 	}

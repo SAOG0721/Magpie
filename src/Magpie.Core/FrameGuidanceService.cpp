@@ -3,6 +3,7 @@
 #include "DeviceResources.h"
 #include "Logger.h"
 #include "DirectXHelper.h"
+#include "NativeBackendTiming.h"
 #include "ScalingWindow.h"
 #include "AmdOpticalFlowProvider.h"
 #include "NvidiaOpticalFlowProvider.h"
@@ -11,48 +12,46 @@ namespace Magpie {
 
 namespace {
 
-constexpr char ADAPT_GUIDANCE_HLSL[] = R"(
+constexpr char ADAPT_MOTION_HLSL[] = R"(
 Texture2D<float2> SourceMotion : register(t0);
-Texture2D<float> SourceDepth : register(t1);
+SamplerState LinearClamp : register(s0);
 RWTexture2D<float2> TargetMotion : register(u0);
-RWTexture2D<float> TargetDepth : register(u1);
 
 cbuffer Params : register(b0) {
-    uint2 SourceExtent;
     uint2 TargetExtent;
+    float2 InvTargetExtent;
     float2 MotionScale;
     uint2 Padding;
 };
 
-float2 SourcePosition(uint2 targetPixel) {
-    return (float2(targetPixel) + 0.5) *
-        (float2(SourceExtent) / float2(TargetExtent)) - 0.5;
+[numthreads(8, 8, 1)]
+void AdaptMotion(uint3 tid : SV_DispatchThreadID) {
+    if (any(tid.xy >= TargetExtent)) return;
+    float2 uv = (float2(tid.xy) + 0.5) * InvTargetExtent;
+    TargetMotion[tid.xy] = SourceMotion.SampleLevel(LinearClamp, uv, 0) * MotionScale;
 }
+)";
 
-int2 ClampSource(int2 pixel) {
-    return clamp(pixel, int2(0, 0), int2(SourceExtent) - 1);
-}
+constexpr char ADAPT_GUIDANCE_HLSL[] = R"(
+Texture2D<float2> SourceMotion : register(t0);
+Texture2D<float> SourceDepth : register(t1);
+SamplerState LinearClamp : register(s0);
+RWTexture2D<float2> TargetMotion : register(u0);
+RWTexture2D<float> TargetDepth : register(u1);
 
-float3 LoadGuide(int2 pixel) {
-    pixel = ClampSource(pixel);
-    return float3(
-        SourceMotion.Load(int3(pixel, 0)),
-        SourceDepth.Load(int3(pixel, 0)));
-}
+cbuffer Params : register(b0) {
+    uint2 TargetExtent;
+    float2 InvTargetExtent;
+    float2 MotionScale;
+    uint2 Padding;
+};
 
 [numthreads(8, 8, 1)]
 void Adapt(uint3 tid : SV_DispatchThreadID) {
     if (any(tid.xy >= TargetExtent)) return;
-    float2 sourcePosition = SourcePosition(tid.xy);
-    int2 base = int2(floor(sourcePosition));
-    float2 fraction = frac(sourcePosition);
-    float3 top = lerp(LoadGuide(base), LoadGuide(base + int2(1, 0)), fraction.x);
-    float3 bottom = lerp(
-        LoadGuide(base + int2(0, 1)),
-        LoadGuide(base + int2(1, 1)), fraction.x);
-    float3 guide = lerp(top, bottom, fraction.y);
-    TargetMotion[tid.xy] = guide.xy * MotionScale;
-    TargetDepth[tid.xy] = guide.z;
+    float2 uv = (float2(tid.xy) + 0.5) * InvTargetExtent;
+    TargetMotion[tid.xy] = SourceMotion.SampleLevel(LinearClamp, uv, 0) * MotionScale;
+    TargetDepth[tid.xy] = SourceDepth.SampleLevel(LinearClamp, uv, 0);
 }
 )";
 
@@ -163,6 +162,8 @@ struct FrameGuidanceService::AdapterCache {
 		std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 3> zeroUavs;
 		std::array<ID3D11Texture2D*, 2> sourceTextures{};
 		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> sourceSrvs;
+		winrt::com_ptr<ID3D11Buffer> params;
+		FrameGuidanceExtent paramsSourceExtent{};
 		FrameGuidanceView sourceIdentity{}, zeroIdentity{};
 		FrameGuidanceView produced{};
 		FrameGuidanceView zero{};
@@ -174,26 +175,32 @@ struct FrameGuidanceService::AdapterCache {
 	bool Initialize(DeviceResources& resources) noexcept {
 		device = resources.GetD3DDevice();
 		context = resources.GetD3DDC();
+		winrt::com_ptr<ID3DBlob> motionBlob;
 		winrt::com_ptr<ID3DBlob> blob;
-		if (!device || !context || !DirectXHelper::CompileComputeShader(
-			ADAPT_GUIDANCE_HLSL, "Adapt", blob.put(),
-			"FrameGuidance/AdaptToConsumer.hlsl") ||
+		if (!device || !context ||
+			!DirectXHelper::CompileComputeShader(
+				ADAPT_MOTION_HLSL, "AdaptMotion", motionBlob.put(),
+				"FrameGuidance/AdaptMotionToConsumer.hlsl") ||
+			FAILED(device->CreateComputeShader(
+				motionBlob->GetBufferPointer(), motionBlob->GetBufferSize(), nullptr,
+				motionShader.put())) ||
+			!DirectXHelper::CompileComputeShader(
+				ADAPT_GUIDANCE_HLSL, "Adapt", blob.put(),
+				"FrameGuidance/AdaptToConsumer.hlsl") ||
 			FAILED(device->CreateComputeShader(
 				blob->GetBufferPointer(), blob->GetBufferSize(), nullptr,
 				shader.put()))) {
 			Logger::Get().Error("Create Frame Guidance consumer adapter shader failed");
 			return false;
 		}
-		const D3D11_BUFFER_DESC bufferDesc{
-			.ByteWidth = 32,
-			.Usage = D3D11_USAGE_DYNAMIC,
-			.BindFlags = D3D11_BIND_CONSTANT_BUFFER,
-			.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE
-		};
-		if (FAILED(device->CreateBuffer(&bufferDesc, nullptr, params.put())) ||
-			FAILED(device->CreateFence(
-				0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(fence.put())))) {
-			Logger::Get().Error("Create Frame Guidance consumer adapter resources failed");
+		D3D11_SAMPLER_DESC samplerDesc{};
+		samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+		samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+		samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+		samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+		samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+		if (FAILED(device->CreateSamplerState(&samplerDesc, linearClampSampler.put()))) {
+			Logger::Get().Error("Create Frame Guidance consumer adapter sampler failed");
 			return false;
 		}
 		return true;
@@ -227,16 +234,25 @@ struct FrameGuidanceService::AdapterCache {
 			"Adapter/Zero/Motion", "Adapter/Zero/Depth", "Adapter/Zero/Confidence"
 		};
 		for (size_t i = 0; i < FORMATS.size(); ++i) {
-			entry->adaptedTextures[i] = DirectXHelper::CreateSharedTexture2D(
-				device, FORMATS[i], extent.width, extent.height, BIND_FLAGS,
-				ADAPTED_ROLES[i]);
+			// Skip allocating adaptedTextures[1] (depth) unless non-zero depth arrives.
+			if (i != 1) {
+				entry->adaptedTextures[i] = DirectXHelper::CreateSharedTexture2D(
+					device, FORMATS[i], extent.width, extent.height, BIND_FLAGS,
+					ADAPTED_ROLES[i]);
+				if (!entry->adaptedTextures[i] ||
+					FAILED(device->CreateUnorderedAccessView(
+						entry->adaptedTextures[i].get(), nullptr,
+						entry->adaptedUavs[i].put()))) {
+					Logger::Get().Error(fmt::format(
+						"Create Frame Guidance adapter textures failed for {}x{}",
+						extent.width, extent.height));
+					return nullptr;
+				}
+			}
 			entry->zeroTextures[i] = DirectXHelper::CreateSharedTexture2D(
 				device, FORMATS[i], extent.width, extent.height, BIND_FLAGS,
 				ZERO_ROLES[i]);
-			if (!entry->adaptedTextures[i] || !entry->zeroTextures[i] ||
-				FAILED(device->CreateUnorderedAccessView(
-					entry->adaptedTextures[i].get(), nullptr,
-					entry->adaptedUavs[i].put())) ||
+			if (!entry->zeroTextures[i] ||
 				FAILED(device->CreateUnorderedAccessView(
 					entry->zeroTextures[i].get(), nullptr,
 					entry->zeroUavs[i].put()))) {
@@ -245,6 +261,15 @@ struct FrameGuidanceService::AdapterCache {
 					extent.width, extent.height));
 				return nullptr;
 			}
+		}
+		const D3D11_BUFFER_DESC bufferDesc{
+			.ByteWidth = 32,
+			.Usage = D3D11_USAGE_DEFAULT,
+			.BindFlags = D3D11_BIND_CONSTANT_BUFFER
+		};
+		if (FAILED(device->CreateBuffer(&bufferDesc, nullptr, entry->params.put()))) {
+			Logger::Get().Error("Create Frame Guidance adapter constant buffer failed");
+			return nullptr;
 		}
 		static constexpr float ZERO[4]{};
 		static constexpr float ONE[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
@@ -282,18 +307,42 @@ struct FrameGuidanceService::AdapterCache {
 
 		const bool sourceValid = source.IsValidFor(frameId, sourceExtent);
 		const bool sourceZeroValid = sourceZero.IsValidFor(frameId, sourceExtent);
-		const bool allZero = sourceValid && source.depth.metadata.isZero &&
+		const bool depthIsZero = sourceValid && source.depth.metadata.isZero;
+		const bool allZero = sourceValid && depthIsZero &&
 			source.motion.metadata.isZero && source.confidence.metadata.isZero;
 		bool converted = sourceValid && sourceZeroValid;
 		if (converted && !allZero) {
-			for (const auto* resource : { &source.motion, &source.depth }) {
-				const auto sync = resource->metadata.sync;
-				if (sync.fence && sync.value && FAILED(context->Wait(sync.fence, sync.value))) converted = false;
+			const auto motionSync = source.motion.metadata.sync;
+			if (motionSync.fence && motionSync.value &&
+				FAILED(context->Wait(motionSync.fence, motionSync.value))) {
+				converted = false;
+			}
+			if (converted && !depthIsZero) {
+				const auto depthSync = source.depth.metadata.sync;
+				if (depthSync.fence && depthSync.value &&
+					FAILED(context->Wait(depthSync.fence, depthSync.value))) {
+					converted = false;
+				}
+			}
+		}
+		if (converted && !allZero && !depthIsZero && !entry->adaptedTextures[1]) {
+			constexpr UINT BIND_FLAGS =
+				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+			entry->adaptedTextures[1] = DirectXHelper::CreateSharedTexture2D(
+				device, DXGI_FORMAT_R32_FLOAT, targetExtent.width, targetExtent.height,
+				BIND_FLAGS, "Adapter/Depth");
+			if (!entry->adaptedTextures[1] ||
+				FAILED(device->CreateUnorderedAccessView(
+					entry->adaptedTextures[1].get(), nullptr,
+					entry->adaptedUavs[1].put()))) {
+				entry->adaptedTextures[1] = nullptr;
+				entry->adaptedUavs[1] = nullptr;
+				converted = false;
 			}
 		}
 		if (converted && !allZero) {
 			const std::array<ID3D11Texture2D*, 2> sourceTextures{
-				source.motion.texture, source.depth.texture
+				source.motion.texture, depthIsZero ? nullptr : source.depth.texture
 			};
 			for (size_t i = 0; i < sourceTextures.size(); ++i) {
 				if (!sourceTextures[i]) continue;
@@ -310,35 +359,50 @@ struct FrameGuidanceService::AdapterCache {
 		}
 
 		if (converted && !allZero) {
-			struct Params {
-				uint32_t sourceWidth, sourceHeight, targetWidth, targetHeight;
-				float motionScaleX, motionScaleY; uint32_t padding[2];
-			};
-			D3D11_MAPPED_SUBRESOURCE mapped{};
-			if (FAILED(context->Map(
-				params.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
-				converted = false;
-			} else {
+			if (entry->paramsSourceExtent != sourceExtent) {
+				struct Params {
+					uint32_t targetWidth, targetHeight;
+					float invTargetWidth, invTargetHeight;
+					float motionScaleX, motionScaleY;
+					uint32_t padding[2];
+				};
 				const Params values{
-					sourceExtent.width, sourceExtent.height,
 					targetExtent.width, targetExtent.height,
+					1.0f / float(targetExtent.width), 1.0f / float(targetExtent.height),
 					float(targetExtent.width) / float(sourceExtent.width),
 					float(targetExtent.height) / float(sourceExtent.height), { 0, 0 }
 				};
-				std::memcpy(mapped.pData, &values, sizeof(values));
-				context->Unmap(params.get(), 0);
+				context->UpdateSubresource(entry->params.get(), 0, nullptr, &values, 0, 0);
+				entry->paramsSourceExtent = sourceExtent;
+			}
+			ID3D11Buffer* buffers[]{ entry->params.get() };
+			ID3D11SamplerState* samplers[]{ linearClampSampler.get() };
+			context->CSSetConstantBuffers(0, 1, buffers);
+			context->CSSetSamplers(0, 1, samplers);
+			if (depthIsZero) {
+				ID3D11ShaderResourceView* srvs[]{ entry->sourceSrvs[0].get() };
+				ID3D11UnorderedAccessView* uavs[]{ entry->adaptedUavs[0].get() };
+				context->CSSetShader(motionShader.get(), nullptr, 0);
+				context->CSSetShaderResources(0, 1, srvs);
+				context->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
+				context->Dispatch(
+					(targetExtent.width + 7) / 8,
+					(targetExtent.height + 7) / 8, 1);
+				ID3D11ShaderResourceView* nullSrv = nullptr;
+				ID3D11UnorderedAccessView* nullUav = nullptr;
+				context->CSSetShaderResources(0, 1, &nullSrv);
+				context->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
+			} else {
 				ID3D11ShaderResourceView* srvs[]{
 					entry->sourceSrvs[0].get(), entry->sourceSrvs[1].get()
 				};
 				ID3D11UnorderedAccessView* uavs[]{
 					entry->adaptedUavs[0].get(), entry->adaptedUavs[1].get()
 				};
-				ID3D11Buffer* buffers[]{ params.get() };
 				context->CSSetShader(shader.get(), nullptr, 0);
 				context->CSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
 				context->CSSetUnorderedAccessViews(
 					0, ARRAYSIZE(uavs), uavs, nullptr);
-				context->CSSetConstantBuffers(0, 1, buffers);
 				context->Dispatch(
 					(targetExtent.width + 7) / 8,
 					(targetExtent.height + 7) / 8, 1);
@@ -351,21 +415,14 @@ struct FrameGuidanceService::AdapterCache {
 		}
 
 		const bool wasFallback = entry->fallbackActive;
-		const uint64_t readyValue = ++fenceValue;
-		if (FAILED(context->Signal(fence.get(), readyValue))) {
-			// Never publish a sync point that cannot be reached.
-			entry->fallbackActive = true;
-			entry->hasFrame = false;
-			return {};
-		}
 		entry->fallbackActive = !converted;
 		const bool fallbackTransition = wasFallback != entry->fallbackActive;
 		auto adaptZeroMetadata = [&](const FrameGuidanceMetadata& metadata) noexcept {
 			FrameGuidanceMetadata result = sourceZeroValid ?
-				AdaptMetadata(metadata, targetExtent, fence.get(), readyValue,
+				AdaptMetadata(metadata, targetExtent, nullptr, 0,
 					fallbackTransition) :
 				MakeTargetZeroMetadata(
-					frameId, targetExtent, fence.get(), readyValue,
+					frameId, targetExtent, nullptr, 0,
 					fallbackTransition ? FrameGuidanceResetReason::ProviderFailure :
 						FrameGuidanceResetReason::None,
 					fallbackTransition);
@@ -402,21 +459,22 @@ struct FrameGuidanceService::AdapterCache {
 			// A provider's zero output still carries its own reset metadata.
 			// Reusing the zero textures must not discard failure/recovery edges.
 			const auto texture = [&](size_t i) noexcept {
-				return allZero ? entry->zeroTextures[i].get() : entry->adaptedTextures[i].get();
+				return (allZero || (i == 1 && depthIsZero)) ?
+					entry->zeroTextures[i].get() : entry->adaptedTextures[i].get();
 			};
 			entry->produced = {
 				.depth = {
 					texture(1), DXGI_FORMAT_R32_FLOAT,
 					AdaptMetadata(source.depth.metadata, targetExtent,
-						fence.get(), readyValue, recovered) },
+						nullptr, 0, recovered) },
 				.motion = {
 					texture(0), DXGI_FORMAT_R16G16_FLOAT,
 					AdaptMetadata(source.motion.metadata, targetExtent,
-						fence.get(), readyValue, recovered) },
+						nullptr, 0, recovered) },
 				.confidence = {
 					texture(2), DXGI_FORMAT_R8_UNORM,
 					AdaptMetadata(source.confidence.metadata, targetExtent,
-						fence.get(), readyValue, recovered) },
+						nullptr, 0, recovered) },
 				.requiresHistoryReset = source.requiresHistoryReset || recovered
 			};
 			entry->produced.motionDirection = source.motionDirection;
@@ -442,10 +500,9 @@ struct FrameGuidanceService::AdapterCache {
 
 	ID3D11Device5* device = nullptr;
 	ID3D11DeviceContext4* context = nullptr;
+	winrt::com_ptr<ID3D11ComputeShader> motionShader;
 	winrt::com_ptr<ID3D11ComputeShader> shader;
-	winrt::com_ptr<ID3D11Buffer> params;
-	winrt::com_ptr<ID3D11Fence> fence;
-	uint64_t fenceValue = 0;
+	winrt::com_ptr<ID3D11SamplerState> linearClampSampler;
 	std::vector<std::unique_ptr<Entry>> entries;
 };
 
@@ -597,6 +654,47 @@ bool FrameGuidanceService::SetMotionVectorProvider(
 	return true;
 }
 
+bool FrameGuidanceService::SetMotionVectorProvider(
+	MotionVectorRequest request, std::unique_ptr<AmdOpticalFlowProvider> provider
+) noexcept {
+	if (IsInitialized() || !provider || request.method == OpticalFlowMethod::None) return false;
+	for (const auto& entry : _providers) if (entry.request == request) return false;
+	provider->SetTimingEnabled(_timingEnabled);
+	_providers.push_back({
+		request,
+		std::move(provider),
+		[](IMotionVectorProvider* p, bool enabled) noexcept {
+			static_cast<AmdOpticalFlowProvider*>(p)->SetTimingEnabled(enabled);
+		}
+	});
+	return true;
+}
+
+bool FrameGuidanceService::SetMotionVectorProvider(
+	MotionVectorRequest request, std::unique_ptr<NvidiaOpticalFlowProvider> provider
+) noexcept {
+	if (IsInitialized() || !provider || request.method == OpticalFlowMethod::None) return false;
+	for (const auto& entry : _providers) if (entry.request == request) return false;
+	provider->SetTimingEnabled(_timingEnabled);
+	_providers.push_back({
+		request,
+		std::move(provider),
+		[](IMotionVectorProvider* p, bool enabled) noexcept {
+			static_cast<NvidiaOpticalFlowProvider*>(p)->SetTimingEnabled(enabled);
+		}
+	});
+	return true;
+}
+
+void FrameGuidanceService::SetTimingEnabled(bool enabled) noexcept {
+	_timingEnabled = enabled;
+	for (auto& entry : _providers) {
+		if (entry.provider && entry.setTimingEnabled) {
+			entry.setTimingEnabled(entry.provider.get(), enabled);
+		}
+	}
+}
+
 bool FrameGuidanceService::Initialize(
 	DeviceResources& resources,
 	ID3D11Texture2D* sourceFrame,
@@ -661,16 +759,28 @@ bool FrameGuidanceService::PrepareMotionRequest(MotionVectorRequest request) noe
 	}
 	ProviderEntry candidate{.request = request};
 #ifdef MP_ENABLE_NVIDIA_OPTICAL_FLOW
-	if (request.method == OpticalFlowMethod::Nvidia)
+	if (request.method == OpticalFlowMethod::Nvidia) {
 		candidate.provider = std::make_unique<NvidiaOpticalFlowProvider>(static_cast<NvidiaOpticalFlowQuality>(request.quality));
+		candidate.setTimingEnabled = [](IMotionVectorProvider* p, bool enabled) noexcept {
+			static_cast<NvidiaOpticalFlowProvider*>(p)->SetTimingEnabled(enabled);
+		};
+	}
 #endif
 #ifdef MP_ENABLE_AMD_OPTICAL_FLOW
-	if (request.method == OpticalFlowMethod::Amd)
+	if (request.method == OpticalFlowMethod::Amd) {
 		candidate.provider = std::make_unique<AmdOpticalFlowProvider>(static_cast<AmdOpticalFlowMode>(request.quality));
+		candidate.setTimingEnabled = [](IMotionVectorProvider* p, bool enabled) noexcept {
+			static_cast<AmdOpticalFlowProvider*>(p)->SetTimingEnabled(enabled);
+		};
+	}
 #endif
 	// Keep injected providers available to the existing tests and callers.
-	if (it != _providers.end() && it->provider) candidate.provider = std::move(it->provider);
+	if (it != _providers.end() && it->provider) {
+		candidate.provider = std::move(it->provider);
+		candidate.setTimingEnabled = it->setTimingEnabled;
+	}
 	if (!candidate.provider) return false;
+	if (candidate.setTimingEnabled) candidate.setTimingEnabled(candidate.provider.get(), _timingEnabled);
 	if (!candidate.provider->Initialize(*_resources, _sourceExtent)) {
 		_initializationFailedMethod = request.method;
 		_initializationError = candidate.provider->InitializationError();
@@ -866,7 +976,7 @@ const FrameGuidanceView& FrameGuidanceService::_Produce(
 	auto* dc = _resources->GetD3DDC();
 	const auto* activeProvider = _ActiveMotionProvider();
 	const bool providerHasOwnTiming = activeProvider && activeProvider->LastGpuMilliseconds() >= 0.0;
-	auto* timing = (_gpuTiming && !providerHasOwnTiming) ? _gpuTiming->Begin(dc, frame) : nullptr;
+	auto* timing = (_gpuTiming && (_timingEnabled || NativeBackendTiming::Enabled) && !providerHasOwnTiming) ? _gpuTiming->Begin(dc, frame) : nullptr;
 	auto endTiming = wil::scope_exit([&] { GpuTiming::End(dc, timing); });
 	if (!_hasLoggedRequirements || requirements != _lastLoggedRequirements) {
 		Logger::Get().Info(fmt::format("Frame Guidance selected shared provider: method={} quality={} instances={}",

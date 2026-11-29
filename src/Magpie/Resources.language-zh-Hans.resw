@@ -2494,7 +2494,7 @@
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_contrast_Description" xml:space="preserve"><value>调整亮部与暗部的明暗对比。可实时调整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_saturation_Description" xml:space="preserve"><value>调整颜色的浓淡程度。可实时调整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Description" xml:space="preserve"><value>调整画面整体与中间调亮度；若觉得画面整体偏暗或偏亮请优先调节此项。可实时调整。</value></data>
-  <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Description" xml:space="preserve"><value>设置高光亮度上限（400–2000 尼特），仅影响极亮高光区域且不改变中间调亮度；若高于显示器实际 HDR 峰值，超出部分会被显示器裁切而变化不明显。可实时调整。</value></data>
+  <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Description" xml:space="preserve"><value>设置高光亮度上限（400–4000 尼特），仅影响极亮高光区域且不改变中间调亮度；高于 SDK 的 1000 尼特上限时将在保留中间调的同时平滑扩展高光，若高于显示器实际 HDR 峰值，超出部分会被显示器裁切而变化不明显。可实时调整。</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_debanding_Description" xml:space="preserve"><value>平滑渐变中的分层边界，减轻色带。可实时调整。</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>选择用于估计帧间运动的光流方式：AMD 光流支持多数显卡，NVIDIA 光流需支持的 NVIDIA 显卡。修改后需重新启动缩放。</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>选择 AMD 光流时生效；性能档开销更低，质量档更均衡，高质量档运动估计更精细但开销更高。修改后需重新启动缩放。</value></data>

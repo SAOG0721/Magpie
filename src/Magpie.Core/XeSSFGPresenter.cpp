@@ -130,6 +130,8 @@ struct XeSSFGPresenter::Impl {
 	winrt::com_ptr<IDCompositionTarget> overlayDCompTarget;
 	winrt::com_ptr<IDCompositionVisual2> overlayDCompVisual;
 	winrt::com_ptr<IDCompositionVirtualSurface> overlayDCompSurface;
+	ID3D11Texture2D* overlayCachedTex = nullptr;
+	winrt::com_ptr<ID3D11RenderTargetView> overlayCachedRtv;
 	bool overlayDrawActive = false;
 
 	xell_context_handle_t xell = nullptr;
@@ -189,6 +191,8 @@ static bool WaitForQueue(XeSSFGPresenter::Impl& impl) noexcept {
 
 XeSSFGPresenter::Impl::~Impl() {
 	if (compatibility.ObservesOutput()) XeSSFGCompatibility::Pacing::outputProfiler.SetActive(false);
+	overlayCachedTex = nullptr;
+	overlayCachedRtv = nullptr;
 	bool stopped = true;
 	if (queue12 && fence12) {
 		stopped = WaitForQueue(*this);
@@ -427,6 +431,8 @@ static void ReleaseSizeDependentResources(XeSSFGPresenter::Impl& impl) noexcept 
 	impl.zeroMotion12 = nullptr;
 	impl.flatDepth12 = nullptr;
 	impl.clearHeap12 = nullptr;
+	impl.overlayCachedTex = nullptr;
+	impl.overlayCachedRtv = nullptr;
 }
 
 bool XeSSFGPresenter::_ResizeOverlaySurface() noexcept {
@@ -454,6 +460,8 @@ bool XeSSFGPresenter::_ResizeOverlaySurface() noexcept {
 		}
 	}
 
+	impl.overlayCachedTex = nullptr;
+	impl.overlayCachedRtv = nullptr;
 	if (impl.overlayDCompSurface) {
 		hr = impl.overlayDCompSurface->Resize(impl.width, impl.height);
 	} else {
@@ -1006,14 +1014,20 @@ bool XeSSFGPresenter::BeginOverlayFrame(
 		return false;
 	}
 	impl.overlayDrawActive = true;
-	hr = impl.device11->CreateRenderTargetView(
-		frameTex.get(), nullptr, frameRtv.put());
-	if (FAILED(hr)) {
-		impl.overlayDCompSurface->EndDraw();
-		impl.overlayDrawActive = false;
-		Logger::Get().ComError("Create XeSSFG independent UI RTV failed", hr);
-		return false;
+	if (impl.overlayCachedTex != frameTex.get() || !impl.overlayCachedRtv) {
+		impl.overlayCachedTex = nullptr;
+		impl.overlayCachedRtv = nullptr;
+		hr = impl.device11->CreateRenderTargetView(
+			frameTex.get(), nullptr, impl.overlayCachedRtv.put());
+		if (FAILED(hr)) {
+			impl.overlayDCompSurface->EndDraw();
+			impl.overlayDrawActive = false;
+			Logger::Get().ComError("Create XeSSFG independent UI RTV failed", hr);
+			return false;
+		}
+		impl.overlayCachedTex = frameTex.get();
 	}
+	frameRtv = impl.overlayCachedRtv;
 	return true;
 }
 
@@ -1151,8 +1165,10 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 		if (impl.compatibility.Patched()) {
 			impl.sourceQueueMs = impl.sourceReceivedAtMs > 0 ?
 				std::chrono::duration<double, std::milli>(now.time_since_epoch()).count() - impl.sourceReceivedAtMs : 0;
+			const double minPeriodMs = impl.limiterEnabled && impl.baseFrameRateLimit > 0.0 ?
+				1000.0 / impl.baseFrameRateLimit : 0.0;
 			impl.timingEstimate = impl.timing.Submit(impl.sourceSample,
-				std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(), impl.extraWaitMs);
+				std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(), impl.extraWaitMs, minPeriodMs);
 			if (impl.timingEstimate.reset || constants.resetHistory) impl.compatibility.Reset();
 			constants.resetHistory |= impl.timingEstimate.reset ? 1u : 0u;
 			constants.frameRenderTime = static_cast<float>(impl.timingEstimate.fedMs);

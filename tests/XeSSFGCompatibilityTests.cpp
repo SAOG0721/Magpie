@@ -119,6 +119,127 @@ static void Timing() {
         timestamp += period * 10000; now += period;
         assert(clock.Submit({27,1,1,timestamp},now,0).fedMs == period);
     }
+
+    // Bimodal {16.667, 33.333} (40 FPS @ 60 Hz / 60->40 Auto sync, minPeriodMs = 0).
+    {
+        clock.Reset();
+        int64_t ts = 1000000;
+        double now = 1000.0;
+        const std::array<double, 2> pattern{ 16.667, 33.333 };
+        assert(clock.Submit({1,1,1,ts}, now, 0, 0.0).reset);
+        for (uint64_t f = 2; f <= 80; ++f) {
+            const double dt = pattern[(f - 2) % pattern.size()];
+            ts += static_cast<int64_t>(std::llround(dt * 10000.0));
+            now += dt;
+            x = clock.Submit({f,1,1,ts}, now, 0, 0.0);
+            assert(!x.reset);
+            if (f == 5 || f >= 13) {
+                assert(std::abs(x.fedMs - 25.0) < 0.01);
+            }
+        }
+    }
+
+    // Non-divisor cadences (minPeriodMs = 0): 45@120, 50@120, 60@144.
+    {
+        struct CadenceCase { std::vector<double> pattern; double expectedMs; double tolMs; };
+        const std::vector<CadenceCase> cases{
+            { { 25.0, 25.0, 16.667 }, 22.222, 0.8 },
+            { { 16.667, 16.667, 25.0, 16.667, 25.0 }, 20.000, 0.5 },
+            { { 13.889, 13.889, 20.833, 13.889, 20.833 }, 16.667, 0.5 },
+        };
+        for (const auto& c : cases) {
+            clock.Reset();
+            int64_t ts = 1000000;
+            double now = 1000.0;
+            assert(clock.Submit({1,1,1,ts}, now, 0, 0.0).reset);
+            const double minDt = *std::min_element(c.pattern.begin(), c.pattern.end());
+            const double maxDt = *std::max_element(c.pattern.begin(), c.pattern.end());
+            double steadySum = 0.0;
+            int steadyCount = 0;
+            for (uint64_t f = 2; f <= 72; ++f) {
+                const double dt = c.pattern[(f - 2) % c.pattern.size()];
+                ts += static_cast<int64_t>(std::llround(dt * 10000.0));
+                now += dt;
+                x = clock.Submit({f,1,1,ts}, now, 0, 0.0);
+                assert(!x.reset);
+                if (f >= 13) {
+                    steadySum += x.fedMs;
+                    ++steadyCount;
+                    assert(x.fedMs > minDt && x.fedMs < maxDt);
+                }
+            }
+            assert(steadyCount == 60);
+            assert(std::abs(steadySum / steadyCount - c.expectedMs) <= c.tolMs);
+        }
+    }
+
+    // Transient dual spikes at 30 FPS: trimmed mean ignores 2 consecutive high spikes.
+    {
+        clock.Reset();
+        int64_t ts = 1000000;
+        double now = 1000.0;
+        assert(clock.Submit({1,1,1,ts}, now, 0, 0.0).reset);
+        for (uint64_t f = 2; f <= 15; ++f) {
+            ts += 333340; now += 33.334;
+            x = clock.Submit({f,1,1,ts}, now, 0, 0.0);
+            assert(!x.reset && std::abs(x.fedMs - 33.334) < 0.001);
+        }
+        ts += 416680; now += 41.668;
+        x = clock.Submit({16,1,1,ts}, now, 0, 0.0);
+        assert(!x.reset && std::abs(x.fedMs - 33.334) < 0.001);
+        ts += 500000; now += 50.000;
+        x = clock.Submit({17,1,1,ts}, now, 0, 0.0);
+        assert(!x.reset && std::abs(x.fedMs - 33.334) < 0.001);
+    }
+
+    // XeLL minPeriodMs floor.
+    {
+        clock.Reset();
+        int64_t ts = 1000000;
+        double now = 1000.0;
+        x = clock.Submit({1,1,1,ts}, now, 0, 25.0);
+        assert(x.reset && x.fedMs == 0.0);
+        ts += 166670; now += 16.667;
+        x = clock.Submit({2,1,1,ts}, now, 0, 25.0);
+        assert(!x.reset && std::abs(x.fedMs - 25.0) < 0.001);
+        // Frame Sync OFF (minPeriodMs = 0) reports raw 16.667.
+        clock.Reset();
+        ts = 1000000; now = 1000.0;
+        assert(clock.Submit({1,1,1,ts}, now, 0, 0.0).reset);
+        ts += 166670; now += 16.667;
+        x = clock.Submit({2,1,1,ts}, now, 0, 0.0);
+        assert(!x.reset && std::abs(x.fedMs - 16.667) < 0.001);
+        // Slower 30 FPS (33.334) is not clamped down by 25.0 floor.
+        clock.Reset();
+        ts = 1000000; now = 1000.0;
+        assert(clock.Submit({1,1,1,ts}, now, 0, 25.0).reset);
+        ts += 333340; now += 33.334;
+        x = clock.Submit({2,1,1,ts}, now, 0, 25.0);
+        assert(!x.reset && std::abs(x.fedMs - 33.334) < 0.001);
+    }
+
+    // Alternating frameId +1 / +2 (captured toggling true/false) must not wipe rolling window.
+    {
+        clock.Reset();
+        uint64_t fid = 1;
+        int64_t ts = 1000000;
+        double now = 1000.0;
+        assert(clock.Submit({fid,1,1,ts}, now, 0, 0.0).reset);
+        for (int i = 0; i < 20; ++i) {
+            const bool stepTwo = (i % 2) == 1;
+            fid += stepTwo ? 2 : 1;
+            const double dt = stepTwo ? 33.333 : 16.667;
+            ts += static_cast<int64_t>(std::llround(dt * 10000.0));
+            now += dt;
+            x = clock.Submit({fid,1,1,ts}, now, 0, 0.0);
+            assert(!x.reset);
+            assert(x.captured == !stepTwo);
+            if (i >= 11) {
+                // If captured toggling wiped the buffer to 1 sample, fedMs would snap to 16.667 or 33.333.
+                assert(std::abs(x.fedMs - 25.0) < 0.01);
+            }
+        }
+    }
 }
 static void* NativeTimestamp(void*, int64_t* out, void*, void*, uint32_t, uint32_t) { *out=100000000; return out; }
 static void Deadlines() {

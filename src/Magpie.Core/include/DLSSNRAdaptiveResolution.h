@@ -34,6 +34,8 @@ public:
 		uint64_t fullAdoptionSamples = 0, fullAdopted = 0, coverageSamples = 0;
 		bool hasHotResolution = false, hasRecoveryResolution = false;
 		Resolution hotResolution{}, recoveryResolution{};
+		double totalGpuBusyPercent = -1.0;
+		double intervalJitterRatio = 1.0;
 	};
 
 	enum class Reason {
@@ -119,6 +121,10 @@ public:
 		}
 		if (newFull) Append(_window.inference, sample.fullGpuMs);
 		if (newDelivery) Append(_window.latency, sample.publicationMs);
+		if (std::isfinite(sample.totalGpuBusyPercent) && sample.totalGpuBusyPercent >= 0.0)
+			Append(_window.gpuBusy, sample.totalGpuBusyPercent);
+		if (std::isfinite(sample.intervalJitterRatio) && sample.intervalJitterRatio > 0.0)
+			Append(_window.jitter, sample.intervalJitterRatio);
 		if (sample.asynchronous) {
 			if (newReady) Append(_window.ready, sample.fullReadyMs >= 0 ? sample.fullReadyMs : sample.fullTurnaroundMs);
 			if (newAdoption) Append(_window.adoption, sample.fullAdoptionMs);
@@ -187,7 +193,9 @@ private:
 		double work = 0, fixed = 0, full = 0, scalable = 0, fullGpu = 0, workSpread = 0;
 		double readyP95 = 0, adoptionP95 = 0, coverageP10 = 0;
 		double publicationP90 = -1;
+		double totalGpuBusy = -1.0, jitterRatio = 1.0;
 		bool fixedKnown = false, scalableKnown = false, fullKnown = false, adoptionKnown = false;
+		bool totalGpuKnown = false, jitterKnown = false;
 		uint64_t completed = 0, overdue = 0, published = 0, adopted = 0;
 		std::vector<double> latency;
 
@@ -205,6 +213,7 @@ private:
 		uint64_t delivered = 0, completed = 0, overdue = 0, published = 0, adopted = 0;
 		unsigned captures = 0, queued = 0;
 		std::vector<double> foreground, reuse, fixed, inference, latency, ready, adoption, coverage;
+		std::vector<double> gpuBusy, jitter;
 
 		void Start(const Sample& sample) {
 			start = sample.now;
@@ -232,6 +241,8 @@ private:
 			const bool estimatesFull = inference.size() >= 3;
 			const double scalable = estimatesFull ?
 				std::min(fullGpu / (alternating ? sample.updateInterval : 1), work) : work;
+			const bool totalGpuKnown = !gpuBusy.empty();
+			const bool jitterKnown = !jitter.empty();
 			return {
 				.source = double(captures-1) / sourceElapsed,
 				.delivered = double(publications) / elapsed,
@@ -242,10 +253,14 @@ private:
 				.readyP95 = Percentile(ready, .95), .adoptionP95 = Percentile(adoption, .95),
 				.coverageP10 = Percentile(coverage, .1),
 				.publicationP90 = latency.size() >= 8 ? Percentile(latency, .9) : -1,
+				.totalGpuBusy = totalGpuKnown ? Average(gpuBusy) : -1.0,
+				.jitterRatio = jitterKnown ? Percentile(jitter, .9) : 1.0,
 				.fixedKnown = sample.fixedGpuKnown && !fixed.empty(),
 				.scalableKnown = estimatesFull,
 				.fullKnown = estimatesFull && ready.size() >= minAsyncMeasurements,
 				.adoptionKnown = adoption.size() >= minAsyncMeasurements && !coverage.empty(),
+				.totalGpuKnown = totalGpuKnown,
+				.jitterKnown = jitterKnown,
 				.completed = Difference(sample.completed, completed),
 				.overdue = Difference(sample.late, overdue),
 				.published = Difference(sample.published, published),
@@ -262,9 +277,11 @@ private:
 		Resolution from{}, to{};
 		double pressure = 0, forecast = 0, scalablePressure = 0, noise = 0;
 		double delivered = 0, publicationP90 = -1, gpuShare = 0;
+		double totalGpuBusy = -1.0, jitterRatio = 1.0;
 		double worstUpper = 0;
 		unsigned windows = 0, goodWindows = 0, badWindows = 0, deliveryWindows = 0;
 		bool scalableKnown = false, hotOnly = false;
+		bool totalGpuKnown = false, jitterKnown = false;
 	};
 	struct FailedChange {
 		double referencePressure = 0, upperPressure = 0, noise = 0;
@@ -283,6 +300,12 @@ private:
 	}
 	static void Append(std::vector<double>& values, double value) {
 		if (std::isfinite(value) && value >= 0 && values.size() < 1024) values.push_back(value);
+	}
+	static double Average(const std::vector<double>& values) {
+		if (values.empty()) return 0;
+		double total = 0;
+		for (double value : values) total += value;
+		return total / double(values.size());
 	}
 	static double Percentile(std::vector<double>& values, double fraction) {
 		if (values.empty()) return 0;
@@ -340,7 +363,13 @@ private:
 			_cadenceWindows = _goodWindows = _badWindows = 0;
 		}
 	}
+	static bool IsGpuSaturated(const Metrics& measured) noexcept {
+		return measured.totalGpuKnown && measured.totalGpuBusy >= 94.0 &&
+			measured.scalableKnown && measured.scalable >= 1.0 &&
+			(measured.queued >= 0.05 || measured.jitterRatio >= 1.25 || measured.totalGpuBusy >= 96.0);
+	}
 	bool HealthyAtSourceRate(const Metrics& measured) const {
+		if (IsGpuSaturated(measured)) return false;
 		const double supplyBudget = 1000. / Limited(measured.source);
 		const double workLimit = supplyBudget * (measured.latency.size() >= 8 ? .94 : .86);
 		return measured.delivery >= .94 && measured.work < workLimit &&
@@ -355,8 +384,9 @@ private:
 		const bool saturated = _configured > 0 && measured.delivered < _target*.9 &&
 			measured.scalableKnown && measured.scalable >= budget*.12 &&
 			measured.CaptureGpuShare() >= SATURATED_CAPTURE_GPU_SHARE;
+		const bool gpuSaturated = IsGpuSaturated(measured);
 		return (measured.work > budget*DOWN_PRESSURE && (deliveryMiss || locallyLate)) ||
-			(measured.full > budget && locallyLate) || saturated;
+			(measured.full > budget && locallyLate) || saturated || gpuSaturated;
 	}
 	bool HasHot(Resolution resolution, const Sample& sample) const {
 		return (sample.hasHotResolution && sample.hotResolution == resolution) ||
@@ -368,7 +398,9 @@ private:
 			.pressure = measured.work/budget, .forecast = Predict(measured, next)/budget,
 			.scalablePressure = measured.scalable/budget, .noise = measured.workSpread/budget,
 			.delivered = measured.delivered, .publicationP90 = measured.publicationP90, .gpuShare = measured.CaptureGpuShare(),
-			.scalableKnown = measured.scalableKnown, .hotOnly = hotOnly
+			.totalGpuBusy = measured.totalGpuBusy, .jitterRatio = measured.jitterRatio,
+			.scalableKnown = measured.scalableKnown, .hotOnly = hotOnly,
+			.totalGpuKnown = measured.totalGpuKnown, .jitterKnown = measured.jitterKnown
 		};
 		return next;
 	}
@@ -382,15 +414,16 @@ private:
 		const bool asyncMiss = sample.asynchronous && measured.fullKnown && measured.completed >= 8 &&
 			double(measured.overdue)/double(measured.completed) > .05 &&
 			(measured.fullGpu > budget*.8 || (measured.readyP95 > budget*.9 && measured.fullGpu >= budget*.5));
+		const bool gpuSaturated = IsGpuSaturated(measured);
 		const double sourceRate = Limited(measured.source);
 		const bool sourceHealthy = HealthyAtSourceRate(measured);
-		const bool sourceLimited = sourceRate < _target*.90 && sourceHealthy;
+		const bool sourceLimited = !gpuSaturated && sourceRate < _target*.90 && sourceHealthy;
 		const bool overload = (!sourceLimited && Overloaded(measured, budget)) || asyncMiss;
 		const Resolution lower{_active.full > 25 ? _active.full-5 : _active.full};
 		// Without clear attribution, only probe a single already warm tier.
 		const bool hotProbe = !sourceLimited && _configured == 0 && measured.work > budget*1.03 &&
 			measured.queued < .12 && HasHot(lower, sample);
-		const bool wantsDown = (overload || hotProbe) && lower != _active && scalable >= budget*.12;
+		const bool wantsDown = (overload || hotProbe) && lower != _active && (gpuSaturated || scalable >= budget*.12);
 		const auto& failedDown = _failedDown[Tier(lower)];
 		// Deadline counts fluctuate when latency straddles the budget. Retrying
 		// a rejected descent requires two fresh windows of worse scalable load.
@@ -419,7 +452,8 @@ private:
 			double(measured.adopted)/double(measured.published) >= .9 &&
 			double(measured.overdue)/double(measured.completed) <= .05 &&
 			measured.adoptionP95 < budget*2 && measured.coverageP10 >= .8);
-		if (overload || !goodDelivery || !quality || !measured.fixedKnown || measured.work >= budget*.72) {
+		const bool gpuBusyAllowsUpgrade = !measured.totalGpuKnown || measured.totalGpuBusy < 82.0;
+		if (overload || !goodDelivery || !quality || !measured.fixedKnown || !gpuBusyAllowsUpgrade || measured.work >= budget*.72) {
 			_goodWindows = 0;
 			_reason = !quality ? Reason::Quality : !goodDelivery ? Reason::Delivery : Reason::Headroom;
 			return _active;
@@ -456,7 +490,11 @@ private:
 	DescentBenefit EvaluateDescent(const Transition& trial, const Metrics& measured, double budget) const {
 		const double workSaved = trial.pressure - measured.work/budget;
 		const double noise = std::max(trial.noise, measured.workSpread/budget);
-		if (workSaved < std::max(.02, noise) || measured.delivered < trial.delivered*.98)
+		const bool telemetryRelief =
+			(trial.totalGpuKnown && measured.totalGpuKnown && trial.totalGpuBusy - measured.totalGpuBusy >= 3.5) ||
+			(trial.jitterKnown && measured.jitterKnown && trial.jitterRatio > 0.0 &&
+				(trial.jitterRatio - measured.jitterRatio) / trial.jitterRatio >= 0.15);
+		if ((!telemetryRelief && workSaved < std::max(.02, noise)) || measured.delivered < trial.delivered*.98)
 			return DescentBenefit::None;
 
 		// Compare processing latency in milliseconds. Crossing the budget by
@@ -474,7 +512,7 @@ private:
 		const bool gpuRelief = !_gpuReliefNeedsDelivery && _configured > 0 &&
 			trial.gpuShare >= SATURATED_CAPTURE_GPU_SHARE && trial.scalableKnown && measured.scalableKnown &&
 			scalableSaved >= std::max(.06, trial.scalablePressure*.03);
-		return gpuRelief ? DescentBenefit::GpuRelief : DescentBenefit::None;
+		return (gpuRelief || telemetryRelief) ? DescentBenefit::GpuRelief : DescentBenefit::None;
 	}
 	Resolution AssessTrial(const Metrics& measured, double budget, const Sample& sample) {
 		auto& trial = *_trial;

@@ -118,7 +118,7 @@ HdrComponentPlan BuildHdrComponentPlan(const Effects& effects, std::optional<boo
 			hdr = true;
 		} else if (stage.kind == HdrComponentKind::RtxVideoHdr) {
 			if (hdr) { fail(HdrComponentError::ExpectedSdr); return plan; }
-			stage.peakNits = read("peakNits", 1000, 400, 2000, true);
+			stage.peakNits = read("peakNits", 1000, 400, 4000, true);
 			read("contrast", 100, 0, 200, true);
 			read("saturation", 100, 0, 200, true);
 			read("middleGray", 50, 10, 100, true);

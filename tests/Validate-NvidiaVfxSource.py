@@ -55,7 +55,7 @@ def parameters(path):
         if m: result[m[1]]={k.lower():v for k,v in re.findall(r'^//!(MIN|MAX|DEFAULT|STEP) (.+)$',block,re.M)}
     return result
 hdr=parameters(root/'src/Effects/RTXVideo/RTXVideo_HDR.hlsl')
-for key,expected in {'contrast':('0','200','100'),'saturation':('0','200','100'),'middleGray':('10','100','50'),'peakNits':('400','2000','1000')}.items():
+for key,expected in {'contrast':('0','200','100'),'saturation':('0','200','100'),'middleGray':('10','100','50'),'peakNits':('400','4000','1000')}.items():
     check('TrueHDR saved range/default: '+key,tuple(hdr[key][x] for x in ['min','max','default'])==expected)
 check('TrueHDR debanding default ON',hdr['debanding']['default']=='1')
 baseline=subprocess.check_output(['git','show','49de3f25478008c962e24015cf81d7e9772b9a2b:src/Magpie.Core/include/HdrParameterPolicy.h'],cwd=root).decode('utf-8-sig').replace('\r\n','\n')

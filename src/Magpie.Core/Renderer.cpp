@@ -66,7 +66,7 @@ namespace Magpie {
 // AcquireSync returns WAIT_TIMEOUT / WAIT_ABANDONED as nonnegative values.
 // Treat only S_OK as ownership; FAILED(hr) alone is not a valid test here.
 static HRESULT AcquirePresentationTextures(
-	const std::array<IDXGIKeyedMutex*, 3>& mutexes, uint64_t key, DWORD timeout,
+	std::span<IDXGIKeyedMutex* const> mutexes, uint64_t key, DWORD timeout,
 	size_t* failedIndex = nullptr) noexcept {
 	for (size_t i = 0; i < mutexes.size(); ++i) {
 		if (!mutexes[i]) continue;
@@ -81,7 +81,7 @@ static HRESULT AcquirePresentationTextures(
 }
 
 static HRESULT ReleasePresentationTextures(
-	const std::array<IDXGIKeyedMutex*, 3>& mutexes, uint64_t key) noexcept {
+	std::span<IDXGIKeyedMutex* const> mutexes, uint64_t key) noexcept {
 	HRESULT result = S_OK;
 	for (auto mutex : mutexes) {
 		if (!mutex) continue;
@@ -417,28 +417,123 @@ static DXGI_ADAPTER_DESC1 LogAdapter(IDXGIAdapter4* adapter) noexcept {
 	return desc;
 }
 
+void Renderer::_SyncGpuTelemetryState() noexcept {
+	const bool active = _hasHeavyGpuWorkload || _overlayDrawer.NeedsGpuTelemetry();
+	_gpuTelemetry.SetPollInterval(_hasHeavyGpuWorkload
+		? std::chrono::milliseconds(150)
+		: std::chrono::milliseconds(500));
+	_gpuTelemetry.SetActive(active);
+}
+
+void Renderer::_SyncBackendProfilingState() noexcept {
+	const bool profiling = _effectsProfiler.IsProfiling();
+	if (_nvidiaVfxFrameGenerator) {
+		_nvidiaVfxFrameGenerator->SetProfilerEnabled(profiling);
+	}
+	if (_dlssFrameGenerator) {
+		_dlssFrameGenerator->SetProfilerEnabled(profiling);
+	}
+	_frameGuidanceService.SetTimingEnabled(profiling || _hasDlssNrAdaptive);
+}
+
+void Renderer::_UpdateCaptureJitterRatio(int64_t timestamp100ns) noexcept {
+	if (timestamp100ns <= 0) return;
+	if (_lastJitterCaptureTimestamp100ns > 0 && timestamp100ns > _lastJitterCaptureTimestamp100ns) {
+		const double deltaMs = static_cast<double>(timestamp100ns - _lastJitterCaptureTimestamp100ns) / 10000.0;
+		if (deltaMs >= 0.5 && deltaMs <= 250.0) {
+			_captureIntervalRingMs[_captureIntervalRingPos] = deltaMs;
+			_captureIntervalRingPos = (_captureIntervalRingPos + 1) % _captureIntervalRingMs.size();
+			_captureIntervalRingCount = std::min(_captureIntervalRingCount + 1, _captureIntervalRingMs.size());
+			if (_captureIntervalRingCount >= 4) {
+				auto sorted = _captureIntervalRingMs;
+				std::sort(sorted.begin(), sorted.begin() + _captureIntervalRingCount);
+				const double p50 = sorted[_captureIntervalRingCount / 2];
+				const double p95 = sorted[(_captureIntervalRingCount - 1) * 95 / 100];
+				_captureIntervalJitterRatio = p50 > 0.5 ? (p95 / p50) : 1.0;
+			}
+		}
+	}
+	_lastJitterCaptureTimestamp100ns = timestamp100ns;
+}
+
+int Renderer::_DesiredGpuPriority(std::chrono::steady_clock::time_point now) noexcept {
+	if (!_hasHeavyGpuWorkload) {
+		_gpuPriorityYielded = false;
+		_gpuHighLoadSamples = 0;
+		_gpuHighLoadSince = {};
+		_gpuLowLoadSince = {};
+		return static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+	}
+	const GpuTelemetrySnapshot snap = _gpuTelemetry.Snapshot();
+	if (!snap.valid || !snap.usagePercent) {
+		_gpuPriorityYielded = false;
+		_gpuHighLoadSamples = 0;
+		_gpuHighLoadSince = {};
+		_gpuLowLoadSince = {};
+		return static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+	}
+	const float usage = *snap.usagePercent;
+	if (!_gpuPriorityYielded) {
+		if (usage >= 88.0f) {
+			if (_gpuHighLoadSamples == 0) _gpuHighLoadSince = now;
+			++_gpuHighLoadSamples;
+			if (_gpuHighLoadSamples >= 3 && now - _gpuHighLoadSince >= std::chrono::milliseconds(450)) {
+				_gpuPriorityYielded = true;
+				_gpuLowLoadSince = {};
+			}
+		} else {
+			_gpuHighLoadSamples = 0;
+			_gpuHighLoadSince = {};
+		}
+	} else {
+		if (usage < 80.0f) {
+			if (_gpuLowLoadSince == std::chrono::steady_clock::time_point{}) _gpuLowLoadSince = now;
+			if (now - _gpuLowLoadSince >= std::chrono::seconds(2)) {
+				_gpuPriorityYielded = false;
+				_gpuHighLoadSamples = 0;
+				_gpuHighLoadSince = {};
+				_gpuLowLoadSince = {};
+			}
+		} else {
+			_gpuLowLoadSince = {};
+		}
+	}
+	return static_cast<int>(_gpuPriorityYielded
+		? D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL
+		: D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+}
+
 void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	const auto now = std::chrono::steady_clock::now();
 	if (!force && now < _nextGpuPriorityCheck) return;
-	_nextGpuPriorityCheck = now + std::chrono::seconds(1);
+	_nextGpuPriorityCheck = now + (_hasHeavyGpuWorkload
+		? std::chrono::milliseconds(250)
+		: std::chrono::seconds(1));
+
+	const auto desired = static_cast<D3DKMT_SCHEDULINGPRIORITYCLASS>(_DesiredGpuPriority(now));
+	const char* desiredName = desired == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH ? "HIGH" : "NORMAL";
 
 	D3DKMT_SCHEDULINGPRIORITYCLASS actual{};
 	NTSTATUS status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
-	if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) {
-		if (force || !_gpuPriorityVerified) Logger::Get().Info("GPU process priority verified: HIGH");
+	if (status == STATUS_SUCCESS && actual == desired) {
+		if (force || !_gpuPriorityVerified) Logger::Get().Info(fmt::format("GPU process priority verified: {}", desiredName));
 		_gpuPriorityVerified = true;
 		_gpuPriorityFailureLogged = false;
 		return;
 	}
 	const int previous = status == STATUS_SUCCESS ? static_cast<int>(actual) : -1;
-	// Only HIGH is ever written. SDK creation/recovery may affect process
-	// state, so verify after those boundaries and periodically while active.
-	status = D3DKMTSetProcessSchedulingPriorityClass(
-		GetCurrentProcess(), D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+	// Only HIGH (default) or NORMAL (heavy-workload GPU saturation relief) is ever written.
+	status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
 	if (status == STATUS_SUCCESS) {
 		status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
-		if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) {
-			Logger::Get().Info(fmt::format("GPU process priority restored: previous={} actual=HIGH", previous));
+		if (status == STATUS_SUCCESS && actual == desired) {
+			if (desired == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL) {
+				Logger::Get().Info(fmt::format("GPU process priority transition: HIGH -> NORMAL (GPU saturation relief, previous={})", previous));
+			} else if (previous == static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL)) {
+				Logger::Get().Info("GPU process priority transition: NORMAL -> HIGH");
+			} else {
+				Logger::Get().Info(fmt::format("GPU process priority restored: previous={} actual={}", previous, desiredName));
+			}
 			_gpuPriorityVerified = true;
 			_gpuPriorityFailureLogged = false;
 			return;
@@ -448,9 +543,9 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	if (!_gpuPriorityFailureLogged) {
 		_gpuPriorityFailureLogged = true;
 		if (status != STATUS_SUCCESS) {
-			Logger::Get().NTError("Ensure HIGH GPU process priority failed; will retry", status);
+			Logger::Get().NTError("Ensure GPU process priority failed; will retry", status);
 		} else {
-			Logger::Get().Error(fmt::format("GPU priority verification failed: expected=HIGH actual={}; will retry", static_cast<int>(actual)));
+			Logger::Get().Error(fmt::format("GPU priority verification failed: expected={} actual={}; will retry", desiredName, static_cast<int>(actual)));
 		}
 	}
 }
@@ -462,6 +557,26 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 	_xessFrameGenerationKind = FrameGenerationEffectKind::None;
 	_isFSR3FrameGenerationActive = false;
 	_presenterFailureReported = false;
+	_hasHeavyGpuWorkload = false;
+	_hasDlssNrAdaptive = false;
+	for (const EffectOption& effect : ScalingWindow::Get().Options().effects) {
+		if (effect.name == "DLSSNR\\DLSSNR_AI_Filter") {
+			_hasHeavyGpuWorkload = true;
+			const auto it = effect.parameters.find("resolutionControl");
+			if (it == effect.parameters.end() || it->second == 0.0f) {
+				_hasDlssNrAdaptive = true;
+			}
+		} else if (effect.name.starts_with("RTXVideo\\") ||
+			effect.name.starts_with("DLSSFG\\") ||
+			effect.name.starts_with("XeSSFG\\") ||
+			effect.name.starts_with("FSR3FG\\") ||
+			effect.name.starts_with("FSR2\\") ||
+			effect.name.starts_with("FSR3\\") ||
+			effect.name.starts_with("FSR4\\") ||
+			effect.name.starts_with("XeSS\\")) {
+			_hasHeavyGpuWorkload = true;
+		}
+	}
 
 	const std::vector<EffectOption>& effects =
 		ScalingWindow::Get().Options().effects;
@@ -633,7 +748,7 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 			return effect.name == "DLSSNR\\DLSSNR_AI_Filter";
 		});
 	if (_frameSyncEnabled || frameGeneration.first == FrameGenerationEffectKind::DLSS ||
-		frameGeneration.first == FrameGenerationEffectKind::NvidiaVfx) {
+		frameGeneration.first == FrameGenerationEffectKind::NvidiaVfx || _hasHeavyGpuWorkload) {
 		_frameSyncConsumedEvent.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
 		if (!_frameSyncConsumedEvent) {
 			Logger::Get().Win32Error("Create frame pacing event failed");
@@ -710,10 +825,13 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		_cursorDrawer.SetDisplayRate(_presentationRefreshRate.load(std::memory_order_acquire));
 		_cursorDrawer.SetSharedSwapChainFrameGen(_hasFrameGeneration && _presenter && !_presenter->HasIndependentOverlay());
 	}
+	_gpuTelemetry.Initialize(_frontendResources.GetGraphicsAdapter());
+	_overlayDrawer.SetGpuTelemetryMonitor(&_gpuTelemetry, [this] { _SyncGpuTelemetryState(); });
 	if (!_overlayDrawer.Initialize(_frontendResources, overlayOptions)) {
 		Logger::Get().Error("初始化 OverlayDrawer 失败");
 		return ScalingError::OverlayInitFailed;
 	}
+	_SyncGpuTelemetryState();
 
 	_ResetDLSSFGSlotEvents();
 	_presentationClock.Reset();
@@ -818,6 +936,7 @@ void Renderer::StartProfile() noexcept {
 				_vfxPostProfiler.Start(_backendResources.GetD3DDevice(), postPasses, false);
 			}
 		}
+		_SyncBackendProfilingState();
 	});
 }
 
@@ -827,6 +946,7 @@ void Renderer::StopProfile() noexcept {
 	_backendThreadDispatcher.TryEnqueue([this] {
 		_effectsProfiler.Stop();
 		_vfxPostProfiler.Stop();
+		_SyncBackendProfilingState();
 	});
 }
 
@@ -858,7 +978,8 @@ bool Renderer::_OpenFrontendSharedTextures() noexcept {
 	// Backend rendering may already be running. Hold all publication slots
 	// while opening (or disabling) the optional reference branch.
 	std::scoped_lock slotLocks(_sharedTextureAccessMutexes[0], _sharedTextureAccessMutexes[1],
-		_sharedTextureAccessMutexes[2], _sharedTextureAccessMutexes[3]);
+		_sharedTextureAccessMutexes[2], _sharedTextureAccessMutexes[3],
+		_sharedTextureAccessMutexes[4], _sharedTextureAccessMutexes[5]);
 	if (!_passThroughFrames.OpenFrontend(_frontendResources, _sharedTextureSlotCount)) {
 		const auto& window = ScalingWindow::Get();
 		if (const auto& report = window.Options().reportErrorDetails) {
@@ -890,8 +1011,10 @@ bool Renderer::_OpenFrontendSharedTextures() noexcept {
 		_frontendSharedMotionTextureMutexes[i] = nullptr;
 		_frontendSharedMotionTextures[i] = nullptr;
 		_lastAccessMutexKeys[i] = 0;
+		_lastPassThroughAccessKeys[i] = 0;
 		_discardedFrontendKeys[i] = 0;
 	}
+	_lastConsumedSlot0Key.store(0, std::memory_order_release);
 	for (uint32_t i = 0; i < _sharedTextureSlotCount; ++i) {
 		if (!_sharedTextureHandles[i]) {
 			Logger::Get().Error("DLSSFG shared presentation slot has no handle");
@@ -970,8 +1093,7 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 	}
 
 	const uint64_t releaseKey = currentKey + 1;
-	std::array<IDXGIKeyedMutex*, 3> mutexes{ keyedMutex,
-		_passThroughFrames.FrontendMutex(sharedTextureSlot),
+	std::array<IDXGIKeyedMutex*, 2> mutexes{ keyedMutex,
 		_frontendSharedMotionTextureMutexes[sharedTextureSlot].get() };
 	size_t failedIndex = mutexes.size();
 	FrameTrace::Scope traceAcquire(FrameTrace::Event::FrontendAcquire);
@@ -987,19 +1109,6 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 	traceAcquire.Data(hr, static_cast<int64_t>(failedIndex));
 	traceAcquire.End();
 	if (FAILED(hr)) FrameTrace::Mark(FrameTrace::Event::FrontendAcquireBusy, 1, hr);
-	if (FAILED(hr) && failedIndex == 1 && hr != HRESULT_FROM_WIN32(WAIT_TIMEOUT)) {
-		// A reference-only failure must not hold the effect pipeline hostage.
-		// Keep objects alive for transactions already holding their mutexes.
-		if (_passThroughFrames.DisableSharing()) {
-			const auto& window = ScalingWindow::Get();
-			if (const auto& report = window.Options().reportErrorDetails) {
-				report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
-					"Acquire frontend reference / continuing effects", static_cast<uint32_t>(hr));
-			}
-		}
-		mutexes[1] = nullptr;
-		hr = AcquirePresentationTextures(mutexes, currentKey, 0);
-	}
 	if (FAILED(hr)) {
 		return FrontendBaseResult::Retry;
 	}
@@ -1076,12 +1185,37 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 		_frontendMotionAvailability = _sharedMotionAvailability[sharedTextureSlot];
 		FrameTrace::SetFrame(_frontendCaptureFrameId);
 		traceBase.FrameId(_frontendCaptureFrameId);
-		if (!_passThroughFrames.Consume(sharedTextureSlot) && _isPassThroughActive) {
-			SetPassThroughActive(false);
-			const auto& window = ScalingWindow::Get();
-			if (const auto& report = window.Options().reportErrorDetails) {
-				report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
-					"Read pass-through reference frame / continuing processed output", 0);
+		if (_passThroughDemand.load(std::memory_order_acquire)) {
+			if (IDXGIKeyedMutex* ptMutex = _passThroughFrames.FrontendMutex(sharedTextureSlot)) {
+				const uint64_t ptKey = _passThroughMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
+				if (ptKey != _lastPassThroughAccessKeys[sharedTextureSlot]) {
+					const HRESULT ptHr = ptMutex->AcquireSync(ptKey, 0);
+					if (SUCCEEDED(ptHr)) {
+						if (!_passThroughFrames.Consume(sharedTextureSlot) && _isPassThroughActive) {
+							SetPassThroughActive(false);
+							const auto& window = ScalingWindow::Get();
+							if (const auto& report = window.Options().reportErrorDetails) {
+								report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+									"Read pass-through reference frame / continuing processed output", 0);
+							}
+						}
+						if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
+							_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
+							_lastPassThroughAccessKeys[sharedTextureSlot] = ptKey + 1;
+						}
+						if (_passThroughRefreshPending.exchange(false, std::memory_order_acq_rel)) {
+							_passThroughDemand.store(_isPassThroughActive, std::memory_order_release);
+						}
+					} else if (ptHr != HRESULT_FROM_WIN32(WAIT_TIMEOUT)) {
+						if (_passThroughFrames.DisableSharing()) {
+							const auto& window = ScalingWindow::Get();
+							if (const auto& report = window.Options().reportErrorDetails) {
+								report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+									"Acquire frontend reference / continuing effects", static_cast<uint32_t>(ptHr));
+							}
+						}
+					}
+				}
 			}
 		}
 		if (ID3D11Texture2D* motionSource =
@@ -1107,6 +1241,10 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 	}
 	_sharedTextureMutexKeys[sharedTextureSlot].store(releaseKey, std::memory_order_release);
 	_lastAccessMutexKeys[sharedTextureSlot] = releaseKey;
+	if (sharedTextureSlot == 0) {
+		_lastConsumedSlot0Key.store(releaseKey, std::memory_order_release);
+		if (_frameSyncConsumedEvent) SetEvent(_frameSyncConsumedEvent.get());
+	}
 	if (FAILED(hr)) {
 		Logger::Get().ComError("Create stable frontend base texture failed", hr);
 		return FrontendBaseResult::Retry;
@@ -1257,19 +1395,15 @@ bool Renderer::_FrontendRender(
 	// FSR3 rejects duplicate capture IDs so route it through BeginIdleFrame;
 	// XeSS accepts monotonic present IDs with history reset without tearing down XeFG/XeLL.
 	idleRedraw |= !stableBaseOnly && _HasProxyFrameGenerator() && !_isXeSSFrameGenerationActive && sourceMetadata.contentRedraw;
-	if (!stableBaseOnly && !idleRedraw && (IsContentUpdate(sourceMetadata.updateReason) ||
-		(_isXeSSFrameGenerationActive && sourceMetadata.contentRedraw))) {
+	const bool shouldSubmitTiming = !stableBaseOnly && !idleRedraw && (IsContentUpdate(sourceMetadata.updateReason) ||
+		(_isXeSSFrameGenerationActive && sourceMetadata.contentRedraw));
+	if (shouldSubmitTiming) {
 		_presenter->SetSourceTiming(sourceMetadata.frameId,
 			sourceMetadata.captureSequence, sourceMetadata.resourceGeneration,
 			sourceMetadata.timestamp100ns);
 		_presenter->SetCaptureAdmissionTime(sourceMetadata.captureAdmissionTime100ns);
 		_presenter->SetOutputHistoryRevision(sourceMetadata.outputHistoryRevision);
 		_presenter->SetFrameGuidanceAvailability(_frontendMotionAvailability);
-		_presenter->SetFrameGuidance(
-			_frontendMotionValid ? _frontendMotionTexture.get() : nullptr,
-			_frontendMotionFrameId,
-			_frontendMotionReset || !_frontendMotionValid || sourceMetadata.contentRedraw,
-			guidanceDestination);
 	}
 	FrameTrace::Scope traceBegin(FrameTrace::Event::BeginFrame);
 	const bool reflexContent = !stableBaseOnly && !idleRedraw && _frontendBaseNeedsPresent &&
@@ -1288,6 +1422,13 @@ bool Renderer::_FrontendRender(
 			timings->capacityBusy = _presenter->WasFrameCapacityBusy();
 		}
 		return false;
+	}
+	if (shouldSubmitTiming) {
+		_presenter->SetFrameGuidance(
+			_frontendMotionValid ? _frontendMotionTexture.get() : nullptr,
+			_frontendMotionFrameId,
+			_frontendMotionReset || !_frontendMotionValid || sourceMetadata.contentRedraw,
+			guidanceDestination);
 	}
 	cancelReflexRender.release();
 	FrameTrace::Scope traceDraw(FrameTrace::Event::FrontendDraw, stableBaseOnly, _isPassThroughActive);
@@ -1573,26 +1714,29 @@ void Renderer::_DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& fra
 		}
 	}
 	FrameTrace::Scope traceSnapshot(FrameTrace::Event::FrontendOverlaySnapshot);
-	if (_HasProxyFrameGenerator() && _presenter) {
-		const float proxyFgMs = _presenter->LastFrameGenGpuMilliseconds();
-		if (proxyFgMs > 0.0f) {
-			for (uint32_t i = 0; i < _activeEffectDescs.size(); ++i) {
-				const auto fg = ClassifyFrameGenerationEffect(_activeEffectDescs[i]->name);
-				if (fg == FrameGenerationEffectKind::FSR3 || fg == FrameGenerationEffectKind::XeSSX2 ||
-					fg == FrameGenerationEffectKind::XeSSMultiFrame) {
-					_effectsProfiler.SetExternalEffectTiming(
-						i, proxyFgMs, _presenter->LastFrameGenSubFrames(), _presenter->IsFrameGenTimingEstimated());
-					break;
+	EffectsProfilerSnapshot profile{};
+	if (_effectsProfiler.IsProfiling()) {
+		if (_HasProxyFrameGenerator() && _presenter) {
+			const float proxyFgMs = _presenter->LastFrameGenGpuMilliseconds();
+			if (proxyFgMs > 0.0f) {
+				for (uint32_t i = 0; i < _activeEffectDescs.size(); ++i) {
+					const auto fg = ClassifyFrameGenerationEffect(_activeEffectDescs[i]->name);
+					if (fg == FrameGenerationEffectKind::FSR3 || fg == FrameGenerationEffectKind::XeSSX2 ||
+						fg == FrameGenerationEffectKind::XeSSMultiFrame) {
+						_effectsProfiler.SetExternalEffectTiming(
+							i, proxyFgMs, _presenter->LastFrameGenSubFrames(), _presenter->IsFrameGenTimingEstimated());
+						break;
+					}
 				}
 			}
 		}
+		profile = _effectsProfiler.GetSnapshot();
+		_presenter->SetProfilerEnabled(_presentationRate.Profiling() && profile.history.Active() && !profile.history.Suspended());
+		if (profile.history.Active())
+			_presentationRate.SynchronizeProfile(profile.generation, profile.history.Suspended());
+		if (_presentationRate.Profiling() && !_presenter->HasIndependentOverlay())
+			_presentationRate.RecordIntervals(_presenter->TakePresentationIntervals());
 	}
-	const auto profile = _effectsProfiler.GetSnapshot();
-	_presenter->SetProfilerEnabled(_presentationRate.Profiling() && profile.history.Active() && !profile.history.Suspended());
-	if (profile.history.Active())
-		_presentationRate.SynchronizeProfile(profile.generation, profile.history.Suspended());
-	if (_presentationRate.Profiling())
-		_presentationRate.RecordIntervals(_presenter->TakePresentationIntervals());
 	traceSnapshot.End();
 	FrameTrace::Scope traceOverlay(FrameTrace::Event::FrontendOverlayDraw);
 	_overlayDrawer.Draw(_stepTimer.FPS(), profile, drawOffset,
@@ -1804,15 +1948,16 @@ bool Renderer::_CanRenderOverlay() noexcept {
 	// Continuous dragging is urgent to the input queue, but can be coalesced
 	// for presentation without dropping its latest position or button edges.
 	const auto now = std::chrono::steady_clock::now();
+	const bool contentActive = _backendContentInFlight.load(std::memory_order_acquire) || HasPendingContent();
 	const bool immediate = _HasPendingOverlayAction() || _overlayDrawer.HasCriticalInput() ||
 		_presenter->NeedsRedraw() ||
-		ScalingWindow::Get().IsResizingOrMoving() || _cursorDrawer.IsMinimumRefreshDue() ||
+		ScalingWindow::Get().IsResizingOrMoving() ||
+		(!contentActive && _cursorDrawer.IsMinimumRefreshDue()) ||
 		_cursorDrawer.HasVisibilityTransition() || _cursorDrawer.HasOriginalRefreshPending();
-	const bool due = _overlayPresentationClock.IsDue(now, immediate);
+	const bool due = _overlayPresentationClock.IsDue(now, immediate || _cursorDrawer.IsMinimumRefreshDue());
 	if (!due) FrameTrace::Mark(FrameTrace::Event::OverlayDeferred);
 	if (!due) return false;
-	if (immediate || _hasFrameGeneration || _presenter->HasIndependentOverlay() ||
-		(!_backendContentInFlight.load(std::memory_order_acquire) && !HasPendingContent())) {
+	if (immediate || _hasFrameGeneration || _presenter->HasIndependentOverlay() || !contentActive) {
 		_overlayContentionUntil.reset();
 		return true;
 	}
@@ -1895,8 +2040,10 @@ void Renderer::WaitForFrontendWork(std::chrono::nanoseconds maximumWait) noexcep
 	} else {
 		const DWORD ms = static_cast<DWORD>(std::max<int64_t>(0,
 			(maximumWait.count() + 999'999) / 1'000'000));
-		traceWait.Data(static_cast<int64_t>(FrameTrace::FrontendWaitReason::Capacity), ms);
-		if ((_hasFrameGeneration && !HasPendingContent()) || !_presenter->WaitForFrameCapacity(ms)) {
+		const DWORD capacityMs = (HasPendingContent() && _presenter->WasFrameCapacityBusy())
+			? std::max<DWORD>(ms, 16) : ms;
+		traceWait.Data(static_cast<int64_t>(FrameTrace::FrontendWaitReason::Capacity), capacityMs);
+		if ((_hasFrameGeneration && !HasPendingContent()) || !_presenter->WaitForFrameCapacity(capacityMs)) {
 			traceWait.Data(static_cast<int64_t>(FrameTrace::FrontendWaitReason::Message), ms);
 			MsgWaitForMultipleObjectsEx(0, nullptr, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 		}
@@ -2279,13 +2426,27 @@ void Renderer::RestoreOverlayState(const OverlaySessionState& state) noexcept {
 }
 
 bool Renderer::SetPassThroughActive(bool value) noexcept {
-	if (value && !_passThroughFrames.FrontendTexture(true)) {
-		const auto& window = ScalingWindow::Get();
-		if (const auto& report = window.Options().reportErrorDetails) {
-			report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
-				"Enable original comparison / no current reference texture", 0);
+	if (value) {
+		if (!_passThroughFrames.FrontendTexture(true)) {
+			if (!_passThroughFrames.FrontendMutex(0)) {
+				const auto& window = ScalingWindow::Get();
+				if (const auto& report = window.Options().reportErrorDetails) {
+					report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+						"Enable original comparison / no current reference texture", 0);
+				}
+				return false;
+			}
+			_passThroughRefreshPending.store(true, std::memory_order_release);
 		}
-		return false;
+		_passThroughBackendDirty.store(true, std::memory_order_release);
+		_passThroughDemand.store(true, std::memory_order_release);
+		if (_backendThreadDispatcher) {
+			_backendThreadDispatcher.TryEnqueue([this] { _forceNextRender = true; });
+		}
+	} else {
+		_passThroughRefreshPending.store(false, std::memory_order_release);
+		_passThroughBackendDirty.store(false, std::memory_order_release);
+		_passThroughDemand.store(false, std::memory_order_release);
 	}
 	if (_isPassThroughActive == value) return true;
 	_isPassThroughActive = value;
@@ -3803,7 +3964,7 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		}
 	}
 	_sharedTextureSlotCount = _HasSoftwareFrameGenerator() ?
-		std::clamp(_SoftwareFrameMultiplier(), 2u, MAX_SHARED_TEXTURE_SLOTS) : 1u;
+		std::clamp(_SoftwareFrameMultiplier() + 2u, 4u, MAX_SHARED_TEXTURE_SLOTS) : 1u;
 	_sharedTextureGeneration.fetch_add(1, std::memory_order_release);
 	_nativeOutputIdleClock.Reset();
 	std::ranges::fill(_refreshedNativeOutputVersions, 0);
@@ -3819,6 +3980,7 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		_sharedMotionTextureHandles[i].reset();
 		_sharedTextureAvailableEvents[i].reset();
 		_sharedTextureMutexKeys[i].store(0, std::memory_order_relaxed);
+		_passThroughMutexKeys[i].store(0, std::memory_order_relaxed);
 		_sharedTextureUpdateReasons[i].store(FrameUpdateReason::NewCapture, std::memory_order_relaxed);
 		_sharedMotionFrameIds[i].store(0, std::memory_order_relaxed);
 		_sharedMotionValid[i].store(false, std::memory_order_relaxed);
@@ -3862,8 +4024,15 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 
 		if (_proxyMotionRequest.method != OpticalFlowMethod::None) {
 			D3D11_TEXTURE2D_DESC motionDesc{};
-			motionDesc.Width = desc.Width;
-			motionDesc.Height = desc.Height;
+			if (_isFSR3FrameGenerationActive && _frameSource && _frameSource->GetPipelineTexture()) {
+				D3D11_TEXTURE2D_DESC srcDesc{};
+				_frameSource->GetPipelineTexture()->GetDesc(&srcDesc);
+				motionDesc.Width = srcDesc.Width;
+				motionDesc.Height = srcDesc.Height;
+			} else {
+				motionDesc.Width = desc.Width;
+				motionDesc.Height = desc.Height;
+			}
 			motionDesc.MipLevels = 1;
 			motionDesc.ArraySize = 1;
 			motionDesc.Format = DXGI_FORMAT_R16G16_FLOAT;
@@ -3945,27 +4114,34 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		const auto it = effect.parameters.find("processingMode");
 		return it != effect.parameters.end() && (it->second == 4.f || it->second == 6.f);
 	})) _passThroughFrames.EnableCaptureHistory(8);
-	bool hasNr = false;
+	bool hasAuditedNative = false;
 	bool onlyAuditedNative = true;
 	for (size_t i = 0; i < _nativeEffectBackends.size(); ++i) {
 		if (!_nativeEffectBackends[i]) continue;
-		if (i >= _runtimeEffectOptions.size() ||
-			_runtimeEffectOptions[i].name != "DLSSNR\\DLSSNR_AI_Filter") {
+		if (i >= _runtimeEffectOptions.size()) {
 			onlyAuditedNative = false;
 			break;
 		}
-		hasNr = true;
+		const std::string& name = _runtimeEffectOptions[i].name;
+		const bool isAudited = name == "DLSSNR\\DLSSNR_AI_Filter" ||
+			name == "RTXVideo\\RTXVideo_VSR" ||
+			name == "RTXVideo\\RTXVideo_HDR" ||
+			name == "RTXVideo\\RTXVideo_Upscale";
+		if (!isAudited) {
+			onlyAuditedNative = false;
+			break;
+		}
+		hasAuditedNative = true;
 	}
 	const auto& options = ScalingWindow::Get().Options();
-	_publicationUsesGpuOrdering = hasNr && onlyAuditedNative && !_hasFrameGeneration &&
-		!_HasSoftwareFrameGenerator() && !_HasProxyFrameGenerator() &&
-		options.captureMethod == CaptureMethod::GraphicsCapture &&
-		!options.IsHdrCaptureEnabled() && !options.IsHdrCompatibilityEnabled() &&
-		!_runtimeHdrComponents.enabled && !_dlssnrAutoHdr &&
-		desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
+	const bool auditedWgcNative = hasAuditedNative && onlyAuditedNative && !_nvidiaVfxFrameGenerator &&
+		options.captureMethod == CaptureMethod::GraphicsCapture;
+	const bool auditedFg = (_isXeSSFrameGenerationActive || _dlssFrameGenerator) &&
+		onlyAuditedNative && !_nvidiaVfxFrameGenerator;
+	_publicationUsesGpuOrdering = auditedWgcNative || auditedFg;
 	Logger::Get().Info(fmt::format(
 		"Backend publication policy: mode={} publicationCpuWait={} deferredLifecycleDrain={}; CPU timings measure API wall time, not GPU duration",
-		_publicationUsesGpuOrdering ? "nr-gpu-ordered" : "cpu-completion",
+		_publicationUsesGpuOrdering ? "gpu-ordered" : "cpu-completion",
 		!_publicationUsesGpuOrdering, _publicationUsesGpuOrdering));
 	return _sharedTextureHandles[0];
 }
@@ -3991,6 +4167,7 @@ void Renderer::_BackendThreadProc() noexcept {
 		return;
 	}
 	_EnsureGpuPriority(true);
+	_SyncBackendProfilingState();
 	_NotifyBackendTexturesReady(true);
 
 	StepTimerStatus stepTimerStatus = StepTimerStatus::WaitForNewFrame;
@@ -4100,6 +4277,13 @@ void Renderer::_BackendThreadProc() noexcept {
 				continue;
 			}
 		} else if (!_pendingFrameSyncOutput) {
+			if (!_frameSyncEnabled && _publicationUsesGpuOrdering && _sharedTextureSlotCount == 1 &&
+				_hasHeavyGpuWorkload && _frameSyncConsumedEvent &&
+				_lastConsumedSlot0Key.load(std::memory_order_acquire) !=
+				_sharedTextureMutexKeys[0].load(std::memory_order_acquire)) {
+				HANDLE consumed = _frameSyncConsumedEvent.get();
+				MsgWaitForMultipleObjectsEx(1, &consumed, 4, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+			}
 			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::Capture),
 				static_cast<int64_t>(ActiveFrameSyncBackend()));
 			// A quiet polling source needs no duplicate readbacks between every
@@ -4712,7 +4896,13 @@ void Renderer::_BackendRender(
 	captureReference.metadata.timestamp100ns = _acceptedCaptureTimestamp100ns;
 	captureReference.metadata.captureAdmissionTime100ns = std::chrono::duration_cast<
 		std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(_lastCapturedFrameTime.time_since_epoch()).count();
-	_passThroughFrames.UpdateBackend(captureReference, isNewCaptureFrame);
+	if (isNewCaptureFrame) {
+		_UpdateCaptureJitterRatio(_acceptedCaptureTimestamp100ns);
+	}
+	if (_passThroughDemand.load(std::memory_order_acquire)) {
+		const bool forcePassThrough = _passThroughBackendDirty.exchange(false, std::memory_order_acq_rel);
+		_passThroughFrames.UpdateBackend(captureReference, isNewCaptureFrame || forcePassThrough);
+	}
 
 	ID3D11DeviceContext4* d3dDC = _backendResources.GetD3DDC();
 	d3dDC->ClearState();
@@ -4741,6 +4931,27 @@ void Renderer::_BackendRender(
 		!options.IsBenchmarkMode() ? _baseFrameRateLimit : 0;
 	const bool captureQueued = isNewCaptureFrame && _frameSource->CaptureQueued();
 	const size_t preEnd = _nvidiaVfxFrameGenerator ? _vfxExecutionPlan.postStart : _effectDrawers.size();
+	NvidiaVfxCudaFrame activeCudaFrame{};
+	size_t activeCudaProducerIdx = SIZE_MAX;
+	bool activeCudaNeedsExport = false;
+	auto exportCudaProducer = [&](size_t prodIdx) noexcept -> bool {
+		if (!_nativeEffectBackends[prodIdx]->ExportLastCudaOutput(_effectDrawers[prodIdx].GetOutputTexture()) ||
+			!_effectDrawers[prodIdx].CompleteHdrOutput()) {
+			Logger::Get().Error("Export deferred CUDA output to D3D11 failed");
+			_FailColorPipeline(_activeEffectDescs[prodIdx]->name, ScalingError::EffectResourceFailed);
+			return false;
+		}
+		return true;
+	};
+	auto flushPendingCudaOutput = [&](bool requireD3D11) noexcept -> bool {
+		if (activeCudaProducerIdx == SIZE_MAX) return true;
+		const size_t prodIdx = activeCudaProducerIdx;
+		const bool mustExport = requireD3D11 || activeCudaNeedsExport;
+		activeCudaProducerIdx = SIZE_MAX;
+		activeCudaFrame = {};
+		activeCudaNeedsExport = false;
+		return mustExport ? exportCudaProducer(prodIdx) : true;
+	};
 	for (uint32_t i = 0; i < preEnd; ++i) {
 		const EffectDrawer& effectDrawer = _effectDrawers[i];
 		const EffectDesc& desc = *_activeEffectDescs[i];
@@ -4767,6 +4978,15 @@ void Renderer::_BackendRender(
 		const bool native = i < _nativeEffectBackends.size() && _nativeEffectBackends[i];
 		const bool renderClock = !native && (desc.flags & EffectFlags::UseDynamic) && !captureClock;
 		if (!frameState.NeedsDraw(key, renderClock) && !(native && _nativeEffectBackends[i]->HasReadyOutput())) {
+			if (!flushPendingCudaOutput(false)) return;
+			if (native) {
+				NvidiaVfxCudaFrame reusedCuda{};
+				if (_nativeEffectBackends[i]->TryGetLastCudaOutput(reusedCuda)) {
+					activeCudaFrame = reusedCuda;
+					activeCudaProducerIdx = i;
+					activeCudaNeedsExport = false;
+				}
+			}
 			FrameTrace::Mark(FrameTrace::Event::EffectReuse, i, inputRevision);
 			VRRPerformance::Record(VRRPerformance::Event::EffectReuse);
 			// Keep the profiler's pass slots aligned without executing image work.
@@ -4819,6 +5039,7 @@ void Renderer::_BackendRender(
 		const auto component = i < _runtimeEffectOptions.size()
 			? ClassifyHdrComponent(_runtimeEffectOptions[i].name) : HdrComponentKind::None;
 		if (component == HdrComponentKind::HdrToSdr || component == HdrComponentKind::SdrToHdr) {
+			if (!flushPendingCudaOutput(true)) return;
 			if (!effectDrawer.DrawHdrComponent(_effectsProfiler)) {
 				_FailColorPipeline(_runtimeEffectOptions[i].name, ScalingError::EffectResourceFailed);
 				return;
@@ -4827,7 +5048,10 @@ void Renderer::_BackendRender(
 			continue;
 		}
 		if (i < _nativeEffectBackends.size() && _nativeEffectBackends[i]) {
-			if (!effectDrawer.PrepareHdrInput()) {
+			const bool canConsumeCuda = activeCudaProducerIdx != SIZE_MAX &&
+				_nativeEffectBackends[i]->SupportsNvidiaVfxCudaInput(effectDrawer.GetTexture(0));
+			if (!canConsumeCuda && !flushPendingCudaOutput(true)) return;
+			if (!canConsumeCuda && !effectDrawer.PrepareHdrInput()) {
 				Logger::Get().Error("准备 native HDR 效果输入失败");
 				_FailColorPipeline(desc.name, ScalingError::EffectResourceFailed);
 				return;
@@ -4845,6 +5069,13 @@ void Renderer::_BackendRender(
 			// other temporal SDKs receive Zero immediately on this redraw.
 			const bool diagnostic = desc.name.starts_with("Diagnostics\\");
 			const bool nr = desc.name == "DLSSNR\\DLSSNR_AI_Filter";
+			if (nr) {
+				const GpuTelemetrySnapshot gpuSnap = _gpuTelemetry.Snapshot();
+				const double gpuBusy = (gpuSnap.valid && gpuSnap.usagePercent)
+					? static_cast<double>(*gpuSnap.usagePercent) : -1.0;
+				_nativeEffectBackends[i]->SetRuntimeTelemetry(
+					gpuBusy, _captureIntervalJitterRatio, _effectsProfiler.IsProfiling());
+			}
 			const NativeEffectDrawContext drawContext{
 				.input = effectDrawer.GetTexture(0),
 				.output = effectDrawer.GetOutputTexture(),
@@ -4873,7 +5104,39 @@ void Renderer::_BackendRender(
 			FrameTrace::Scope traceNative(FrameTrace::Event::NativeEffect, i);
 			traceNative.FrameId(drawContext.frameId);
 			const bool nrFailureAlreadyReported = nr && i < _dlssNrStatuses.size() && _dlssNrStatuses[i].Failed();
-			const bool nativeDrawSucceeded = _nativeEffectBackends[i]->Draw(drawContext);
+			const bool nextConsumesCuda = (i + 1 < preEnd) &&
+				!_backendScreenshotRequest &&
+				(i + 1 < _nativeEffectBackends.size() && _nativeEffectBackends[i + 1]) &&
+				_nativeEffectBackends[i]->CanProduceCudaOutput(drawContext.output) &&
+				_nativeEffectBackends[i + 1]->SupportsNvidiaVfxCudaInput(_effectDrawers[i + 1].GetTexture(0));
+			const size_t consumedCudaProducerIdx = canConsumeCuda ? activeCudaProducerIdx : SIZE_MAX;
+			bool producedDeferredCuda = false;
+			bool nativeDrawSucceeded = false;
+			if (nextConsumesCuda) {
+				nativeDrawSucceeded = _nativeEffectBackends[i]->DrawToCudaOutput(
+					drawContext, canConsumeCuda ? &activeCudaFrame : nullptr);
+				if (nativeDrawSucceeded) {
+					NvidiaVfxCudaFrame produced{};
+					if (_nativeEffectBackends[i]->TryGetLastCudaOutput(produced)) {
+						activeCudaFrame = produced;
+						activeCudaProducerIdx = i;
+						activeCudaNeedsExport = true;
+						producedDeferredCuda = true;
+					}
+				}
+				if (!producedDeferredCuda) {
+					activeCudaProducerIdx = SIZE_MAX;
+					activeCudaFrame = {};
+					activeCudaNeedsExport = false;
+				}
+			} else if (canConsumeCuda) {
+				nativeDrawSucceeded = _nativeEffectBackends[i]->DrawNvidiaVfxCudaInput(drawContext, activeCudaFrame);
+				activeCudaProducerIdx = SIZE_MAX;
+				activeCudaFrame = {};
+				activeCudaNeedsExport = false;
+			} else {
+				nativeDrawSucceeded = _nativeEffectBackends[i]->Draw(drawContext);
+			}
 			if (nativeDrawSucceeded) {
 				nativeContentVersion = _nativeEffectBackends[i]->OutputContentVersion();
 				if (nativeContentVersion) {
@@ -4956,11 +5219,14 @@ void Renderer::_BackendRender(
 				// A runtime SDK failure must not publish the cleared route output.
 				// Execute the production marker pass through the same drawer so the
 				// chain remains visible at the requested output size.
+				if (consumedCudaProducerIdx != SIZE_MAX && !exportCudaProducer(consumedCudaProducerIdx)) {
+					return;
+				}
 				if (!effectDrawer.Draw(_effectsProfiler)) {
 					_FailColorPipeline(desc.name, ScalingError::EffectResourceFailed);
 					return;
 				}
-			} else if (!effectDrawer.CompleteHdrOutput()) {
+			} else if (!producedDeferredCuda && !effectDrawer.CompleteHdrOutput()) {
 				Logger::Get().Error("完成 native HDR 效果输出失败");
 				_FailColorPipeline(desc.name, ScalingError::EffectResourceFailed);
 				return;
@@ -4969,6 +5235,7 @@ void Renderer::_BackendRender(
 			}
 			if (nativeDrawSucceeded) _effectsProfiler.OnEndPass(d3dDC);
 		} else {
+			if (!flushPendingCudaOutput(true)) return;
 			drawSucceeded = effectDrawer.Draw(_effectsProfiler);
 			if (!drawSucceeded) {
 				_FailColorPipeline(desc.name, ScalingError::EffectResourceFailed);
@@ -4980,6 +5247,7 @@ void Renderer::_BackendRender(
 			}
 		}
 	}
+	if (!flushPendingCudaOutput(false)) return;
 
 	if (_nvidiaVfxFrameGenerator) {
 		_vfxUpstreamHistoryRevision = inputHistoryRevision;
@@ -5379,9 +5647,13 @@ bool Renderer::_PublishBackendTexture(
 	bool xessMotionReset = true;
 	FrameGuidanceAvailability motionAvailability = FrameGuidanceAvailability::Unavailable;
 	if (!generatedFrame && _proxyMotionRequest.method != OpticalFlowMethod::None) {
-		D3D11_TEXTURE2D_DESC textureDesc{};
-		texture->GetDesc(&textureDesc);
-		const FrameGuidanceExtent extent{ textureDesc.Width, textureDesc.Height };
+		D3D11_TEXTURE2D_DESC motionTargetDesc{};
+		if (_isFSR3FrameGenerationActive && _backendSharedMotionTextures[sharedTextureSlot]) {
+			_backendSharedMotionTextures[sharedTextureSlot]->GetDesc(&motionTargetDesc);
+		} else {
+			texture->GetDesc(&motionTargetDesc);
+		}
+		const FrameGuidanceExtent extent{ motionTargetDesc.Width, motionTargetDesc.Height };
 		const FrameGuidanceConsumerViews guidance =
 			_ProcessedGuidance(extent, _proxyMotionRequest);
 		motionAvailability = guidance.motionAvailability;
@@ -5407,29 +5679,18 @@ bool Renderer::_PublishBackendTexture(
 	traceTransaction.FrameId(publicationMetadata.frameId);
 	const auto transactionStart = std::chrono::steady_clock::now();
 	{
-		// One CPU transaction and one matching GPU key for all slot images.
+		// One CPU transaction and one matching GPU key for color + motion;
+		// PassThrough uses its own independent key only when comparison is demanded.
 		std::lock_guard accessLock(_sharedTextureAccessMutexes[sharedTextureSlot]);
 		const uint64_t currentKey =
 			_sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
 		const uint64_t key = currentKey + 1;
-		std::array<IDXGIKeyedMutex*, 3> mutexes{
+		std::array<IDXGIKeyedMutex*, 2> mutexes{
 			_backendSharedTextureMutexes[sharedTextureSlot].get(),
-			_passThroughFrames.BackendMutex(sharedTextureSlot),
 			_backendSharedMotionTextureMutexes[sharedTextureSlot].get() };
 		size_t failedIndex = mutexes.size();
 		const auto mutexWaitStarted = NativeBackendTiming::Now();
 		hr = AcquirePresentationTextures(mutexes, currentKey, 250, &failedIndex);
-		if (FAILED(hr) && failedIndex == 1) {
-			if (_passThroughFrames.DisableSharing()) {
-				const auto& window = ScalingWindow::Get();
-				if (const auto& report = window.Options().reportErrorDetails) {
-					report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
-						"Acquire backend reference / continuing effects", static_cast<uint32_t>(hr));
-				}
-			}
-			mutexes[1] = nullptr;
-			hr = AcquirePresentationTextures(mutexes, currentKey, 250);
-		}
 		if constexpr (NativeBackendTiming::Enabled) if (_nvidiaVfxFrameGenerator)
 			_vfxMutexWaitCpuMs += NativeBackendTiming::ElapsedMilliseconds(mutexWaitStarted);
 		if (SUCCEEDED(hr)) {
@@ -5451,9 +5712,26 @@ bool Renderer::_PublishBackendTexture(
 				_LogHdrTextureStats(_backendSharedTextures[sharedTextureSlot].get(),
 					fmt::format("publication-shared-slot-{}", sharedTextureSlot));
 			}
-			_passThroughFrames.SelectBackendFrame(_processedFrame.frameId, _lastPublishedProcessedFrameId);
-			_passThroughFrames.Publish(sharedTextureSlot, generatedFrame);
-			if (mutexes[2] && xessMotionValid) {
+			if (_passThroughDemand.load(std::memory_order_acquire)) {
+				if (IDXGIKeyedMutex* ptMutex = _passThroughFrames.BackendMutex(sharedTextureSlot)) {
+					const uint64_t ptKey = _passThroughMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
+					const HRESULT ptHr = ptMutex->AcquireSync(ptKey, 250);
+					if (SUCCEEDED(ptHr)) {
+						_passThroughFrames.SelectBackendFrame(_processedFrame.frameId, _lastPublishedProcessedFrameId);
+						_passThroughFrames.Publish(sharedTextureSlot, generatedFrame);
+						if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
+							_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
+						}
+					} else if (_passThroughFrames.DisableSharing()) {
+						const auto& window = ScalingWindow::Get();
+						if (const auto& report = window.Options().reportErrorDetails) {
+							report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+								"Acquire backend reference / continuing effects", static_cast<uint32_t>(ptHr));
+						}
+					}
+				}
+			}
+			if (mutexes[1] && xessMotionValid) {
 				d3dDC->CopyResource(_backendSharedMotionTextures[sharedTextureSlot].get(), xessMotion);
 			}
 			_sharedMotionAvailability[sharedTextureSlot] = motionAvailability;
@@ -5491,8 +5769,9 @@ bool Renderer::_PublishBackendTexture(
 	// Audited NR instead orders its next D3D12 overwrite behind the next input-
 	// ready signal on this D3D11 context, after the current copy. Destination
 	// access remains protected by the keyed-mutex transaction above.
-	const bool waitForCopy = !_publicationUsesGpuOrdering || generatedFrame ||
-		queuedPresentation || _hasFrameGeneration;
+	const bool waitForCopy = !_publicationUsesGpuOrdering ||
+		(generatedFrame && !_dlssFrameGenerator) ||
+		(queuedPresentation && !_dlssFrameGenerator);
 	hr = d3dDC->Signal(_d3dFence.get(), ++_fenceValue);
 	traceFence.Data(_fenceValue, generatedFrame);
 	if (FAILED(hr)) {

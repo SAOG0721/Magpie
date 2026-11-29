@@ -199,6 +199,13 @@ DLSSFrameGenerator::Impl::~Impl() {
 		"DLSSFG session totals: realGroups={} evaluations={} generatedPublished={} interpolationDisabled={} "
 		"(published counts queue acceptance, not displayed frames)",
 		sessionRealFrames, sessionEvaluations, sessionGeneratedPublished, sessionDisabled));
+	if (context11 && fence11 && queue12 && fence12) {
+		const uint64_t done = ++fenceValue;
+		if (SUCCEEDED(context11->Signal(fence11.get(), done))) {
+			context11->Flush();
+			queue12->Wait(fence12.get(), done);
+		}
+	}
 	if (queue12 && fence12) {
 		WaitForQueue(*this);
 	}
@@ -441,7 +448,7 @@ bool DLSSFrameGenerator::Initialize(
 	impl->height = inputDesc.Height;
 	const bool guidanceRequested = impl->settings.motionRequest.method !=
 		OpticalFlowMethod::None;
-	const bool compatibleGuidanceExtent = guidanceRequested &&
+	const bool compatibleGuidanceExtent =
 		guidanceExtent.IsValid() &&
 		guidanceExtent.width <= impl->width &&
 		guidanceExtent.height <= impl->height;
@@ -749,6 +756,10 @@ void DLSSFrameGenerator::SetReflexController(ReflexController* controller) noexc
 	if (controller) controller->RegisterGenerationQueue(_impl->queue12.get());
 }
 
+void DLSSFrameGenerator::SetProfilerEnabled(bool enabled) noexcept {
+	_profilerEnabled = enabled;
+}
+
 bool DLSSFrameGenerator::Draw(
 	ID3D11Texture2D* input,
 	FrameGuidanceFrameId frameId,
@@ -830,7 +841,8 @@ bool DLSSFrameGenerator::Draw(
 			"Set DLSSFG BackbufferFrameID raised SEH {:#x}", frameIdSehCode));
 		return false;
 	}
-	const bool recordTs = impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
+	const bool recordTs = (_profilerEnabled || NativeBackendTiming::Enabled) &&
+		impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped && impl.timestampFrequency > 0;
 	std::array<uint64_t, Impl::SLOT_COUNT> subFrameFences{};
 	std::array<uint64_t, Impl::SLOT_COUNT> subFrameReflexIds{};
 	uint32_t submittedCount = 0;
@@ -843,6 +855,8 @@ bool DLSSFrameGenerator::Draw(
 	// Batch-record and submit all generated sub-frames back-to-back onto queue12
 	// using independent allocators and output surfaces so multi-frame (3x/4x)
 	// GPU execution overlaps with CPU publication without inter-subframe bubbles.
+	// Keep sharedInput12[inputSlot] and shared guidance in NON_PIXEL_SR across
+	// sub-frames 1..G to avoid redundant per-subframe state transitions.
 	for (uint32_t frameIndex = 1; frameIndex <= generatedFrameCount; ++frameIndex) {
 		const uint32_t genSlot = frameIndex - 1;
 		auto* allocator = impl.allocators12[genSlot].get();
@@ -855,25 +869,28 @@ bool DLSSFrameGenerator::Draw(
 			return false;
 		}
 
-		D3D12_RESOURCE_BARRIER barriers[2]{};
-		barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		barriers[0].Transition = {
-			impl.sharedInput12[inputSlot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-			D3D12_RESOURCE_STATE_COMMON,
-			D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+		D3D12_RESOURCE_BARRIER preBarriers[4]{};
+		UINT preCount = 0;
+		const auto addPreBarrier = [&](ID3D12Resource* res, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) noexcept {
+			preBarriers[preCount].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			preBarriers[preCount].Transition = {
+				res, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after
+			};
+			++preCount;
 		};
-		barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		barriers[1].Transition = {
-			impl.sharedGenerated12[genSlot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-			D3D12_RESOURCE_STATE_COMMON,
-			D3D12_RESOURCE_STATE_UNORDERED_ACCESS
-		};
-		cmdList->ResourceBarrier(2, barriers);
-		if (sharedGuidanceBound) {
-			impl.guidanceInterop->Transition(
-				cmdList, D3D12_RESOURCE_STATE_COMMON,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+		addPreBarrier(impl.sharedGenerated12[genSlot].get(),
+			D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		if (frameIndex == 1) {
+			addPreBarrier(impl.sharedInput12[inputSlot].get(),
+				D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+			if (sharedGuidanceBound) {
+				addPreBarrier(impl.guidanceInterop->Motion(),
+					D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+				addPreBarrier(impl.guidanceInterop->Depth(),
+					D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+			}
 		}
+		cmdList->ResourceBarrier(preCount, preBarriers);
 
 		NVSDK_NGX_D3D12_DLSSG_Eval_Params evalParams{};
 		evalParams.pBackbuffer = impl.sharedInput12[inputSlot].get();
@@ -952,7 +969,32 @@ bool DLSSFrameGenerator::Draw(
 		}
 		if (!NGXSucceeded(result)) {
 			++impl.diagnosticEvaluateFailure[frameIndex];
-			cmdList->Close();
+			if (submittedCount > 0) {
+				// Earlier sub-frames left sharedInput12 and guidance in NON_PIXEL_SR;
+				// restore them to COMMON so subsequent frames start cleanly.
+				D3D12_RESOURCE_BARRIER restoreBarriers[4]{};
+				UINT restoreCount = 0;
+				const auto addRestore = [&](ID3D12Resource* res, D3D12_RESOURCE_STATES before) noexcept {
+					restoreBarriers[restoreCount].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+					restoreBarriers[restoreCount].Transition = {
+						res, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, D3D12_RESOURCE_STATE_COMMON
+					};
+					++restoreCount;
+				};
+				addRestore(impl.sharedGenerated12[genSlot].get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				addRestore(impl.sharedInput12[inputSlot].get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+				if (sharedGuidanceBound) {
+					addRestore(impl.guidanceInterop->Motion(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+					addRestore(impl.guidanceInterop->Depth(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+				}
+				cmdList->ResourceBarrier(restoreCount, restoreBarriers);
+				if (SUCCEEDED(cmdList->Close())) {
+					ID3D12CommandList* restoreLists[]{ cmdList };
+					impl.queue12->ExecuteCommandLists(1, restoreLists);
+				}
+			} else {
+				cmdList->Close();
+			}
 			Logger::Get().Error(fmt::format(
 				"NGX_D3D12_EVALUATE_DLSSG failed ({:#x}, seh={:#x}, index={}/{})",
 				(uint32_t)result, sehCode, frameIndex, generatedFrameCount));
@@ -966,34 +1008,43 @@ bool DLSSFrameGenerator::Draw(
 		}
 		++impl.sessionEvaluations;
 		{
-			D3D12_RESOURCE_BARRIER diagnosticBarrier{};
-			diagnosticBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-			diagnosticBarrier.Transition = {
-				impl.interpolationDisable12[frameIndex].get(),
-				D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-				D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-				D3D12_RESOURCE_STATE_COPY_SOURCE
+			D3D12_RESOURCE_BARRIER postBarriers[5]{};
+			UINT postCount = 0;
+			const auto addPostBarrier = [&](ID3D12Resource* res, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) noexcept {
+				postBarriers[postCount].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+				postBarriers[postCount].Transition = {
+					res, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after
+				};
+				++postCount;
 			};
-			cmdList->ResourceBarrier(1, &diagnosticBarrier);
+			addPostBarrier(impl.interpolationDisable12[frameIndex].get(),
+				D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+			addPostBarrier(impl.sharedGenerated12[genSlot].get(),
+				D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
+			if (frameIndex == generatedFrameCount) {
+				addPostBarrier(impl.sharedInput12[inputSlot].get(),
+					D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+				if (sharedGuidanceBound) {
+					addPostBarrier(impl.guidanceInterop->Motion(),
+						D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+					addPostBarrier(impl.guidanceInterop->Depth(),
+						D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+				}
+			}
+			cmdList->ResourceBarrier(postCount, postBarriers);
 			cmdList->CopyBufferRegion(
 				impl.interpolationDisableReadback12[frameIndex].get(), 0,
 				impl.interpolationDisable12[frameIndex].get(), 0, 4);
-			std::swap(
-				diagnosticBarrier.Transition.StateBefore,
-				diagnosticBarrier.Transition.StateAfter);
-			cmdList->ResourceBarrier(1, &diagnosticBarrier);
+			D3D12_RESOURCE_BARRIER restoreDiag{};
+			restoreDiag.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			restoreDiag.Transition = {
+				impl.interpolationDisable12[frameIndex].get(),
+				D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+				D3D12_RESOURCE_STATE_COPY_SOURCE,
+				D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+			};
+			cmdList->ResourceBarrier(1, &restoreDiag);
 		}
-
-		for (D3D12_RESOURCE_BARRIER& barrier : barriers) {
-			std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
-		}
-		if (sharedGuidanceBound) {
-			impl.guidanceInterop->Transition(
-				cmdList,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-				D3D12_RESOURCE_STATE_COMMON);
-		}
-		cmdList->ResourceBarrier(2, barriers);
 		hr = cmdList->Close();
 		if (FAILED(hr)) {
 			return false;
@@ -1025,11 +1076,10 @@ bool DLSSFrameGenerator::Draw(
 	for (uint32_t frameIndex = 1; frameIndex <= generatedFrameCount; ++frameIndex) {
 		const uint32_t genSlot = frameIndex - 1;
 		const uint64_t outputReady = subFrameFences[genSlot];
-		if (FAILED(impl.context11->Wait(impl.fence11.get(), outputReady))) {
-			return false;
-		}
-		// The flag is part of the SDK output, not optional telemetry. Also wait
-		// on reset/disabled frames before reusing the allocator and output buffer.
+		// The flag is part of the SDK output, not optional telemetry. Waiting on
+		// CPU here also proves queue12 finished writing sharedGenerated12[genSlot]
+		// before publishGeneratedFrame reads sharedGenerated11[genSlot] on context11,
+		// so a separate context11->Wait(fence11, outputReady) is redundant.
 		FrameTrace::Scope traceGenerationFence(FrameTrace::Event::GenerationFence, frameIndex, outputReady);
 		const auto generationWaitStart = NativeBackendTiming::Now();
 		if (!WaitForFence(impl, outputReady)) return false;
@@ -1133,7 +1183,16 @@ void DLSSFrameGenerator::RequestHistoryReset() noexcept {
 }
 
 bool DLSSFrameGenerator::Drain() noexcept {
-	return !_impl || !_impl->queue12 || !_impl->fence12 || WaitForQueue(*_impl);
+	if (!_impl || !_impl->queue12 || !_impl->fence12) return true;
+	Impl& impl = *_impl;
+	if (impl.context11 && impl.fence11) {
+		const uint64_t done = ++impl.fenceValue;
+		if (SUCCEEDED(impl.context11->Signal(impl.fence11.get(), done))) {
+			impl.context11->Flush();
+			impl.queue12->Wait(impl.fence12.get(), done);
+		}
+	}
+	return WaitForQueue(impl);
 }
 
 float DLSSFrameGenerator::LastGpuMilliseconds() const noexcept {
@@ -1172,6 +1231,7 @@ bool DLSSFrameGenerator::Draw(
 }
 void DLSSFrameGenerator::RequestHistoryReset() noexcept {}
 void DLSSFrameGenerator::SetReflexController(ReflexController*) noexcept {}
+void DLSSFrameGenerator::SetProfilerEnabled(bool enabled) noexcept { _profilerEnabled = enabled; }
 bool DLSSFrameGenerator::Drain() noexcept { return true; }
 FrameGuidanceRequirements
 DLSSFrameGenerator::GetFrameGuidanceRequirements() const noexcept { return {}; }

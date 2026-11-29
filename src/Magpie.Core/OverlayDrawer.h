@@ -24,6 +24,8 @@ public:
 	OverlayDrawer(OverlayDrawer&&) = delete;
 
 	bool Initialize(DeviceResources& deviceResources, OverlayOptions& overlayOptions) noexcept;
+	void SetGpuTelemetryMonitor(GpuTelemetryMonitor* monitor, std::function<void()> onActiveChanged = nullptr) noexcept;
+	bool NeedsGpuTelemetry() const noexcept { return _isProfilerVisible || _isToolbarVisible; }
 
 	void Draw(
 		uint32_t fps,
@@ -193,6 +195,12 @@ private:
 
 	void _ClearStatesIfNoVisibleWindow() noexcept;
 	void _SyncGpuTelemetryActive() noexcept;
+	GpuTelemetryMonitor& _GpuTelemetry() noexcept {
+		return _sharedGpuTelemetry ? *_sharedGpuTelemetry : _gpuTelemetry;
+	}
+	const GpuTelemetryMonitor& _GpuTelemetry() const noexcept {
+		return _sharedGpuTelemetry ? *_sharedGpuTelemetry : _gpuTelemetry;
+	}
 
 	OverlayOptions* _overlayOptions = nullptr;
 	ImGuiStyle _baseStyle{};
@@ -250,6 +258,8 @@ private:
 		std::string gpuName;
 	} _hardwareInfo;
 	GpuTelemetryMonitor _gpuTelemetry;
+	GpuTelemetryMonitor* _sharedGpuTelemetry = nullptr;
+	std::function<void()> _onGpuTelemetryActiveChanged;
 
 	ImGuiImpl _imguiImpl;
 	bool _isHdrOverlay = false;

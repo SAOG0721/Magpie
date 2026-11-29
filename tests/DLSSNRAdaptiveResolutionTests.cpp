@@ -703,6 +703,89 @@ static void CheckParameterRules() {
 	assert(!IsEffectParameterVisible(effect, "resolutionControl", get));
 }
 
+static void CheckFollowSourceGpuSaturation() {
+	// Follow Source (_configured == 0) must descend when total GPU busy >= 96%
+	// even if FPS drops below target*0.90 (no sourceLimited lockout) and accept
+	// the trial when totalGpuBusy drops by >= 3.5 percentage points at flat FPS.
+	Harness h(100);
+	h.sample.explicitTarget = 0;
+	h.sample.hasHotResolution = false;
+	h.sample.foregroundGpuMs = 4.5;
+	h.sample.fullGpuMs = 3.5;
+	h.sample.publicationMs = 5.5;
+	h.sample.totalGpuBusyPercent = 70.0;
+	h.Serve(120);
+	h.HoldWindows(2);
+	h.ExpectTarget(120);
+
+	// Game + NR saturate GPU at 97%, dragging source FPS down to 85 (< 120*0.90).
+	// Local NR work (4.5ms) is well below the 85 FPS interval, which previously
+	// caused sourceLimited = true and blocked descent.
+	h.Serve(85);
+	h.sample.foregroundGpuMs = 4.5;
+	h.sample.fullGpuMs = 3.5;
+	h.sample.publicationMs = 6.0;
+	h.sample.totalGpuBusyPercent = 97.0;
+	h.HoldWindows(1);
+	const auto down = h.UntilProposal();
+	assert(down.full == 95 && h.policy.LastReason() == Reason::ForegroundOverload);
+	assert(!h.policy.RequiresHotResolution());
+	h.Commit(down);
+
+	// Flat FPS (85), totalGpuBusy drops by 4.0 percentage points (97 -> 93): accepted via GpuRelief.
+	h.sample.hasHotResolution = true;
+	h.sample.hotResolution = {100};
+	h.sample.foregroundGpuMs = 4.0;
+	h.sample.fullGpuMs = 3.0;
+	h.sample.totalGpuBusyPercent = 93.0;
+	h.HoldWindows(2);
+	assert(h.policy.LastReason() == Reason::TrialAccepted);
+	assert(h.policy.Active().full == 95);
+
+	// Upgrade gate: totalGpuBusy >= 82% must block upgrading back to 100% even with low local NR ms.
+	h.sample.foregroundGpuMs = 2.0;
+	h.sample.fullGpuMs = 1.5;
+	h.sample.publicationMs = 3.0;
+	h.sample.totalGpuBusyPercent = 83.0;
+	h.HoldWindows(6);
+	assert(h.policy.Active().full == 95 && h.policy.LastReason() == Reason::Headroom);
+
+	// Once totalGpuBusy drops below 82%, upgrade proceeds cleanly.
+	h.sample.totalGpuBusyPercent = 78.0;
+	const auto up = h.UntilProposal();
+	assert(up.full == 100 && h.policy.LastReason() == Reason::HotUpgrade);
+	h.Commit(up);
+	h.sample.hotResolution = {95};
+	h.HoldWindows(2);
+	assert(h.policy.LastReason() == Reason::TrialAccepted);
+
+	// Follow Source jitter-driven saturation (94.5% busy + jitterRatio 1.35) descends
+	// and accepts when jitterRatio drops by >= 15% (1.35 -> 1.10) at flat FPS and busy%.
+	Harness jitter(100);
+	jitter.sample.explicitTarget = 0;
+	jitter.sample.hasHotResolution = false;
+	jitter.sample.foregroundGpuMs = 4.0;
+	jitter.sample.fullGpuMs = 3.0;
+	jitter.sample.publicationMs = 5.0;
+	jitter.sample.totalGpuBusyPercent = 94.5;
+	jitter.sample.intervalJitterRatio = 1.35;
+	jitter.Serve(90);
+	jitter.HoldWindows(1);
+	const auto jDown = jitter.UntilProposal();
+	assert(jDown.full == 95 && jitter.policy.LastReason() == Reason::ForegroundOverload);
+	jitter.Commit(jDown);
+
+	jitter.sample.hotResolution = {100};
+	jitter.sample.hasHotResolution = true;
+	jitter.sample.foregroundGpuMs = 3.8;
+	jitter.sample.fullGpuMs = 2.8;
+	jitter.sample.totalGpuBusyPercent = 93.0; // only -1.5% busy drop (< 3.5%)
+	jitter.sample.intervalJitterRatio = 1.10; // -18.5% jitter drop (>= 15%)
+	jitter.HoldWindows(2);
+	assert(jitter.policy.LastReason() == Reason::TrialAccepted);
+	assert(jitter.policy.Active().full == 95);
+}
+
 int main() {
 	CheckRequiredEvidence();
 	CheckPipelineWindows();
@@ -716,5 +799,6 @@ int main() {
 	CheckSourcePauseAndCandidateWindows();
 	CheckSuccessfulDescentAndRecovery();
 	CheckParameterRules();
+	CheckFollowSourceGpuSaturation();
 	std::cout << "DLSSNR adaptive cadence, measured trial outcomes, phase costs and parameter rules passed\n";
 }

@@ -158,7 +158,6 @@ struct NvidiaVfxFrameGenerator::Impl {
 		}
 		auto* dc = resources->GetD3DDC();
 		const int gpuTicket = comparisonTimings.Begin(resources->GetD3DDevice(), dc);
-		dc->ClearState();
 		const UINT zeros[4]{}; dc->ClearUnorderedAccessViewUint(differenceView.get(), zeros);
 		ID3D11ShaderResourceView* views[]{ generatedView.get(), currentView.get() };
 		ID3D11UnorderedAccessView* uav = differenceView.get();
@@ -168,7 +167,12 @@ struct NvidiaVfxFrameGenerator::Impl {
 		const uint32_t sampleHeight = (textureDesc.Height + 3u) / 4u;
 		dc->Dispatch((sampleWidth + 7u) / 8u, (sampleHeight + 7u) / 8u, 1u);
 		comparisonTimings.End(dc, gpuTicket);
-		dc->ClearState(); dc->CopyResource(differenceReadback.get(), difference.get());
+		ID3D11ShaderResourceView* nullSrvs[2]{};
+		ID3D11UnorderedAccessView* nullUav = nullptr;
+		dc->CSSetShaderResources(0, 2, nullSrvs);
+		dc->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
+		dc->CSSetShader(nullptr, nullptr, 0);
+		dc->CopyResource(differenceReadback.get(), difference.get());
 		D3D11_MAPPED_SUBRESOURCE mapped{};
 		const auto readbackStarted = NativeBackendTiming::Now();
 		const HRESULT mappedStatus = dc->Map(differenceReadback.get(), 0, D3D11_MAP_READ, 0, &mapped);
@@ -287,15 +291,16 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 		identity.historyRevision == old.historyRevision;
 	bool interpolationSucceeded = true;
 	uint32_t frameGenerated = 0;
+	const bool recordGpuTiming = _profilerEnabled || NativeBackendTiming::Enabled;
 	if (pair && _impl->consecutiveFailures < 3) {
 		interpolationSucceeded = NvidiaVfxSucceeded(NvVFX_SetImage(s.effect, NVVFX_INPUT_IMAGE_0, &previous), "VFG bind A") &&
 			NvidiaVfxSucceeded(NvVFX_SetImage(s.effect, NVVFX_INPUT_IMAGE_1, &current), "VFG bind B") &&
 			NvidiaVfxSucceeded(NvVFX_SetU32(s.effect, NVVFXVIDEOFRAMEGENERATION_SHOT_CHANGE, 0), "VFG clear ShotChange");
 		for (uint32_t index = 1; interpolationSucceeded && index < _settings.multiplier; ++index) {
-			const int timingTicket = _impl->vfgGpuTiming.Begin(s.stream);
+			const int timingTicket = recordGpuTiming ? _impl->vfgGpuTiming.Begin(s.stream) : -1;
 			interpolationSucceeded = NvidiaVfxSucceeded(NvVFX_SetU32(s.effect, NVVFXVIDEOFRAMEGENERATION_FRAME_INDEX, index), "VFG FrameIndex") &&
 				s.Run("VFG Run");
-			if (interpolationSucceeded) {
+			if (interpolationSucceeded && timingTicket >= 0) {
 				_impl->vfgGpuTiming.End(timingTicket, s.stream);
 			}
 			// The exact first-output comparison still needs its D3D texture.
@@ -323,10 +328,12 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 		Logger::Get().Warn("Nvidia VFX VFG failed; publishing the real frame through the same post-processing stage");
 	} else if (pair && _impl->consecutiveFailures < 3) _impl->consecutiveFailures = 0;
 	if (frameGenerated > 0 && interpolationSucceeded) {
-		_impl->vfgGpuTiming.Poll();
-		const double perSubFrameMs = _impl->vfgGpuTiming.TrimmedMeanMs();
-		if (perSubFrameMs > 0.0) {
-			_impl->lastGpuMs.store(static_cast<float>(perSubFrameMs * double(frameGenerated)), std::memory_order_relaxed);
+		if (recordGpuTiming) {
+			_impl->vfgGpuTiming.Poll();
+			const double perSubFrameMs = _impl->vfgGpuTiming.TrimmedMeanMs();
+			if (perSubFrameMs > 0.0) {
+				_impl->lastGpuMs.store(static_cast<float>(perSubFrameMs * double(frameGenerated)), std::memory_order_relaxed);
+			}
 		}
 		_impl->lastGeneratedCount.store(frameGenerated, std::memory_order_relaxed);
 	}

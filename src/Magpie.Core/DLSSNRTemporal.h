@@ -16,6 +16,7 @@ public:
 	void Reset() noexcept;
 	void SetTimeConstant(float timeMs) noexcept;
 	void ConfigureDetail(float chromaStrength, bool enforceZero) noexcept;
+	void SetRawInput(ID3D11Texture2D* raw, bool rawIsResidual) noexcept;
 	void SetPerformanceHistory(uint64_t capture, uint64_t oldestSource, uint64_t epoch,
 		unsigned maxAge, uint64_t outputRevision, ID3D11ShaderResourceView* validity) noexcept;
 	// Target/source are real accepted-capture identities, relative to the pixels

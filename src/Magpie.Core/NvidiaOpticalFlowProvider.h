@@ -29,10 +29,12 @@ public:
 	OpticalFlowInitializationError InitializationError() const noexcept override;
 	double LastGpuMilliseconds() const noexcept override;
 	uint64_t LastGpuSampleCount() const noexcept override;
+	void SetTimingEnabled(bool enabled) noexcept;
 
 private:
 	// 仅在 MP_ENABLE_NVIDIA_OPTICAL_FLOW 构建中使用；无 SDK 的 CI 构建里 ClangCL -Werror 会报未使用
 	[[maybe_unused]] NvidiaOpticalFlowQuality _quality;
+	[[maybe_unused]] bool _timingEnabled = false;
 	std::unique_ptr<Impl> _impl;
 };
 

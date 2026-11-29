@@ -79,10 +79,34 @@ private:
 		float normalizationScale = 1.0f
 	) const noexcept;
 
+	struct AdapterConstants {
+		float exposure = 0.0f;
+		float inverseExposure = 0.0f;
+		float sdrWhiteScale = 0.0f;
+		float hdrPeakNits = 0.0f;
+		float shoulder = 0.0f;
+		float referenceWhiteNits = 0.0f;
+		float sdrWhiteNits = 0.0f;
+		uint32_t inputTransfer = 0;
+		uint32_t outputTransfer = 0;
+		uint32_t mode = 0;
+		uint32_t preserveAlpha = 0;
+		float normalizationScale = 0.0f;
+		float logPeakDenom = 0.0f;
+		float invLogPeakDenom = 0.0f;
+		float _padding[2]{};
+		bool operator==(const AdapterConstants&) const = default;
+	};
+	static_assert(sizeof(AdapterConstants) == 64, "HDR adapter constant buffer layout must match HLSL");
+
 	DeviceResources* _deviceResources = nullptr;
 	BackendDescriptorStore* _descriptorStore = nullptr;
 	winrt::com_ptr<ID3D11ComputeShader> _shader;
 	winrt::com_ptr<ID3D11Buffer> _constants;
+	winrt::com_ptr<ID3D11Buffer> _pqLut;
+	winrt::com_ptr<ID3D11ShaderResourceView> _pqLutSrv;
+	mutable AdapterConstants _lastCb{};
+	mutable bool _lastCbValid = false;
 };
 
 }

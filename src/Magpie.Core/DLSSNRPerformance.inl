@@ -194,6 +194,7 @@ bool DLSSNRFilter::CommitPreparedResolution() noexcept {
 		std::swap(_settings, candidate._settings);
 		std::swap(_passSettings, candidate._passSettings);
 		_libraryInfo = candidate._libraryInfo;
+		_lastTemporalResidual = nullptr;
 		change.retiredFull = std::move(change.full);
 		change.retiredFullCacheable = true;
 	}
@@ -620,9 +621,20 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 		}
 	}
 	ID3D11UnorderedAccessView* uavs[4]{p.generated.uav.get(), p.validity.uav.get()};
+	ID3D11ShaderResourceView* reducedDenoisedSrv = p.generated.srv.get();
+	ID3D11Texture2D* reducedDenoisedTex = p.generated.texture.get();
+	const bool skipCompose = values.hasHistory && values.age == 0 && !p.pending;
 	full.foregroundTimer.BeginSection(dc);
-	p.Dispatch(p.composeShader.get(), values, srvs, uavs);
-	if (p.state.newCapture && p.state.sequence % 8 == 0) {
+	if (skipCompose) {
+		static constexpr float ONE[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
+		dc->ClearUnorderedAccessViewFloat(p.validity.uav.get(), ONE);
+		Impl& last = full.laterPasses.empty() ? full : *full.laterPasses.back();
+		reducedDenoisedSrv = last.sharedOutputSrv11.get();
+		reducedDenoisedTex = last.sharedOutput11.get();
+	} else {
+		p.Dispatch(p.composeShader.get(), values, srvs, uavs);
+	}
+	if (pipeline && p.state.newCapture && p.state.sequence % 8 == 0) {
 		for (auto& sample : p.coverageSamples) if (!sample.pending) {
 			const UINT zero[4]{}; dc->ClearUnorderedAccessViewUint(p.invalidUav.get(), zero);
 			ID3D11UnorderedAccessView* measureUavs[4]{nullptr, nullptr, p.invalidUav.get()};
@@ -635,7 +647,9 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 	if (c.experimentalHdrPath && context.inputMetadata.valid) {
 		c.hdrPeakScale = ComputeHdrPeakScale(context.inputMetadata.color);
 	}
-	if (!CompositeResidual(c, context.output, p.generated.srv.get(), _settings)) return fail("DLSSNR current residual composition");
+	if (!CompositeResidual(c, context.output, reducedDenoisedSrv, _settings,
+		nullptr, nullptr, nullptr, _temporalAttached && !_sparse, reducedDenoisedTex, &_lastTemporalResidual))
+		return fail("DLSSNR current residual composition");
 	full.foregroundTimer.EndSection(dc);
 	if (continuous && values.hasHistory && values.age > 0) ++p.continuousReuseOutputs;
 	++p.outputRevision;
@@ -669,7 +683,7 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 	return true;
 }
 
-bool DLSSNRFilter::PublishPerformanceResult() noexcept {
+bool DLSSNRFilter::PublishPerformanceResult(bool asyncFlush) noexcept {
 	auto& p = *_performance; auto& full = *_impl;
 	auto& c = p.composition; auto* dc = c.context11;
 	if (!p.state.Usable(p.pendingSequence, p.pendingEpoch)) {
@@ -689,10 +703,12 @@ bool DLSSNRFilter::PublishPerformanceResult() noexcept {
 	if (FAILED(dc->Signal(p.poolFence.get(), ready))) return false;
 	p.pool.Publish(p.pendingSlot, p.pendingSequence, p.pendingEpoch, ready);
 	p.pendingSlot = DLSSNREnhancementPool::None; ++p.fullPublished;
-	// Publication is asynchronous too. Wake the owner only when its payload is
-	// actually readable; a full-inference fence alone is not a Ready result.
-	if (FAILED(p.poolFence->SetEventOnCompletion(ready, p.completionEvent.get()))) return false;
-	dc->Flush();
+	// Publication is asynchronous only in Pipeline mode. Synchronous Alternating
+	// stays on the same D3D11 context and avoids a mid-frame Flush().
+	if (asyncFlush) {
+		if (FAILED(p.poolFence->SetEventOnCompletion(ready, p.completionEvent.get()))) return false;
+		dc->Flush();
+	}
 	return true;
 }
 
@@ -777,7 +793,7 @@ bool DLSSNRFilter::SubmitPerformanceInput(bool background) noexcept {
 	p.pendingSequence = p.latestSequence; p.pendingEpoch = p.latestEpoch;
 	p.lastInferenceSequence = p.latestSequence; p.lastInferenceEpoch = p.latestEpoch;
 	p.pending = background; p.latestWaiting = false; ++p.fullSubmissions;
-	if (!background && !PublishPerformanceResult()) return false;
+	if (!background && !PublishPerformanceResult(false)) return false;
 	return true;
 }
 
@@ -837,6 +853,8 @@ void DLSSNRFilter::ServiceAsync() noexcept {
 }
 
 void DLSSNRFilter::ConfigureTemporalHistory(DLSSNRTemporal& temporal) const noexcept {
+	_temporalAttached = true;
+	temporal.SetRawInput(_lastTemporalResidual, _lastTemporalResidual != nullptr);
 	if (_sparse) {
 		const auto info=GetSparseOutputInfo();
 		temporal.SetSparseHistory(info.targetSequence,info.oldestSourceSequence,info.epoch,info.observationRevision,

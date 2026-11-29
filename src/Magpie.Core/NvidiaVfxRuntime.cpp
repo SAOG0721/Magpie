@@ -5,6 +5,7 @@
 #include "StrHelper.h"
 #include "Win32Helper.h"
 #include "ScalingWindow.h"
+#include <atomic>
 #include <condition_variable>
 #include <thread>
 #include <mutex>
@@ -16,12 +17,14 @@ namespace Magpie {
 
 struct NvidiaVfxDiagnosticState {
 	std::mutex mutex;
-	uint64_t session = 0, call = 0, revision = 0, frame = 0;
-	uint32_t run = 0, thread = 0;
+	uint64_t session = 0;
+	uint32_t run = 0;
 	std::string feature;
-	const char* operation = nullptr;
-	ULONGLONG started = 0, lastWarning = 0;
-	bool lifecycle = false;
+	std::atomic<uint64_t> call{ 0 }, revision{ 0 }, frame{ 0 };
+	std::atomic<uint32_t> thread{ 0 };
+	std::atomic<const char*> operation{ nullptr };
+	std::atomic<ULONGLONG> started{ 0 }, lastWarning{ 0 };
+	std::atomic<bool> lifecycle{ false };
 };
 
 // Observe SDK calls from a separate thread. The observer only records a slow
@@ -51,15 +54,23 @@ private:
 				for (const auto& weak : _states) if (auto state = weak.lock()) states.push_back(std::move(state));
 			}
 			for (const auto& state : states) {
-				std::scoped_lock lock(state->mutex);
+				const char* op = state->operation.load(std::memory_order_acquire);
+				if (!op) continue;
 				const auto now = GetTickCount64();
-				if (!state->operation || now - state->started < 2000 ||
-					(state->lastWarning && now - state->lastWarning < 5000)) continue;
-				state->lastWarning = now;
+				const auto started = state->started.load(std::memory_order_relaxed);
+				const auto lastWarning = state->lastWarning.load(std::memory_order_relaxed);
+				if (now - started < 2000 || (lastWarning && now - lastWarning < 5000)) continue;
+				std::scoped_lock lock(state->mutex);
+				op = state->operation.load(std::memory_order_acquire);
+				if (!op) continue;
+				state->lastWarning.store(now, std::memory_order_relaxed);
 				Logger::Get().Warn(fmt::format(
 					"Nvidia VFX stage still active: run={} session={} feature={} call={} revision={} frame={} thread={} stage={} elapsedMs={}",
-					state->run, state->session, state->feature, state->call, state->revision, state->frame,
-					state->thread, state->operation, now - state->started));
+					state->run, state->session, state->feature,
+					state->call.load(std::memory_order_relaxed),
+					state->revision.load(std::memory_order_relaxed),
+					state->frame.load(std::memory_order_relaxed),
+					state->thread.load(std::memory_order_relaxed), op, now - started));
 				Logger::Get().Flush();
 			}
 		}
@@ -77,24 +88,36 @@ private:
 static void BeginVfxCall(const std::shared_ptr<NvidiaVfxDiagnosticState>& state,
 	const char* operation, bool lifecycle) noexcept {
 	if (!state) return;
-	std::scoped_lock lock(state->mutex);
-	state->operation = operation; state->started = GetTickCount64(); state->lastWarning = 0;
-	state->lifecycle = lifecycle; state->thread = GetCurrentThreadId(); ++state->call;
+	const auto now = GetTickCount64();
+	const auto tid = GetCurrentThreadId();
+	const auto callId = state->call.fetch_add(1, std::memory_order_relaxed) + 1;
+	state->started.store(now, std::memory_order_relaxed);
+	state->lastWarning.store(0, std::memory_order_relaxed);
+	state->lifecycle.store(lifecycle, std::memory_order_relaxed);
+	state->thread.store(tid, std::memory_order_relaxed);
+	state->operation.store(operation, std::memory_order_release);
 	if (lifecycle) {
+		std::scoped_lock lock(state->mutex);
 		Logger::Get().Info(fmt::format("Nvidia VFX enter: run={} session={} feature={} call={} revision={} frame={} thread={} stage={}",
-			state->run, state->session, state->feature, state->call, state->revision, state->frame, state->thread, operation));
+			state->run, state->session, state->feature, callId,
+			state->revision.load(std::memory_order_relaxed),
+			state->frame.load(std::memory_order_relaxed), tid, operation));
 		Logger::Get().Flush();
 	}
 }
 static void EndVfxCall(const std::shared_ptr<NvidiaVfxDiagnosticState>& state, int status) noexcept {
 	if (!state) return;
-	std::scoped_lock lock(state->mutex);
-	const auto elapsed = GetTickCount64() - state->started;
-	if (state->lifecycle || status != 0 || elapsed >= 500) {
+	const char* op = state->operation.exchange(nullptr, std::memory_order_acq_rel);
+	const auto elapsed = GetTickCount64() - state->started.load(std::memory_order_relaxed);
+	if (state->lifecycle.load(std::memory_order_relaxed) || status != 0 || elapsed >= 500) {
+		std::scoped_lock lock(state->mutex);
 		Logger::Get().Info(fmt::format("Nvidia VFX exit: run={} session={} feature={} call={} revision={} frame={} stage={} status={} elapsedMs={}",
-			state->run, state->session, state->feature, state->call, state->revision, state->frame, state->operation, status, elapsed));
+			state->run, state->session, state->feature,
+			state->call.load(std::memory_order_relaxed),
+			state->revision.load(std::memory_order_relaxed),
+			state->frame.load(std::memory_order_relaxed),
+			op ? op : "unknown", status, elapsed));
 	}
-	state->operation = nullptr;
 }
 template<class Fn> static auto TraceVfxContext(const std::shared_ptr<NvidiaVfxDiagnosticState>& state,
 	const char* operation, Fn&& fn) noexcept {
@@ -242,8 +265,7 @@ NvidiaVfxSession::NvidiaVfxSession() : _diagnostics(NvidiaVfxDiagnosticMonitor::
 void NvidiaVfxSession::_BeginCall(const char* operation, bool lifecycle) noexcept { BeginVfxCall(_diagnostics, operation, lifecycle); }
 void NvidiaVfxSession::_EndCall(int status) noexcept { EndVfxCall(_diagnostics, status); }
 void NvidiaVfxSession::ParameterRevision(uint64_t revision) noexcept {
-	std::scoped_lock lock(_diagnostics->mutex);
-	_diagnostics->revision = revision;
+	_diagnostics->revision.store(revision, std::memory_order_relaxed);
 }
 
 bool NvidiaVfxCudaContext::Initialize(DeviceResources& resources) noexcept {
@@ -331,11 +353,7 @@ bool NvidiaVfxSession::Run(std::string_view operation) noexcept {
 	}
 	const auto started = NativeBackendTiming::Now();
 	const int ticket = _timings ? _timings->Begin(_measurements.inference, stream) : -1;
-	bool first = false;
-	{
-		std::scoped_lock lock(_diagnostics->mutex);
-		first = ++_diagnostics->frame == 1;
-	}
+	const bool first = _diagnostics->frame.fetch_add(1, std::memory_order_relaxed) == 0;
 	bool success = NvidiaVfxSucceeded(Call("Run", [&] { return NvVFX_Run(effect, VfxAsyncEnabled ? 1 : 0); }, first), operation);
 	if constexpr (VfxAsyncEnabled) {
 		const auto& procs = GetCudaHotProcs();
@@ -370,7 +388,15 @@ NvidiaVfxRuntimeMeasurements NvidiaVfxSession::TakeMeasurements() noexcept {
 }
 bool NvidiaVfxSession::_Transfer(ID3D11Texture2D* texture, NvCVImage& image, bool importing) noexcept {
 	if (!texture) return false;
-	D3D11_TEXTURE2D_DESC desc{}; texture->GetDesc(&desc);
+	auto& wrapper = importing ? _inputD3D : _outputD3D;
+	auto& retained = importing ? _inputTexture : _outputTexture;
+	auto& cachedDesc = importing ? _inputDesc : _outputDesc;
+	D3D11_TEXTURE2D_DESC desc{};
+	if (retained.get() == texture) {
+		desc = cachedDesc;
+	} else {
+		texture->GetDesc(&desc);
+	}
 	const auto encoding = desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM ? NVCV_RGBA :
 		desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? NVCV_BGRA : NVCV_FORMAT_UNKNOWN;
 	const auto component = NVCV_U8;
@@ -397,16 +423,16 @@ bool NvidiaVfxSession::_Transfer(ID3D11Texture2D* texture, NvCVImage& image, boo
 			++stage.cpuCalls; stage.cpuMs += NativeBackendTiming::ElapsedMilliseconds(started);
 		}
 	});
-	auto& wrapper = importing ? _inputD3D : _outputD3D;
-	auto& retained = importing ? _inputTexture : _outputTexture;
 	if (retained.get() != texture) {
 		if (!Synchronize()) return false;
 		Call("UnregisterReboundD3D", [&] { NvCVImage_Dealloc(&wrapper); }, true);
 		retained = nullptr;
+		cachedDesc = {};
 		Logger::Get().Info(fmt::format("Nvidia VFX interop binding: {} DXGI={} {}x{} texture={:#x}",
 			importing ? "input" : "output", uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture)));
 		if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&wrapper, texture); }, true), "InitFromD3D11Texture")) return false;
 		retained.copy_from(texture);
+		cachedDesc = desc;
 	}
 	const auto wrapperValid = [&] {
 		return wrapper.width == desc.Width && wrapper.height == desc.Height && wrapper.pixelFormat == encoding &&
@@ -447,7 +473,13 @@ bool NvidiaVfxSession::Export(NvCVImage& image, ID3D11Texture2D* texture) noexce
 #ifdef MP_ENABLE_NVIDIA_VFX
 bool NvidiaVfxSession::ExportPackedHdr10(NvCVImage& image, ID3D11Texture2D* texture) noexcept {
 	D3D11_TEXTURE2D_DESC desc{};
-	if (texture) texture->GetDesc(&desc);
+	if (texture) {
+		if (_outputTexture.get() == texture) {
+			desc = _outputDesc;
+		} else {
+			texture->GetDesc(&desc);
+		}
+	}
 	if (!texture || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || image.pixelFormat != NVCV_RGB10A2 ||
 		image.componentType != NVCV_P32 || image.planar != NVCV_INTERLEAVED || image.gpuMem != NVCV_GPU ||
 		image.pixelBytes != 4 || !image.pixels) {

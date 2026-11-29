@@ -1,5 +1,6 @@
 #pragma once
 #include "NativeEffectBackend.h"
+#include "NvidiaVfxFrameGenerator.h"
 
 namespace Magpie {
 enum class NvidiaVfxImageKind { Upscale, Vsr, TrueHdr };
@@ -16,6 +17,15 @@ public:
 	bool SupportsNvidiaVfxCudaInput(ID3D11Texture2D* source) const noexcept override;
 	bool DrawNvidiaVfxCudaInput(const NativeEffectDrawContext& context,
 		const NvidiaVfxCudaFrame& frame) noexcept override;
+	bool CanProduceCudaOutput(ID3D11Texture2D* output) const noexcept override;
+	bool DrawToCudaOutput(const NativeEffectDrawContext& context,
+		const NvidiaVfxCudaFrame* inputFrame = nullptr) noexcept override;
+	NvidiaVfxCudaFrame GetLastCudaOutput() noexcept;
+	bool TryGetLastCudaOutput(NvidiaVfxCudaFrame& out) noexcept override {
+		out = GetLastCudaOutput();
+		return out.image != nullptr && out.producer != nullptr;
+	}
+	bool ExportLastCudaOutput(ID3D11Texture2D* output) noexcept override;
 	EffectParameterApplyMode GetParameterApplyMode(std::string_view name) const noexcept override;
 	bool ApplyParameters(const EffectOption& option, std::span<const std::string> names) noexcept override;
 private:

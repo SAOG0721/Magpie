@@ -80,8 +80,13 @@ inline HdrFormatRoutes RAVU() {
 }
 
 inline HdrFormatRoutes RTXVideoVsr() {
+#ifdef MP_ENABLE_NVIDIA_VFX
+	HdrFormatRoute route = SdrRoute(
+		"RTXVideoVSR", "VSR-RGBA8-U8-sRGB-255", DXGI_FORMAT_R8G8B8A8_UNORM);
+#else
 	HdrFormatRoute route = SdrRoute(
 		"RTXVideoVSR", "VSR-BGRA8-U8-sRGB-255", DXGI_FORMAT_B8G8R8A8_UNORM);
+#endif
 	// NvCVImage receives display-referred sRGB code values in the 0..255
 	// domain. The adapter performs transfer encoding before the native call.
 	route.inputTransfer = HdrTransferFunction::SRGB;

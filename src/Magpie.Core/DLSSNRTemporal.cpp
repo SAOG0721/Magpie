@@ -25,10 +25,16 @@ struct DLSSNRTemporal::Impl {
 	DLSSNRSparseTemporalDrawIdentity lastSparseDraw;
 	bool lastSparseDrawValid = false;
 	bool sparseHistory = false, baseFollowsInput = false;
+	bool rawIsResidual = false;
 	uint64_t observationRevision = 0;
 	int64_t observationTimestamp100ns = 0;
 	ID3D11Texture2D* inputTexture = nullptr;
 	ID3D11Texture2D* outputTexture = nullptr;
+	ID3D11Texture2D* defaultRawTexture = nullptr;
+	ID3D11Texture2D* rawTexture = nullptr;
+	winrt::com_ptr<ID3D11ShaderResourceView> defaultRawSrv;
+	ID3D11Texture2D* alternateRawTexture = nullptr;
+	winrt::com_ptr<ID3D11ShaderResourceView> alternateRawSrv;
 	uint64_t lastInputRevision = 0;
 	winrt::com_ptr<ID3D11ComputeShader> shader;
 	winrt::com_ptr<ID3D11ComputeShader> reduceShader;
@@ -106,6 +112,43 @@ void DLSSNRTemporal::ConfigureDetail(float strength, bool enforceZero) noexcept 
 	_impl->enforceZero = enforceZero;
 }
 
+void DLSSNRTemporal::SetRawInput(ID3D11Texture2D* raw, bool rawIsResidual) noexcept {
+	if (!_impl) return;
+	auto& impl = *_impl;
+	if (!raw || raw == impl.defaultRawTexture) {
+		impl.rawTexture = impl.defaultRawTexture;
+		impl.inputs[2] = impl.defaultRawSrv;
+		impl.rawIsResidual = rawIsResidual && raw != nullptr;
+		return;
+	}
+	if (raw == impl.alternateRawTexture && impl.alternateRawSrv) {
+		impl.rawTexture = raw;
+		impl.inputs[2] = impl.alternateRawSrv;
+		impl.rawIsResidual = rawIsResidual;
+		return;
+	}
+	D3D11_TEXTURE2D_DESC desc{};
+	raw->GetDesc(&desc);
+	if (desc.Width != impl.extent.width || desc.Height != impl.extent.height) {
+		impl.rawTexture = impl.defaultRawTexture;
+		impl.inputs[2] = impl.defaultRawSrv;
+		impl.rawIsResidual = false;
+		return;
+	}
+	winrt::com_ptr<ID3D11ShaderResourceView> srv;
+	if (FAILED(impl.device->CreateShaderResourceView(raw, nullptr, srv.put()))) {
+		impl.rawTexture = impl.defaultRawTexture;
+		impl.inputs[2] = impl.defaultRawSrv;
+		impl.rawIsResidual = false;
+		return;
+	}
+	impl.alternateRawTexture = raw;
+	impl.alternateRawSrv = srv;
+	impl.rawTexture = raw;
+	impl.inputs[2] = std::move(srv);
+	impl.rawIsResidual = rawIsResidual;
+}
+
 bool DLSSNRTemporal::Initialize(DeviceResources& resources, ID3D11Texture2D* input,
 	ID3D11Texture2D* base, ID3D11Texture2D* raw, ID3D11Texture2D* output,
 	int mode, bool hdr, float timeMs, bool recoverNvidiaHistory) noexcept {
@@ -126,6 +169,9 @@ bool DLSSNRTemporal::Initialize(DeviceResources& resources, ID3D11Texture2D* inp
 		if (other.Width != desc.Width || other.Height != desc.Height) return false;
 		if (FAILED(impl->device->CreateShaderResourceView(textures[i], nullptr, impl->inputs[i].put()))) return false;
 	}
+	impl->defaultRawTexture = raw;
+	impl->rawTexture = raw;
+	impl->defaultRawSrv = impl->inputs[2];
 	if (FAILED(impl->device->CreateUnorderedAccessView(output, nullptr, impl->output.put()))) return false;
 	winrt::com_ptr<ID3DBlob> blob;
 	const char* entry = recoverNvidiaHistory ? "mainNvidiaAlternating" : "main";
@@ -138,7 +184,8 @@ bool DLSSNRTemporal::Initialize(DeviceResources& resources, ID3D11Texture2D* inp
 		if (FAILED(impl->device->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, impl->reduceShader.put()))) return false;
 	}
 	D3D11_BUFFER_DESC buffer{};
-	buffer.ByteWidth = 64; buffer.Usage = D3D11_USAGE_DEFAULT; buffer.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+	buffer.ByteWidth = 64; buffer.Usage = D3D11_USAGE_DYNAMIC;
+	buffer.BindFlags = D3D11_BIND_CONSTANT_BUFFER; buffer.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 	if (FAILED(impl->device->CreateBuffer(&buffer, nullptr, impl->constants.put()))) return false;
 	D3D11_SAMPLER_DESC sampler{};
 	sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -157,12 +204,15 @@ bool DLSSNRTemporal::Initialize(DeviceResources& resources, ID3D11Texture2D* inp
 	desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1; desc.SampleDesc.Quality = 0;
 	desc.Usage = D3D11_USAGE_DEFAULT; desc.CPUAccessFlags = desc.MiscFlags = 0;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+	D3D11_TEXTURE2D_DESC guideDesc = desc;
+	if (!hdr) guideDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	for (size_t i = 0; i < 2; ++i) {
 		for (bool guide : {false, true}) {
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			auto& srv = guide ? impl->guide[i] : impl->history[i];
 			auto& uav = guide ? impl->guideOut[i] : impl->historyOut[i];
-			if (FAILED(impl->device->CreateTexture2D(&desc, nullptr, texture.put())) ||
+			const auto& texDesc = guide ? guideDesc : desc;
+			if (FAILED(impl->device->CreateTexture2D(&texDesc, nullptr, texture.put())) ||
 				FAILED(impl->device->CreateShaderResourceView(texture.get(), nullptr, srv.put())) ||
 				FAILED(impl->device->CreateUnorderedAccessView(texture.get(), nullptr, uav.put()))) return false;
 			const float zero[4]{};
@@ -295,12 +345,17 @@ bool DLSSNRTemporal::Draw(const NativeEffectDrawContext& context, bool bypassHis
 	} constants{impl.extent.width, impl.extent.height, motion ? 1u : 0u, impl.hdr ? 1u : 0u,
 		weight, static_cast<uint32_t>(impl.mode), (impl.extent.width+1)/2, (impl.extent.height+1)/2,
 		region.x, region.y, region.x+region.width, region.y+region.height,
-		impl.chromaStrength, impl.enforceZero ? 1u : 0u,
+		impl.chromaStrength, (impl.enforceZero ? 1u : 0u) | (impl.rawIsResidual ? 2u : 0u),
 		(impl.reuseValidity ? 1u : 0u) | (impl.sparseHistory ? 2u : 0u), discardHistory ? 1u : 0u};
 	static_assert(sizeof(constants) == 64);
 	{
 		FrameTrace::NativeNrScope trace(FrameTrace::NativeNrStage::TemporalConstants, context.frameId);
-		impl.dc->UpdateSubresource(impl.constants.get(), 0, nullptr, &constants, 0, 0);
+		D3D11_MAPPED_SUBRESOURCE mapped{};
+		const HRESULT hr = impl.dc->Map(impl.constants.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+		trace.Result(hr);
+		if (FAILED(hr)) return false;
+		std::memcpy(mapped.pData, &constants, sizeof(constants));
+		impl.dc->Unmap(impl.constants.get(), 0);
 	}
 	const auto next = impl.next, previous = next ^ 1u;
 	ID3D11ShaderResourceView* srvs[]{impl.inputs[0].get(), impl.inputs[1].get(), impl.inputs[2].get(),

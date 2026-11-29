@@ -136,8 +136,9 @@ int main() try {
 	com_ptr<ID3D11Buffer> constants;
 	Hr(device->CreateBuffer(&constantsDesc, nullptr, constants.put()));
 
-	// Identity, upscale, downscale and non-multiple-of-eight dispatch extents.
-	for (const auto& size : std::array<std::array<UINT, 4>, 5>{ {{17, 9, 17, 9}, {3, 2, 9, 6}, {9, 6, 3, 2}, {1, 1, 7, 5}, {7, 5, 11, 8}} }) {
+	// Identity, upscale (including source-res 16:9 -> 2x content and non-integer ultrawide),
+	// downscale and non-multiple-of-eight dispatch extents.
+	for (const auto& size : std::array<std::array<UINT, 4>, 7>{ {{17, 9, 17, 9}, {3, 2, 9, 6}, {9, 6, 3, 2}, {1, 1, 7, 5}, {7, 5, 11, 8}, {16, 9, 32, 18}, {16, 9, 24, 10}} }) {
 		const auto [sw, sh, cw, ch] = size;
 		std::vector<Pixel> input(size_t(sw) * sh);
 		for (UINT y = 0; y < sh; ++y) for (UINT x = 0; x < sw; ++x)

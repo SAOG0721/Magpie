@@ -5,6 +5,9 @@ namespace Magpie {
 // Appended after the resample cbuffer declaration. Working textures
 // stay signed RGB FP16; Lab deltas are never added directly to stored RGB.
 inline constexpr std::string_view DLSSNR_DETAIL_HLSL = R"hlsl(
+groupshared float3 DetailTileColor[100];
+groupshared float3 DetailTileDenoised[100];
+
 float3 DetailToLab(float3 c) {
     return LinearToLab(Hdr != 0 ? c : DecodeRGB(c));
 }
@@ -18,7 +21,7 @@ float3 DetailGuide(float3 c) {
 float3 ResidualZones(float lightness) {
     float shadow = 1-smoothstep(.08,.35,lightness);
     float hiStart = Hdr != 0 ? .85 : .72;
-    float hiEnd = Hdr != 0 ? max(pow(max(HdrPeakScale,1.5),1.0/3.0),1.35) : .98;
+    float hiEnd = Hdr != 0 ? (HdrHiEnd > 0 ? HdrHiEnd : max(pow(max(HdrPeakScale,1.5),1.0/3.0),1.35)) : .98;
     float highlight = smoothstep(hiStart,hiEnd,lightness);
     return float3(shadow,max(1-shadow-highlight,0),highlight);
 }
@@ -49,14 +52,16 @@ float3 ApplyOklabControls(float3 original, float3 denoised, out float4 metrics) 
     d.yz *= 1-saturate(ChromaProtection);
     float dark = DarkProtection*zones.x;
     float bright = HighlightProtection*zones.z;
-    // White-area darkening can recover detail: protect it at half strength.
-    // Saturated channels with no outward headroom receive extra protection.
-    float peakRgb = Hdr != 0 ? max(HdrPeakScale,1.0) : 1.0;
-    float3 outward = max(DetailFromLab(o+d)-original,0);
-    float3 denom = max(peakRgb-original,1e-4);
-    float headroom = max(outward.r/denom.r,max(outward.g/denom.g,outward.b/denom.b));
-    bright *= lerp(.5,1,smoothstep(0,.02*lScale,d.x));
-    bright = max(bright,HighlightProtection*zones.z*smoothstep(.5,2,headroom));
+    [branch] if (HighlightProtection > 0 && zones.z > 0) {
+        // White-area darkening can recover detail: protect it at half strength.
+        // Saturated channels with no outward headroom receive extra protection.
+        float peakRgb = Hdr != 0 ? max(HdrPeakScale,1.0) : 1.0;
+        float3 outward = max(DetailFromLab(o+d)-original,0);
+        float3 denom = max(peakRgb-original,1e-4);
+        float headroom = max(outward.r/denom.r,max(outward.g/denom.g,outward.b/denom.b));
+        bright *= lerp(.5,1,smoothstep(0,.02*lScale,d.x));
+        bright = max(bright,HighlightProtection*zones.z*smoothstep(.5,2,headroom));
+    }
     metrics.y = (1-dark)*(1-bright);
     d *= metrics.y;
     float knee = .04*lScale;
@@ -70,9 +75,7 @@ float3 ApplyOklabControls(float3 original, float3 denoised, out float4 metrics) 
     metrics.x = d.x;
     return DetailFromLab(o+d);
 }
-float3 ControlledColor(int2 p, out float4 metrics) {
-    float3 o = ReducedColor.Load(int3(p,0)).rgb;
-    float3 n = ReducedDenoised.Load(int3(p,0)).rgb;
+float3 ControlledColor(uint2 local, float3 o, float3 n, out float4 metrics) {
     metrics = float4(0,1,1,1);
     if (!all(isfinite(o))) return 0;
     if (!all(isfinite(n))) return o;
@@ -86,9 +89,9 @@ float3 ControlledColor(int2 p, out float4 metrics) {
         float3 guidedO = DetailGuide(o);
         [unroll] for (int y=-1;y<=1;++y) {
             [unroll] for (int x=-1;x<=1;++x) {
-                int2 q = clamp(p+int2(x,y),0,int2(TargetExtent)-1);
-                float3 guide = ReducedColor.Load(int3(q,0)).rgb;
-                float3 result = ReducedDenoised.Load(int3(q,0)).rgb;
+                uint tileIdx = uint(int(local.y)+1+y)*10 + uint(int(local.x)+1+x);
+                float3 guide = DetailTileColor[tileIdx];
+                float3 result = DetailTileDenoised[tileIdx];
                 if (!all(isfinite(guide)) || !all(isfinite(result))) continue;
                 float3 diff = DetailGuide(guide)-guidedO;
                 float spatial = (x==0 ? 2 : 1)*(y==0 ? 2 : 1);
@@ -110,19 +113,42 @@ float3 ControlledColor(int2 p, out float4 metrics) {
         LocalCompression == 0 && DebugView == 0) return n;
     return ApplyOklabControls(o,n,metrics);
 }
+void LoadDetailTileSample(uint idx, int2 tileOrigin) {
+    uint ty = idx / 10;
+    uint tx = idx % 10;
+    int2 q = clamp(tileOrigin + int2(tx, ty), int2(0, 0), int2(TargetExtent) - 1);
+    DetailTileColor[idx] = ReducedColor.Load(int3(q, 0)).rgb;
+    DetailTileDenoised[idx] = ReducedDenoised.Load(int3(q, 0)).rgb;
+}
 [numthreads(8,8,1)]
-void PrepareResidual(uint3 tid : SV_DispatchThreadID) {
+void PrepareResidual(uint3 tid : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
+    if (LowFrequencyGain != 1 || DetailGain != 1) {
+        int2 tileOrigin = int2(group.xy * 8) - 1;
+        LoadDetailTileSample(lane, tileOrigin);
+        if (lane < 36) LoadDetailTileSample(lane + 64, tileOrigin);
+        GroupMemoryBarrierWithGroupSync();
+    }
     if (any(tid.xy >= TargetExtent)) return;
     int2 p = tid.xy;
-    float3 o = ReducedColor.Load(int3(p,0)).rgb;
-    if (!all(isfinite(o))) o = 0;
+    uint2 local = uint2(lane % 8, lane / 8);
+    float4 origSample = ReducedColor.Load(int3(p,0));
+    float3 o = origSample.rgb;
+    float3 n = ReducedDenoised.Load(int3(p,0)).rgb;
     float4 metrics;
-    float3 color = ControlledColor(p,metrics);
+    float3 color = ControlledColor(local,o,n,metrics);
+    if (!all(isfinite(o))) o = 0;
     float3 residual = color-o;
+    if ((FinalizeOutput & 2) != 0 && DebugView == 0) {
+        float3 outColor = color;
+        if (Hdr != 0) outColor = clamp(all(isfinite(outColor)) ? outColor : o, 0.0, 65504.0);
+        else if ((FinalizeOutput & 1) != 0) outColor = FinalizeSDRColor(outColor);
+        ControlledResidual[p] = float4(outColor, origSample.a);
+        return;
+    }
     // Views are opt-in; no extra NR evaluation. Temporal output is bypassed
     // while viewing diagnostics, preserving the NR chain's raw observations.
     if (DebugView != 0 && DebugView != 6) {
-        float3 raw = ReducedDenoised.Load(int3(p,0)).rgb-o;
+        float3 raw = n-o;
         float diagScale = Hdr != 0 ? max(1.0,max(o.r,max(o.g,o.b))) : 1.0;
         if (DebugView == 1) color = saturate(.5+(raw/diagScale)*4);
         else if (DebugView == 2) color = saturate(.5+(residual/diagScale)*4);
