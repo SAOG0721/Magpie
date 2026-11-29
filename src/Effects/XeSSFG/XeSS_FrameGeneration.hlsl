@@ -34,10 +34,10 @@ int amdOpticalFlowMode;
 //!LABEL OF Quality
 //!DEFAULT 2
 //!OPTION 1 Performance
-//!OPTION 2 Balanced (Recommended)
+//!OPTION 2 Balanced
 //!OPTION 3 Quality
-//!OPTION 4 High Quality (High Cost)
-//!OPTION 5 Highest Quality (Very High Cost)
+//!OPTION 4 High Quality
+//!OPTION 5 Highest Quality
 int nvidiaOpticalFlowQuality;
 
 //!TEXTURE
