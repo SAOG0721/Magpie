@@ -15,7 +15,6 @@ def extract_method(src: str, signature: str) -> str:
         end += 1
     return src[start:end].replace('std::chrono::steady_clock::now()', 'testNow')
 
-desired_method = extract_method(s, 'int Renderer::_DesiredGpuPriority(')
 method = extract_method(s, 'void Renderer::_EnsureGpuPriority(')
 
 prefix = r'''
@@ -26,9 +25,9 @@ prefix = r'''
 #include <d3dkmthk.h>
 #include <cassert>
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <iostream>
-#include <optional>
 #ifndef STATUS_SUCCESS
 #define STATUS_SUCCESS ((NTSTATUS)0)
 #endif
@@ -37,6 +36,7 @@ static D3DKMT_SCHEDULINGPRIORITYCLASS priority = D3DKMT_SCHEDULINGPRIORITYCLASS_
 static int reads=0, writes=0, infos=0, errors=0;
 static bool writeApplies=true;
 static NTSTATUS writeStatus=0;
+static NTSTATUS realtimeWriteStatus=0;
 static std::deque<NTSTATUS> readStatuses;
 NTSTATUS TestRead(HANDLE, D3DKMT_SCHEDULINGPRIORITYCLASS* out) {
   ++reads;
@@ -47,7 +47,10 @@ NTSTATUS TestRead(HANDLE, D3DKMT_SCHEDULINGPRIORITYCLASS* out) {
 }
 NTSTATUS TestWrite(HANDLE, D3DKMT_SCHEDULINGPRIORITYCLASS value) {
   ++writes;
-  assert(value == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH || value == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL);
+  assert(value == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME || value == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+  if (value == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && realtimeWriteStatus != 0) {
+    return realtimeWriteStatus;
+  }
   if (!writeStatus && writeApplies) priority=value;
   return writeStatus;
 }
@@ -60,24 +63,10 @@ struct Logger {
   template<class T> void Error(T) { ++errors; }
   void NTError(const char*, NTSTATUS) { ++errors; }
 };
-struct GpuTelemetrySnapshot {
-  std::optional<float> usagePercent;
-  bool valid = false;
-};
-struct FakeGpuTelemetry {
-  GpuTelemetrySnapshot snap{};
-  GpuTelemetrySnapshot Snapshot() const noexcept { return snap; }
-};
 struct Renderer {
-  FakeGpuTelemetry _gpuTelemetry;
-  bool _hasHeavyGpuWorkload = false;
   std::chrono::steady_clock::time_point _nextGpuPriorityCheck{};
   bool _gpuPriorityVerified=false, _gpuPriorityFailureLogged=false;
-  bool _gpuPriorityYielded = false;
-  uint32_t _gpuHighLoadSamples = 0;
-  std::chrono::steady_clock::time_point _gpuHighLoadSince{};
-  std::chrono::steady_clock::time_point _gpuLowLoadSince{};
-  int _DesiredGpuPriority(std::chrono::steady_clock::time_point now) noexcept;
+  bool _gpuPriorityRealtimeDenied=false;
   void _EnsureGpuPriority(bool force=false) noexcept;
 };
 '''
@@ -86,58 +75,70 @@ int main() {
   using namespace std::chrono_literals;
   Renderer r;
   r._EnsureGpuPriority(true);
-  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && reads==2 && writes==1 && r._gpuPriorityVerified);
+  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && reads==2 && writes==1 && r._gpuPriorityVerified);
   // Normal frame loops do no kernel work until the next one-second check.
   for(int i=0;i<1000;++i) r._EnsureGpuPriority();
   assert(reads==2 && writes==1);
-  priority=D3DKMT_SCHEDULINGPRIORITYCLASS_ABOVE_NORMAL;
+  priority=D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
   testNow+=1s; r._EnsureGpuPriority();
-  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && writes==2 && r._gpuPriorityVerified);
+  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && writes==2 && r._gpuPriorityVerified);
   // Resource recreation checks immediately, even within the same interval.
   priority=D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL; r._EnsureGpuPriority(true);
-  assert(writes==3 && r._gpuPriorityVerified);
+  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && writes==3 && r._gpuPriorityVerified);
   // A denied request is not reported as verified and does not spam errors.
   priority=D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL; writeStatus=-1;
   r._EnsureGpuPriority(true); assert(!r._gpuPriorityVerified && errors==1);
   testNow+=1s; r._EnsureGpuPriority(); assert(errors==1);
   writeStatus=0; testNow+=1s; r._EnsureGpuPriority();
-  assert(r._gpuPriorityVerified && !r._gpuPriorityFailureLogged);
+  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && r._gpuPriorityVerified && !r._gpuPriorityFailureLogged);
   // An OS success without the requested readback is also a failure.
   priority=D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL; writeApplies=false;
   r._EnsureGpuPriority(true); assert(!r._gpuPriorityVerified && errors==2);
-  writeApplies=true; r._EnsureGpuPriority(true); assert(r._gpuPriorityVerified);
+  writeApplies=true; r._EnsureGpuPriority(true);
+  assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && r._gpuPriorityVerified);
   // Failed initial query can be repaired; failed verification remains unknown.
   readStatuses={-1,0}; r._EnsureGpuPriority(true); assert(r._gpuPriorityVerified);
   readStatuses={-1,-1}; r._EnsureGpuPriority(true); assert(!r._gpuPriorityVerified && errors==3);
   r._EnsureGpuPriority(true); assert(r._gpuPriorityVerified);
   const int written=writes; r._EnsureGpuPriority(true); assert(writes==written);
 
-  // Heavy-workload GPU saturation relief: HIGH -> NORMAL after >=88% sustained >=450ms (3 samples)
-  r._hasHeavyGpuWorkload = true;
-  r._gpuTelemetry.snap = { 92.0f, true };
-  testNow += 1s; r._EnsureGpuPriority();
-  assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && !r._gpuPriorityYielded);
-  testNow += 250ms; r._EnsureGpuPriority();
-  assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && !r._gpuPriorityYielded);
-  testNow += 250ms; r._EnsureGpuPriority();
-  assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL && r._gpuPriorityYielded);
+  // STATUS_PRIVILEGE_NOT_HELD on REALTIME falls back cleanly to HIGH and stops retrying REALTIME.
+  {
+    Renderer nonAdmin;
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
+    realtimeWriteStatus = static_cast<NTSTATUS>(0xC0000061L);
+    const int writesBefore = writes;
+    nonAdmin._EnsureGpuPriority(true);
+    assert(nonAdmin._gpuPriorityRealtimeDenied);
+    assert(nonAdmin._gpuPriorityVerified);
+    assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+    assert(writes == writesBefore + 2); // 1 denied REALTIME + 1 HIGH
+    // Subsequent periodic check sees HIGH already set and issues no write.
+    const int writesAfterFallback = writes;
+    testNow += 1s; nonAdmin._EnsureGpuPriority();
+    assert(writes == writesAfterFallback && nonAdmin._gpuPriorityVerified);
+    // Drift from HIGH to NORMAL repairs back to HIGH directly without retrying REALTIME.
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
+    testNow += 1s; nonAdmin._EnsureGpuPriority();
+    assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && writes == writesAfterFallback + 1 && nonAdmin._gpuPriorityVerified);
+  }
 
-  // Stay NORMAL while GPU usage is between 80% and 88% (hysteresis band)
-  r._gpuTelemetry.snap = { 84.0f, true };
-  testNow += 3s; r._EnsureGpuPriority();
-  assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL && r._gpuPriorityYielded);
+  // STATUS_ACCESS_DENIED on REALTIME when already at HIGH verifies without redundant HIGH write.
+  {
+    Renderer alreadyHigh;
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
+    realtimeWriteStatus = static_cast<NTSTATUS>(0xC0000022L);
+    const int writesBefore = writes;
+    alreadyHigh._EnsureGpuPriority(true);
+    assert(alreadyHigh._gpuPriorityRealtimeDenied);
+    assert(alreadyHigh._gpuPriorityVerified);
+    assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+    assert(writes == writesBefore + 1); // only the single denied REALTIME attempt
+  }
+  realtimeWriteStatus = 0;
 
-  // Recover NORMAL -> HIGH after <80% sustained >=2s
-  r._gpuTelemetry.snap = { 72.0f, true };
-  testNow += 250ms; r._EnsureGpuPriority();
-  assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL && r._gpuPriorityYielded);
-  testNow += 1s; r._EnsureGpuPriority();
-  assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL && r._gpuPriorityYielded);
-  testNow += 1s; r._EnsureGpuPriority();
-  assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && !r._gpuPriorityYielded);
-
-  std::cout << "PASS: HIGH/NORMAL dynamic priority, saturation relief hysteresis, readback, drift repair, and recovery\n";
+  std::cout << "PASS: REALTIME priority, privilege-denied HIGH fallback, readback, drift repair, and recovery\n";
 }
 '''
-(out/'gpu_priority.cpp').write_text(prefix+desired_method+'\n'+method+tests, encoding='utf-8')
+(out/'gpu_priority.cpp').write_text(prefix+method+tests, encoding='utf-8')
 print('Extracted production GPU priority guard')

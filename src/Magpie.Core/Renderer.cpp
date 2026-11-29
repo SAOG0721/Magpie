@@ -418,8 +418,8 @@ static DXGI_ADAPTER_DESC1 LogAdapter(IDXGIAdapter4* adapter) noexcept {
 }
 
 void Renderer::_SyncGpuTelemetryState() noexcept {
-	const bool active = _hasHeavyGpuWorkload || _overlayDrawer.NeedsGpuTelemetry();
-	_gpuTelemetry.SetPollInterval(_hasHeavyGpuWorkload
+	const bool active = _hasDlssNrAdaptive || _overlayDrawer.NeedsGpuTelemetry();
+	_gpuTelemetry.SetPollInterval(_hasDlssNrAdaptive
 		? std::chrono::milliseconds(150)
 		: std::chrono::milliseconds(500));
 	_gpuTelemetry.SetActive(active);
@@ -456,84 +456,56 @@ void Renderer::_UpdateCaptureJitterRatio(int64_t timestamp100ns) noexcept {
 	_lastJitterCaptureTimestamp100ns = timestamp100ns;
 }
 
-int Renderer::_DesiredGpuPriority(std::chrono::steady_clock::time_point now) noexcept {
-	if (!_hasHeavyGpuWorkload) {
-		_gpuPriorityYielded = false;
-		_gpuHighLoadSamples = 0;
-		_gpuHighLoadSince = {};
-		_gpuLowLoadSince = {};
-		return static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
-	}
-	const GpuTelemetrySnapshot snap = _gpuTelemetry.Snapshot();
-	if (!snap.valid || !snap.usagePercent) {
-		_gpuPriorityYielded = false;
-		_gpuHighLoadSamples = 0;
-		_gpuHighLoadSince = {};
-		_gpuLowLoadSince = {};
-		return static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
-	}
-	const float usage = *snap.usagePercent;
-	if (!_gpuPriorityYielded) {
-		if (usage >= 88.0f) {
-			if (_gpuHighLoadSamples == 0) _gpuHighLoadSince = now;
-			++_gpuHighLoadSamples;
-			if (_gpuHighLoadSamples >= 3 && now - _gpuHighLoadSince >= std::chrono::milliseconds(450)) {
-				_gpuPriorityYielded = true;
-				_gpuLowLoadSince = {};
-			}
-		} else {
-			_gpuHighLoadSamples = 0;
-			_gpuHighLoadSince = {};
-		}
-	} else {
-		if (usage < 80.0f) {
-			if (_gpuLowLoadSince == std::chrono::steady_clock::time_point{}) _gpuLowLoadSince = now;
-			if (now - _gpuLowLoadSince >= std::chrono::seconds(2)) {
-				_gpuPriorityYielded = false;
-				_gpuHighLoadSamples = 0;
-				_gpuHighLoadSince = {};
-				_gpuLowLoadSince = {};
-			}
-		} else {
-			_gpuLowLoadSince = {};
-		}
-	}
-	return static_cast<int>(_gpuPriorityYielded
-		? D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL
-		: D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
-}
-
 void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	const auto now = std::chrono::steady_clock::now();
 	if (!force && now < _nextGpuPriorityCheck) return;
-	_nextGpuPriorityCheck = now + (_hasHeavyGpuWorkload
-		? std::chrono::milliseconds(250)
-		: std::chrono::seconds(1));
+	_nextGpuPriorityCheck = now + std::chrono::seconds(1);
 
-	const auto desired = static_cast<D3DKMT_SCHEDULINGPRIORITYCLASS>(_DesiredGpuPriority(now));
-	const char* desiredName = desired == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH ? "HIGH" : "NORMAL";
+	constexpr NTSTATUS kStatusPrivilegeNotHeld = static_cast<NTSTATUS>(0xC0000061L);
+	constexpr NTSTATUS kStatusAccessDenied = static_cast<NTSTATUS>(0xC0000022L);
+	const auto priorityName = [](D3DKMT_SCHEDULINGPRIORITYCLASS value) noexcept {
+		return value == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME ? "REALTIME" : "HIGH";
+	};
+
+	D3DKMT_SCHEDULINGPRIORITYCLASS desired = _gpuPriorityRealtimeDenied
+		? D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH
+		: D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME;
 
 	D3DKMT_SCHEDULINGPRIORITYCLASS actual{};
 	NTSTATUS status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
 	if (status == STATUS_SUCCESS && actual == desired) {
-		if (force || !_gpuPriorityVerified) Logger::Get().Info(fmt::format("GPU process priority verified: {}", desiredName));
+		if (force || !_gpuPriorityVerified) {
+			Logger::Get().Info(fmt::format("GPU process priority verified: {}", priorityName(desired)));
+		}
 		_gpuPriorityVerified = true;
 		_gpuPriorityFailureLogged = false;
 		return;
 	}
 	const int previous = status == STATUS_SUCCESS ? static_cast<int>(actual) : -1;
-	// Only HIGH (default) or NORMAL (heavy-workload GPU saturation relief) is ever written.
+	// Prefer REALTIME so post-processing can preempt uncapped games under GPU
+	// saturation; fall back to HIGH only if the OS denies REALTIME privilege.
 	status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
+	if (desired == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME &&
+		(status == kStatusPrivilegeNotHeld || status == kStatusAccessDenied)) {
+		_gpuPriorityRealtimeDenied = true;
+		Logger::Get().Info(fmt::format(
+			"REALTIME GPU process priority denied (status={:#x}); falling back to HIGH",
+			static_cast<uint32_t>(status)));
+		desired = D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
+		if (previous == static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH)) {
+			Logger::Get().Info("GPU process priority verified: HIGH");
+			_gpuPriorityVerified = true;
+			_gpuPriorityFailureLogged = false;
+			return;
+		}
+		status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
+	}
 	if (status == STATUS_SUCCESS) {
 		status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
 		if (status == STATUS_SUCCESS && actual == desired) {
-			if (desired == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL) {
-				Logger::Get().Info(fmt::format("GPU process priority transition: HIGH -> NORMAL (GPU saturation relief, previous={})", previous));
-			} else if (previous == static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL)) {
-				Logger::Get().Info("GPU process priority transition: NORMAL -> HIGH");
-			} else {
-				Logger::Get().Info(fmt::format("GPU process priority restored: previous={} actual={}", previous, desiredName));
-			}
+			Logger::Get().Info(fmt::format(
+				"GPU process priority restored: previous={} actual={}",
+				previous, priorityName(desired)));
 			_gpuPriorityVerified = true;
 			_gpuPriorityFailureLogged = false;
 			return;
@@ -545,7 +517,9 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 		if (status != STATUS_SUCCESS) {
 			Logger::Get().NTError("Ensure GPU process priority failed; will retry", status);
 		} else {
-			Logger::Get().Error(fmt::format("GPU priority verification failed: expected={} actual={}; will retry", desiredName, static_cast<int>(actual)));
+			Logger::Get().Error(fmt::format(
+				"GPU priority verification failed: expected={} actual={}; will retry",
+				priorityName(desired), static_cast<int>(actual)));
 		}
 	}
 }

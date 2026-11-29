@@ -168,10 +168,10 @@ bool AdaptivePresenter::_Initialize(HWND hwndAttach) noexcept {
 		? 1u : bufferCount - 1;
 	if (hasDlssFg) {
 		maximumFrameLatency = 1;
-	} else if (options.isVRREnabled && !options.IsBenchmarkMode()) {
-		// Allow a 2-slot queue on ordinary VRR (both FrontEdge and Follow Source)
-		// so minor DWM/capture jitter does not stall the swap chain into 30ms spikes
-		// while preventing deep 3-7 frame queues from starving the game under GPU load.
+	} else if ((options.isVRREnabled || !options.isFrontEdgeSyncEnabled) && !options.IsBenchmarkMode()) {
+		// Allow a 2-slot queue on ordinary VRR and Follow Source (non-FrontEdge)
+		// so minor DWM/capture jitter and GPU-ordered slot-0 handoff do not stall
+		// into 1-frame ping-pong bubbles, while bounding depth below 3-7 frames.
 		maximumFrameLatency = std::min<uint32_t>(bufferCount - 1, 2u);
 	}
 	// Bound driver-side queuing when the application already paces submissions.

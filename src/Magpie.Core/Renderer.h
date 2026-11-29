@@ -530,14 +530,10 @@ private:
 	std::atomic<uint64_t> _successfulPresentCalls = 0, _failedPresentCalls = 0;
 	// Frontend-owned before backend creation; backend-owned for the session.
 	void _EnsureGpuPriority(bool force = false) noexcept;
-	int _DesiredGpuPriority(std::chrono::steady_clock::time_point now) noexcept;
 	std::chrono::steady_clock::time_point _nextGpuPriorityCheck{};
 	bool _gpuPriorityVerified = false;
 	bool _gpuPriorityFailureLogged = false;
-	bool _gpuPriorityYielded = false;
-	uint32_t _gpuHighLoadSamples = 0;
-	std::chrono::steady_clock::time_point _gpuHighLoadSince{};
-	std::chrono::steady_clock::time_point _gpuLowLoadSince{};
+	bool _gpuPriorityRealtimeDenied = false;
 	std::array<double, 16> _captureIntervalRingMs{};
 	size_t _captureIntervalRingPos = 0;
 	size_t _captureIntervalRingCount = 0;
