@@ -24,13 +24,13 @@ public:
 	// are allocated exclusively for buffered-output comparison. Failure disables
 	// comparison sharing while leaving processed output unaffected.
 	bool EnableCaptureHistory(uint32_t capacity = PassThroughFrameHistory::MaxCapacity) noexcept;
-	void UpdateBackend(uint64_t captureFrameId, bool newCapture) noexcept;
-	void UpdateBackend(const HdrFrame& frame, bool newCapture) noexcept;
+	void UpdateBackend(uint64_t captureFrameId, bool newCapture, bool resetHistory = false) noexcept;
+	void UpdateBackend(const HdrFrame& frame, bool newCapture, bool resetHistory = false) noexcept;
 	// Call before publishing an output whose target differs from physical-now.
 	// The return value describes the target; generated Publish separately needs
 	// previousOutputFrameId. Missing references invalidate only their own slot.
 	bool SelectBackendFrame(uint64_t targetFrameId, uint64_t previousOutputFrameId) noexcept;
-	void Publish(uint32_t slot, bool generatedFrame) noexcept;
+	bool Publish(uint32_t slot, bool generatedFrame) noexcept;
 	bool Consume(uint32_t slot) noexcept;
 	void OnPresented() noexcept;
 	void InvalidateFrontend() noexcept;
@@ -62,7 +62,7 @@ private:
 	};
 	void _ClearBackend() noexcept;
 	void _UpdateBackend(uint64_t captureFrameId, bool newCapture,
-		const HdrFrameMetadata* sourceMetadata) noexcept;
+		const HdrFrameMetadata* sourceMetadata, bool resetHistory = false) noexcept;
 	HdrFrameMetadata _ReferenceMetadata(const HdrFrameMetadata& source, bool canonical) const noexcept;
 	DeviceResources* _backendResources = nullptr;
 	DeviceResources* _frontendResources = nullptr;

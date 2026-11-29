@@ -536,6 +536,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		bool followSameDisplay = settings.LastMonitorCaptureSameDisplay();
 		std::wstring selectedOutputDisplayId = settings.LastMonitorCaptureOutputId();
 		std::optional<bool> windowedOverride;
+		std::optional<bool> preferredWindowed = settings.LastWindowCaptureWindowed();
 		bool suppressSelection = false;
 		bool suppressModeToggle = false;
 		bool suppressSearch = false;
@@ -988,6 +989,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				}
 			} else {
 				opts.windowedOverride = windowedOverride;
+				opts.preferredWindowed = preferredWindowed;
 				opts.scalingModeOverride = windowScalingModeOverride;
 			}
 			return opts;
@@ -1315,11 +1317,13 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		const auto fullRevoker = fullscreenRadio.Checked(auto_revoke, [&](const auto&, const auto&) {
 			if (suppressModeToggle) return;
 			windowedOverride = false;
+			preferredWindowed = false;
 			updatePreview();
 		});
 		const auto winRevoker = windowedRadio.Checked(auto_revoke, [&](const auto&, const auto&) {
 			if (suppressModeToggle) return;
 			windowedOverride = true;
+			preferredWindowed = true;
 			updatePreview();
 		});
 		const auto effectFlyoutOpeningRevoker = effectGroupFlyout.Opening(auto_revoke, [&](const auto&, const auto&) {
@@ -1390,6 +1394,9 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		if (result != ContentDialogResult::Primary && !activatedByDoubleClick) co_return;
 		const ManualCaptureSource* source = currentSource();
 		const ManualCaptureOptions opts = currentOptions();
+		const ManualCapturePreview launchPreview = source
+			? service.PreviewManualCapture(*source, opts)
+			: ManualCapturePreview{};
 		if (source && service.StartManualCapture(*source, opts)) {
 			if (isDisplayTab) {
 				std::wstring modeName;
@@ -1402,6 +1409,12 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 					std::wstring(opts.outputDisplayId),
 					opts.outputDisplayId == selectedDisplayId,
 					std::move(modeName));
+			} else if (windowedOverride.has_value()) {
+				AppSettings::Get().SetLastWindowCaptureWindowed(*windowedOverride);
+			} else if (preferredWindowed.has_value()) {
+				AppSettings::Get().SetLastWindowCaptureWindowed(*preferredWindowed);
+			} else if (launchPreview.canUseWindowed) {
+				AppSettings::Get().SetLastWindowCaptureWindowed(launchPreview.windowed);
 			}
 			_UpdateCaptureSourceCard();
 		} else {

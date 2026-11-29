@@ -243,16 +243,27 @@ bool PassThroughFrames::OpenFrontend(DeviceResources& resources, uint32_t slotCo
 	return true;
 }
 
-void PassThroughFrames::UpdateBackend(uint64_t captureFrameId, bool newCapture) noexcept {
-	_UpdateBackend(captureFrameId, newCapture, nullptr);
+void PassThroughFrames::UpdateBackend(uint64_t captureFrameId, bool newCapture, bool resetHistory) noexcept {
+	_UpdateBackend(captureFrameId, newCapture, nullptr, resetHistory);
 }
 
 void PassThroughFrames::_UpdateBackend(uint64_t captureFrameId, bool newCapture,
-	const HdrFrameMetadata* sourceMetadata) noexcept {
+	const HdrFrameMetadata* sourceMetadata, bool resetHistory) noexcept {
 	FrameTrace::Scope traceReference(FrameTrace::Event::ReferencePrepare);
-	if (!_sharingEnabled || !_current || !_shader || (!newCapture && _currentValid)) return;
+	if (!_sharingEnabled || !_current || !_shader || (!newCapture && !resetHistory && _currentValid)) return;
 	auto context = _backendResources->GetD3DDC();
-	if (newCapture && _previous && _currentValid) {
+	if (resetHistory) {
+		_previousValid = false;
+		_previousFrameId = 0;
+		_previousMetadata = {};
+		if (_captureHistory.Capacity()) {
+			_captureHistory.Reset(_captureHistory.Capacity());
+		}
+		_selectedTargetValid = false;
+		_selectedPreviousValid = false;
+		_selectedTarget.metadata = {};
+		_selectedPrevious.metadata = {};
+	} else if (newCapture && _previous && _currentValid) {
 		context->CopyResource(_previous.get(), _current.get());
 		_previousFrameId = _currentFrameId;
 		_previousMetadata = _currentMetadata;
@@ -312,10 +323,10 @@ HdrFrameMetadata PassThroughFrames::_ReferenceMetadata(const HdrFrameMetadata& s
 	return result;
 }
 
-void PassThroughFrames::UpdateBackend(const HdrFrame& frame, bool newCapture) noexcept {
+void PassThroughFrames::UpdateBackend(const HdrFrame& frame, bool newCapture, bool resetHistory) noexcept {
 	const bool canonical = _hdrEnabled && frame.IsCanonical();
 	const auto metadata = _ReferenceMetadata(frame.metadata, canonical);
-	_UpdateBackend(frame.metadata.frameId, newCapture, &metadata);
+	_UpdateBackend(frame.metadata.frameId, newCapture, &metadata, resetHistory);
 	if (!_captureHistory.Capacity() && canonical) {
 		// Preserve legacy metadata refresh for same-capture redraws. Buffered
 		// references retain the metadata captured with their immutable pixels.
@@ -341,19 +352,19 @@ bool PassThroughFrames::SelectBackendFrame(uint64_t targetFrameId, uint64_t prev
 	return _selectedTargetValid;
 }
 
-void PassThroughFrames::Publish(uint32_t slot, bool generatedFrame) noexcept {
+bool PassThroughFrames::Publish(uint32_t slot, bool generatedFrame) noexcept {
 	FrameTrace::Scope traceReference(FrameTrace::Event::ReferencePublish);
-	if (slot >= MAX_SLOTS) return;
+	if (slot >= MAX_SLOTS) return false;
 	_valid[slot] = false;
 	_frameIds[slot] = 0;
 	if (!_sharingEnabled || !_backendSlots[slot].texture || !_currentValid) {
 		_metadata[slot] = {};
-		return;
+		return false;
 	}
 	if (_captureHistory.Capacity()) {
 		if (generatedFrame ? !_selectedPreviousValid : !_selectedTargetValid) {
 			_metadata[slot] = {};
-			return;
+			return false;
 		}
 		const auto& reference = generatedFrame ? _selectedPrevious : _selectedTarget;
 		_backendResources->GetD3DDC()->CopyResource(_backendSlots[slot].texture.get(), reference.texture.get());
@@ -362,7 +373,7 @@ void PassThroughFrames::Publish(uint32_t slot, bool generatedFrame) noexcept {
 		_metadata[slot].stage = HdrFrameStage::PublishedOutput;
 		_metadata[slot].generated = generatedFrame;
 		_valid[slot] = true;
-		return;
+		return true;
 	}
 	const bool previous = generatedFrame && _previousValid;
 	_backendResources->GetD3DDC()->CopyResource(_backendSlots[slot].texture.get(),
@@ -372,6 +383,7 @@ void PassThroughFrames::Publish(uint32_t slot, bool generatedFrame) noexcept {
 	_metadata[slot].stage = HdrFrameStage::PublishedOutput;
 	_metadata[slot].generated = generatedFrame;
 	_valid[slot] = true;
+	return true;
 }
 
 bool PassThroughFrames::Consume(uint32_t slot) noexcept {

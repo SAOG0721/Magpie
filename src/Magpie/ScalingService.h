@@ -39,6 +39,7 @@ enum class ManualCaptureBlockReason {
 struct ManualCaptureOptions {
 	std::wstring_view outputDisplayId;
 	std::optional<bool> windowedOverride;
+	std::optional<bool> preferredWindowed;
 	std::optional<int> scalingModeOverride;
 };
 

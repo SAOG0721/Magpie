@@ -267,7 +267,7 @@ void OverlayDrawer::Draw(
 	_lastComparisonStatusAlpha = comparisonAlpha;
 	if (comparisonAlpha > 0.0f) {
 		const bool originalActive = ScalingWindow::Get().Renderer().IsPassThroughActive();
-		const std::string& statusText = _GetResourceString((_comparisonStatusOriginal || originalActive) ?
+		const std::string& statusText = _GetResourceString(originalActive ?
 			L"Overlay_Comparison_Original" : L"Overlay_Comparison_Processed");
 		const ImVec2 textSize = ImGui::CalcTextSize(statusText.c_str());
 		const ImVec2 padding = ImGui::GetStyle().WindowPadding;
@@ -280,7 +280,7 @@ void OverlayDrawer::Draw(
 		// The explicit background alpha overrides ImGui's style alpha.
 		ImGui::SetNextWindowBgAlpha((_isHdrOverlay ? 1.0f : 0.86f) * comparisonAlpha);
 		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, comparisonAlpha);
-		const bool amberPill = originalActive || _comparisonStatusOriginal;
+		const bool amberPill = originalActive;
 		if (amberPill) {
 			ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.32f, 0.21f, 0.04f, _isHdrOverlay ? 1.0f : 0.90f));
 			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.68f, 0.15f, 0.95f));
@@ -323,6 +323,11 @@ void OverlayDrawer::Draw(
 			renderer.StopProfile();
 		}
 	}
+	if (_pendingPassThroughToggle) {
+		const bool target = *_pendingPassThroughToggle;
+		_pendingPassThroughToggle.reset();
+		_ApplyPassThroughToggle(target);
+	}
 	_SyncGpuTelemetryActive();
 
 	_ClearStatesIfNoVisibleWindow();
@@ -335,6 +340,7 @@ void OverlayDrawer::ClearStates() noexcept {
 	_stagedToolbarButtons.clear();
 	_presentedToolbarRect.reset();
 	_presentedToolbarButtons.clear();
+	_pendingPassThroughToggle.reset();
 	_isEffectParameterInputActive = false;
 	_parameterResetGesture.Clear();
 	_imguiImpl.ClearStates();
@@ -477,12 +483,9 @@ void OverlayDrawer::InvokeAction(OverlayAction action) noexcept {
         _isToolbarVisible = true;
         break;
     case OverlayAction::Comparison:
-        {
-            auto& renderer = ScalingWindow::Get().Renderer();
-            const bool original = !renderer.IsPassThroughActive();
-            if (renderer.SetPassThroughActive(original)) _ShowComparisonStatus(original);
-        }
-        break;
+        _ApplyPassThroughToggle(!ScalingWindow::Get().Renderer().IsPassThroughRequested());
+        _ClearStatesIfNoVisibleWindow();
+        return;
     default:
         return;
     }
@@ -619,6 +622,40 @@ std::string OverlayDrawer::_FormatFrameRate(uint32_t /*fps*/) const noexcept {
 	return text;
 }
 
+void OverlayDrawer::OnPassThroughActivated() noexcept {
+	_ShowComparisonStatus(true);
+}
+
+void OverlayDrawer::OnPassThroughCancelled() noexcept {
+	_comparisonStatusOriginal = false;
+	_comparisonStatusStarted = {};
+	if (_isToolbarVisible) {
+		_overlayDirty = true;
+	}
+}
+
+void OverlayDrawer::_ApplyPassThroughToggle(bool target) noexcept {
+	Renderer& renderer = ScalingWindow::Get().Renderer();
+	if (target) {
+		if (renderer.SetPassThroughActive(true)) {
+			if (renderer.IsPassThroughActive()) {
+				OnPassThroughActivated();
+			} else if (_isToolbarVisible) {
+				_overlayDirty = true;
+			}
+		}
+	} else {
+		const bool wasActive = renderer.IsPassThroughActive();
+		if (renderer.SetPassThroughActive(false)) {
+			if (wasActive) {
+				_ShowComparisonStatus(false);
+			} else {
+				OnPassThroughCancelled();
+			}
+		}
+	}
+}
+
 void OverlayDrawer::_ShowComparisonStatus(bool original) noexcept {
 	_comparisonStatusOriginal = original;
 	_comparisonStatusStarted = steady_clock::now();
@@ -627,7 +664,7 @@ void OverlayDrawer::_ShowComparisonStatus(bool original) noexcept {
 
 float OverlayDrawer::_CalcComparisonStatusAlpha() const noexcept {
 	if (ScalingWindow::Get().Renderer().IsPassThroughActive()) return 1.0f;
-	if (_comparisonStatusStarted == steady_clock::time_point{}) return 0.0f;
+	if (_comparisonStatusOriginal || _comparisonStatusStarted == steady_clock::time_point{}) return 0.0f;
 	const auto elapsed = steady_clock::now() - _comparisonStatusStarted;
 	if (elapsed <= 2s) return 1.0f;
 	if (elapsed >= 2500ms) return 0.0f;
@@ -1363,12 +1400,12 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		if (parametersVisible != _isEffectParametersVisible) InvokeAction(OverlayAction::EffectParameters);
 		drawGroupDivider();
 		Renderer& renderer = ScalingWindow::Get().Renderer();
-		bool passThrough = renderer.IsPassThroughActive();
+		bool passThrough = renderer.IsPassThroughRequested();
 		const std::string comparisonTip = tooltip(L"Overlay_Toolbar_PassThrough", shortcuts.comparison);
 		const std::string compDesc = _GetResourceString(L"Overlay_Toolbar_PassThrough_Desc");
 		drawToggleButton(passThrough, OverlayHelper::SegoeIcons::View, comparisonTip.c_str(), compDesc.empty() ? nullptr : compDesc.c_str(), true);
-		if (passThrough != renderer.IsPassThroughActive() && renderer.SetPassThroughActive(passThrough)) {
-			_ShowComparisonStatus(passThrough);
+		if (passThrough != renderer.IsPassThroughRequested()) {
+			_pendingPassThroughToggle = passThrough;
 		}
 #ifdef _DEBUG
 		ImGui::SameLine();
@@ -4393,24 +4430,57 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	const bool submittedRate = rate.source == ContentFrameCountSource::Submitted;
 
 	// 1. Two-Column Hero Metric Cards (FPS | Total Effects GPU)
-	const float heroBarH = std::max(3.0f, 3.5f * profilerScale);
 	if (ImGui::BeginTable("##profHero", 2, ImGuiTableFlags_SizingStretchSame)) {
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
+
+		const std::string fpsText = _FormatFrameRate(fps);
+		const std::string gpuText = _profilerTimingKnown ? fmt::format("{:.2f} ms", effectsTotalTime) : std::string("-- ms");
+		const float cardOuterW = ImGui::GetContentRegionAvail().x;
+		const float cardInnerW = std::max(1.0f, cardOuterW - style.WindowPadding.x * 2.0f);
+		float heroZoomFps = 1.25f;
+		float heroZoomGpu = 1.25f;
+		ImGui::PushFont(_fontMonoNumbers);
+		{
+			const float fpsBaseW = ImGui::CalcTextSize(fpsText.c_str()).x;
+			const float gpuBaseW = ImGui::CalcTextSize(gpuText.c_str()).x;
+			if (fpsBaseW > 0.0f && cardInnerW > 0.0f) {
+				heroZoomFps = std::min(1.25f, cardInnerW / fpsBaseW);
+			}
+			if (gpuBaseW > 0.0f && cardInnerW > 0.0f) {
+				heroZoomGpu = std::min(1.25f, cardInnerW / gpuBaseW);
+			}
+		}
+		ImGui::PopFont();
+
+		const float baseLineH = ImGui::GetTextLineHeight();
+		constexpr float budgetFontScale = 0.84f;
+		const float budgetLineH = baseLineH * budgetFontScale;
+		const float barGapY = std::max(1.0f, std::floor(2.0f * profilerScale));
+		const float heroBarH = std::max(3.0f, std::floor(3.0f * profilerScale));
+		const auto stepLine = [](float y, float h, float sp) { return std::floor(y + h + sp); };
+		const float fpsContentH = stepLine(stepLine(0.0f, baseLineH, style.ItemSpacing.y),
+			baseLineH * heroZoomFps, style.ItemSpacing.y) + std::ceil(baseLineH);
+		const float gpuContentH = stepLine(stepLine(stepLine(0.0f, baseLineH, style.ItemSpacing.y),
+			baseLineH * heroZoomGpu, style.ItemSpacing.y), budgetLineH, barGapY) + std::ceil(heroBarH);
+		const float sharedContentH = std::max(fpsContentH, gpuContentH);
+		const float heroCardH = std::ceil(sharedContentH + style.WindowPadding.y * 2.0f);
+
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.16f, 0.185f, 0.85f));
-		ImGui::BeginChild("##heroFps", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+		ImGui::BeginChild("##heroFps", ImVec2(0.0f, heroCardH), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+		ImGui::SetWindowFontScale(1.0f);
+		const float fpsTopPad = std::floor((sharedContentH - fpsContentH) * 0.5f);
+		if (fpsTopPad > 0.0f) {
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + fpsTopPad);
+		}
 		const std::string& fpsLabel = _GetResourceString(renderer.HasFrameGeneration() ?
 			(submittedRate ? L"Overlay_FG_SubmittedRate" : L"Overlay_Profiler_FrameRateWithFG") : L"Overlay_Profiler_FrameRate");
 		ImGui::TextDisabled("%s", fpsLabel.c_str());
 		ImGui::PushFont(_fontMonoNumbers);
 		{
-			const std::string fpsText = _FormatFrameRate(fps);
-			const float baseW = ImGui::CalcTextSize(fpsText.c_str()).x;
-			const float availW = ImGui::GetContentRegionAvail().x;
-			const float heroZoom = (baseW > 0.0f && availW > 0.0f) ? std::min(1.25f, availW / baseW) : 1.25f;
-			ImGui::SetWindowFontScale(windowOption.zoom * heroZoom);
+			ImGui::SetWindowFontScale(heroZoomFps);
 			ImGui::TextUnformatted(fpsText.c_str());
-			ImGui::SetWindowFontScale(windowOption.zoom);
+			ImGui::SetWindowFontScale(1.0f);
 		}
 		ImGui::PopFont();
 		if (renderer.HasFrameGeneration()) {
@@ -4426,7 +4496,6 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			ImGui::TextDisabled("%s", fps > 0 ? fmt::format("{:.1f} ms", 1000.0f / float(fps)).c_str() : "-- ms");
 			ImGui::PopFont();
 		}
-		ImGui::Dummy(ImVec2(0.0f, heroBarH));
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
 		if (renderer.HasFrameGeneration() && ImGui::IsItemHovered()) {
@@ -4445,17 +4514,18 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 
 		ImGui::TableNextColumn();
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.16f, 0.185f, 0.85f));
-		ImGui::BeginChild("##heroGpu", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+		ImGui::BeginChild("##heroGpu", ImVec2(0.0f, heroCardH), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+		ImGui::SetWindowFontScale(1.0f);
+		const float gpuTopPad = std::floor((sharedContentH - gpuContentH) * 0.5f);
+		if (gpuTopPad > 0.0f) {
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + gpuTopPad);
+		}
 		ImGui::TextDisabled("%s", _GetResourceString(L"Overlay_Profiler_TotalEffects").c_str());
 		ImGui::PushFont(_fontMonoNumbers);
 		{
-			const std::string gpuText = _profilerTimingKnown ? fmt::format("{:.2f} ms", effectsTotalTime) : std::string("-- ms");
-			const float baseW = ImGui::CalcTextSize(gpuText.c_str()).x;
-			const float availW = ImGui::GetContentRegionAvail().x;
-			const float heroZoom = (baseW > 0.0f && availW > 0.0f) ? std::min(1.25f, availW / baseW) : 1.25f;
-			ImGui::SetWindowFontScale(windowOption.zoom * heroZoom);
+			ImGui::SetWindowFontScale(heroZoomGpu);
 			ImGui::TextUnformatted(gpuText.c_str());
-			ImGui::SetWindowFontScale(windowOption.zoom);
+			ImGui::SetWindowFontScale(1.0f);
 		}
 		ImGui::PopFont();
 		const bool hasBudget = _profilerTimingKnown && fps > 0;
@@ -4464,6 +4534,8 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		const ImU32 budgetBarCol = budgetPct >= 95.0f ? IM_COL32(235, 87, 87, 235) :
 			budgetPct >= 70.0f ? IM_COL32(242, 180, 56, 235) : IM_COL32(82, 196, 126, 230);
 		bool budgetHovered = false;
+		ImGui::SetWindowFontScale(budgetFontScale);
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemSpacing.x, barGapY));
 		if (hasBudget) {
 			const float rowStartX = ImGui::GetCursorPosX();
 			const float rowAvailW = ImGui::GetContentRegionAvail().x;
@@ -4492,6 +4564,8 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		} else {
 			ImGui::TextDisabled("%s", renderer.FrameSource().Name());
 		}
+		ImGui::PopStyleVar();
+		ImGui::SetWindowFontScale(1.0f);
 		{
 			const ImVec2 p0 = ImGui::GetCursorScreenPos();
 			const float barW = std::max(10.0f, ImGui::GetContentRegionAvail().x);

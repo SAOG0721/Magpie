@@ -6,6 +6,7 @@
 #include "ConfigPersistence.h"
 #include "FramePacingOptions.h"
 #include <memory>
+#include <optional>
 #include <rapidjson/document.h>
 
 namespace Magpie {
@@ -67,6 +68,7 @@ struct _AppSettingsData {
 	std::wstring _lastMonitorCaptureOutputId;
 	bool _lastMonitorCaptureSameDisplay = true;
 	std::wstring _lastMonitorCaptureScalingModeName;
+	std::optional<bool> _lastWindowCaptureWindowed;
 	
 	bool _isPortableMode = false;
 	bool _isAlwaysRunAsAdmin = true;
@@ -364,6 +366,12 @@ public:
 		bool sameDisplay,
 		std::wstring scalingModeName
 	) noexcept;
+
+	std::optional<bool> LastWindowCaptureWindowed() const noexcept {
+		return _lastWindowCaptureWindowed;
+	}
+
+	void SetLastWindowCaptureWindowed(bool windowed) noexcept;
 
 	Event<AppTheme> ThemeChanged;
 	Event<winrt::Magpie::ShortcutAction> ShortcutChanged;

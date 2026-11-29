@@ -77,6 +77,7 @@ struct RendererMock {
 	const RECT& DestRect() const { return dest; }
 	bool passThrough = false;
 	bool IsPassThroughActive() const { return passThrough; }
+	bool IsPassThroughRequested() const { return passThrough; }
 	bool SetPassThroughActive(bool value) { passThrough = value; return true; }
 	std::vector<const EffectDesc*> effects;
 	const auto& ActiveEffectDescs() const { return effects; }
@@ -132,6 +133,7 @@ struct OverlayDrawer {
 	ParameterPanelState _parameterPanelState = ParameterPanelState::Closed, _pendingParameterPanelState = ParameterPanelState::Edit;
 	std::optional<ImVec4> _stagedToolbarRect, _presentedToolbarRect;
 	std::vector<ImVec4> _stagedToolbarButtons, _presentedToolbarButtons;
+	std::optional<bool> _pendingPassThroughToggle;
 	std::string _activeParameterTabId;
 	bool _restoreParameterTab = false;
 	struct OKLabMock { int section = 0, color = 0, slot = 0, curve = 0, wheel = 0; };

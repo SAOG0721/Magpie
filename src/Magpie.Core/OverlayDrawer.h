@@ -42,6 +42,8 @@ public:
 	void ToolbarState(Magpie::ToolbarState value) noexcept;
 
 	void InvokeAction(OverlayAction action) noexcept;
+	void OnPassThroughActivated() noexcept;
+	void OnPassThroughCancelled() noexcept;
 	OverlaySessionState CaptureSessionState() const noexcept;
 	void RestoreSessionState(const OverlaySessionState& state) noexcept;
 
@@ -192,6 +194,7 @@ private:
 	float _CalcToolbarAlpha() const noexcept;
 	float _CalcComparisonStatusAlpha() const noexcept;
 	void _ShowComparisonStatus(bool original) noexcept;
+	void _ApplyPassThroughToggle(bool target) noexcept;
 
 	void _ClearStatesIfNoVisibleWindow() noexcept;
 	void _SyncGpuTelemetryActive() noexcept;
@@ -277,6 +280,7 @@ private:
 	std::chrono::steady_clock::time_point _comparisonStatusStarted{};
 	float _lastComparisonStatusAlpha = 0.0f;
 	bool _comparisonStatusOriginal = false;
+	std::optional<bool> _pendingPassThroughToggle;
 
 	bool _isToolbarVisible = false;
 	bool _isFirstFrame = true;

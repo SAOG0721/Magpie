@@ -51,12 +51,12 @@ public:
 	struct Slot { CpuReferenceHandle texture; };
 	struct Reference { CpuReferenceHandle texture; HdrFrameMetadata metadata{}; };
 	bool SelectBackendFrame(uint64_t targetFrameId, uint64_t previousOutputFrameId) noexcept;
-	void Publish(uint32_t slot, bool generatedFrame) noexcept;
+	bool Publish(uint32_t slot, bool generatedFrame) noexcept;
 	void OnPresented() noexcept;
 	void InvalidateFrontend() noexcept;
 	#include "PassThroughFrontendUnderTest.h"
 	HdrFrameMetadata _ReferenceMetadata(const HdrFrameMetadata& source, bool canonical) const noexcept;
-	void _UpdateBackend(uint64_t captureFrameId, bool newCapture, const HdrFrameMetadata* sourceMetadata) noexcept;
+	void _UpdateBackend(uint64_t captureFrameId, bool newCapture, const HdrFrameMetadata* sourceMetadata, bool resetHistory = false) noexcept;
 
 	explicit PassThroughFrames(uint32_t capacity = 0) {
 		assert(_captureHistory.Reset(capacity));
@@ -261,56 +261,97 @@ int main() {
 	}
 	{
 		PassThroughFrames legacy;
+		assert(!legacy.Publish(0,false)); legacy.ExpectUnavailable(0);
 		legacy.Capture(10);
-		legacy.Publish(0,true); legacy.ExpectPublished(0,10,true);
+		assert(legacy.Publish(0,true)); legacy.ExpectPublished(0,10,true);
 		legacy.Capture(30);
-		legacy.Publish(0,false); legacy.ExpectPublished(0,30);
-		legacy.Publish(1,true); legacy.ExpectPublished(1,10,true);
+		assert(legacy.Publish(0,false)); legacy.ExpectPublished(0,30);
+		assert(legacy.Publish(1,true)); legacy.ExpectPublished(1,10,true);
 		assert(!legacy.SelectBackendFrame(10,0));
-		legacy.Publish(0,false); legacy.ExpectPublished(0,30);
+		assert(legacy.Publish(0,false)); legacy.ExpectPublished(0,30);
 		assert(!legacy._selectedTarget.texture && !legacy._captureReferences[0].texture);
+
+		// Re-enabling comparison with resetHistory must drop stale _previous
+		// instead of shifting old _current (30) into _previous for generated frames.
+		HdrFrameMetadata meta50{};
+		meta50.frameId = 50;
+		meta50.timestamp100ns = 5000;
+		meta50.resourceGeneration = 7;
+		meta50.color.sdrWhiteNits = 130.f;
+		meta50.color.primaries = HdrColorPrimaries::Rec2020;
+		meta50.routeId = "source-50";
+		meta50.stage = HdrFrameStage::CanonicalInput;
+		meta50.valid = true;
+		legacy._inputView.value->pixels = 50;
+		legacy._UpdateBackend(50, true, &meta50, true);
+		assert(!legacy._previousValid && legacy._previousFrameId == 0);
+		assert(legacy.Publish(0, true)); legacy.ExpectPublished(0, 50, true);
+		assert(legacy.Publish(1, false)); legacy.ExpectPublished(1, 50, false);
+		legacy._sharingEnabled = false;
+		assert(!legacy.Publish(0, false)); legacy.ExpectUnavailable(0);
 	}
 	PassThroughFrames buffered(8);
 	buffered.Capture(10); buffered.Capture(30); buffered.Capture(70);
 	assert(buffered.SelectBackendFrame(30,10));
-	buffered.Publish(0,false); buffered.ExpectPublished(0,30);
-	buffered.Publish(1,true); buffered.ExpectPublished(1,10,true);
+	assert(buffered.Publish(0,false)); buffered.ExpectPublished(0,30);
+	assert(buffered.Publish(1,true)); buffered.ExpectPublished(1,10,true);
 	// A target may be held for arbitrarily more captures than ring capacity.
 	for (uint64_t frame=100;frame<124;++frame) buffered.Capture(frame);
 	assert(buffered.SelectBackendFrame(30,10));
-	buffered.Publish(0,false); buffered.ExpectPublished(0,30);
-	buffered.Publish(1,true); buffered.ExpectPublished(1,10,true);
+	assert(buffered.Publish(0,false)); buffered.ExpectPublished(0,30);
+	assert(buffered.Publish(1,true)); buffered.ExpectPublished(1,10,true);
 	// Save old target 30 into the previous pin BEFORE overwriting target with 123.
 	buffered._resources.context.copiedPixels.clear();
 	assert(buffered.SelectBackendFrame(123,30));
 	assert((buffered._resources.context.copiedPixels == std::vector<uint64_t>{30,123}));
-	buffered.Publish(0,false); buffered.ExpectPublished(0,123);
-	buffered.Publish(1,true); buffered.ExpectPublished(1,30,true);
+	assert(buffered.Publish(0,false)); buffered.ExpectPublished(0,123);
+	assert(buffered.Publish(1,true)); buffered.ExpectPublished(1,30,true);
 	// Role swaps do not overwrite either payload or its HDR metadata.
 	buffered._resources.context.copiedPixels.clear();
 	assert(buffered.SelectBackendFrame(30,123));
 	assert(buffered._resources.context.copiedPixels.empty());
-	buffered.Publish(0,false); buffered.ExpectPublished(0,30);
-	buffered.Publish(1,true); buffered.ExpectPublished(1,123,true);
+	assert(buffered.Publish(0,false)); buffered.ExpectPublished(0,30);
+	assert(buffered.Publish(1,true)); buffered.ExpectPublished(1,123,true);
 	// A miss must clear an already valid publication slot, never substitute the
 	// physical-now image 123 or mislabel a previously selected image as 999.
 	assert(!buffered.SelectBackendFrame(999,123));
-	buffered.Publish(0,false); buffered.ExpectUnavailable(0);
-	buffered.Publish(1,true); buffered.ExpectPublished(1,123,true);
+	assert(!buffered.Publish(0,false)); buffered.ExpectUnavailable(0);
+	assert(buffered.Publish(1,true)); buffered.ExpectPublished(1,123,true);
 	assert(buffered.SelectBackendFrame(30,888));
-	buffered.Publish(0,false); buffered.ExpectPublished(0,30);
-	buffered.Publish(1,true); buffered.ExpectUnavailable(1);
+	assert(buffered.Publish(0,false)); buffered.ExpectPublished(0,30);
+	assert(!buffered.Publish(1,true)); buffered.ExpectUnavailable(1);
 	assert(buffered.SelectBackendFrame(30,0));
-	buffered.Publish(1,true); buffered.ExpectUnavailable(1);
+	assert(!buffered.Publish(1,true)); buffered.ExpectUnavailable(1);
+
+	// Buffered resetHistory clears stale captures & selected pins while keeping
+	// capacity intact, so generated misses return false instead of flashing old frames.
+	HdrFrameMetadata meta80{};
+	meta80.frameId = 80;
+	meta80.timestamp100ns = 8000;
+	meta80.resourceGeneration = 7;
+	meta80.color.sdrWhiteNits = 160.f;
+	meta80.color.primaries = HdrColorPrimaries::Rec2020;
+	meta80.routeId = "source-80";
+	meta80.stage = HdrFrameStage::CanonicalInput;
+	meta80.valid = true;
+	buffered._inputView.value->pixels = 80;
+	buffered._UpdateBackend(80, false, &meta80, true);
+	assert(buffered._captureHistory.Capacity() == 8);
+	assert(!buffered._selectedTargetValid && !buffered._selectedPreviousValid);
+	assert(!buffered.SelectBackendFrame(30, 123));
+	assert(buffered.SelectBackendFrame(80, 79));
+	assert(!buffered.Publish(0, true)); buffered.ExpectUnavailable(0);
+	assert(buffered.Publish(0, false)); buffered.ExpectPublished(0, 80, false);
+
 	buffered._sharingEnabled = false;
-	buffered.Publish(0,false); buffered.ExpectUnavailable(0);
+	assert(!buffered.Publish(0,false)); buffered.ExpectUnavailable(0);
 	{
 		PassThroughFrames minimal(1);
 		minimal.Capture(1); assert(minimal.SelectBackendFrame(1,0));
 		for (uint64_t frame=2;frame<30;++frame) minimal.Capture(frame);
 		assert(minimal.SelectBackendFrame(1,1));
-		minimal.Publish(0,false); minimal.ExpectPublished(0,1);
-		minimal.Publish(1,true); minimal.ExpectPublished(1,1,true);
+		assert(minimal.Publish(0,false)); minimal.ExpectPublished(0,1);
+		assert(minimal.Publish(1,true)); minimal.ExpectPublished(1,1,true);
 	}
 	std::cout << "Original-reference identities: legacy path, sparse IDs, bounded history, held pins, copy ordering, generated predecessor, misses and HDR metadata passed (CPU only).\n";
 }

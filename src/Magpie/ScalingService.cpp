@@ -228,9 +228,14 @@ static ManualCaptureResolution ResolveManualCapture(
 		result.preview.canUseWindowed = !isMaximized && !blockedBy3d && !blockedByDda;
 		result.preview.canUseFullscreen = true;
 
-		const bool defaultWindowed = result.preview.canUseWindowed &&
-			profile.autoScale != AutoScale::Fullscreen &&
-			(profile.autoScale == AutoScale::Windowed || profile.multiMonitorUsage == MultiMonitorUsage::Closest);
+		const std::optional<bool> preferredWindowed = options.preferredWindowed.has_value()
+			? options.preferredWindowed
+			: AppSettings::Get().LastWindowCaptureWindowed();
+		const bool defaultWindowed = result.preview.canUseWindowed && (
+			preferredWindowed.has_value()
+				? *preferredWindowed
+				: (profile.autoScale != AutoScale::Fullscreen &&
+				   (profile.autoScale == AutoScale::Windowed || profile.multiMonitorUsage == MultiMonitorUsage::Closest)));
 		result.preview.windowed = options.windowedOverride.value_or(defaultWindowed);
 
 		if (result.preview.windowed && !result.preview.canUseWindowed) {

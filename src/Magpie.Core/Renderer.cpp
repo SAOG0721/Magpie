@@ -80,6 +80,14 @@ static HRESULT AcquirePresentationTextures(
 	return S_OK;
 }
 
+static HRESULT AcquirePassThroughMutex(
+	IDXGIKeyedMutex* mutex, uint64_t key, DWORD timeout) noexcept {
+	if (!mutex) return E_POINTER;
+	const HRESULT hr = mutex->AcquireSync(key, timeout);
+	if (hr == S_OK) return S_OK;
+	return FAILED(hr) ? hr : HRESULT_FROM_WIN32(static_cast<DWORD>(hr));
+}
+
 static HRESULT ReleasePresentationTextures(
 	std::span<IDXGIKeyedMutex* const> mutexes, uint64_t key) noexcept {
 	HRESULT result = S_OK;
@@ -930,6 +938,7 @@ bool Renderer::_OpenFrontendSharedTextures() noexcept {
 		_sharedTextureAccessMutexes[2], _sharedTextureAccessMutexes[3],
 		_sharedTextureAccessMutexes[4], _sharedTextureAccessMutexes[5]);
 	if (!_passThroughFrames.OpenFrontend(_frontendResources, _sharedTextureSlotCount)) {
+		_ReconcilePassThroughAvailability();
 		const auto& window = ScalingWindow::Get();
 		if (const auto& report = window.Options().reportErrorDetails) {
 			report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
@@ -1143,22 +1152,29 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 			if (IDXGIKeyedMutex* ptMutex = _passThroughFrames.FrontendMutex(sharedTextureSlot)) {
 				const uint64_t ptKey = _passThroughMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
 				if (ptKey != _lastPassThroughAccessKeys[sharedTextureSlot]) {
-					const HRESULT ptHr = ptMutex->AcquireSync(ptKey, 0);
-					if (SUCCEEDED(ptHr)) {
-						if (!_passThroughFrames.Consume(sharedTextureSlot) && _isPassThroughActive) {
+					const HRESULT ptHr = AcquirePassThroughMutex(ptMutex, ptKey, 0);
+					if (ptHr == S_OK) {
+						const bool consumed = _passThroughFrames.Consume(sharedTextureSlot);
+						if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
+							_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
+							_lastPassThroughAccessKeys[sharedTextureSlot] = ptKey + 1;
+						}
+						if (consumed) {
+							if (_passThroughRefreshPending.exchange(false, std::memory_order_acq_rel)) {
+								_passThroughDemand.store(_passThroughRequested, std::memory_order_release);
+							}
+							if (_passThroughRequested && !_isPassThroughActive &&
+								!(_presenter && _presenter->HasIndependentOverlay())) {
+								_ActivatePassThrough();
+							}
+						} else if (_passThroughRequested) {
 							SetPassThroughActive(false);
+							_overlayDrawer.OnPassThroughCancelled();
 							const auto& window = ScalingWindow::Get();
 							if (const auto& report = window.Options().reportErrorDetails) {
 								report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
 									"Read pass-through reference frame / continuing processed output", 0);
 							}
-						}
-						if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
-							_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
-							_lastPassThroughAccessKeys[sharedTextureSlot] = ptKey + 1;
-						}
-						if (_passThroughRefreshPending.exchange(false, std::memory_order_acq_rel)) {
-							_passThroughDemand.store(_isPassThroughActive, std::memory_order_release);
 						}
 					} else if (ptHr != HRESULT_FROM_WIN32(WAIT_TIMEOUT)) {
 						if (_passThroughFrames.DisableSharing()) {
@@ -1168,8 +1184,14 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 									"Acquire frontend reference / continuing effects", static_cast<uint32_t>(ptHr));
 							}
 						}
+						if (_passThroughRequested) {
+							SetPassThroughActive(false);
+							_overlayDrawer.OnPassThroughCancelled();
+						}
 					}
 				}
+			} else if (_passThroughRequested) {
+				_ReconcilePassThroughAvailability();
 			}
 		}
 		if (ID3D11Texture2D* motionSource =
@@ -1286,7 +1308,7 @@ bool Renderer::_FrontendRender(
 			// The queued content is not due yet. A changed cursor can use the
 			// last successfully presented background during that gap without
 			// consuming content, advancing history, or moving its deadline.
-			const bool overlayPending = windowOverlay && !_IsWaitingForPassThroughRefresh() &&
+			const bool overlayPending = windowOverlay &&
 				(_HasPendingOverlayAction() ||
 				_cursorDrawer.NeedRedraw() || _overlayDrawer.NeedRedraw(_stepTimer.FPS()));
 			const bool submitted = !stableBaseOnly && _frontendPresentedBaseValid && overlayPending &&
@@ -1414,7 +1436,13 @@ bool Renderer::_FrontendRender(
 	// XeSS must keep receiving the processed stream, even behind the overlay.
 	ID3D11Texture2D* scene = baseTexture;
 	if (_isPassThroughActive && !uiInIndependentLayer) {
-		if (auto reference = _passThroughFrames.FrontendTexture(stableBaseOnly)) scene = reference;
+		if (auto reference = _passThroughFrames.FrontendTexture(stableBaseOnly)) {
+			scene = reference;
+		} else if (stableBaseOnly) {
+			if (auto fallbackReference = _passThroughFrames.FrontendTexture(false)) {
+				scene = fallbackReference;
+			}
+		}
 	}
 	{
 		FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
@@ -1646,6 +1674,10 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 			_passThroughFrames.OnPresented();
 			_TryCompleteSceneScreenshot();
 		}
+		if (!stableBaseOnly && uiInIndependentLayer && _passThroughRequested && !_isPassThroughActive &&
+			_passThroughFrames.FrontendTexture(true)) {
+			_ActivatePassThrough();
+		}
 		if (!stableBaseOnly) _frontendBaseNeedsPresent = false;
 		if (!uiInIndependentLayer) {
 			if (windowOverlay) {
@@ -1810,6 +1842,7 @@ uint32_t Renderer::_FrontendDiagnosticReasons() noexcept {
 
 bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 	if (_presenter && _presenter->HasFatalError()) { _ReportPresenterFailure(); return false; }
+	_ReconcilePassThroughAvailability();
 	if (_pendingFrontendFrame) return _SubmitFrontendFrame();
 	_frontendPacingDeadline.reset();
 	// In synchronous DLSSFG mode regular capture work remains owned by the FIFO.
@@ -1855,9 +1888,6 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 			// 第一帧尚未完成
 			return false;
 		}
-		if (_IsWaitingForPassThroughRefresh() && !_overlayDrawer.HasUrgentInput() && !_presenter->NeedsRedraw()) {
-			return false;
-		}
 		const bool overlayPending = _HasPendingOverlayAction() ||
 			(!ScalingWindow::Get().IsMonitorCapture() && _cursorDrawer.NeedRedraw()) ||
 			_overlayDrawer.NeedRedraw(_stepTimer.FPS());
@@ -1892,11 +1922,9 @@ bool Renderer::RenderOverlay() noexcept {
 		_pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) != 0) {
 		return false;
 	}
+	_ReconcilePassThroughAvailability();
 	_TryConsumePendingPassThrough();
 	if (_TryIdleRedraw()) return true;
-	if (_IsWaitingForPassThroughRefresh() && !_overlayDrawer.HasUrgentInput() && !_presenter->NeedsRedraw()) {
-		return false;
-	}
 	const bool overlayPending = _HasPendingOverlayAction() ||
 		_overlayDrawer.NeedRedraw(_stepTimer.FPS()) ||
 		(!ScalingWindow::Get().IsMonitorCapture() && _cursorDrawer.NeedRedraw());
@@ -1943,18 +1971,30 @@ bool Renderer::HasUrgentOverlayInput() const noexcept {
 	return _overlayDrawer.HasUrgentInput();
 }
 
-bool Renderer::_IsWaitingForPassThroughRefresh() const noexcept {
-	return _isPassThroughActive &&
-		_passThroughRefreshPending.load(std::memory_order_acquire) &&
-		std::chrono::steady_clock::now() - _passThroughRefreshStarted < std::chrono::milliseconds(50);
+void Renderer::_ActivatePassThrough() noexcept {
+	if (!_passThroughRequested || _isPassThroughActive) return;
+	_isPassThroughActive = true;
+	++_overlayActionRevision;
+	_overlayDrawer.OnPassThroughActivated();
+	Logger::Get().Info(fmt::format(
+		"Pass through activated: referenceCapture={} independentOverlay={} (processing remains active)",
+		_passThroughFrames.PresentedCaptureFrameId(),
+		_presenter && _presenter->HasIndependentOverlay()));
+}
+
+void Renderer::_ReconcilePassThroughAvailability() noexcept {
+	if (_passThroughRequested && !_passThroughFrames.FrontendMutex(0)) {
+		SetPassThroughActive(false);
+		_overlayDrawer.OnPassThroughCancelled();
+	}
 }
 
 bool Renderer::HasPendingOverlayAction() const noexcept {
-	return _HasPendingOverlayAction() && !_IsWaitingForPassThroughRefresh();
+	return _HasPendingOverlayAction();
 }
 
 bool Renderer::HasPendingPassThrough() const noexcept {
-	if (!_isPassThroughActive || !_passThroughDemand.load(std::memory_order_acquire)) {
+	if (!_passThroughRequested || !_passThroughDemand.load(std::memory_order_acquire)) {
 		return false;
 	}
 	const uint32_t slot = std::min(
@@ -1966,7 +2006,7 @@ bool Renderer::HasPendingPassThrough() const noexcept {
 }
 
 bool Renderer::_TryConsumePendingPassThrough(uint32_t sharedTextureSlot) noexcept {
-	if (!_isPassThroughActive || !_passThroughDemand.load(std::memory_order_acquire)) {
+	if (!_passThroughRequested || !_passThroughDemand.load(std::memory_order_acquire)) {
 		return false;
 	}
 	if (sharedTextureSlot >= _sharedTextureSlotCount) {
@@ -1975,6 +2015,7 @@ bool Renderer::_TryConsumePendingPassThrough(uint32_t sharedTextureSlot) noexcep
 			_sharedTextureSlotCount - 1);
 	}
 	if (!_passThroughFrames.FrontendMutex(sharedTextureSlot)) {
+		_ReconcilePassThroughAvailability();
 		return false;
 	}
 	if (_passThroughMutexKeys[sharedTextureSlot].load(std::memory_order_acquire) ==
@@ -2001,29 +2042,34 @@ bool Renderer::_TryConsumePendingPassThrough(uint32_t sharedTextureSlot) noexcep
 			_sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire)) {
 			return false;
 		}
-		ptHr = ptMutex->AcquireSync(ptKey, 0);
-		if (SUCCEEDED(ptHr)) {
+		ptHr = AcquirePassThroughMutex(ptMutex, ptKey, 0);
+		if (ptHr == S_OK) {
 			consumed = _passThroughFrames.Consume(sharedTextureSlot);
 			if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
 				_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
 				_lastPassThroughAccessKeys[sharedTextureSlot] = ptKey + 1;
 			}
-			if (_passThroughRefreshPending.exchange(false, std::memory_order_acq_rel)) {
-				_passThroughDemand.store(_isPassThroughActive, std::memory_order_release);
+			if (consumed && _passThroughRefreshPending.exchange(false, std::memory_order_acq_rel)) {
+				_passThroughDemand.store(_passThroughRequested, std::memory_order_release);
 			}
 		} else if (ptHr != HRESULT_FROM_WIN32(WAIT_TIMEOUT)) {
 			disableFailed = _passThroughFrames.DisableSharing();
 		}
 	}
 
-	if (SUCCEEDED(ptHr)) {
+	if (ptHr == S_OK) {
 		if (consumed) {
 			_passThroughFrames.OnPresented();
-			++_overlayActionRevision;
+			if (_passThroughRequested && !_isPassThroughActive) {
+				_ActivatePassThrough();
+			} else {
+				++_overlayActionRevision;
+			}
 			return true;
 		}
-		if (_isPassThroughActive) {
+		if (_passThroughRequested) {
 			SetPassThroughActive(false);
+			_overlayDrawer.OnPassThroughCancelled();
 			const auto& window = ScalingWindow::Get();
 			if (const auto& report = window.Options().reportErrorDetails) {
 				report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
@@ -2033,6 +2079,10 @@ bool Renderer::_TryConsumePendingPassThrough(uint32_t sharedTextureSlot) noexcep
 		return false;
 	}
 	if (disableFailed) {
+		if (_passThroughRequested) {
+			SetPassThroughActive(false);
+			_overlayDrawer.OnPassThroughCancelled();
+		}
 		const auto& window = ScalingWindow::Get();
 		if (const auto& report = window.Options().reportErrorDetails) {
 			report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
@@ -2521,6 +2571,10 @@ void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
             return;
         }
     }
+    if (action == OverlayAction::Comparison) {
+        _overlayDrawer.InvokeAction(action);
+        return;
+    }
     ++_overlayActionRevision;
     _overlayDrawer.InvokeAction(action);
 }
@@ -2532,7 +2586,7 @@ void Renderer::RestoreOverlayState(const OverlaySessionState& state) noexcept {
 }
 
 bool Renderer::SetPassThroughActive(bool value) noexcept {
-	if (_isPassThroughActive == value) return true;
+	if (_passThroughRequested == value) return true;
 	// Note: value == false must NOT lock _sharedTextureAccessMutexes because
 	// _UpdateFrontendBase may call SetPassThroughActive(false) while holding a slot lock.
 	if (value) {
@@ -2549,7 +2603,8 @@ bool Renderer::SetPassThroughActive(bool value) noexcept {
 			std::lock_guard accessLock(_sharedTextureAccessMutexes[i]);
 			_lastPassThroughAccessKeys[i] = _passThroughMutexKeys[i].load(std::memory_order_acquire);
 		}
-		_passThroughRefreshStarted = std::chrono::steady_clock::now();
+		_passThroughRequested = true;
+		_isPassThroughActive = false;
 		_passThroughRefreshPending.store(true, std::memory_order_release);
 		_passThroughBackendDirty.store(true, std::memory_order_release);
 		_passThroughDemand.store(true, std::memory_order_release);
@@ -2557,19 +2612,23 @@ bool Renderer::SetPassThroughActive(bool value) noexcept {
 		if (_backendThreadDispatcher) {
 			_backendThreadDispatcher.TryEnqueue([] {});
 		}
-	} else {
-		_passThroughWakePending.store(false, std::memory_order_release);
-		_passThroughRefreshPending.store(false, std::memory_order_release);
-		_passThroughBackendDirty.store(false, std::memory_order_release);
-		_passThroughDemand.store(false, std::memory_order_release);
-		_passThroughFrames.InvalidateFrontend();
+		Logger::Get().Info(fmt::format(
+			"Pass through requested: independentOverlay={} (awaiting fresh reference)",
+			_presenter && _presenter->HasIndependentOverlay()));
+		return true;
 	}
-	_isPassThroughActive = value;
+	_passThroughWakePending.store(false, std::memory_order_release);
+	_passThroughRefreshPending.store(false, std::memory_order_release);
+	_passThroughBackendDirty.store(false, std::memory_order_release);
+	_passThroughDemand.store(false, std::memory_order_release);
+	_passThroughFrames.InvalidateFrontend();
+	_passThroughRequested = false;
+	_isPassThroughActive = false;
 	++_overlayActionRevision;
 	Logger::Get().Info(fmt::format(
-		"Pass through {}: referenceCapture={} independentOverlay={} (processing remains active)",
-		value ? "enabled" : "disabled", _passThroughFrames.PresentedCaptureFrameId(),
-		_presenter->HasIndependentOverlay()));
+		"Pass through disabled: referenceCapture={} independentOverlay={} (processing remains active)",
+		_passThroughFrames.PresentedCaptureFrameId(),
+		_presenter && _presenter->HasIndependentOverlay()));
 	return true;
 }
 
@@ -4536,6 +4595,9 @@ void Renderer::_BackendThreadProc() noexcept {
 			}
 			continue;
 		}
+		if (waitedForContent && _passThroughWakePending.load(std::memory_order_acquire)) {
+			_PublishPassThroughOnly();
+		}
 		if (_FrameSyncBlocksCapture() || _GpuOrderedSlot0Busy() || _FollowSourceGpuBusy()) continue;
 		// Refresh StepTimer's frame-start timestamp before accepting new input.
 		if (waitedForContent) continue;
@@ -5138,20 +5200,13 @@ void Renderer::_BackendRender(
 	if (ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() && isNewCaptureFrame && _capturedFrameId <= 2) {
 		_LogHdrTextureStats(_frameSource->GetPipelineTexture(), "capture-canonical");
 	}
-	HdrFrame captureReference = _frameSource->GetCanonicalFrame();
-	captureReference.metadata.frameId = _capturedFrameId;
-	captureReference.metadata.previousFrameId = _previousCapturedFrameId;
-	captureReference.metadata.captureSequence = _captureSequence;
-	captureReference.metadata.resourceGeneration = _frameSource->ResourceGeneration();
-	captureReference.metadata.timestamp100ns = _acceptedCaptureTimestamp100ns;
-	captureReference.metadata.captureAdmissionTime100ns = std::chrono::duration_cast<
-		std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(_lastCapturedFrameTime.time_since_epoch()).count();
+	const HdrFrame captureReference = _MakePassThroughCaptureReference();
 	if (isNewCaptureFrame) {
 		_UpdateCaptureJitterRatio(_acceptedCaptureTimestamp100ns);
 	}
 	if (_passThroughDemand.load(std::memory_order_acquire)) {
-		const bool forcePassThrough = _passThroughBackendDirty.exchange(false, std::memory_order_acq_rel);
-		_passThroughFrames.UpdateBackend(captureReference, isNewCaptureFrame || forcePassThrough);
+		const bool resetPassThrough = _passThroughBackendDirty.exchange(false, std::memory_order_acq_rel);
+		_passThroughFrames.UpdateBackend(captureReference, isNewCaptureFrame, resetPassThrough);
 	}
 
 	ID3D11DeviceContext4* d3dDC = _backendResources.GetD3DDC();
@@ -5924,6 +5979,13 @@ bool Renderer::_PublishBackendTexture(
 		}
 	}
 
+	if (_passThroughDemand.load(std::memory_order_acquire) &&
+		_capturedFrameId != 0 && _frameSource && !_frameSource->IsCaptureInterrupted() &&
+		_frameSource->IsHdrFrameReady() &&
+		_passThroughBackendDirty.exchange(false, std::memory_order_acq_rel)) {
+		_passThroughFrames.UpdateBackend(_MakePassThroughCaptureReference(), false, true);
+	}
+
 	HRESULT hr = S_OK;
 	FrameTrace::Scope tracePublication(FrameTrace::Event::Publication, generatedFrame, sharedTextureSlot);
 	FrameTrace::Scope traceTransaction(FrameTrace::Event::PublicationTransaction);
@@ -5964,19 +6026,30 @@ bool Renderer::_PublishBackendTexture(
 				_LogHdrTextureStats(_backendSharedTextures[sharedTextureSlot].get(),
 					fmt::format("publication-shared-slot-{}", sharedTextureSlot));
 			}
-			if (_passThroughDemand.load(std::memory_order_acquire)) {
+			if (_passThroughDemand.load(std::memory_order_acquire) &&
+				!_passThroughBackendDirty.load(std::memory_order_acquire)) {
 				if (IDXGIKeyedMutex* ptMutex = _passThroughFrames.BackendMutex(sharedTextureSlot)) {
 					const uint64_t ptKey = _passThroughMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
-					const HRESULT ptHr = ptMutex->AcquireSync(ptKey, 250);
-					if (SUCCEEDED(ptHr)) {
+					const HRESULT ptHr = AcquirePassThroughMutex(ptMutex, ptKey, 250);
+					if (ptHr == S_OK) {
 						if (!_passThroughFrames.SelectBackendFrame(_processedFrame.frameId, _lastPublishedProcessedFrameId) &&
 							_passThroughRefreshPending.load(std::memory_order_acquire)) {
 							_passThroughFrames.SelectBackendFrame(_capturedFrameId, _capturedFrameId);
 						}
-						_passThroughFrames.Publish(sharedTextureSlot, generatedFrame);
-						if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
-							_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
-							_passThroughWakePending.store(false, std::memory_order_release);
+						const bool ptPublished = _passThroughFrames.Publish(sharedTextureSlot, generatedFrame);
+						const uint64_t releaseKey = ptPublished ? (ptKey + 1) : ptKey;
+						const HRESULT releaseHr = ptMutex->ReleaseSync(releaseKey);
+						if (SUCCEEDED(releaseHr)) {
+							if (ptPublished) {
+								_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
+								_passThroughWakePending.store(false, std::memory_order_release);
+							}
+						} else if (_passThroughFrames.DisableSharing()) {
+							const auto& window = ScalingWindow::Get();
+							if (const auto& report = window.Options().reportErrorDetails) {
+								report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+									"Release backend reference / continuing effects", static_cast<uint32_t>(releaseHr));
+							}
 						}
 					} else if (_passThroughFrames.DisableSharing()) {
 						const auto& window = ScalingWindow::Get();
@@ -6158,8 +6231,21 @@ bool Renderer::_PublishBackendTexture(
 	return true;
 }
 
+HdrFrame Renderer::_MakePassThroughCaptureReference() const noexcept {
+	HdrFrame captureReference = _frameSource->GetCanonicalFrame();
+	captureReference.metadata.frameId = _capturedFrameId;
+	captureReference.metadata.previousFrameId = _previousCapturedFrameId;
+	captureReference.metadata.captureSequence = _captureSequence;
+	captureReference.metadata.resourceGeneration = _frameSource->ResourceGeneration();
+	captureReference.metadata.timestamp100ns = _acceptedCaptureTimestamp100ns;
+	captureReference.metadata.captureAdmissionTime100ns = std::chrono::duration_cast<
+		std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(_lastCapturedFrameTime.time_since_epoch()).count();
+	return captureReference;
+}
+
 bool Renderer::_PublishPassThroughOnly() noexcept {
-	if (_capturedFrameId == 0 || !_frameSource || _frameSource->IsCaptureInterrupted()) {
+	if (_capturedFrameId == 0 || !_frameSource || _frameSource->IsCaptureInterrupted() ||
+		!_frameSource->IsHdrFrameReady()) {
 		return false;
 	}
 	if (_HasSoftwareFrameGenerator() &&
@@ -6176,34 +6262,35 @@ bool Renderer::_PublishPassThroughOnly() noexcept {
 	const uint32_t slot = std::min(
 		_latestSharedTextureSlot.load(std::memory_order_acquire),
 		_sharedTextureSlotCount - 1);
-	HdrFrame captureReference = _frameSource->GetCanonicalFrame();
-	captureReference.metadata.frameId = _capturedFrameId;
-	captureReference.metadata.previousFrameId = _previousCapturedFrameId;
-	captureReference.metadata.captureSequence = _captureSequence;
-	captureReference.metadata.resourceGeneration = _frameSource->ResourceGeneration();
-	captureReference.metadata.timestamp100ns = _acceptedCaptureTimestamp100ns;
-	captureReference.metadata.captureAdmissionTime100ns = std::chrono::duration_cast<
-		std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(_lastCapturedFrameTime.time_since_epoch()).count();
-	_passThroughBackendDirty.store(false, std::memory_order_release);
-	_passThroughFrames.UpdateBackend(captureReference, true);
+	const bool resetPassThrough = _passThroughBackendDirty.exchange(false, std::memory_order_acq_rel);
+	_passThroughFrames.UpdateBackend(_MakePassThroughCaptureReference(), false, resetPassThrough);
 
 	bool published = false;
 	bool reportError = false;
 	HRESULT failedHr = S_OK;
 	{
 		std::lock_guard accessLock(_sharedTextureAccessMutexes[slot]);
-		if (_passThroughDemand.load(std::memory_order_acquire)) {
+		if (_passThroughDemand.load(std::memory_order_acquire) &&
+			!_passThroughBackendDirty.load(std::memory_order_acquire)) {
 			if (IDXGIKeyedMutex* ptMutex = _passThroughFrames.BackendMutex(slot)) {
 				const uint64_t ptKey = _passThroughMutexKeys[slot].load(std::memory_order_acquire);
-				const HRESULT ptHr = ptMutex->AcquireSync(ptKey, 250);
-				if (SUCCEEDED(ptHr)) {
+				const HRESULT ptHr = AcquirePassThroughMutex(ptMutex, ptKey, 250);
+				if (ptHr == S_OK) {
 					if (!_passThroughFrames.SelectBackendFrame(_processedFrame.frameId, _lastPublishedProcessedFrameId)) {
 						_passThroughFrames.SelectBackendFrame(_capturedFrameId, _capturedFrameId);
 					}
-					_passThroughFrames.Publish(slot, false);
-					if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
-						_passThroughMutexKeys[slot].store(ptKey + 1, std::memory_order_release);
-						published = true;
+					const bool ptPublished = _passThroughFrames.Publish(slot, false);
+					const uint64_t releaseKey = ptPublished ? (ptKey + 1) : ptKey;
+					const HRESULT releaseHr = ptMutex->ReleaseSync(releaseKey);
+					if (SUCCEEDED(releaseHr)) {
+						if (ptPublished) {
+							_backendResources.GetD3DDC()->Flush();
+							_passThroughMutexKeys[slot].store(ptKey + 1, std::memory_order_release);
+							published = true;
+						}
+					} else if (_passThroughFrames.DisableSharing()) {
+						reportError = true;
+						failedHr = releaseHr;
 					}
 				} else if (_passThroughFrames.DisableSharing()) {
 					reportError = true;
@@ -6221,7 +6308,6 @@ bool Renderer::_PublishPassThroughOnly() noexcept {
 		}
 	}
 	if (published) {
-		_backendResources.GetD3DDC()->Flush();
 		PostMessage(ScalingWindow::Get().Handle(), CommonSharedConstants::WM_FRONTEND_RENDER, 0, 0);
 	}
 	return published;

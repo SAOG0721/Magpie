@@ -944,6 +944,14 @@ std::string AppSettings::_Serialize(const _AppSettingsData& data) {
 	writer.String(StrHelper::UTF16ToUTF8(data._lastMonitorCaptureScalingModeName).c_str());
 	writer.EndObject();
 
+	if (data._lastWindowCaptureWindowed.has_value()) {
+		writer.Key("windowCapture");
+		writer.StartObject();
+		writer.Key("windowed");
+		writer.Bool(*data._lastWindowCaptureWindowed);
+		writer.EndObject();
+	}
+
 	writer.EndObject();
 
 	return { json.GetString(), json.GetLength() };
@@ -1095,6 +1103,14 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 		JsonHelper::ReadString(mcObj, "outputId", _lastMonitorCaptureOutputId);
 		JsonHelper::ReadBool(mcObj, "sameDisplay", _lastMonitorCaptureSameDisplay);
 		JsonHelper::ReadString(mcObj, "scalingModeName", _lastMonitorCaptureScalingModeName);
+	}
+	_lastWindowCaptureWindowed.reset();
+	if (auto wcNode = root.FindMember("windowCapture"); wcNode != root.MemberEnd() && wcNode->value.IsObject()) {
+		const auto wcObj = wcNode->value.GetObj();
+		bool windowed = false;
+		if (JsonHelper::ReadBool(wcObj, "windowed", windowed, true)) {
+			_lastWindowCaptureWindowed = windowed;
+		}
 	}
 	JsonHelper::ReadBool(root, "enableStatisticsForDynamicDetection", _isStatisticsForDynamicDetectionEnabled);
 	JsonHelper::ReadBool(root, "simpleFrameRefresh", legacyDefaults.simpleFrameRefresh);
@@ -1617,6 +1633,14 @@ void AppSettings::SetLastMonitorCapture(
 	_lastMonitorCaptureOutputId = std::move(outputId);
 	_lastMonitorCaptureSameDisplay = sameDisplay;
 	_lastMonitorCaptureScalingModeName = std::move(scalingModeName);
+	SaveAsync();
+}
+
+void AppSettings::SetLastWindowCaptureWindowed(bool windowed) noexcept {
+	if (_lastWindowCaptureWindowed.has_value() && *_lastWindowCaptureWindowed == windowed) {
+		return;
+	}
+	_lastWindowCaptureWindowed = windowed;
 	SaveAsync();
 }
 
