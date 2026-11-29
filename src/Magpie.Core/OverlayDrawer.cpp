@@ -4393,6 +4393,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	const bool submittedRate = rate.source == ContentFrameCountSource::Submitted;
 
 	// 1. Two-Column Hero Metric Cards (FPS | Total Effects GPU)
+	const float heroBarH = std::max(3.0f, 3.5f * profilerScale);
 	if (ImGui::BeginTable("##profHero", 2, ImGuiTableFlags_SizingStretchSame)) {
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
@@ -4425,6 +4426,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			ImGui::TextDisabled("%s", fps > 0 ? fmt::format("{:.1f} ms", 1000.0f / float(fps)).c_str() : "-- ms");
 			ImGui::PopFont();
 		}
+		ImGui::Dummy(ImVec2(0.0f, heroBarH));
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
 		if (renderer.HasFrameGeneration() && ImGui::IsItemHovered()) {
@@ -4456,14 +4458,60 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			ImGui::SetWindowFontScale(windowOption.zoom);
 		}
 		ImGui::PopFont();
-		if (_profilerTimingKnown && fps > 0) {
-			const float budgetPct = std::min(999.0f, effectsTotalTime * float(fps) * 0.1f);
-			ImGui::TextDisabled("%s", fmt::format(fmt::runtime(_GetResourceString(L"Overlay_Profiler_FrameBudget")), budgetPct).c_str());
+		const bool hasBudget = _profilerTimingKnown && fps > 0;
+		const float budgetMs = hasBudget ? (1000.0f / float(fps)) : 0.0f;
+		const float budgetPct = hasBudget ? std::min(999.0f, effectsTotalTime * float(fps) * 0.1f) : 0.0f;
+		const ImU32 budgetBarCol = budgetPct >= 95.0f ? IM_COL32(235, 87, 87, 235) :
+			budgetPct >= 70.0f ? IM_COL32(242, 180, 56, 235) : IM_COL32(82, 196, 126, 230);
+		bool budgetHovered = false;
+		if (hasBudget) {
+			const float rowStartX = ImGui::GetCursorPosX();
+			const float rowAvailW = ImGui::GetContentRegionAvail().x;
+			const std::string budgetLabel = fmt::format(
+				fmt::runtime(_GetResourceString(L"Overlay_Profiler_FrameBudget")), budgetPct);
+			if (budgetPct >= 95.0f) {
+				ImGui::TextColored(ImVec4(0.95f, 0.42f, 0.42f, 1.0f), "%s", budgetLabel.c_str());
+			} else if (budgetPct >= 70.0f) {
+				ImGui::TextColored(ImVec4(0.95f, 0.74f, 0.28f, 1.0f), "%s", budgetLabel.c_str());
+			} else {
+				ImGui::TextDisabled("%s", budgetLabel.c_str());
+			}
+			budgetHovered |= ImGui::IsItemHovered();
+			const float labelEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetScrollX();
+			const std::string capBudgetStr = fmt::format("/{:.1f}ms", budgetMs);
+			ImGui::PushFont(_fontMonoNumbers);
+			const float capBudgetW = ImGui::CalcTextSize(capBudgetStr.c_str()).x;
+			const float capBudgetX = rowStartX + rowAvailW - capBudgetW;
+			if (capBudgetX > labelEndX + 4.0f * profilerScale) {
+				ImGui::SameLine(0.0f, 0.0f);
+				ImGui::SetCursorPosX(capBudgetX);
+				ImGui::TextDisabled("%s", capBudgetStr.c_str());
+				budgetHovered |= ImGui::IsItemHovered();
+			}
+			ImGui::PopFont();
 		} else {
 			ImGui::TextDisabled("%s", renderer.FrameSource().Name());
 		}
+		{
+			const ImVec2 p0 = ImGui::GetCursorScreenPos();
+			const float barW = std::max(10.0f, ImGui::GetContentRegionAvail().x);
+			ImGui::Dummy(ImVec2(barW, heroBarH));
+			budgetHovered |= ImGui::IsItemHovered();
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			dl->AddRectFilled(p0, { p0.x + barW, p0.y + heroBarH }, IM_COL32(255, 255, 255, 24), heroBarH * 0.5f);
+			if (hasBudget && budgetPct > 0.0f) {
+				const float fillRatio = std::clamp(budgetPct / 100.0f, 0.0f, 1.0f);
+				dl->AddRectFilled(p0, { p0.x + barW * fillRatio, p0.y + heroBarH }, budgetBarCol, heroBarH * 0.5f);
+			}
+		}
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
+		if (hasBudget && (budgetHovered || ImGui::IsItemHovered())) {
+			const std::string tip = fmt::format(
+				"{:.2f} ms / {:.2f} ms ({:.0f}% @ {} FPS)",
+				effectsTotalTime, budgetMs, budgetPct, fps);
+			_imguiImpl.Tooltip(tip.c_str(), profilerScale);
+		}
 		ImGui::EndTable();
 	}
 

@@ -544,7 +544,6 @@ private:
 	std::chrono::steady_clock::time_point _nextBurstGpuPriorityCheck{};
 	bool _gpuPriorityVerified = false;
 	bool _gpuPriorityFailureLogged = false;
-	bool _gpuPriorityRealtimeDenied = false;
 	std::array<double, 16> _captureIntervalRingMs{};
 	size_t _captureIntervalRingPos = 0;
 	size_t _captureIntervalRingCount = 0;

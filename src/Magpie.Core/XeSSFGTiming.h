@@ -33,10 +33,18 @@ public:
                 result.sourceMs >= 0.125 && result.sourceMs < 500;
         }
         // Only our measured extra waits inside the previous synchronous Present
-        // belong wholly to this submit-to-submit interval. Never subtract the
-        // whole Present or any time from the independent capture timestamp.
-        const double sample = result.captured ? result.sourceMs :
-            result.submitMs - std::clamp(previousExtraWaitMs, 0.0, std::max(0.0, result.submitMs));
+        // belong wholly to this submit-to-submit interval. When the previous
+        // synchronous Present blocked inside our own pacing wait, WGC capture
+        // was also paused behind _frameSyncUsesSharedSlot and may have drained
+        // intermediate game frames, so sourceMs is no longer backpressure-free.
+        // Cap captured samples at the unwaited submit interval to break upward
+        // pacing latches while preserving clean sourceMs when Present is async.
+        const double unwaitedMs = result.submitMs -
+            std::clamp(previousExtraWaitMs, 0.0, std::max(0.0, result.submitMs));
+        const bool backpressured = previousExtraWaitMs >= 0.5;
+        const double sample = result.captured
+            ? (backpressured ? std::min(result.sourceMs, unwaitedMs) : result.sourceMs)
+            : unwaitedMs;
         if (!result.reset && std::isfinite(sample) && sample >= 0.125 && sample < 500) {
             _samples[_position] = sample;
             _position = (_position + 1) % _samples.size();

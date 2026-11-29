@@ -143,6 +143,9 @@ public:
         Pacing::sourcePeriodNs.store(0, std::memory_order_relaxed);
         Pacing::resetEpoch.fetch_add(1, std::memory_order_release);
     }
+    void DrainBurst() noexcept {
+        Pacing::drainEpoch.fetch_add(1, std::memory_order_release);
+    }
 private:
     std::span<Patch> _Patches() noexcept {
         return _patched ? std::span(installed) : std::span(installed).subspan(5, 1);

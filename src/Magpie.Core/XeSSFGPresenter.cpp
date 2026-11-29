@@ -85,6 +85,9 @@ struct XeSSFGPresenter::Impl {
 	double extraWaitMs = 0, xellWaitMs = 0, presentMs = 0;
 	double sourceReceivedAtMs = 0, sourceReceiveIntervalMs = 0, sourceQueueMs = 0;
 	uint64_t sdkFrames = 0, sdkSamples = 0, partialBursts = 0;
+	uint32_t consecutiveSyncPresentStalls = 0;
+	uint32_t drainCooldownFrames = 0;
+	uint64_t backpressureDrains = 0;
 	// Opt-in startup diagnostics; normal runs keep the existing log cadence.
 	bool startupTrace = GetEnvironmentVariableW(L"MAGPIE_XESS_STARTUP_TRACE", nullptr, 0) != 0;
 
@@ -915,6 +918,9 @@ bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		if (idle && !_ApplyBaseFrameRateLimit(impl.baseFrameRateLimit, true)) return impl.Fail("XeLL idle configuration failed");
 		impl.resetHistory = true;
 		impl.timing.Reset();
+		impl.consecutiveSyncPresentStalls = 0;
+		impl.drainCooldownFrames = 0;
+		impl.extraWaitMs = 0;
 		if (impl.compatibility.Patched()) impl.compatibility.Reset();
 	}
 	impl.idlePresentation = idle;
@@ -1169,7 +1175,11 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 				1000.0 / impl.baseFrameRateLimit : 0.0;
 			impl.timingEstimate = impl.timing.Submit(impl.sourceSample,
 				std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(), impl.extraWaitMs, minPeriodMs);
-			if (impl.timingEstimate.reset || constants.resetHistory) impl.compatibility.Reset();
+			if (impl.timingEstimate.reset || constants.resetHistory) {
+				impl.compatibility.Reset();
+				impl.consecutiveSyncPresentStalls = 0;
+				impl.drainCooldownFrames = 0;
+			}
 			constants.resetHistory |= impl.timingEstimate.reset ? 1u : 0u;
 			constants.frameRenderTime = static_cast<float>(impl.timingEstimate.fedMs);
 			XeSSFGCompatibility::Pacing::sourcePeriodNs.store(
@@ -1205,6 +1215,25 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 	hr = _PresentWithVRR(impl.swapChain.get(), false);
 	impl.presentMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - presentStart).count();
 	impl.extraWaitMs = static_cast<double>(XeSSFGCompatibility::Pacing::extraWaitNs.load(std::memory_order_relaxed) - extraBefore) / 1000000.0;
+	if (hr == S_OK && impl.frameGenerationEnabled && !impl.idlePresentation && impl.compatibility.Patched()) {
+		if (impl.drainCooldownFrames > 0) --impl.drainCooldownFrames;
+		if (impl.extraWaitMs >= 1.0 && impl.presentMs >= 4.0) {
+			++impl.consecutiveSyncPresentStalls;
+			if (impl.consecutiveSyncPresentStalls >= 3 && impl.drainCooldownFrames == 0) {
+				impl.compatibility.DrainBurst();
+				++impl.backpressureDrains;
+				impl.consecutiveSyncPresentStalls = 0;
+				impl.drainCooldownFrames = 12;
+				if (impl.backpressureDrains <= 3 || impl.backpressureDrains % 60 == 0) {
+					Logger::Get().Info(fmt::format(
+						"XeSSFG backpressure drain triggered: count={} frame={} PresentMs={:.3f} extraWaitMs={:.3f} fedEstimateMs={:.3f}",
+						impl.backpressureDrains, impl.frameId, impl.presentMs, impl.extraWaitMs, impl.timingEstimate.fedMs));
+				}
+			}
+		} else {
+			impl.consecutiveSyncPresentStalls = 0;
+		}
+	}
 	FrameTrace::Presentation(tracePresent, FrameTrace::Tick(), hr,
 		reinterpret_cast<uintptr_t>(impl.swapChain.get()));
 	_lastPresentedFrameCount = hr == S_OK ? std::optional<uint32_t>(1) : std::optional<uint32_t>(0);
@@ -1245,12 +1274,13 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 			Logger::Get().Info(fmt::format("XeSSFG provider submission gaps: samples={} P50={:.3f} P95={:.3f} P99={:.3f} ms; receiveIntervalMs={:.3f} frontendQueueMs={:.3f} (not display events)",
 				outputs.count, outputs.p50, outputs.p95, outputs.p99, impl.sourceReceiveIntervalMs, impl.sourceQueueMs));
 			Logger::Get().Info(fmt::format(
-				"XeSSFG experimental: sourceFrame={} captureSeq={} generation={} timingReset={} sourceMs={:.3f} submitMs={:.3f} fedEstimateMs={:.3f} captureEstimate={} XeLLms={:.3f} PresentMs={:.3f} extraWaitMs={:.3f} SDKframes={}/{} partialBursts={} providerCalls={} schedulerCalls={} (not display events)",
+				"XeSSFG experimental: sourceFrame={} captureSeq={} generation={} timingReset={} sourceMs={:.3f} submitMs={:.3f} fedEstimateMs={:.3f} captureEstimate={} XeLLms={:.3f} PresentMs={:.3f} extraWaitMs={:.3f} SDKframes={}/{} partialBursts={} providerCalls={} schedulerCalls={} backpressureDrains={} (not display events)",
 				impl.sourceSample.frameId, impl.sourceSample.sequence, impl.sourceSample.generation,
 				impl.timingEstimate.reset, impl.timingEstimate.sourceMs, impl.timingEstimate.submitMs,
 				impl.timingEstimate.fedMs, impl.timingEstimate.captured, impl.xellWaitMs, impl.presentMs,
 				impl.extraWaitMs, impl.sdkFrames, impl.sdkSamples, impl.partialBursts,
-				XeSSFGCompatibility::Pacing::outputCalls.load(), XeSSFGCompatibility::Pacing::schedulerCalls.load()));
+				XeSSFGCompatibility::Pacing::outputCalls.load(), XeSSFGCompatibility::Pacing::schedulerCalls.load(),
+				impl.backpressureDrains));
 		}
 		if (!XeFGSucceeded(statusResult) || status.frameGenResult < 0) {
 			++impl.consecutiveFailures;
@@ -1321,6 +1351,9 @@ bool XeSSFGPresenter::OnResize() noexcept {
 	xefgSwapChainSetEnabled(impl.xefg, false);
 	impl.frameGenerationEnabled = false;
 	impl.timing.Reset();
+	impl.consecutiveSyncPresentStalls = 0;
+	impl.drainCooldownFrames = 0;
+	impl.extraWaitMs = 0;
 	if (impl.compatibility.Patched()) impl.compatibility.Reset();
 	if (FAILED(_WaitForGpu()) || !WaitForQueue(impl)) {
 		return false;

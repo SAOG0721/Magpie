@@ -461,51 +461,26 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	if (!force && now < _nextGpuPriorityCheck) return;
 	_nextGpuPriorityCheck = now + std::chrono::milliseconds(100);
 
-	constexpr NTSTATUS kStatusPrivilegeNotHeld = static_cast<NTSTATUS>(0xC0000061L);
-	constexpr NTSTATUS kStatusAccessDenied = static_cast<NTSTATUS>(0xC0000022L);
-	const auto priorityName = [](D3DKMT_SCHEDULINGPRIORITYCLASS value) noexcept {
-		return value == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME ? "REALTIME" : "HIGH";
-	};
-
-	D3DKMT_SCHEDULINGPRIORITYCLASS desired = _gpuPriorityRealtimeDenied
-		? D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH
-		: D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME;
-
 	D3DKMT_SCHEDULINGPRIORITYCLASS actual{};
 	NTSTATUS status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
-	if (status == STATUS_SUCCESS && actual == desired) {
+	if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) {
 		if (!_gpuPriorityVerified) {
-			Logger::Get().Info(fmt::format("GPU process priority verified: {}", priorityName(desired)));
+			Logger::Get().Info("GPU process priority verified: HIGH");
 		}
 		_gpuPriorityVerified = true;
 		_gpuPriorityFailureLogged = false;
 		return;
 	}
 	const int previous = status == STATUS_SUCCESS ? static_cast<int>(actual) : -1;
-	// Prefer REALTIME so post-processing can preempt uncapped games under GPU
-	// saturation; fall back to HIGH only if the OS denies REALTIME privilege.
-	status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
-	if (desired == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME &&
-		(status == kStatusPrivilegeNotHeld || status == kStatusAccessDenied)) {
-		_gpuPriorityRealtimeDenied = true;
-		Logger::Get().Info(fmt::format(
-			"REALTIME GPU process priority denied (status={:#x}); falling back to HIGH",
-			static_cast<uint32_t>(status)));
-		desired = D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
-		if (previous == static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH)) {
-			Logger::Get().Info("GPU process priority verified: HIGH");
-			_gpuPriorityVerified = true;
-			_gpuPriorityFailureLogged = false;
-			return;
-		}
-		status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
-	}
+	// Use HIGH uniformly across the process (avoiding REALTIME preemption
+	// conflicts with WDDM 3.2 / HAGS while staying above normal games).
+	status = D3DKMTSetProcessSchedulingPriorityClass(
+		GetCurrentProcess(), D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
 	if (status == STATUS_SUCCESS) {
 		status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
-		if (status == STATUS_SUCCESS && actual == desired) {
+		if (status == STATUS_SUCCESS && actual == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) {
 			Logger::Get().Info(fmt::format(
-				"GPU process priority restored: previous={} actual={}",
-				previous, priorityName(desired)));
+				"GPU process priority restored: previous={} actual=HIGH", previous));
 			_gpuPriorityVerified = true;
 			_gpuPriorityFailureLogged = false;
 			return;
@@ -515,11 +490,11 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	if (!_gpuPriorityFailureLogged) {
 		_gpuPriorityFailureLogged = true;
 		if (status != STATUS_SUCCESS) {
-			Logger::Get().NTError("Ensure GPU process priority failed; will retry", status);
+			Logger::Get().NTError("Ensure HIGH GPU process priority failed; will retry", status);
 		} else {
 			Logger::Get().Error(fmt::format(
-				"GPU priority verification failed: expected={} actual={}; will retry",
-				priorityName(desired), static_cast<int>(actual)));
+				"GPU priority verification failed: expected=HIGH actual={}; will retry",
+				static_cast<int>(actual)));
 		}
 	}
 }

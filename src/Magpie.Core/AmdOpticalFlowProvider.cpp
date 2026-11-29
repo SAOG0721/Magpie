@@ -353,14 +353,9 @@ struct AmdOpticalFlowProvider::Impl {
 
 		D3D12_COMMAND_QUEUE_DESC queueDesc{};
 		queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
+		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
 		HRESULT hr = device12->CreateCommandQueue(
 			&queueDesc, IID_PPV_ARGS(queue12.put()));
-		if (FAILED(hr)) {
-			queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-			hr = device12->CreateCommandQueue(
-				&queueDesc, IID_PPV_ARGS(queue12.put()));
-		}
 		for (uint32_t i = 0; SUCCEEDED(hr) && i < RING_SIZE; ++i) {
 			hr = device12->CreateCommandAllocator(
 				D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(allocators12[i].put()));

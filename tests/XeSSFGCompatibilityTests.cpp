@@ -240,6 +240,88 @@ static void Timing() {
             }
         }
     }
+
+    // Backpressure trap prevention at 60 FPS (both with XeLL minPeriodMs=16.667 and Frame Sync OFF=0).
+    for (const double floorMs : { 16.667, 0.0 }) {
+        clock.Reset();
+        int64_t ts = 1000000;
+        double now = 1000.0;
+        assert(clock.Submit({1,1,1,ts}, now, 0, floorMs).reset);
+        for (uint64_t f = 2; f <= 13; ++f) {
+            ts += 166670; now += 16.667;
+            x = clock.Submit({f,1,1,ts}, now, 0, floorMs);
+            assert(!x.reset && std::abs(x.fedMs - 16.667) < 0.01);
+        }
+        // Sustained synchronous Present stall: WGC drains to 27.778 ms while extraWaitMs=17.634.
+        for (uint64_t f = 14; f <= 25; ++f) {
+            ts += 277780; now += 27.116;
+            x = clock.Submit({f,1,1,ts}, now, 17.634, floorMs);
+            assert(!x.reset);
+            assert(x.fedMs <= 16.7);
+            if (floorMs > 0.0) {
+                assert(std::abs(x.fedMs - 16.667) < 0.01);
+            }
+        }
+        if (floorMs == 0.0) {
+            assert(x.fedMs < 11.0);
+        }
+        // Once Present returns to async (extraWait=0), fedMs converges cleanly back to 16.667 ms.
+        for (uint64_t f = 26; f <= 40; ++f) {
+            ts += 166670; now += 16.667;
+            x = clock.Submit({f,1,1,ts}, now, 0.0, floorMs);
+            assert(!x.reset);
+        }
+        assert(std::abs(x.fedMs - 16.667) < 0.01);
+    }
+
+    // Startup already poisoned by a slow 36 FPS frame (27.778 ms) must recover under backpressure.
+    for (const double floorMs : { 16.667, 0.0 }) {
+        clock.Reset();
+        int64_t ts = 1000000;
+        double now = 1000.0;
+        assert(clock.Submit({1,1,1,ts}, now, 0, floorMs).reset);
+        ts += 277780; now += 27.778;
+        x = clock.Submit({2,1,1,ts}, now, 0, floorMs);
+        assert(!x.reset && std::abs(x.fedMs - 27.778) < 0.01);
+        for (uint64_t f = 3; f <= 8; ++f) {
+            ts += 277780; now += 27.116;
+            x = clock.Submit({f,1,1,ts}, now, 17.634, floorMs);
+            assert(!x.reset);
+        }
+        if (floorMs > 0.0) {
+            assert(std::abs(x.fedMs - 16.667) < 0.01);
+        } else {
+            assert(x.fedMs <= 10.0);
+        }
+    }
+
+    // Genuine GPU-bound slow period with partial extraWait converges to unwaitedMs (~20 ms), not 30 ms.
+    {
+        clock.Reset();
+        int64_t ts = 1000000;
+        double now = 1000.0;
+        assert(clock.Submit({1,1,1,ts}, now, 0, 0.0).reset);
+        for (uint64_t f = 2; f <= 16; ++f) {
+            ts += 300000; now += 30.0;
+            x = clock.Submit({f,1,1,ts}, now, 10.0, 0.0);
+            assert(!x.reset);
+        }
+        assert(std::abs(x.fedMs - 20.0) < 0.01);
+    }
+
+    // Genuine 30 FPS async source (extraWait=0) remains completely unaffected.
+    {
+        clock.Reset();
+        int64_t ts = 1000000;
+        double now = 1000.0;
+        assert(clock.Submit({1,1,1,ts}, now, 0, 0.0).reset);
+        for (uint64_t f = 2; f <= 16; ++f) {
+            ts += 333340; now += 33.334;
+            x = clock.Submit({f,1,1,ts}, now, 0.0, 0.0);
+            assert(!x.reset);
+        }
+        assert(std::abs(x.fedMs - 33.334) < 0.01);
+    }
 }
 static void* NativeTimestamp(void*, int64_t* out, void*, void*, uint32_t, uint32_t) { *out=100000000; return out; }
 static void Deadlines() {
@@ -294,6 +376,38 @@ static void Deadlines() {
     assert(out==108000000); // first observed callback can be a later slot
     Pacing::TsDetour(nullptr,&out,nullptr,timing,3,3);
     assert(out==100000000); // invalid slot must retain native output
+    // 1-burst backpressure drain on 4x: skips deadline extension for one burst, then resumes.
+    Pacing::sourcePeriodNs.store(16000000);
+    timing[1] = 200000000;
+    Pacing::drainEpoch.fetch_add(1, std::memory_order_release);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,1,4);
+    assert(out==100000000 && Pacing::diagnosticDeadlineShiftNs.load()==0);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,2,4);
+    assert(out==100000000 && Pacing::diagnosticDeadlineShiftNs.load()==0);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,3,4);
+    assert(out==100000000 && Pacing::diagnosticDeadlineShiftNs.load()==0);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,1,4);
+    assert(out==103000000);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,2,4);
+    assert(out==107000000);
+    // 1-burst backpressure drain on 3x: skips slots 1..2, then resumes.
+    timing[1] = 24000000;
+    Pacing::sourcePeriodNs.store(24000000);
+    Pacing::drainEpoch.fetch_add(1, std::memory_order_release);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,1,3);
+    assert(out==100000000 && Pacing::diagnosticDeadlineShiftNs.load()==0);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,2,3);
+    assert(out==100000000 && Pacing::diagnosticDeadlineShiftNs.load()==0);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,1,3);
+    assert(out==106666667);
+    // EnterContext reset clears an in-progress mid-burst drain cleanly.
+    Pacing::drainEpoch.fetch_add(1, std::memory_order_release);
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,1,3);
+    assert(out==100000000);
+    Pacing::resetEpoch.fetch_add(1, std::memory_order_release);
+    Pacing::EnterContext(ctx.data());
+    Pacing::TsDetour(nullptr,&out,nullptr,timing,1,3);
+    assert(out==106666667);
     Pacing::g_enabled = false;
 }
 static void Runtime(const wchar_t* path) {
