@@ -419,4 +419,14 @@ void PassThroughFrames::OnPresented() noexcept {
 	}
 }
 
+void PassThroughFrames::InvalidateFrontend() noexcept {
+	_baseValid = false;
+	_presentedValid = false;
+	_baseIsPresented = false;
+	_baseFrameId = 0;
+	_presentedFrameId = 0;
+	_baseMetadata = {};
+	_presentedMetadata = {};
+}
+
 }

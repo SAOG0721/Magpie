@@ -53,6 +53,7 @@ public:
 	bool SelectBackendFrame(uint64_t targetFrameId, uint64_t previousOutputFrameId) noexcept;
 	void Publish(uint32_t slot, bool generatedFrame) noexcept;
 	void OnPresented() noexcept;
+	void InvalidateFrontend() noexcept;
 	#include "PassThroughFrontendUnderTest.h"
 	HdrFrameMetadata _ReferenceMetadata(const HdrFrameMetadata& source, bool canonical) const noexcept;
 	void _UpdateBackend(uint64_t captureFrameId, bool newCapture, const HdrFrameMetadata* sourceMetadata) noexcept;
@@ -152,6 +153,13 @@ int main() {
 		assert(frontend._presentedFrameId == 17 && frontend.FrontendTexture(true)->pixels == 17);
 		assert(frontend._presentedMetadata.stage == HdrFrameStage::PresentedOutput);
 		assert(frontend._resources.context.copiedPixels.empty());
+		frontend.InvalidateFrontend();
+		assert(!frontend.FrontendTexture(false) && !frontend.FrontendTexture(true));
+		assert(frontend._baseFrameId == 0 && frontend._presentedFrameId == 0);
+		assert(frontend._baseMetadata.frameId == 0 && frontend._presentedMetadata.frameId == 0);
+		assert(bool(frontend._base) && bool(frontend._presented));
+		frontend.OnPresented();
+		assert(!frontend.FrontendTexture(false) && !frontend.FrontendTexture(true));
 		frontend._baseValid = false;
 		frontend.OnPresented();
 		assert(!frontend.FrontendTexture() && !frontend.FrontendTexture(true));

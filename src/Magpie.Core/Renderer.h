@@ -77,6 +77,8 @@ public:
 	) noexcept;
 	bool HasPendingOverlayInput() const noexcept;
 	bool HasUrgentOverlayInput() const noexcept;
+	bool HasPendingOverlayAction() const noexcept;
+	bool HasPendingPassThrough() const noexcept;
 	bool HasPendingContent() const noexcept;
 	std::chrono::nanoseconds FrontendPollInterval() const noexcept {
 		return std::min(_overlayPresentationClock.PollInterval(), _cursorDrawer.PollInterval());
@@ -309,6 +311,8 @@ private:
 	void _DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& frame, POINT drawOffset) noexcept;
 	enum class FrontendBaseResult { Ready, Retry, Dropped };
 	FrontendBaseResult _UpdateFrontendBase(uint32_t sharedTextureSlot) noexcept;
+	bool _IsWaitingForPassThroughRefresh() const noexcept;
+	bool _TryConsumePendingPassThrough(uint32_t sharedTextureSlot = std::numeric_limits<uint32_t>::max()) noexcept;
 	bool _OpenFrontendSharedTextures() noexcept;
 	void _ResetDLSSFGSlotEvents() noexcept;
 	void _CopySceneToTarget(ID3D11Texture2D* scene, ID3D11Texture2D* target,
@@ -371,6 +375,7 @@ private:
 		uint64_t resourceGeneration = 0,
 		uint64_t reflexPresentId = 0
 	) noexcept;
+	bool _PublishPassThroughOnly() noexcept;
 
 	bool _InitializeDLSSFrameGenerator(
 		ID3D11Texture2D* input,
@@ -414,6 +419,8 @@ private:
 	std::atomic<bool> _passThroughDemand = false;
 	std::atomic<bool> _passThroughRefreshPending = false;
 	std::atomic<bool> _passThroughBackendDirty = false;
+	std::atomic<bool> _passThroughWakePending = false;
+	std::chrono::steady_clock::time_point _passThroughRefreshStarted{};
 
 	// Ring capacity is independent of the SDK's 2–8x multiplier. Reuse the
 	// reference-image capacity and apply backpressure rather than allocating

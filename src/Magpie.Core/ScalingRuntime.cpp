@@ -536,10 +536,12 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 				scalingWindow.RenderNextDLSSFGFrame();
 				lastRenderTime = steady_clock::now();
 			} else if (scalingWindow.HasPendingFrontendRender() ||
-				scalingWindow.Renderer().HasPendingContent()) {
+				scalingWindow.Renderer().HasPendingContent() ||
+				scalingWindow.Renderer().HasPendingPassThrough()) {
 				scalingWindow.Render();
 				lastRenderTime = steady_clock::now();
-			} else if (scalingWindow.HasUrgentOverlayInput()) {
+			} else if (scalingWindow.HasUrgentOverlayInput() ||
+				scalingWindow.Renderer().HasPendingOverlayAction()) {
 				scalingWindow.RenderOverlay();
 				lastRenderTime = steady_clock::now();
 			} else if (rest.count() <= 0) {
@@ -562,7 +564,8 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 			// Keep retries short without spinning. Any newly queued input wakes this
 			// wait immediately through QS_ALLINPUT.
 			const DWORD restMs = (scalingWindow.HasPendingDLSSFGFrame() ||
-				scalingWindow.Renderer().HasPendingContent()) ? 1 :
+				scalingWindow.Renderer().HasPendingContent() ||
+				scalingWindow.Renderer().HasPendingPassThrough()) ? 1 :
 				DWORD((std::max<int64_t>(rest.count(), 0) + ratio - 1) / ratio);
 			scalingWindow.Renderer().WaitForFrontendWork(std::chrono::milliseconds(std::min(restMs, DWORD(250))));
 		} else if (scalingWindow.IsSrcRepositioning()) {

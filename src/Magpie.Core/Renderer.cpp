@@ -1311,7 +1311,8 @@ bool Renderer::_FrontendRender(
 			// The queued content is not due yet. A changed cursor can use the
 			// last successfully presented background during that gap without
 			// consuming content, advancing history, or moving its deadline.
-			const bool overlayPending = windowOverlay && (_HasPendingOverlayAction() ||
+			const bool overlayPending = windowOverlay && !_IsWaitingForPassThroughRefresh() &&
+				(_HasPendingOverlayAction() ||
 				_cursorDrawer.NeedRedraw() || _overlayDrawer.NeedRedraw(_stepTimer.FPS()));
 			const bool submitted = !stableBaseOnly && _frontendPresentedBaseValid && overlayPending &&
 				_FrontendRender(false, sharedTextureSlot, nullptr, true);
@@ -1857,6 +1858,9 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 	FrameTrace::Mark(FrameTrace::Event::RenderDecision,
 		(force ? 1 : 0) | (hasNewBackendFrame ? 2 : 0) |
 		(_frontendBaseNeedsPresent ? 4 : 0) | (_isPassThroughActive ? 8 : 0));
+	if (!hasNewBackendFrame) {
+		_TryConsumePendingPassThrough(sharedTextureSlot);
+	}
 	// Comparison/forced UI refresh can mark the stable base as pending. Keep
 	// updating the independent overlay without resubmitting that source ID or
 	// leaving the pending flag stuck after FSR's duplicate-history guard.
@@ -1874,6 +1878,9 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 	if (!force && !hasNewBackendFrame && !_frontendBaseNeedsPresent) {
 		if (_lastAccessMutexKeys[sharedTextureSlot] == 0) {
 			// 第一帧尚未完成
+			return false;
+		}
+		if (_IsWaitingForPassThroughRefresh() && !_overlayDrawer.HasUrgentInput() && !_presenter->NeedsRedraw()) {
 			return false;
 		}
 		const bool overlayPending = _HasPendingOverlayAction() ||
@@ -1910,7 +1917,11 @@ bool Renderer::RenderOverlay() noexcept {
 		_pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) != 0) {
 		return false;
 	}
+	_TryConsumePendingPassThrough();
 	if (_TryIdleRedraw()) return true;
+	if (_IsWaitingForPassThroughRefresh() && !_overlayDrawer.HasUrgentInput() && !_presenter->NeedsRedraw()) {
+		return false;
+	}
 	const bool overlayPending = _HasPendingOverlayAction() ||
 		_overlayDrawer.NeedRedraw(_stepTimer.FPS()) ||
 		(!ScalingWindow::Get().IsMonitorCapture() && _cursorDrawer.NeedRedraw());
@@ -1955,6 +1966,105 @@ bool Renderer::HasPendingOverlayInput() const noexcept {
 
 bool Renderer::HasUrgentOverlayInput() const noexcept {
 	return _overlayDrawer.HasUrgentInput();
+}
+
+bool Renderer::_IsWaitingForPassThroughRefresh() const noexcept {
+	return _isPassThroughActive &&
+		_passThroughRefreshPending.load(std::memory_order_acquire) &&
+		std::chrono::steady_clock::now() - _passThroughRefreshStarted < std::chrono::milliseconds(50);
+}
+
+bool Renderer::HasPendingOverlayAction() const noexcept {
+	return _HasPendingOverlayAction() && !_IsWaitingForPassThroughRefresh();
+}
+
+bool Renderer::HasPendingPassThrough() const noexcept {
+	if (!_isPassThroughActive || !_passThroughDemand.load(std::memory_order_acquire)) {
+		return false;
+	}
+	const uint32_t slot = std::min(
+		_latestSharedTextureSlot.load(std::memory_order_acquire),
+		_sharedTextureSlotCount - 1);
+	return _passThroughFrames.FrontendMutex(slot) != nullptr &&
+		_passThroughMutexKeys[slot].load(std::memory_order_acquire) !=
+		_lastPassThroughAccessKeys[slot];
+}
+
+bool Renderer::_TryConsumePendingPassThrough(uint32_t sharedTextureSlot) noexcept {
+	if (!_isPassThroughActive || !_passThroughDemand.load(std::memory_order_acquire)) {
+		return false;
+	}
+	if (sharedTextureSlot >= _sharedTextureSlotCount) {
+		sharedTextureSlot = std::min(
+			_latestSharedTextureSlot.load(std::memory_order_acquire),
+			_sharedTextureSlotCount - 1);
+	}
+	if (!_passThroughFrames.FrontendMutex(sharedTextureSlot)) {
+		return false;
+	}
+	if (_passThroughMutexKeys[sharedTextureSlot].load(std::memory_order_acquire) ==
+		_lastPassThroughAccessKeys[sharedTextureSlot]) {
+		return false;
+	}
+
+	HRESULT ptHr = E_FAIL;
+	bool consumed = false;
+	bool disableFailed = false;
+	{
+		std::lock_guard accessLock(_sharedTextureAccessMutexes[sharedTextureSlot]);
+		IDXGIKeyedMutex* ptMutex = _passThroughFrames.FrontendMutex(sharedTextureSlot);
+		if (!ptMutex) {
+			return false;
+		}
+		const uint64_t ptKey = _passThroughMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
+		if (ptKey == _lastPassThroughAccessKeys[sharedTextureSlot]) {
+			return false;
+		}
+		// If a new color frame also arrived on this slot, let _UpdateFrontendBase
+		// consume color and reference together under one transaction.
+		if (_lastAccessMutexKeys[sharedTextureSlot] !=
+			_sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire)) {
+			return false;
+		}
+		ptHr = ptMutex->AcquireSync(ptKey, 0);
+		if (SUCCEEDED(ptHr)) {
+			consumed = _passThroughFrames.Consume(sharedTextureSlot);
+			if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
+				_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
+				_lastPassThroughAccessKeys[sharedTextureSlot] = ptKey + 1;
+			}
+			if (_passThroughRefreshPending.exchange(false, std::memory_order_acq_rel)) {
+				_passThroughDemand.store(_isPassThroughActive, std::memory_order_release);
+			}
+		} else if (ptHr != HRESULT_FROM_WIN32(WAIT_TIMEOUT)) {
+			disableFailed = _passThroughFrames.DisableSharing();
+		}
+	}
+
+	if (SUCCEEDED(ptHr)) {
+		if (consumed) {
+			_passThroughFrames.OnPresented();
+			++_overlayActionRevision;
+			return true;
+		}
+		if (_isPassThroughActive) {
+			SetPassThroughActive(false);
+			const auto& window = ScalingWindow::Get();
+			if (const auto& report = window.Options().reportErrorDetails) {
+				report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+					"Read pass-through reference frame / continuing processed output", 0);
+			}
+		}
+		return false;
+	}
+	if (disableFailed) {
+		const auto& window = ScalingWindow::Get();
+		if (const auto& report = window.Options().reportErrorDetails) {
+			report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+				"Acquire frontend reference / continuing effects", static_cast<uint32_t>(ptHr));
+		}
+	}
+	return false;
 }
 
 bool Renderer::HasPendingContent() const noexcept {
@@ -2402,7 +2512,6 @@ void Renderer::Set3DInteractiveOverlay(bool active) noexcept {
 void Renderer::On3DParameterPanelClosed() noexcept {
 	if (Is3DInteractiveOverlay() && _entered3DByParameters) {
 		Set3DInteractiveOverlay(false);
-		Render();
 	}
 }
 
@@ -2425,7 +2534,6 @@ void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
                 Set3DInteractiveOverlay(false);
             }
             ++_overlayActionRevision;
-            Render();
             return;
         }
         if (action == OverlayAction::ToolbarPin) {
@@ -2435,19 +2543,11 @@ void Renderer::InvokeOverlayAction(OverlayAction action) noexcept {
                 _overlayDrawer.ToolbarState(ToolbarState::AlwaysShow);
             }
             ++_overlayActionRevision;
-            Render();
             return;
         }
     }
     ++_overlayActionRevision;
     _overlayDrawer.InvokeAction(action);
-    if (action == OverlayAction::Comparison) {
-        // A hotkey has no mouse edge. Present the selected stable image even
-        // when a static source has no new capture or DLSSFG FIFO work ready.
-        ScalingWindow::Get().RenderOverlay();
-    } else {
-        Render();
-    }
 }
 
 void Renderer::RestoreOverlayState(const OverlaySessionState& state) noexcept {
@@ -2457,33 +2557,40 @@ void Renderer::RestoreOverlayState(const OverlaySessionState& state) noexcept {
 }
 
 bool Renderer::SetPassThroughActive(bool value) noexcept {
+	if (_isPassThroughActive == value) return true;
+	// Note: value == false must NOT lock _sharedTextureAccessMutexes because
+	// _UpdateFrontendBase may call SetPassThroughActive(false) while holding a slot lock.
 	if (value) {
-		if (!_passThroughFrames.FrontendTexture(true)) {
-			if (!_passThroughFrames.FrontendMutex(0)) {
-				const auto& window = ScalingWindow::Get();
-				if (const auto& report = window.Options().reportErrorDetails) {
-					report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
-						"Enable original comparison / no current reference texture", 0);
-				}
-				return false;
+		if (!_passThroughFrames.FrontendMutex(0)) {
+			const auto& window = ScalingWindow::Get();
+			if (const auto& report = window.Options().reportErrorDetails) {
+				report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+					"Enable original comparison / no current reference texture", 0);
 			}
-			_passThroughRefreshPending.store(true, std::memory_order_release);
+			return false;
 		}
+		_passThroughFrames.InvalidateFrontend();
+		for (uint32_t i = 0; i < _sharedTextureSlotCount; ++i) {
+			std::lock_guard accessLock(_sharedTextureAccessMutexes[i]);
+			_lastPassThroughAccessKeys[i] = _passThroughMutexKeys[i].load(std::memory_order_acquire);
+		}
+		_passThroughRefreshStarted = std::chrono::steady_clock::now();
+		_passThroughRefreshPending.store(true, std::memory_order_release);
 		_passThroughBackendDirty.store(true, std::memory_order_release);
 		_passThroughDemand.store(true, std::memory_order_release);
+		_passThroughWakePending.store(true, std::memory_order_release);
 		if (_backendThreadDispatcher) {
-			_backendThreadDispatcher.TryEnqueue([this] { _forceNextRender = true; });
+			_backendThreadDispatcher.TryEnqueue([] {});
 		}
 	} else {
+		_passThroughWakePending.store(false, std::memory_order_release);
 		_passThroughRefreshPending.store(false, std::memory_order_release);
 		_passThroughBackendDirty.store(false, std::memory_order_release);
 		_passThroughDemand.store(false, std::memory_order_release);
+		_passThroughFrames.InvalidateFrontend();
 	}
-	if (_isPassThroughActive == value) return true;
 	_isPassThroughActive = value;
 	++_overlayActionRevision;
-	_frontendBaseNeedsPresent = true;
-	_frontendFrameMetadata.updateReason = FrameUpdateReason::RenderRefresh;
 	Logger::Get().Info(fmt::format(
 		"Pass through {}: referenceCapture={} independentOverlay={} (processing remains active)",
 		value ? "enabled" : "disabled", _passThroughFrames.PresentedCaptureFrameId(),
@@ -2507,7 +2614,7 @@ void Renderer::SwitchToolbarState() noexcept {
 			}
 			Set3DInteractiveOverlay(false);
 		}
-		Render();
+		++_overlayActionRevision;
 		return;
 	}
 
@@ -2531,9 +2638,6 @@ void Renderer::SwitchToolbarState() noexcept {
 		fmt::runtime(std::wstring_view(newStateMsg)),
 		std::wstring_view(scalingWindow.GetLocalizedString(stateResName))
 	));
-
-	// 由统一 Render 路径决定何时呈现；DLSSFG 模式下等待下一帧 FIFO。
-	Render();
 }
 
 const RECT& Renderer::SrcRect() const noexcept {
@@ -4314,6 +4418,12 @@ void Renderer::_BackendThreadProc() noexcept {
 			if (_HasSoftwareFrameGenerator() && _pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) != 0)
 				qualityDelay = std::max(*qualityDelay, std::chrono::nanoseconds(std::chrono::milliseconds(2)));
 		}
+		if (_passThroughWakePending.load(std::memory_order_acquire) &&
+			_HasSoftwareFrameGenerator() &&
+			_pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) != 0) {
+			const auto wakeDelay = std::chrono::nanoseconds(std::chrono::milliseconds(2));
+			qualityDelay = qualityDelay ? std::min(*qualityDelay, wakeDelay) : wakeDelay;
+		}
 		bool fpsUpdated = false;
 		if (ActiveFrameSyncBackend() != _appliedFrameSyncBackend) _UpdateFrameRateLimits();
 		if (_lastPublishedContentFence > 0 && _d3dFence &&
@@ -4410,8 +4520,12 @@ void Renderer::_BackendThreadProc() noexcept {
 				const auto pollDelay = std::chrono::nanoseconds(std::chrono::milliseconds(4));
 				qualityDelay = std::min(qualityDelay.value_or(pollDelay), pollDelay);
 			}
+			const bool passThroughWakeReady = _passThroughWakePending.load(std::memory_order_acquire) &&
+				_capturedFrameId != 0 &&
+				!(_HasSoftwareFrameGenerator() && _pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) != 0);
 			stepTimerStatus = _stepTimer.WaitForNextFrame(
-				(waitForNewFrame || quietNoWaitSource) && !_forceNextRender && stepTimerStatus != StepTimerStatus::WaitForFPSLimiter,
+				(waitForNewFrame || quietNoWaitSource) && !_forceNextRender && !passThroughWakeReady &&
+				stepTimerStatus != StepTimerStatus::WaitForFPSLimiter,
 				fpsUpdated, _frameSource->FrameArrivedEvent(), qualityDelay);
 		}
 
@@ -4460,6 +4574,7 @@ void Renderer::_BackendThreadProc() noexcept {
 
 		const bool nativeOutputReady = hasReadyNativeOutput();
 		if (stepTimerStatus == StepTimerStatus::WaitForFPSLimiter) {
+			_PublishPassThroughOnly();
 			// 新帧消息可能已被处理，之后的 WaitForNextFrame 不要等待消息，直到状态变化
 			continue;
 		}
@@ -4518,6 +4633,7 @@ void Renderer::_BackendThreadProc() noexcept {
 			}
 			if (stepTimerStatus != StepTimerStatus::ForceNewFrame && !_forceNextRender &&
 				!(nativeOutputReady && _nativeOutputIdleClock.Remaining(std::chrono::steady_clock::now()).count() == 0)) {
+				_PublishPassThroughOnly();
 				if (fpsUpdated) {
 					// FPS 变化则要求前端重新渲染以更新叠加层，调整大小时这个操作十分必要
 					PostMessage(ScalingWindow::Get().Handle(),
@@ -5878,10 +5994,14 @@ bool Renderer::_PublishBackendTexture(
 					const uint64_t ptKey = _passThroughMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
 					const HRESULT ptHr = ptMutex->AcquireSync(ptKey, 250);
 					if (SUCCEEDED(ptHr)) {
-						_passThroughFrames.SelectBackendFrame(_processedFrame.frameId, _lastPublishedProcessedFrameId);
+						if (!_passThroughFrames.SelectBackendFrame(_processedFrame.frameId, _lastPublishedProcessedFrameId) &&
+							_passThroughRefreshPending.load(std::memory_order_acquire)) {
+							_passThroughFrames.SelectBackendFrame(_capturedFrameId, _capturedFrameId);
+						}
 						_passThroughFrames.Publish(sharedTextureSlot, generatedFrame);
 						if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
 							_passThroughMutexKeys[sharedTextureSlot].store(ptKey + 1, std::memory_order_release);
+							_passThroughWakePending.store(false, std::memory_order_release);
 						}
 					} else if (_passThroughFrames.DisableSharing()) {
 						const auto& window = ScalingWindow::Get();
@@ -6061,6 +6181,75 @@ bool Renderer::_PublishBackendTexture(
 		for (const auto& backend : _nativeEffectBackends) if (backend) backend->ServiceAfterOutput();
 	}
 	return true;
+}
+
+bool Renderer::_PublishPassThroughOnly() noexcept {
+	if (_capturedFrameId == 0 || !_frameSource || _frameSource->IsCaptureInterrupted()) {
+		return false;
+	}
+	if (_HasSoftwareFrameGenerator() &&
+		_pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) != 0) {
+		return false;
+	}
+	if (!_passThroughWakePending.exchange(false, std::memory_order_acq_rel)) {
+		return false;
+	}
+	if (!_passThroughDemand.load(std::memory_order_acquire)) {
+		return false;
+	}
+
+	const uint32_t slot = std::min(
+		_latestSharedTextureSlot.load(std::memory_order_acquire),
+		_sharedTextureSlotCount - 1);
+	HdrFrame captureReference = _frameSource->GetCanonicalFrame();
+	captureReference.metadata.frameId = _capturedFrameId;
+	captureReference.metadata.previousFrameId = _previousCapturedFrameId;
+	captureReference.metadata.captureSequence = _captureSequence;
+	captureReference.metadata.resourceGeneration = _frameSource->ResourceGeneration();
+	captureReference.metadata.timestamp100ns = _acceptedCaptureTimestamp100ns;
+	captureReference.metadata.captureAdmissionTime100ns = std::chrono::duration_cast<
+		std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(_lastCapturedFrameTime.time_since_epoch()).count();
+	_passThroughBackendDirty.store(false, std::memory_order_release);
+	_passThroughFrames.UpdateBackend(captureReference, true);
+
+	bool published = false;
+	bool reportError = false;
+	HRESULT failedHr = S_OK;
+	{
+		std::lock_guard accessLock(_sharedTextureAccessMutexes[slot]);
+		if (_passThroughDemand.load(std::memory_order_acquire)) {
+			if (IDXGIKeyedMutex* ptMutex = _passThroughFrames.BackendMutex(slot)) {
+				const uint64_t ptKey = _passThroughMutexKeys[slot].load(std::memory_order_acquire);
+				const HRESULT ptHr = ptMutex->AcquireSync(ptKey, 250);
+				if (SUCCEEDED(ptHr)) {
+					if (!_passThroughFrames.SelectBackendFrame(_processedFrame.frameId, _lastPublishedProcessedFrameId)) {
+						_passThroughFrames.SelectBackendFrame(_capturedFrameId, _capturedFrameId);
+					}
+					_passThroughFrames.Publish(slot, false);
+					if (SUCCEEDED(ptMutex->ReleaseSync(ptKey + 1))) {
+						_passThroughMutexKeys[slot].store(ptKey + 1, std::memory_order_release);
+						published = true;
+					}
+				} else if (_passThroughFrames.DisableSharing()) {
+					reportError = true;
+					failedHr = ptHr;
+				}
+			}
+		}
+	}
+
+	if (reportError) {
+		const auto& window = ScalingWindow::Get();
+		if (const auto& report = window.Options().reportErrorDetails) {
+			report(window.SrcTracker().Handle(), ScalingError::PassThroughUnavailable,
+				"Acquire backend reference / continuing effects", static_cast<uint32_t>(failedHr));
+		}
+	}
+	if (published) {
+		_backendResources.GetD3DDC()->Flush();
+		PostMessage(ScalingWindow::Get().Handle(), CommonSharedConstants::WM_FRONTEND_RENDER, 0, 0);
+	}
+	return published;
 }
 
 bool Renderer::_UpdateDynamicConstants(uint32_t frameCount) const noexcept {
@@ -6363,7 +6552,7 @@ LRESULT CALLBACK Renderer::_LowLevelKeyboardHook(int nCode, WPARAM wParam, LPARA
 			auto& r = window.Renderer();
 			if (r.Is3DInteractiveOverlay()) {
 				if (r._overlayDrawer.DismissPopupOrTextInput()) {
-					r.Render();
+					r.RefreshOverlay();
 				} else {
 					r.SwitchToolbarState();
 				}

@@ -33,6 +33,7 @@ public:
 	void Publish(uint32_t slot, bool generatedFrame) noexcept;
 	bool Consume(uint32_t slot) noexcept;
 	void OnPresented() noexcept;
+	void InvalidateFrontend() noexcept;
 	bool DisableSharing() noexcept { return _sharingEnabled.exchange(false); }
 
 	IDXGIKeyedMutex* BackendMutex(uint32_t slot) const noexcept {

@@ -13,12 +13,14 @@ metadata_end = source.index("void PassThroughFrames::UpdateBackend(const HdrFram
 update_start = source.index("void PassThroughFrames::_UpdateBackend(")
 present_start = source.index("void PassThroughFrames::OnPresented()")
 present_end = source.index("\n}\n", present_start) + len("\n}\n")
+invalidate_start = source.index("void PassThroughFrames::InvalidateFrontend()")
+invalidate_end = source.index("\n}\n", invalidate_start) + len("\n}\n")
 header = (repo / "src/Magpie.Core/PassThroughFrames.h").read_text(encoding="utf-8-sig")
 frontend_start = header.index("\tID3D11Texture2D* FrontendTexture(")
 frontend_end = header.index("\n\t}", frontend_start) + len("\n\t}")
 (out / "PassThroughFrameSelectionUnderTest.h").write_text(
     source[update_start:metadata_start] + source[metadata_start:metadata_end] + source[start:end] +
-    source[present_start:present_end], encoding="utf-8")
+    source[present_start:present_end] + source[invalidate_start:invalidate_end], encoding="utf-8")
 (out / "PassThroughFrontendUnderTest.h").write_text(
     header[frontend_start:frontend_end].replace("ID3D11Texture2D", "CpuReferenceTexture"), encoding="utf-8")
 print("Extracted production reference selection, publication and presentation for CPU identity tests.")
