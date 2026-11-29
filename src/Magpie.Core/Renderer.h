@@ -220,6 +220,12 @@ private:
 		return _IsFrameSyncPublicationPending() &&
 			(!_frameSyncCaptureAheadEnabled || _pendingFrameSyncOutput);
 	}
+	bool _GpuOrderedSlot0Busy() const noexcept {
+		return !_frameSyncEnabled && _publicationUsesGpuOrdering &&
+			_sharedTextureSlotCount == 1 && _frameSyncConsumedEvent &&
+			_lastConsumedSlot0Key.load(std::memory_order_acquire) !=
+			_sharedTextureMutexKeys[0].load(std::memory_order_acquire);
+	}
 	bool _StageFrameSyncOutput(ID3D11Texture2D* output, bool isNewCaptureFrame) noexcept;
 	bool _PublishPendingFrameSyncOutput() noexcept;
 	bool _frameSyncLimiterFailed = false;

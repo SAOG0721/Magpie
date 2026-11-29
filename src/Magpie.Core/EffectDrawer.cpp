@@ -104,10 +104,16 @@ bool EffectDrawer::Initialize(
 		return false;
 	}
 
+	const DXGI_FORMAT expectedExternalFormat = _hdrEnabled
+		? DXGI_FORMAT_R16G16B16A16_FLOAT : effectOutputFormat;
 	if (ClassifyFrameGenerationEffect(desc.name) != FrameGenerationEffectKind::None &&
 		desc.passes.size() == 1 &&
-		outputSize.cx == inputSize.cx && outputSize.cy == inputSize.cy) {
+		outputSize.cx == inputSize.cx && outputSize.cy == inputSize.cy &&
+		sourceDesc.Format == expectedExternalFormat &&
+		(!_hdrEnabled || directHdrAlias) &&
+		(sourceDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0) {
 		_isMarkerAlias = true;
+		_markerExpectedFormat = expectedExternalFormat;
 		_hdrEnabled = false;
 		_inputAliased = true;
 		_hdrInputSource = *inOutTexture;
@@ -386,6 +392,15 @@ bool EffectDrawer::ResizeTextures(
 	ID3D11Texture2D** inOutTexture
 ) noexcept {
 	if (_isMarkerAlias) {
+		D3D11_TEXTURE2D_DESC inputDesc{};
+		(*inOutTexture)->GetDesc(&inputDesc);
+		const SIZE inputSize = { (LONG)inputDesc.Width, (LONG)inputDesc.Height };
+		const SIZE outputSize = _CalcOutputSize(desc, option, inputSize);
+		if (inputDesc.Format != _markerExpectedFormat ||
+			(inputDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) == 0 ||
+			outputSize.cx != inputSize.cx || outputSize.cy != inputSize.cy) {
+			return false;
+		}
 		_hdrInputSource = *inOutTexture;
 		if (_textures.size() < 2) _textures.resize(2);
 		_textures[0].copy_from(*inOutTexture);

@@ -1133,9 +1133,14 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 		// Dropping a slot also finishes its consumption transaction. Keep this
 		// acknowledgement under accessLock, before the producer can reuse it.
 		// It is not a presentation and must not advance presentation statistics.
+		if (sharedTextureSlot == 0) {
+			_lastConsumedSlot0Key.store(releaseKey, std::memory_order_release);
+		}
 		if (_frameSyncEnabled && _frameSyncUsesSharedSlot) {
 			_frameSyncAcknowledgedKey.store(releaseKey, std::memory_order_release);
 			FrameTrace::Mark(FrameTrace::Event::FrameSyncAck, releaseKey, -1);
+			SetEvent(_frameSyncConsumedEvent.get());
+		} else if (sharedTextureSlot == 0 && _frameSyncConsumedEvent) {
 			SetEvent(_frameSyncConsumedEvent.get());
 		}
 		Logger::Get().Info(fmt::format(
@@ -1429,6 +1434,10 @@ bool Renderer::_FrontendRender(
 			_frontendMotionFrameId,
 			_frontendMotionReset || !_frontendMotionValid || sourceMetadata.contentRedraw,
 			guidanceDestination);
+		if (_presenter->HasFatalError()) {
+			_ReportPresenterFailure();
+			return false;
+		}
 	}
 	cancelReflexRender.release();
 	FrameTrace::Scope traceDraw(FrameTrace::Event::FrontendDraw, stableBaseOnly, _isPassThroughActive);
@@ -3940,6 +3949,10 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		Logger::Get().Error("HDR 发布要求 canonical FP16 输出");
 		return NULL;
 	}
+	if (!hdrEnabled && desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM) {
+		Logger::Get().Error(fmt::format("SDR 发布要求 R8G8B8A8_UNORM 输出，实际格式={}", static_cast<uint32_t>(desc.Format)));
+		return NULL;
+	}
 	SIZE textureSize = { (LONG)desc.Width, (LONG)desc.Height };
 	_dlssFgHdrNormalizationScale = 1.0f;
 	if (hdrEnabled && _dlssFrameGenerator && _frameSource) {
@@ -3992,6 +4005,7 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		_sharedTextureTimestamps[i].store(0, std::memory_order_relaxed);
 		_sharedFrameMetadata[i] = {};
 	}
+	_lastConsumedSlot0Key.store(0, std::memory_order_release);
 
 	for (uint32_t i = 0; i < _sharedTextureSlotCount; ++i) {
 		_backendSharedTextures[i] = DirectXHelper::CreateTexture2D(
@@ -4276,14 +4290,16 @@ void Renderer::_BackendThreadProc() noexcept {
 				_StopForBackendWaitFailure("Wait for publication acknowledgement", HRESULT_FROM_WIN32(GetLastError()));
 				continue;
 			}
-		} else if (!_pendingFrameSyncOutput) {
-			if (!_frameSyncEnabled && _publicationUsesGpuOrdering && _sharedTextureSlotCount == 1 &&
-				_hasHeavyGpuWorkload && _frameSyncConsumedEvent &&
-				_lastConsumedSlot0Key.load(std::memory_order_acquire) !=
-				_sharedTextureMutexKeys[0].load(std::memory_order_acquire)) {
-				HANDLE consumed = _frameSyncConsumedEvent.get();
-				MsgWaitForMultipleObjectsEx(1, &consumed, 4, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+		} else if (_GpuOrderedSlot0Busy()) {
+			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::PublicationAck),
+				_sharedTextureMutexKeys[0].load(std::memory_order_acquire));
+			waitedForContent = true;
+			HANDLE consumed = _frameSyncConsumedEvent.get();
+			if (MsgWaitForMultipleObjectsEx(1, &consumed, 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
+				_StopForBackendWaitFailure("Wait for GPU-ordered slot consumption", HRESULT_FROM_WIN32(GetLastError()));
+				continue;
 			}
+		} else if (!_pendingFrameSyncOutput) {
 			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::Capture),
 				static_cast<int64_t>(ActiveFrameSyncBackend()));
 			// A quiet polling source needs no duplicate readbacks between every
@@ -4331,7 +4347,7 @@ void Renderer::_BackendThreadProc() noexcept {
 			}
 			continue;
 		}
-		if (_FrameSyncBlocksCapture()) continue;
+		if (_FrameSyncBlocksCapture() || _GpuOrderedSlot0Busy()) continue;
 		// Refresh StepTimer's frame-start timestamp before accepting new input.
 		if (waitedForContent) continue;
 		if (!_pendingEffectParameterUpdates.empty()) {

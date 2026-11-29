@@ -161,11 +161,14 @@ struct NvidiaOpticalFlowProvider::Impl {
 	using CreateApiFn = NV_OF_STATUS(NVOFAPI*)(
 		uint32_t, NV_OF_D3D11_API_FUNCTION_LIST*);
 	using GetMaxVersionFn = NV_OF_STATUS(NVOFAPI*)(uint32_t*);
+	static constexpr uint32_t INPUT_RING_SIZE = 4;
+	static constexpr uint32_t FLOW_RING_SIZE = 2;
 	static constexpr uint32_t GPU_QUERY_SLOT_COUNT = 4;
 	struct GpuQuerySlot {
 		winrt::com_ptr<ID3D11Query> disjoint;
 		winrt::com_ptr<ID3D11Query> start;
 		winrt::com_ptr<ID3D11Query> end;
+		uint64_t generation = 0;
 		bool pending = false;
 	};
 
@@ -173,14 +176,21 @@ struct NvidiaOpticalFlowProvider::Impl {
 
 	void DestroySession() noexcept {
 		if (session && api.nvOFUnregisterResourceD3D11) {
-			for (NvOFGPUBufferHandle& handle : registered) {
+			for (NvOFGPUBufferHandle& handle : registeredInput) {
+				if (handle) {
+					api.nvOFUnregisterResourceD3D11(handle);
+					handle = nullptr;
+				}
+			}
+			for (NvOFGPUBufferHandle& handle : registeredFlow) {
 				if (handle) {
 					api.nvOFUnregisterResourceD3D11(handle);
 					handle = nullptr;
 				}
 			}
 		}
-		for (NvOFGPUBufferHandle& handle : registered) handle = nullptr;
+		for (NvOFGPUBufferHandle& handle : registeredInput) handle = nullptr;
+		for (NvOFGPUBufferHandle& handle : registeredFlow) handle = nullptr;
 		if (session && api.nvOFDestroy) {
 			api.nvOFDestroy(session);
 		}
@@ -192,8 +202,9 @@ struct NvidiaOpticalFlowProvider::Impl {
 		}
 
 		for (auto& texture : input) texture = nullptr;
-		flow = nullptr;
-		flowSrv = nullptr;
+		for (auto& uav : inputUav) uav = nullptr;
+		for (auto& texture : flow) texture = nullptr;
+		for (auto& srv : flowSrv) srv = nullptr;
 		motion = nullptr;
 		confidence = nullptr;
 		motionUav = nullptr;
@@ -207,18 +218,21 @@ struct NvidiaOpticalFlowProvider::Impl {
 			slot.disjoint = nullptr;
 			slot.start = nullptr;
 			slot.end = nullptr;
+			slot.generation = 0;
 			slot.pending = false;
 		}
 		gpuTimingWindow = {};
 		recentGpuTiming.Reset();
 		nextGpuQuerySlot = 0;
 		gpuTimingSampleCount = 0;
+		timingGeneration = 0;
 		gpuTimingAvailable = false;
 		profileLabel = {};
 		inputDxgiFormat = DXGI_FORMAT_UNKNOWN;
 		inputBufferFormat = NV_OF_BUFFER_FORMAT_ABGR8;
 		gridSize = 0;
 		previousSlot = 0;
+		flowSlot = 0;
 		confidenceIsNormal = false;
 		paramsInitialized = false;
 		historyValid = false;
@@ -258,6 +272,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 					D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK;
 			if (!ready) continue;
 			slot.pending = false;
+			if (slot.generation != timingGeneration) continue;
 			if (disjoint.Disjoint || !disjoint.Frequency || end < start) continue;
 			const double sampleMs = double(end - start) * 1000.0 / double(disjoint.Frequency);
 			gpuTimingWindow.Add(sampleMs);
@@ -282,6 +297,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		GpuQuerySlot& slot =
 			gpuQuerySlots[nextGpuQuerySlot++ % GPU_QUERY_SLOT_COUNT];
 		if (slot.pending) return nullptr;
+		slot.generation = timingGeneration;
 		context->Begin(slot.disjoint.get());
 		context->End(slot.start.get());
 		return &slot;
@@ -333,22 +349,26 @@ struct NvidiaOpticalFlowProvider::Impl {
 
 	bool CreateTextures() noexcept {
 		const UINT sourceBind = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		for (auto& texture : input) {
-			texture = DirectXHelper::CreateTexture2D(
+		for (uint32_t i = 0; i < INPUT_RING_SIZE; ++i) {
+			input[i] = DirectXHelper::CreateTexture2D(
 				device, inputDxgiFormat, extent.width, extent.height,
 				sourceBind);
-			if (!texture || FAILED(device->CreateUnorderedAccessView(texture.get(), nullptr,
-				inputUav[&texture - &input[0]].put()))) return false;
+			if (!input[i] || FAILED(device->CreateUnorderedAccessView(
+				input[i].get(), nullptr, inputUav[i].put()))) {
+				return false;
+			}
 		}
 
 		const uint32_t flowWidth = (extent.width + gridSize - 1) / gridSize;
 		const uint32_t flowHeight = (extent.height + gridSize - 1) / gridSize;
-		flow = DirectXHelper::CreateTexture2D(
-			device, DXGI_FORMAT_R16G16_SINT, flowWidth, flowHeight,
-			D3D11_BIND_SHADER_RESOURCE);
-		if (!flow || FAILED(device->CreateShaderResourceView(
-			flow.get(), nullptr, flowSrv.put()))) {
-			return false;
+		for (uint32_t i = 0; i < FLOW_RING_SIZE; ++i) {
+			flow[i] = DirectXHelper::CreateTexture2D(
+				device, DXGI_FORMAT_R16G16_SINT, flowWidth, flowHeight,
+				D3D11_BIND_SHADER_RESOURCE);
+			if (!flow[i] || FAILED(device->CreateShaderResourceView(
+				flow[i].get(), nullptr, flowSrv[i].put()))) {
+				return false;
+			}
 		}
 
 		constexpr UINT GUIDE_BIND =
@@ -367,10 +387,12 @@ struct NvidiaOpticalFlowProvider::Impl {
 			return false;
 		}
 
-		for (size_t i = 0; i < input.size(); ++i) {
-			if (!Register(input[i].get(), registered[i])) return false;
+		for (uint32_t i = 0; i < INPUT_RING_SIZE; ++i) {
+			if (!Register(input[i].get(), registeredInput[i])) return false;
 		}
-		if (!Register(flow.get(), registered[2])) return false;
+		for (uint32_t i = 0; i < FLOW_RING_SIZE; ++i) {
+			if (!Register(flow[i].get(), registeredFlow[i])) return false;
+		}
 		return true;
 	}
 
@@ -540,6 +562,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		resetReason = FrameGuidanceResetReason::Initialize;
 		historyValid = false;
 		previousSlot = 0;
+		flowSlot = 0;
 		Logger::Get().Info(fmt::format(
 			"Frame Guidance NVOF initialized: profile={} grid={}x{} perf={} "
 			"driverApi={}.{} cost=none bidirectional=false input={}x{} output={}x{} "
@@ -561,7 +584,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		confidenceIsNormal = false;
 	}
 
-	bool Densify() noexcept {
+	bool Densify(uint32_t outputSlot) noexcept {
 		if (!paramsInitialized) {
 			struct alignas(16) Params {
 				uint32_t sourceWidth;
@@ -591,7 +614,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 			confidenceIsNormal = true;
 		}
 
-		ID3D11ShaderResourceView* srv = flowSrv.get();
+		ID3D11ShaderResourceView* srv = flowSrv[outputSlot].get();
 		ID3D11UnorderedAccessView* uav = motionUav.get();
 		ID3D11Buffer* buffer = paramsBuffer.get();
 		context->CSSetShader(densifyShader.get(), nullptr, 0);
@@ -614,10 +637,11 @@ struct NvidiaOpticalFlowProvider::Impl {
 	HMODULE module = nullptr;
 	NV_OF_D3D11_API_FUNCTION_LIST api{};
 	NvOFHandle session = nullptr;
-	std::array<NvOFGPUBufferHandle, 3> registered{};
-	std::array<winrt::com_ptr<ID3D11Texture2D>, 2> input;
-	winrt::com_ptr<ID3D11Texture2D> flow;
-	winrt::com_ptr<ID3D11ShaderResourceView> flowSrv;
+	std::array<NvOFGPUBufferHandle, INPUT_RING_SIZE> registeredInput{};
+	std::array<NvOFGPUBufferHandle, FLOW_RING_SIZE> registeredFlow{};
+	std::array<winrt::com_ptr<ID3D11Texture2D>, INPUT_RING_SIZE> input;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, FLOW_RING_SIZE> flow;
+	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, FLOW_RING_SIZE> flowSrv;
 	winrt::com_ptr<ID3D11Texture2D> motion;
 	winrt::com_ptr<ID3D11Texture2D> confidence;
 	winrt::com_ptr<ID3D11UnorderedAccessView> motionUav;
@@ -654,11 +678,13 @@ struct NvidiaOpticalFlowProvider::Impl {
 	uint32_t nextGpuQuerySlot = 0;
 	uint32_t gridSize = 0;
 	uint32_t previousSlot = 0;
+	uint32_t flowSlot = 0;
 	uint64_t gpuTimingSampleCount = 0;
+	uint64_t timingGeneration = 0;
 	std::string_view profileLabel;
 	bool confidenceIsNormal = false;
 	bool paramsInitialized = false;
-	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 2> inputUav;
+	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, INPUT_RING_SIZE> inputUav;
 	winrt::com_ptr<ID3D11ShaderResourceView> hdrSourceSrv;
 	ID3D11Texture2D* hdrSourceTexture = nullptr;
 	winrt::com_ptr<ID3D11ComputeShader> hdrToNvofShader;
@@ -716,14 +742,16 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 	}
 	const bool hadPrevious = impl.historyValid;
 	const auto previousFrame = impl.previousFrame;
-	const uint32_t currentSlot = impl.historyValid ? 1u - impl.previousSlot : 0u;
-	if (frameDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
-		if (impl.hdrSourceTexture != frame.color) {
-			impl.hdrSourceSrv = nullptr;
-			if (FAILED(impl.device->CreateShaderResourceView(
-				frame.color, nullptr, impl.hdrSourceSrv.put()))) return false;
-			impl.hdrSourceTexture = frame.color;
-		}
+	const uint32_t currentSlot = (impl.previousSlot + 1) % Impl::INPUT_RING_SIZE;
+	const bool isHdrInput = frameDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+	if (isHdrInput && impl.hdrSourceTexture != frame.color) {
+		impl.hdrSourceSrv = nullptr;
+		if (FAILED(impl.device->CreateShaderResourceView(
+			frame.color, nullptr, impl.hdrSourceSrv.put()))) return false;
+		impl.hdrSourceTexture = frame.color;
+	}
+	Impl::GpuQuerySlot* gpuTiming = impl.historyValid ? impl.BeginGpuTiming() : nullptr;
+	if (isHdrInput) {
 		ID3D11ShaderResourceView* srv = impl.hdrSourceSrv.get();
 		ID3D11UnorderedAccessView* uav = impl.inputUav[currentSlot].get();
 		impl.context->CSSetShader(impl.hdrToNvofShader.get(), nullptr, 0);
@@ -744,23 +772,27 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 		impl.previousSlot = currentSlot;
 		impl.historyValid = true;
 	} else {
+		const uint32_t outputSlot = impl.flowSlot;
+		impl.flowSlot = (impl.flowSlot + 1) % Impl::FLOW_RING_SIZE;
 		NV_OF_EXECUTE_INPUT_PARAMS inputParams{
-			.inputFrame = impl.registered[currentSlot],
-			.referenceFrame = impl.registered[impl.previousSlot],
+			.inputFrame = impl.registeredInput[currentSlot],
+			.referenceFrame = impl.registeredInput[impl.previousSlot],
 			.disableTemporalHints = impl.resetReason == FrameGuidanceResetReason::None ?
 				NV_OF_FALSE : NV_OF_TRUE
 		};
 		NV_OF_EXECUTE_OUTPUT_PARAMS outputParams{
-			.outputBuffer = impl.registered[2],
+			.outputBuffer = impl.registeredFlow[outputSlot],
 			.outputCostBuffer = nullptr,
 			.bwdOutputBuffer = nullptr,
 			.bwdOutputCostBuffer = nullptr
 		};
 		const auto begin = NativeBackendTiming::Now();
-		Impl::GpuQuerySlot* gpuTiming = impl.BeginGpuTiming();
+		if (gpuTiming) {
+			impl.context->Flush();
+		}
 		const bool succeeded = impl.api.nvOFExecute(
 			impl.session, &inputParams, &outputParams) == NV_OF_SUCCESS &&
-			impl.Densify();
+			impl.Densify(outputSlot);
 		impl.EndGpuTiming(gpuTiming);
 		if (!succeeded) {
 			impl.historyValid = false;
@@ -837,7 +869,13 @@ uint64_t NvidiaOpticalFlowProvider::LastGpuSampleCount() const noexcept {
 
 void NvidiaOpticalFlowProvider::SetTimingEnabled(bool enabled) noexcept {
 	_timingEnabled = enabled;
-	if (_impl) _impl->timingEnabled = enabled;
+	if (_impl && _impl->timingEnabled != enabled) {
+		_impl->timingEnabled = enabled;
+		++_impl->timingGeneration;
+		_impl->recentGpuTiming.Reset();
+		_impl->gpuTimingWindow = {};
+		_impl->gpuTimingSampleCount = 0;
+	}
 }
 
 }

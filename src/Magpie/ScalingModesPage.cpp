@@ -992,7 +992,9 @@ void ScalingModesPage::_QueueFinishReorder(bool commit) noexcept {
 	}
 
 	if (_isReorderFinishQueued) {
-		if (!commit) _queuedReorderCommit = false;
+		// Keep the first terminal decision (e.g. PointerReleased(true) or a
+		// mid-drag cancel); XAML raises a trailing PointerCaptureLost(false)
+		// after release, which must not downgrade a queued commit.
 		return;
 	}
 

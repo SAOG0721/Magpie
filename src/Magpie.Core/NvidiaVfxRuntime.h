@@ -95,6 +95,9 @@ private:
 	std::unique_ptr<NvidiaVfxCudaTimings> _timings;
 	NvidiaVfxRuntimeMeasurements _measurements;
 	void* _readyEvent = nullptr;
+	void* _inFlightEvents[2]{};
+	bool _inFlightRecorded[2]{};
+	uint32_t _inFlightSlot = 0;
 	NvCVImage _inputD3D, _outputD3D, _temporary;
 	// Persistent linear buffers for explicit RGBA/BGRA edge conversions.
 	NvCVImage _inputBridge, _outputBridge;

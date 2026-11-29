@@ -790,6 +790,8 @@ void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFra
 		++impl.invalidMotionSamples;
 		if (impl.motionAvailability != FrameGuidanceAvailability::ResetOnly)
 			impl.Fail("FSR3 FG requires valid AMDOF/NVOF motion for new interpolation input");
+		if (impl.externalMotionReset) impl.decision.reset |= static_cast<uint32_t>(FSR3FGReset::Guidance);
+		if (impl.geometryReset) impl.decision.reset |= static_cast<uint32_t>(FSR3FGReset::Geometry);
 		return;
 	}
 	if (FAILED(hr)) {
@@ -825,6 +827,8 @@ void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFra
 		impl.sourceMotion, impl.motionUav11[slot].get(), contentWidth, contentHeight);
 	impl.externalMotionValid = true;
 	impl.externalMotionReset = requiresHistoryReset;
+	if (impl.externalMotionReset) impl.decision.reset |= static_cast<uint32_t>(FSR3FGReset::Guidance);
+	if (impl.geometryReset) impl.decision.reset |= static_cast<uint32_t>(FSR3FGReset::Geometry);
 }
 
 bool FSR3FGPresenter::BeginFrame(winrt::com_ptr<ID3D11Texture2D>& tex,
@@ -843,7 +847,7 @@ bool FSR3FGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& tex,
 	auto& impl = *_impl;
 	impl.idlePresentation = idle;
 	impl.decision = idle ? impl.history.Replay() :
-		impl.history.Next(impl.sourceSample, impl.externalMotionReset, impl.geometryReset);
+		impl.history.Next(impl.sourceSample, false, impl.geometryReset);
 	if (!impl.decision.submit) return false;
 	const DWORD result = impl.frameLatencyGate.TryAcquire(impl.frameLatencyWaitableObject.get());
 	impl.capacityBusy = result == WAIT_TIMEOUT;

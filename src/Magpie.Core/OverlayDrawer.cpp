@@ -544,11 +544,14 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 	// low-FPS/idle scenes, and let incoming content frames drive chart updates
 	// during active gameplay (>= 20 FPS) to avoid competing standalone presents.
 	if (_isProfilerVisible) {
+		const auto& renderer = ScalingWindow::Get().Renderer();
+		const uint32_t presentedFps = renderer.HasFrameGeneration()
+			? fps : renderer.PresentationRate().real;
 		const bool smoothGraphs = _overlayOptions &&
 			_overlayOptions->profiler.graphsExpanded &&
 			!_overlayOptions->profiler.compactHud &&
 			!_overlayOptions->profiler.windowCollapsed &&
-			fps < 20;
+			presentedFps < 20;
 		if (steady_clock::now() - _lastProfilerDrawTime >= (smoothGraphs ? 33ms : 200ms)) return true;
 	}
 	if (_isEffectParametersVisible) {
@@ -590,10 +593,10 @@ bool OverlayDrawer::IsOKLabColorPicking() const noexcept {
 	return false;
 }
 
-std::string OverlayDrawer::_FormatFrameRate(uint32_t fps) const noexcept {
+std::string OverlayDrawer::_FormatFrameRate(uint32_t /*fps*/) const noexcept {
 	const auto& renderer = ScalingWindow::Get().Renderer();
-	if (!renderer.HasFrameGeneration()) return fmt::format("{} FPS", fps);
 	const auto rate = renderer.PresentationRate();
+	if (!renderer.HasFrameGeneration()) return fmt::format("{} FPS", rate.real);
 	std::string text = rate.totalKnown ? fmt::format("{}/{} FPS", rate.total, rate.real) :
 		fmt::format("--/{} FPS", rate.real);
 	if (rate.idleSubmissions) text += fmt::format(" +{} R/s", rate.idleSubmissions);

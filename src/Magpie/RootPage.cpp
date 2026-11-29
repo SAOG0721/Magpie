@@ -800,7 +800,9 @@ void RootPage::_QueueFinishProfileReorder(bool commit) noexcept {
 	}
 
 	if (_isProfileReorderFinishQueued) {
-		if (!commit) _queuedProfileReorderCommit = false;
+		// Keep the first terminal decision (e.g. PointerReleased(true) or a
+		// mid-drag cancel); XAML raises a trailing PointerCaptureLost(false)
+		// after release, which must not downgrade a queued commit.
 		return;
 	}
 

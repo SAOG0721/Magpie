@@ -140,6 +140,7 @@ private:
 	bool _hdrEnabled = false;
 	bool _inputAliased = false;
 	bool _isMarkerAlias = false;
+	DXGI_FORMAT _markerExpectedFormat = DXGI_FORMAT_UNKNOWN;
 	uint32_t _markerPassCount = 0;
 	HdrComponentStage _component;
 	HdrTransformParameters _componentTransform;

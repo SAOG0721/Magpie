@@ -184,6 +184,7 @@ using CudaEventCreateFn = int(WINAPI*)(void**, unsigned);
 using CudaEventDestroyFn = int(WINAPI*)(void*);
 using CudaEventRecordFn = int(WINAPI*)(void*, void*);
 using CudaEventQueryFn = int(WINAPI*)(void*);
+using CudaEventSynchronizeFn = int(WINAPI*)(void*);
 using CudaEventElapsedFn = int(WINAPI*)(float*, void*, void*);
 using CudaStreamWaitEventFn = int(WINAPI*)(void*, void*, unsigned);
 
@@ -194,6 +195,7 @@ struct CudaHotProcs {
 	CudaEventDestroyFn eventDestroy = CudaFunction<CudaEventDestroyFn>("cuEventDestroy_v2");
 	CudaEventRecordFn eventRecord = CudaFunction<CudaEventRecordFn>("cuEventRecord");
 	CudaEventQueryFn eventQuery = CudaFunction<CudaEventQueryFn>("cuEventQuery");
+	CudaEventSynchronizeFn eventSynchronize = CudaFunction<CudaEventSynchronizeFn>("cuEventSynchronize");
 	CudaStreamWaitEventFn streamWaitEvent = CudaFunction<CudaStreamWaitEventFn>("cuStreamWaitEvent");
 };
 static const CudaHotProcs& GetCudaHotProcs() noexcept {
@@ -318,10 +320,20 @@ NvidiaVfxSession::~NvidiaVfxSession() {
 	if (!scope) return;
 	if (stream && !Synchronize()) Logger::Get().Warn("Nvidia VFX teardown synchronization failed; releasing failed session on its owner thread");
 	_timings.reset();
+	const auto destroyEvent = CudaFunction<CudaEventDestroyFn>("cuEventDestroy_v2");
 	if (_readyEvent) {
-		if (auto destroy = CudaFunction<CudaEventDestroyFn>("cuEventDestroy_v2")) destroy(_readyEvent);
+		if (destroyEvent) destroyEvent(_readyEvent);
 		_readyEvent = nullptr;
 	}
+	for (void*& ev : _inFlightEvents) {
+		if (ev) {
+			if (destroyEvent) destroyEvent(ev);
+			ev = nullptr;
+		}
+	}
+	_inFlightRecorded[0] = false;
+	_inFlightRecorded[1] = false;
+	_inFlightSlot = 0;
 	if (effect) { Call("DestroyEffect", [&] { NvVFX_DestroyEffect(effect); }, true); effect = nullptr; }
 	const std::pair<const char*, NvCVImage*> images[] = {
 		{"DeallocInput", &input}, {"DeallocPrevious", &previous}, {"DeallocOutput", &output},
@@ -334,6 +346,10 @@ NvidiaVfxSession::~NvidiaVfxSession() {
 bool NvidiaVfxSession::Synchronize() noexcept {
 	const auto started = NativeBackendTiming::Now();
 	const bool success = _synchronize && NvidiaVfxSucceeded(Call("CudaStreamSynchronize", [&] { return _synchronize(stream); }), "CudaStreamSynchronize");
+	if (success) {
+		_inFlightRecorded[0] = false;
+		_inFlightRecorded[1] = false;
+	}
 	if constexpr (NativeBackendTiming::Enabled) {
 		++_measurements.synchronizeCalls;
 		_measurements.synchronizeCpuMs += NativeBackendTiming::ElapsedMilliseconds(started);
@@ -343,12 +359,22 @@ bool NvidiaVfxSession::Synchronize() noexcept {
 }
 bool NvidiaVfxSession::Run(std::string_view operation) noexcept {
 	if constexpr (VfxAsyncEnabled) {
-		const auto query = GetCudaHotProcs().eventQuery;
-		if (_readyEvent && query) {
-			const int status = query(_readyEvent);
+		const auto& procs = GetCudaHotProcs();
+		if (_readyEvent && procs.eventQuery) {
+			const int status = procs.eventQuery(_readyEvent);
 			if (status != 0 && status != 600) {
 				Logger::Get().Error(fmt::format("Nvidia VFX asynchronous CUDA work failed: {}", status)); return false;
 			}
+		}
+		if (_inFlightRecorded[_inFlightSlot]) {
+			if (!procs.eventSynchronize) {
+				Logger::Get().Error("Nvidia VFX asynchronous in-flight throttle unavailable"); return false;
+			}
+			const int status = procs.eventSynchronize(_inFlightEvents[_inFlightSlot]);
+			if (status != 0) {
+				Logger::Get().Error(fmt::format("Nvidia VFX asynchronous CUDA in-flight wait failed: {}", status)); return false;
+			}
+			_inFlightRecorded[_inFlightSlot] = false;
 		}
 	}
 	const auto started = NativeBackendTiming::Now();
@@ -359,6 +385,15 @@ bool NvidiaVfxSession::Run(std::string_view operation) noexcept {
 		const auto& procs = GetCudaHotProcs();
 		if (!procs.eventCreate || !procs.eventRecord || (!_readyEvent && procs.eventCreate(&_readyEvent, 2)) || procs.eventRecord(_readyEvent, stream)) {
 			Logger::Get().Error("Nvidia VFX asynchronous completion event failed"); success = false;
+		}
+		if (success) {
+			void*& slotEvent = _inFlightEvents[_inFlightSlot];
+			if ((!slotEvent && procs.eventCreate(&slotEvent, 2)) || procs.eventRecord(slotEvent, stream)) {
+				Logger::Get().Error("Nvidia VFX asynchronous in-flight event failed"); success = false;
+			} else {
+				_inFlightRecorded[_inFlightSlot] = true;
+				_inFlightSlot = (_inFlightSlot + 1) % 2;
+			}
 		}
 	}
 	if (_timings) _timings->End(ticket, stream);
