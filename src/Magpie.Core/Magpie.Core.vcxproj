@@ -112,6 +112,7 @@
     <ClInclude Include="include\EffectParameterValue.h" />
     <ClInclude Include="include\DlssNrStatus.h" />
     <ClInclude Include="include\ScalingOptions.h" />
+    <ClInclude Include="include\StartupProgress.h" />
     <ClInclude Include="include\SourceWindowGeometry.h" />
     <ClInclude Include="include\ScalingSessionLifetime.h" />
     <ClInclude Include="include\OverlayWindowGeometry.h" />

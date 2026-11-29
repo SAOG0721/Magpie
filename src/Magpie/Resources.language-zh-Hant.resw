@@ -3797,4 +3797,109 @@
   <data name="Profile_General_ScalingMode_JumpToList" xml:space="preserve">
     <value>前往效果組頁面</value>
   </data>
+  <data name="Loading_GraphicsInit_0" xml:space="preserve">
+    <value>正在喚醒圖形管線，請坐穩扶好…</value>
+  </data>
+  <data name="Loading_GraphicsInit_1" xml:space="preserve">
+    <value>正在建立算繪內容，順便敲醒顯示記憶體…</value>
+  </data>
+  <data name="Loading_CaptureInit_0" xml:space="preserve">
+    <value>正在對接畫面擷取通道，準備接管像素…</value>
+  </data>
+  <data name="Loading_NvidiaRuntime_0" xml:space="preserve">
+    <value>正在準備 NVIDIA 執行環境，請稍候…</value>
+  </data>
+  <data name="Loading_XeSSFG_0" xml:space="preserve">
+    <value>正在初始化 XeSS 影格生成管線，時間軸校準中…</value>
+  </data>
+  <data name="Loading_XeSSFG_1" xml:space="preserve">
+    <value>正在編譯 XeSS 補幀核心，馬上絲滑起飛…</value>
+  </data>
+  <data name="Loading_FSR3FG_0" xml:space="preserve">
+    <value>正在初始化 FSR 3 影格生成內容，準備絲滑補幀…</value>
+  </data>
+  <data name="Loading_FSR3FG_1" xml:space="preserve">
+    <value>正在對齊 FSR 3 交換鏈管線，影格率加倍中…</value>
+  </data>
+  <data name="Loading_ShaderCompile_0" xml:space="preserve">
+    <value>正在現烤著色器位元組碼（{0}/{1}）…</value>
+  </data>
+  <data name="Loading_ShaderCompile_1" xml:space="preserve">
+    <value>首次編譯著色器稍慢，烤熟了下次就秒開（{0}/{1}）…</value>
+  </data>
+  <data name="Loading_ShaderCompile_2" xml:space="preserve">
+    <value>正在把 HLSL 翻譯成顯示卡聽得懂的方言（{0}/{1}）…</value>
+  </data>
+  <data name="Loading_DLSSNR_0" xml:space="preserve">
+    <value>正在載入 DLSS NR 神經網路，顯示卡深呼吸中…</value>
+  </data>
+  <data name="Loading_DLSSNR_1" xml:space="preserve">
+    <value>正在初始化 NGX D3D12 管線，準備為像素精修…</value>
+  </data>
+  <data name="Loading_DLSSNR_2" xml:space="preserve">
+    <value>DLSS NR 模型權重較大，正在逐層喚醒 Tensor Core…</value>
+  </data>
+  <data name="Loading_DLSSNR_3" xml:space="preserve">
+    <value>正在對齊多通道神經重建管線，好事多磨…</value>
+  </data>
+  <data name="Loading_DLSSSR_0" xml:space="preserve">
+    <value>正在載入 DLSS 超解析度引擎，準備把糊圖變高清…</value>
+  </data>
+  <data name="Loading_DLSSSR_1" xml:space="preserve">
+    <value>正在編譯 DLSS 神經網路權重，馬上就能數清髮絲…</value>
+  </data>
+  <data name="Loading_DLSSSR_2" xml:space="preserve">
+    <value>正在喚醒 NGX 超解析度管線，請稍候片刻…</value>
+  </data>
+  <data name="Loading_XeSSSR_0" xml:space="preserve">
+    <value>正在編譯 XeSS 運算核心，讓顯示卡先熱個身…</value>
+  </data>
+  <data name="Loading_XeSSSR_1" xml:space="preserve">
+    <value>正在載入 XeSS 神經超解析度模型，首次啟動會慢一點…</value>
+  </data>
+  <data name="Loading_FSRUpscaler_0" xml:space="preserve">
+    <value>正在初始化 FidelityFX 超解析度管線…</value>
+  </data>
+  <data name="Loading_FSR4Upscaler_0" xml:space="preserve">
+    <value>正在載入 FSR 4 機器學習權重，對齊像素向量中…</value>
+  </data>
+  <data name="Loading_FSR4Upscaler_1" xml:space="preserve">
+    <value>正在編譯 FSR 4 推論核心，馬上登場…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_0" xml:space="preserve">
+    <value>正在載入 TensorRT 推論引擎，模型較重請稍候…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_1" xml:space="preserve">
+    <value>正在預熱 RTX Video 管線，準備拉滿畫面質感…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_2" xml:space="preserve">
+    <value>正在展開 NVIDIA VFX 模型，顯示卡正在認真幹活…</value>
+  </data>
+  <data name="Loading_DLSSFG_0" xml:space="preserve">
+    <value>正在啟動 DLSS 影格生成引擎，準備憑空變出新影格…</value>
+  </data>
+  <data name="Loading_DLSSFG_1" xml:space="preserve">
+    <value>正在建立 NGX 補幀管線，影格率翻倍倒數中…</value>
+  </data>
+  <data name="Loading_NvidiaVfxFG_0" xml:space="preserve">
+    <value>正在載入 NVIDIA 視訊補幀模型，正在幫影格率充值…</value>
+  </data>
+  <data name="Loading_NvidiaVfxFG_1" xml:space="preserve">
+    <value>正在初始化 VFX 影格生成管線，請稍候…</value>
+  </data>
+  <data name="Loading_AmdOpticalFlow_0" xml:space="preserve">
+    <value>正在啟動 FidelityFX 光流引擎，替像素裝上測速儀…</value>
+  </data>
+  <data name="Loading_NvidiaOpticalFlow_0" xml:space="preserve">
+    <value>正在初始化 NVIDIA 硬體光流，追蹤每一格的去向…</value>
+  </data>
+  <data name="Loading_OverlayFonts_0" xml:space="preserve">
+    <value>正在烘焙介面字形快取，僅首次需要一點時間…</value>
+  </data>
+  <data name="Loading_FirstFrameWarmup_0" xml:space="preserve">
+    <value>管線已就位，正在等待第一格畫面熱身登場…</value>
+  </data>
+  <data name="Loading_FirstFrameWarmup_1" xml:space="preserve">
+    <value>正在完成首格 GPU 預熱，馬上就好…</value>
+  </data>
 </root>

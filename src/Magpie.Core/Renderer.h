@@ -325,6 +325,10 @@ private:
 		bool dropped
 	) noexcept;
 
+	void _ReportStartupProgress(StartupStage stage, uint32_t step = 0, uint32_t total = 0) const noexcept;
+	uint64_t _startupSessionId = 0;
+	std::function<void(const StartupProgressEvent&)> _reportStartupProgress;
+
 	void _BackendThreadProc() noexcept;
 	bool _IsDLSSFGQueueFull() const noexcept {
 		return _HasSoftwareFrameGenerator() && _synchronousFramePresentationEnabled.load(std::memory_order_acquire) &&

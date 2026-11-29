@@ -702,6 +702,11 @@ void ScalingWindow::Start(HWND hwndSrc, ScalingOptions&& options) noexcept {
 	bool rendererInitializationFailed = false;
 	ScalingError error = _StartImpl(hwndSrc, rendererInitializationFailed);
 	if (error != ScalingError::NoError) {
+		if (_options.reportStartupProgress) {
+			_options.reportStartupProgress(StartupProgressEvent{
+				_options.startupSessionId, StartupStage::Cancelled, 0, 0, false });
+			_options.reportStartupProgress = nullptr;
+		}
 		if (_options.reportErrorDetails) {
 			_options.reportErrorDetails(hwndSrc, error,
 				rendererInitializationFailed ? _renderer->InitializationContext() :
@@ -721,6 +726,11 @@ void ScalingWindow::Start(HWND hwndSrc, ScalingOptions&& options) noexcept {
 
 void ScalingWindow::Stop() noexcept {
 	if (_isDestroying) return;
+	if (_isFirstFrame && _options.reportStartupProgress) {
+		_options.reportStartupProgress(StartupProgressEvent{
+			_options.startupSessionId, StartupStage::Cancelled, 0, 0, false });
+		_options.reportStartupProgress = nullptr;
+	}
 	NvidiaForegroundCompatibility::Retire();
 	if (HasHeldParameterInput()) {
 		// Finish the host's press/release pair before destroying its input HWND.
@@ -1011,6 +1021,11 @@ void ScalingWindow::_CompleteFrontendRender(
 		// Both regular and DLSSFG first frames enter the same admission gate.
 		if (!_Show()) return;
 		_isFirstFrame = false;
+		if (_options.reportStartupProgress) {
+			_options.reportStartupProgress(StartupProgressEvent{
+				_options.startupSessionId, StartupStage::Completed, 0, 0, false });
+			_options.reportStartupProgress = nullptr;
+		}
 		Logger::Get().Info(fmt::format("Scaling output shown: run={} epoch={} mode={}",
 			RunId(), _sourceCoordinator.Epoch(), IsMonitorCapture() ? "Monitor" : _sourceCoordinator.ModeName()));
 		// 缩放已开始，给用户一个确认；失败路径已有错误提示

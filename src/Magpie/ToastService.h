@@ -1,4 +1,5 @@
 #pragma once
+#include "ScalingLoadingOverlay.h"
 #include "ToastPage.h"
 
 namespace Magpie {
@@ -28,6 +29,15 @@ public:
 		std::wstring_view message,
 		std::chrono::milliseconds displayDuration = std::chrono::seconds(2)) const noexcept;
 
+	void BeginScalingLoading(
+		uint64_t sessionId,
+		const RECT& monitorRect,
+		StartupProgressPlan plan) noexcept;
+
+	void ReportScalingLoadingProgress(const StartupProgressEvent& ev) noexcept;
+
+	void EndScalingLoading(uint64_t sessionId, bool completed) noexcept;
+
 private:
 	ToastService() = default;
 
@@ -46,6 +56,7 @@ private:
 	// 只能在 toast 线程访问
 	winrt::com_ptr<winrt::Magpie::implementation::ToastPage> _toastPage{ nullptr };
 	HWND _hwndToast = NULL;
+	ScalingLoadingOverlay _loadingOverlay;
 };
 
 }

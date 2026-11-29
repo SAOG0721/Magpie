@@ -66,6 +66,9 @@
     <ClCompile Include="TouchHelper.cpp">
       <Filter>Helpers</Filter>
     </ClCompile>
+    <ClCompile Include="ScalingLoadingOverlay.cpp">
+      <Filter>Services</Filter>
+    </ClCompile>
     <ClCompile Include="ToastService.cpp">
       <Filter>Services</Filter>
     </ClCompile>
@@ -167,6 +170,12 @@
     </ClInclude>
     <ClInclude Include="TouchHelper.h">
       <Filter>Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="ScalingLoadingOverlay.h">
+      <Filter>Services</Filter>
+    </ClInclude>
+    <ClInclude Include="StartupProgressModel.h">
+      <Filter>Services</Filter>
     </ClInclude>
     <ClInclude Include="ToastService.h">
       <Filter>Services</Filter>

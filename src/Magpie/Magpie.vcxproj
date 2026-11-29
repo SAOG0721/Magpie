@@ -95,7 +95,7 @@
     <Link>
       <GenerateWindowsMetadata>false</GenerateWindowsMetadata>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>Gdi32.lib;Dwmapi.lib;Shell32.lib;Ole32.lib;Imagehlp.lib;Comctl32.lib;Shlwapi.lib;Magnification.lib;bcp47mrm.lib;Shcore.lib;Uxtheme.lib;Taskschd.lib;Dcomp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Gdi32.lib;Dwmapi.lib;Shell32.lib;Ole32.lib;Imagehlp.lib;Comctl32.lib;Shlwapi.lib;Magnification.lib;bcp47mrm.lib;Shcore.lib;Uxtheme.lib;Taskschd.lib;Dcomp.lib;d2d1.lib;dwrite.lib;windowscodecs.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalDependencies Condition="($(EnableDLSSSR) Or $(EnableDLSSFrameGeneration) Or $(EnableDLSSNR)) And '$(Platform)' == 'x64'">$(DLSSSdkDir)\lib\Windows_x86_64\x64\nvsdk_ngx_s.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalDependencies Condition="($(EnableDLSSFrameGeneration) Or $(EnableDLSSNR)) And '$(Platform)' == 'x64'">D3D12.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalDependencies Condition="$(EnableXeSSZeroMV) And '$(Platform)' == 'x64'">$(XeSSSdkDir)\lib\libxess.lib;D3D12.lib;%(AdditionalDependencies)</AdditionalDependencies>
@@ -299,6 +299,8 @@
       <DependentUpon>ToastPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClInclude>
+    <ClInclude Include="ScalingLoadingOverlay.h" />
+    <ClInclude Include="StartupProgressModel.h" />
     <ClInclude Include="ToastService.h" />
     <ClInclude Include="TouchHelper.h" />
     <ClInclude Include="UpdateService.h" />
@@ -499,6 +501,7 @@
       <DependentUpon>ToastPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClCompile>
+    <ClCompile Include="ScalingLoadingOverlay.cpp" />
     <ClCompile Include="ToastService.cpp" />
     <ClCompile Include="TouchHelper.cpp" />
     <ClCompile Include="UpdateService.cpp" />

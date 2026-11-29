@@ -64,11 +64,24 @@ bool ScalingRuntime::Start(HWND hwndSrc, ScalingOptions&& options, bool force) {
 	if (!dispatcher.TryEnqueue([
 		this, hwndSrc, options(std::move(options)), force, generation
 	]() mutable {
+		const uint64_t startupSessionId = options.startupSessionId;
+		auto reportStartup = options.reportStartupProgress;
+		auto cancelStartup = [&]() noexcept {
+			if (reportStartup) {
+				reportStartup(StartupProgressEvent{
+					startupSessionId, StartupStage::Cancelled, 0, 0, false });
+				reportStartup = nullptr;
+			}
+		};
 		if (_quitting.load(std::memory_order_acquire) ||
-			_commandGeneration.load(std::memory_order_acquire) != generation) return;
+			_commandGeneration.load(std::memory_order_acquire) != generation) {
+			cancelStartup();
+			return;
+		}
 		ScalingWindow& scalingWindow = ScalingWindow::Get();
 		// 如果正在缩放且 force 为假则忽略
 		if (scalingWindow && !force) {
+			cancelStartup();
 			_State(ScalingState::Scaling);
 			return;
 		}
@@ -79,25 +92,23 @@ bool ScalingRuntime::Start(HWND hwndSrc, ScalingOptions&& options, bool force) {
 		scalingWindow.Stop();
 		if (_quitting.load(std::memory_order_acquire) ||
 			_commandGeneration.load(std::memory_order_acquire) != generation) {
+			cancelStartup();
 			return;
 		}
-		// Queue feedback before potentially slow shader/device initialization.
-		// The existing toast host is non-activating and later success/error
-		// messages replace this short notice without changing cancellation.
-		try {
-			const auto loader = winrt::ResourceLoader::GetForViewIndependentUse(
-				CommonSharedConstants::APP_RESOURCE_MAP_ID);
-			const auto message = loader.GetString(L"Message_ScalingPreparing");
-			if (!message.empty()) options.showToast(hwndSrc, message);
-		} catch (...) {
-			Logger::Get().Warn("Could not show scaling preparation notice");
+		if (reportStartup) {
+			reportStartup(StartupProgressEvent{
+				startupSessionId, StartupStage::GraphicsInit, 0, 0, true });
 		}
 		scalingWindow.Start(hwndSrc, std::move(options));
 		if (_quitting.load(std::memory_order_acquire) ||
 			_commandGeneration.load(std::memory_order_acquire) != generation) {
 			// A stop requested during synchronous initialization cancels this run.
+			cancelStartup();
 			scalingWindow.Stop();
 			return;
+		}
+		if (!scalingWindow) {
+			cancelStartup();
 		}
 		_State(scalingWindow ? ScalingState::Scaling : ScalingState::Idle);
 	})) {

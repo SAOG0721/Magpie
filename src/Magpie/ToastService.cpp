@@ -65,6 +65,27 @@ void ToastService::ShowMessageInApp(
 	});
 }
 
+void ToastService::BeginScalingLoading(
+	uint64_t sessionId,
+	const RECT& monitorRect,
+	StartupProgressPlan plan) noexcept {
+	_Dispatcher().TryEnqueue([this, sessionId, monitorRect, plan = std::move(plan)]() mutable {
+		_loadingOverlay.Begin(sessionId, monitorRect, std::move(plan));
+	});
+}
+
+void ToastService::ReportScalingLoadingProgress(const StartupProgressEvent& ev) noexcept {
+	_Dispatcher().TryEnqueue([this, ev]() {
+		_loadingOverlay.ReportProgress(ev);
+	});
+}
+
+void ToastService::EndScalingLoading(uint64_t sessionId, bool completed) noexcept {
+	_Dispatcher().TryEnqueue([this, sessionId, completed]() {
+		_loadingOverlay.End(sessionId, completed);
+	});
+}
+
 void ToastService::_ToastThreadProc() noexcept {
 #ifdef _DEBUG
 	SetThreadDescription(GetCurrentThread(), L"Magpie-ToastService 线程");
@@ -112,6 +133,7 @@ void ToastService::_ToastThreadProc() noexcept {
 
 	_toastPage = make_self<winrt::Magpie::implementation::ToastPage>((uint64_t)_hwndToast);
 	xamlSource.Content(*_toastPage);
+	_loadingOverlay.Initialize();
 
 	_dispatcher = winrt::DispatcherQueue::GetForCurrentThread();
 	// 如果主线程正在等待则唤醒主线程
@@ -130,6 +152,7 @@ void ToastService::_ToastThreadProc() noexcept {
 		DispatchMessage(&msg);
 	}
 
+	_loadingOverlay.Uninitialize();
 	DestroyWindow(_hwndToast);
 
 	// 防止退出时崩溃

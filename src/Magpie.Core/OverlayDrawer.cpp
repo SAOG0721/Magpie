@@ -742,6 +742,10 @@ bool OverlayDrawer::_BuildFonts() noexcept {
 		}
 
 		// 构建 ImFontAtlas 前 ranges 不能析构，因为 ImGui 只保存了指针
+		if (const auto& report = ScalingWindow::Get().Options().reportStartupProgress) {
+			report(StartupProgressEvent{
+				ScalingWindow::Get().Options().startupSessionId, StartupStage::OverlayFonts, 0, 0, true });
+		}
 		SmallVector<ImWchar> uiRanges = _BuildFontUI(language, uiFontData);
 		_BuildFontIcons(iconFontPath.c_str());
 

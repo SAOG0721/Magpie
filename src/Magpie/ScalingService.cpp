@@ -677,7 +677,12 @@ void ScalingService::_CheckForegroundTimer_Tick(winrt::DispatcherQueueTimer cons
 void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 	App::Get().Dispatcher().TryEnqueue([this, value]() {
 		if (!_scalingRuntime || _scalingRuntime->State() != value) return;
-		if (value == ScalingState::Idle || value == ScalingState::Stopping) RtssService::Get().End();
+		if (value == ScalingState::Idle || value == ScalingState::Stopping) {
+			RtssService::Get().End();
+			if (_activeStartupSessionId != 0) {
+				ToastService::Get().EndScalingLoading(_activeStartupSessionId, false);
+			}
+		}
 		bool shouldRestartForSmoothMotion = false;
 
 		if (value == ScalingState::Scaling) {
@@ -1196,7 +1201,64 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 			});
 		};
 	}
+
+	RECT loadingMonitorRect{};
+	auto resolveMonitorRect = [&]() noexcept -> RECT {
+		const auto displays = Win32Helper::GetDisplayMonitors();
+		if (options.monitorCapture) {
+			if (const auto* output = Win32Helper::FindDisplayMonitor(displays, options.monitorCapture->outputDeviceId)) {
+				return output->rect;
+			}
+		}
+		if (!options.IsWindowedMode() && options.multiMonitorUsage == MultiMonitorUsage::Specific &&
+			!options.preferredMonitorId.empty()) {
+			if (const auto* preferred = Win32Helper::FindDisplayMonitor(displays, options.preferredMonitorId)) {
+				return preferred->rect;
+			}
+		}
+		if (hWnd) {
+			if (HMONITOR hMon = MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST)) {
+				MONITORINFO mi{ sizeof(MONITORINFO) };
+				if (GetMonitorInfoW(hMon, &mi)) {
+					return mi.rcMonitor;
+				}
+			}
+		}
+		if (!displays.empty()) {
+			return displays[0].rect;
+		}
+		return RECT{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+	};
+	loadingMonitorRect = resolveMonitorRect();
+
+	std::vector<StartupEffectPlanInput> planInputs;
+	planInputs.reserve(options.effects.size());
+	for (const auto& ef : options.effects) {
+		bool usesAmdOF = false;
+		bool usesNvidiaOF = false;
+		if (auto it = ef.parameters.find("opticalFlowMethod"); it != ef.parameters.end()) {
+			const int method = static_cast<int>(std::lround(it->second));
+			if (method == 1) usesNvidiaOF = true;
+			else if (method == 2) usesAmdOF = true;
+		} else if (IsDLSSFrameGenerationEffectName(ef.name)) {
+			if (auto pIt = ef.parameters.find("renderPreset"); pIt != ef.parameters.end() &&
+				static_cast<int>(std::lround(pIt->second)) == 2) {
+				usesAmdOF = true;
+			}
+		}
+		planInputs.push_back(StartupEffectPlanInput{ ef.name, usesAmdOF, usesNvidiaOF });
+	}
+	const uint64_t startupSessionId = ++_startupSessionId;
+	_activeStartupSessionId = startupSessionId;
+	options.startupSessionId = startupSessionId;
+	options.reportStartupProgress = [](const StartupProgressEvent& ev) {
+		ToastService::Get().ReportScalingLoadingProgress(ev);
+	};
+	ToastService::Get().BeginScalingLoading(
+		startupSessionId, loadingMonitorRect, StartupProgressPlan::Build(planInputs));
+
 	if (!_scalingRuntime->Start(hWnd, std::move(options), force)) {
+		ToastService::Get().EndScalingLoading(startupSessionId, false);
 		RtssService::Get().End();
 		return ScalingError::ScalingFailedGeneral;
 	}

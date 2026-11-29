@@ -626,10 +626,15 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		adapterDesc.AdapterLuid.HighPart, presentationPath, _configuredFrameGenerationMultiplier);
 	NvidiaForegroundCompatibility::Phase(ForegroundQueryPhase::SwapChain);
 
+	const ScalingOptions& startupOptions = ScalingWindow::Get().Options();
+	_startupSessionId = startupOptions.startupSessionId;
+	_reportStartupProgress = startupOptions.reportStartupProgress;
+
 	_EnsureGpuPriority(true);
 	_UpdateOverlayRefreshRate();
 
 	if (_isFSR3FrameGenerationActive) {
+		_ReportStartupProgress(StartupStage::FSR3FG);
 		auto fsrPresenter = std::make_unique<FSR3FGPresenter>();
 		if (!fsrPresenter->Initialize(hwndAttach, _frontendResources)) {
 			_backendInitContext = "FSR 3 frame generation\n" + frontendDiagnostic.Details();
@@ -638,6 +643,7 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		}
 		_presenter = std::move(fsrPresenter);
 	} else if (xessVariant) {
+		_ReportStartupProgress(StartupStage::XeSSFG);
 		Logger::Get().Info(fmt::format(
 			"XeSSFG request: variant={}, requestedMultiplier={}x, "
 			"adapterVendor={:#x}, adapterDevice={:#x}, opticalFlowMethod={}, "
@@ -807,7 +813,16 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		Logger::Get().Win32Warn("SetWindowsHookEx 失败");
 	}
 
+	_ReportStartupProgress(StartupStage::FirstFrameWarmup);
 	return ScalingError::NoError;
+}
+
+void Renderer::_ReportStartupProgress(StartupStage stage, uint32_t step, uint32_t total) const noexcept {
+	if (!_reportStartupProgress || (_sessionLifetime && _sessionLifetime->IsStopping())) {
+		return;
+	}
+	_reportStartupProgress(StartupProgressEvent{
+		_startupSessionId, stage, step, total, true });
 }
 
 void Renderer::OnCursorVisibilityChanged(bool isVisible, bool onDestory) {
@@ -2830,7 +2845,9 @@ ID3D11Texture2D* Renderer::_BuildEffects() noexcept {
 	// 并行编译所有效果
 	_effectDescs.resize(effects.size());
 	bool anyFailure = false;
+	uint32_t compiledCount = 0;
 	wil::srwlock writeLock;
+	_ReportStartupProgress(StartupStage::ShaderCompile, 0, effectCount);
 
 	int duration = Measure([&]() {
 		Win32Helper::RunParallel([&](uint32_t id) {
@@ -2852,15 +2869,20 @@ ID3D11Texture2D* Renderer::_BuildEffects() noexcept {
 			std::optional<EffectDesc> desc = CompileEffect(
 				effects[id], noFP16, false, routeInput, routeOutput, hdrInput && !component);
 
-			auto lk = writeLock.lock_exclusive();
-			if (desc) {
-				_effectDescs[id] = std::move(*desc);
-			} else {
-				anyFailure = true;
-				_backendInitError = ScalingError::EffectCompileFailed;
-				if (!_backendInitContext.empty()) _backendInitContext += "; ";
-				_backendInitContext += effects[id].name;
+			uint32_t completedNow = 0;
+			{
+				auto lk = writeLock.lock_exclusive();
+				if (desc) {
+					_effectDescs[id] = std::move(*desc);
+				} else {
+					anyFailure = true;
+					_backendInitError = ScalingError::EffectCompileFailed;
+					if (!_backendInitContext.empty()) _backendInitContext += "; ";
+					_backendInitContext += effects[id].name;
+				}
+				completedNow = ++compiledCount;
 			}
+			_ReportStartupProgress(StartupStage::ShaderCompile, completedNow, effectCount);
 		}, effectCount);
 	});
 
@@ -2922,6 +2944,10 @@ ID3D11Texture2D* Renderer::_BuildEffects() noexcept {
 			return nullptr;
 		}
 
+		if (const StartupStage nativeStage = ClassifyNativeEffectStartupStage(effects[i].name);
+			nativeStage != StartupStage::COUNT) {
+			_ReportStartupProgress(nativeStage, i + 1, effectCount);
+		}
 		NativeEffectBackendResult nativeBackend = CreateNativeEffectBackend(
 			effects[i].name,
 			effects[i],
@@ -2994,10 +3020,12 @@ ID3D11Texture2D* Renderer::_BuildEffects() noexcept {
 		}
 	}
 
-	if (dlssFrameGenerationSettings &&
-		!_InitializeDLSSFrameGenerator(
+	if (dlssFrameGenerationSettings) {
+		_ReportStartupProgress(StartupStage::DLSSFG);
+		if (!_InitializeDLSSFrameGenerator(
 			inOutTexture, *dlssFrameGenerationSettings)) {
-		return nullptr;
+			return nullptr;
+		}
 	}
 	if (_vfxExecutionPlan.enabled) {
 		if (_vfxExecutionPlan.postStart == effectCount) {
@@ -3005,6 +3033,7 @@ ID3D11Texture2D* Renderer::_BuildEffects() noexcept {
 			_vfxExecutionPlan.postStart = _effectDrawers.size();
 			_vfxSourceTexture.copy_from(inOutTexture);
 		}
+		_ReportStartupProgress(StartupStage::NvidiaVfxFG);
 		if (!_InitializeNvidiaVfxFrameGenerator()) return nullptr;
 	}
 
@@ -4907,6 +4936,13 @@ HANDLE Renderer::_InitBackend() noexcept {
 	_runtimeHdrComponents = ScalingWindow::Get().Options().hdrComponents;
 	ScalingWindow::Get().Options().parameterSession->Applied(_runtimeEffectOptions);
 
+	for (const auto& effect : _runtimeEffectOptions) {
+		if (EffectRequiresNvidiaRuntimeStartup(effect.name)) {
+			_ReportStartupProgress(StartupStage::NvidiaRuntime);
+			break;
+		}
+	}
+
 	Logger::DiagnosticCapture backendDiagnostic;
 	if (!_backendResources.Initialize(false)) {
 		_backendInitError = ScalingError::GraphicsDeviceInitFailed;
@@ -4929,6 +4965,7 @@ HANDLE Renderer::_InitBackend() noexcept {
 	}
 	_backendDescriptorStore.Initialize(d3dDevice);
 
+	_ReportStartupProgress(StartupStage::CaptureInit);
 	if (!_InitFrameSource() || IsStopping()) {
 		return NULL;
 	}
@@ -4977,18 +5014,26 @@ HANDLE Renderer::_InitBackend() noexcept {
 	}
 
 	if (guidanceRequirements.Any()) {
+		StartupStage ofStage = StartupStage::COUNT;
 		guidanceRequirements.ForEachMotion([&]([[maybe_unused]] MotionVectorRequest request) {
 #ifdef MP_ENABLE_NVIDIA_OPTICAL_FLOW
-			if (request.method == OpticalFlowMethod::Nvidia)
+			if (request.method == OpticalFlowMethod::Nvidia) {
+				if (ofStage == StartupStage::COUNT) ofStage = StartupStage::NvidiaOpticalFlow;
 				_frameGuidanceService.SetMotionVectorProvider(request,
 					std::make_unique<NvidiaOpticalFlowProvider>(static_cast<NvidiaOpticalFlowQuality>(request.quality)));
+			}
 #endif
 #ifdef MP_ENABLE_AMD_OPTICAL_FLOW
-			if (request.method == OpticalFlowMethod::Amd)
+			if (request.method == OpticalFlowMethod::Amd) {
+				if (ofStage == StartupStage::COUNT) ofStage = StartupStage::AmdOpticalFlow;
 				_frameGuidanceService.SetMotionVectorProvider(request,
 					std::make_unique<AmdOpticalFlowProvider>(static_cast<AmdOpticalFlowMode>(request.quality)));
+			}
 #endif
 		});
+		if (ofStage != StartupStage::COUNT) {
+			_ReportStartupProgress(ofStage);
+		}
 		if (!_frameGuidanceService.Initialize(
 			_backendResources, _frameSource->GetPipelineTexture(), guidanceRequirements)) {
 			const OpticalFlowMethod method =

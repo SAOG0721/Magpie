@@ -6,6 +6,7 @@
 #include "EffectParameterPersistence.h"
 #include "FrameGenerationParameters.h"
 #include "FramePacingOptions.h"
+#include "StartupProgress.h"
 #include "FrameRefreshSettings.h"
 #include "SourceWindowRelations.h"
 #include "HdrComponents.h"
@@ -585,6 +586,8 @@ struct ScalingOptions {
 	ToolbarShortcutLabels toolbarShortcutLabels;
 
 	void (*showToast)(HWND hwndTarget, std::wstring_view msg) noexcept = nullptr;
+	uint64_t startupSessionId = 0;
+	std::function<void(const StartupProgressEvent&)> reportStartupProgress;
 	std::function<void(HWND hwndTarget, ScalingError error)> showError;
 	std::function<void(HWND hwndTarget, ScalingError error,
 		std::string_view context, uint32_t systemError)> reportErrorDetails;

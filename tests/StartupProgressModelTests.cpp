@@ -1,0 +1,168 @@
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <vector>
+#include "StartupProgressModel.h"
+
+int main() {
+	using namespace Magpie;
+
+	// 1. Native effect classification
+	assert(ClassifyNativeEffectStartupStage("DLSSNR\\DLSSNR_AI_Filter") == StartupStage::DLSSNR);
+	assert(ClassifyNativeEffectStartupStage("DLSS\\DLSS_SR") == StartupStage::DLSSSR);
+	assert(ClassifyNativeEffectStartupStage("XeSS\\XeSS_SR") == StartupStage::XeSSSR);
+	assert(ClassifyNativeEffectStartupStage("FSR2\\FSR2_SR") == StartupStage::FSRUpscaler);
+	assert(ClassifyNativeEffectStartupStage("FSR3\\FSR3_SR") == StartupStage::FSRUpscaler);
+	assert(ClassifyNativeEffectStartupStage("FSR4\\FSR4_SR") == StartupStage::FSR4Upscaler);
+	assert(ClassifyNativeEffectStartupStage("NvidiaVFX\\VSR") == StartupStage::NvidiaVfx);
+	assert(ClassifyNativeEffectStartupStage("RTXVideo\\RTXVideo_HDR") == StartupStage::NvidiaVfx);
+	assert(ClassifyNativeEffectStartupStage("NvidiaVFX\\VFX_VFG") == StartupStage::COUNT);
+	assert(ClassifyNativeEffectStartupStage("Anime4K\\Anime4K_Upscale_CNN_M_x2") == StartupStage::COUNT);
+
+	// 2. Plan construction & monotonic [0, 0.98] partitioning
+	{
+		const std::vector<StartupEffectPlanInput> dlssNrChain{
+			{ "DLSSNR\\DLSSNR_AI_Filter", true, false },
+			{ "DLSS\\DLSS_FG", true, false }
+		};
+		const StartupProgressPlan plan = StartupProgressPlan::Build(dlssNrChain);
+		assert(plan.spans.size() == 8);
+		assert(plan.spans[0].stage == StartupStage::GraphicsInit);
+		assert(plan.spans[1].stage == StartupStage::NvidiaRuntime);
+		assert(plan.spans[2].stage == StartupStage::CaptureInit);
+		assert(plan.spans[3].stage == StartupStage::ShaderCompile);
+		assert(plan.spans[4].stage == StartupStage::DLSSNR);
+		assert(plan.spans[5].stage == StartupStage::DLSSFG);
+		assert(plan.spans[6].stage == StartupStage::AmdOpticalFlow);
+		assert(plan.spans[7].stage == StartupStage::FirstFrameWarmup);
+		assert(std::abs(plan.spans.front().start - 0.0f) < 1e-5f);
+		assert(std::abs(plan.spans.back().end - StartupProgressPlan::MAX_PRE_COMPLETE_PROGRESS) < 1e-5f);
+		for (size_t i = 0; i < plan.spans.size(); ++i) {
+			assert(plan.spans[i].end > plan.spans[i].start);
+			if (i > 0) assert(std::abs(plan.spans[i].start - plan.spans[i - 1].end) < 1e-5f);
+		}
+		// DLSS NR should receive the largest single stage slice in this chain
+		const float dlssNrSpan = plan.spans[4].end - plan.spans[4].start;
+		const float captureSpan = plan.spans[2].end - plan.spans[2].start;
+		assert(dlssNrSpan > captureSpan * 4.0f);
+	}
+
+	{
+		const std::vector<StartupEffectPlanInput> xessChain{
+			{ "Lanczos", false, false },
+			{ "XeSS\\XeSS_FG_X2", false, true }
+		};
+		const StartupProgressPlan plan = StartupProgressPlan::Build(xessChain);
+		assert(plan.spans[0].stage == StartupStage::GraphicsInit);
+		assert(plan.spans[1].stage == StartupStage::XeSSFG);
+		assert(plan.spans[2].stage == StartupStage::CaptureInit);
+		assert(plan.spans[3].stage == StartupStage::ShaderCompile);
+		assert(plan.spans[4].stage == StartupStage::NvidiaOpticalFlow);
+		assert(plan.spans[5].stage == StartupStage::FirstFrameWarmup);
+	}
+
+	// 3. Controller: immediate visibility (no delay threshold), monotonic progress, creep, rotation
+	{
+		const std::vector<StartupEffectPlanInput> chain{
+			{ "DLSSNR\\DLSSNR_AI_Filter", true, false }
+		};
+		StartupProgressController ctrl;
+		ctrl.Begin(42, StartupProgressPlan::Build(chain));
+		assert(ctrl.IsActive() && !ctrl.IsFinished());
+		assert(ctrl.CurrentStage() == StartupStage::GraphicsInit);
+		assert(ctrl.DisplayedProgress() > 0.0f);
+
+		// Fade-in finishes within ~110ms
+		for (int i = 0; i < 10; ++i) ctrl.Tick(0.016f);
+		assert(std::abs(ctrl.CardOpacity() - 1.0f) < 1e-4f);
+		assert(std::abs(ctrl.CardOffsetYDip()) < 1e-4f);
+
+		// Stale sessionId must be ignored
+		assert(!ctrl.OnEvent({ 41, StartupStage::Cancelled, 0, 0, false }));
+		assert(ctrl.IsActive());
+
+		// Shader compile sub-progress advances monotonically
+		assert(ctrl.OnEvent({ 42, StartupStage::ShaderCompile, 0, 4, true }));
+		assert(ctrl.CurrentStage() == StartupStage::ShaderCompile);
+		ctrl.Tick(0.05f);
+		const float pShader0 = ctrl.DisplayedProgress();
+		assert(ctrl.OnEvent({ 42, StartupStage::ShaderCompile, 4, 4, true }));
+		for (int i = 0; i < 10; ++i) ctrl.Tick(0.05f);
+		const float pShader4 = ctrl.DisplayedProgress();
+		assert(pShader4 > pShader0);
+
+		// Enter DLSS NR: black-box creep moves forward smoothly over 4 seconds and rotates all 4 messages
+		assert(ctrl.OnEvent({ 42, StartupStage::DLSSNR, 1, 1, true }));
+		assert(ctrl.CurrentStage() == StartupStage::DLSSNR);
+		assert(ctrl.MessageIndex() == 0);
+		assert(ctrl.HasPreviousMessage());
+		const float pDlssStart = ctrl.DisplayedProgress();
+
+		uint32_t maxSeenMsgIdx = 0;
+		float prevP = pDlssStart;
+		for (int i = 0; i < 260; ++i) { // ~4.16 seconds
+			ctrl.Tick(0.016f);
+			const float curP = ctrl.DisplayedProgress();
+			assert(curP >= prevP - 1e-6f);
+			assert(curP <= StartupProgressPlan::MAX_PRE_COMPLETE_PROGRESS + 1e-5f);
+			prevP = curP;
+			if (ctrl.MessageIndex() > maxSeenMsgIdx) maxSeenMsgIdx = ctrl.MessageIndex();
+		}
+		assert(prevP > pDlssStart + 0.10f);
+		assert(maxSeenMsgIdx >= 2); // Rotated at least twice in >3.3s
+
+		// Dynamic unscheduled OverlayFonts stage keeps progress monotonic
+		const float pBeforeFonts = ctrl.DisplayedProgress();
+		assert(ctrl.OnEvent({ 42, StartupStage::OverlayFonts, 0, 0, true }));
+		ctrl.Tick(0.05f);
+		assert(ctrl.CurrentStage() == StartupStage::OverlayFonts);
+		assert(ctrl.DisplayedProgress() >= pBeforeFonts - 1e-6f);
+
+		// Completion zips to 100% and fades out cleanly
+		assert(ctrl.OnEvent({ 42, StartupStage::Completed, 0, 0, false }));
+		assert(ctrl.IsCompleting());
+		for (int i = 0; i < 6; ++i) ctrl.Tick(0.016f); // ~96ms: zipped to 100%
+		assert(std::abs(ctrl.DisplayedProgress() - 1.0f) < 1e-4f);
+		for (int i = 0; i < 20; ++i) ctrl.Tick(0.016f);
+		assert(ctrl.IsFinished() && !ctrl.IsActive());
+		assert(ctrl.CardOpacity() == 0.0f);
+	}
+
+	// 4. Immediate cancellation hides without fade linger
+	{
+		StartupProgressController ctrl;
+		ctrl.Begin(7, StartupProgressPlan::Build({}));
+		ctrl.Tick(0.05f);
+		assert(ctrl.IsActive());
+		assert(ctrl.OnEvent({ 7, StartupStage::Cancelled, 0, 0, false }));
+		assert(ctrl.IsFinished() && !ctrl.IsActive() && ctrl.CardOpacity() == 0.0f);
+	}
+
+	// 5. Placement math: horizontally centered, vertically at 3/4 height (including negative multi-monitor coords)
+	{
+		const RECT primary{ 0, 0, 1920, 1080 };
+		const POINT pt1 = ComputeOverlayPlacement(primary, 500, 94, 16);
+		assert(pt1.x == (1920 - 500) / 2);          // 710 -> center 960
+		assert(pt1.y == (1080 * 3) / 4 - 94 / 2);   // 810 - 47 = 763 -> center 810 (exact 3/4)
+
+		const RECT leftMonitor{ -2560, -200, 0, 1240 }; // 2560x1440 left of primary
+		const POINT pt2 = ComputeOverlayPlacement(leftMonitor, 500, 94, 16);
+		assert(pt2.x == -2560 + (2560 - 500) / 2);
+		assert(pt2.y == -200 + (1440 * 3) / 4 - 94 / 2);
+
+		// Tiny monitor clamps safely within margin
+		const RECT tiny{ 100, 100, 500, 220 };
+		const POINT pt3 = ComputeOverlayPlacement(tiny, 500, 94, 16);
+		assert(pt3.x == 116);
+		assert(pt3.y == 116);
+	}
+
+	// 6. Resource key formatting sanity check
+	assert(StartupStageResourceKey(StartupStage::DLSSNR, 0) == L"Loading_DLSSNR_0");
+	assert(StartupStageResourceKey(StartupStage::DLSSNR, 3) == L"Loading_DLSSNR_3");
+	assert(StartupStageResourceKey(StartupStage::DLSSNR, 4) == L"Loading_DLSSNR_0");
+	assert(StartupStageResourceKey(StartupStage::ShaderCompile, 2) == L"Loading_ShaderCompile_2");
+
+	std::cout << "Startup progress model, easing, rotation, cancellation and 3/4 placement tests passed.\n";
+	return 0;
+}

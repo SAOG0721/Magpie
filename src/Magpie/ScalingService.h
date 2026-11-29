@@ -193,6 +193,8 @@ private:
 	bool _isCurCountdownWindowedMode = false;
 
 	HWND _hwndCurSrc = NULL;
+	uint64_t _startupSessionId = 0;
+	uint64_t _activeStartupSessionId = 0;
 	bool _isManualCaptureActive = false;
 	bool _isManualMonitorCapture = false;
 	bool _isManualCaptureScalingModeOverridden = false;

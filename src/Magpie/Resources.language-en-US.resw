@@ -3858,4 +3858,109 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Profile_General_ScalingMode_JumpToList" xml:space="preserve">
     <value>Open Effect Groups page</value>
   </data>
+  <data name="Loading_GraphicsInit_0" xml:space="preserve">
+    <value>Waking up the graphics pipeline, buckle up…</value>
+  </data>
+  <data name="Loading_GraphicsInit_1" xml:space="preserve">
+    <value>Setting up the render context and nudging VRAM…</value>
+  </data>
+  <data name="Loading_CaptureInit_0" xml:space="preserve">
+    <value>Connecting the capture pipeline to take over pixels…</value>
+  </data>
+  <data name="Loading_NvidiaRuntime_0" xml:space="preserve">
+    <value>Preparing the NVIDIA runtime environment…</value>
+  </data>
+  <data name="Loading_XeSSFG_0" xml:space="preserve">
+    <value>Initializing XeSS Frame Generation, calibrating timeline…</value>
+  </data>
+  <data name="Loading_XeSSFG_1" xml:space="preserve">
+    <value>Compiling XeSS frame-gen kernels for smooth takeoff…</value>
+  </data>
+  <data name="Loading_FSR3FG_0" xml:space="preserve">
+    <value>Initializing FSR 3 Frame Generation context…</value>
+  </data>
+  <data name="Loading_FSR3FG_1" xml:space="preserve">
+    <value>Aligning the FSR 3 swapchain pipeline for double frames…</value>
+  </data>
+  <data name="Loading_ShaderCompile_0" xml:space="preserve">
+    <value>Freshly baking shader bytecode ({0}/{1})…</value>
+  </data>
+  <data name="Loading_ShaderCompile_1" xml:space="preserve">
+    <value>First shader compile takes a moment; cached next time ({0}/{1})…</value>
+  </data>
+  <data name="Loading_ShaderCompile_2" xml:space="preserve">
+    <value>Translating HLSL into your GPU's native dialect ({0}/{1})…</value>
+  </data>
+  <data name="Loading_DLSSNR_0" xml:space="preserve">
+    <value>Loading the DLSS NR neural network, GPU taking a deep breath…</value>
+  </data>
+  <data name="Loading_DLSSNR_1" xml:space="preserve">
+    <value>Initializing the NGX D3D12 pipeline for pixel refinement…</value>
+  </data>
+  <data name="Loading_DLSSNR_2" xml:space="preserve">
+    <value>Heavy DLSS NR weights—waking Tensor Cores layer by layer…</value>
+  </data>
+  <data name="Loading_DLSSNR_3" xml:space="preserve">
+    <value>Aligning multi-pass neural reconstruction, worth the wait…</value>
+  </data>
+  <data name="Loading_DLSSSR_0" xml:space="preserve">
+    <value>Loading DLSS Super Resolution to sharpen things up…</value>
+  </data>
+  <data name="Loading_DLSSSR_1" xml:space="preserve">
+    <value>Compiling DLSS neural weights for crisp details…</value>
+  </data>
+  <data name="Loading_DLSSSR_2" xml:space="preserve">
+    <value>Waking up the NGX upscaling pipeline…</value>
+  </data>
+  <data name="Loading_XeSSSR_0" xml:space="preserve">
+    <value>Compiling XeSS compute kernels while the GPU warms up…</value>
+  </data>
+  <data name="Loading_XeSSSR_1" xml:space="preserve">
+    <value>Loading the XeSS neural model—first launch runs a bit slower…</value>
+  </data>
+  <data name="Loading_FSRUpscaler_0" xml:space="preserve">
+    <value>Initializing the FidelityFX upscaling pipeline…</value>
+  </data>
+  <data name="Loading_FSR4Upscaler_0" xml:space="preserve">
+    <value>Loading FSR 4 ML weights and aligning pixel vectors…</value>
+  </data>
+  <data name="Loading_FSR4Upscaler_1" xml:space="preserve">
+    <value>Compiling FSR 4 inference kernels, almost ready…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_0" xml:space="preserve">
+    <value>Loading the TensorRT engine—big model, hang tight…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_1" xml:space="preserve">
+    <value>Warming up the RTX Video pipeline for extra clarity…</value>
+  </data>
+  <data name="Loading_NvidiaVfx_2" xml:space="preserve">
+    <value>Unpacking NVIDIA VFX models, GPU hard at work…</value>
+  </data>
+  <data name="Loading_DLSSFG_0" xml:space="preserve">
+    <value>Starting DLSS Frame Generation to conjure extra frames…</value>
+  </data>
+  <data name="Loading_DLSSFG_1" xml:space="preserve">
+    <value>Building the NGX frame-gen pipeline, FPS boost inbound…</value>
+  </data>
+  <data name="Loading_NvidiaVfxFG_0" xml:space="preserve">
+    <value>Loading NVIDIA video frame-gen model, topping up FPS…</value>
+  </data>
+  <data name="Loading_NvidiaVfxFG_1" xml:space="preserve">
+    <value>Initializing the VFX frame-generation pipeline…</value>
+  </data>
+  <data name="Loading_AmdOpticalFlow_0" xml:space="preserve">
+    <value>Starting FidelityFX Optical Flow—giving pixels a speedometer…</value>
+  </data>
+  <data name="Loading_NvidiaOpticalFlow_0" xml:space="preserve">
+    <value>Initializing NVIDIA Hardware Optical Flow to track motion…</value>
+  </data>
+  <data name="Loading_OverlayFonts_0" xml:space="preserve">
+    <value>Baking overlay font cache—only needed on first run…</value>
+  </data>
+  <data name="Loading_FirstFrameWarmup_0" xml:space="preserve">
+    <value>Pipeline ready—waiting for the first frame to take the stage…</value>
+  </data>
+  <data name="Loading_FirstFrameWarmup_1" xml:space="preserve">
+    <value>Finishing first-frame GPU warmup, almost there…</value>
+  </data>
 </root>
