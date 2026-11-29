@@ -86,6 +86,7 @@ struct NativeEffectDrawContext {
 	bool captureQueued = false;
 	double guidanceGpuMs = 0;
 	uint64_t guidanceGpuSample = 0;
+	bool guidanceTimingEnabled = false;
 	FixtureFrameGuidance frameGuidance;
 	uint64_t previousCaptureFrameId = 0, captureFrameIndex = 0;
 	int64_t captureAdmissionTime100ns = 0;
@@ -96,6 +97,7 @@ struct NativeEffectDrawContext {
 struct NativeEffectBackend {
 	virtual ~NativeEffectBackend() = default;
 	virtual void SetHdrBoundary(HdrEffectBoundaryContext value) noexcept { _hdrBoundary = value; }
+	virtual void SetRuntimeTelemetry(double, double, bool) noexcept {}
 	virtual FrameGuidanceRequirements GetFrameGuidanceRequirements() const noexcept = 0;
 	virtual bool Drain() noexcept = 0;
 	virtual DlssNrFailure GetDlssNrFailure() const { return {}; }

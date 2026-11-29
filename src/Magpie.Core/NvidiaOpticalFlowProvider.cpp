@@ -709,9 +709,14 @@ struct NvidiaOpticalFlowProvider::Impl {
 
 		D3D12_COMMAND_QUEUE_DESC queueDesc{};
 		queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
+		queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
 		HRESULT hr = device12->CreateCommandQueue(
 			&queueDesc, IID_PPV_ARGS(queue12.put()));
+		if (FAILED(hr)) {
+			queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
+			hr = device12->CreateCommandQueue(
+				&queueDesc, IID_PPV_ARGS(queue12.put()));
+		}
 		if (SUCCEEDED(hr)) hr = device->CreateFence(
 			0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(fence11.put()));
 		HANDLE rawFence = nullptr;

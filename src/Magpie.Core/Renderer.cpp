@@ -441,7 +441,7 @@ void Renderer::_SyncBackendProfilingState() noexcept {
 	if (_dlssFrameGenerator) {
 		_dlssFrameGenerator->SetProfilerEnabled(profiling);
 	}
-	_frameGuidanceService.SetTimingEnabled(profiling || _hasDlssNrAdaptive);
+	_frameGuidanceService.SetTimingEnabled(profiling);
 }
 
 void Renderer::_UpdateCaptureJitterRatio(int64_t timestamp100ns) noexcept {
@@ -1296,16 +1296,10 @@ bool Renderer::_FrontendRender(
 	const bool frontEdgePacing = ActiveFrameSyncBackend() == FrameSyncBackend::FrontEdge && !_hasFrameGeneration &&
 		!waitForGpu && _presenter->SupportsDeferredPresent() &&
 		!ScalingWindow::Get().IsResizingOrMoving();
-	const int64_t followSourceIntervalNs = ActiveFrameSyncBackend() == FrameSyncBackend::None
-		? _followSourcePaceIntervalNs.load(std::memory_order_acquire) : 0;
-	const bool followSourcePacing = followSourceIntervalNs > 0 && !_hasFrameGeneration &&
-		!waitForGpu && _presenter->SupportsDeferredPresent() &&
-		!ScalingWindow::Get().IsResizingOrMoving();
 	const bool vrrCaptureRefresh = _UsesVrrCaptureRefresh();
 	const bool paced = frontEdgePacing &&
 		((!stableBaseOnly && IsContentUpdate(updateReason)) ||
 			(stableBaseOnly && idleRedraw && vrrCaptureRefresh));
-	const bool submitPaced = paced || (followSourcePacing && !stableBaseOnly && IsContentUpdate(updateReason));
 	if (!stableBaseOnly && !IsContentUpdate(updateReason) && !waitForGpu) {
 		const auto now = std::chrono::steady_clock::now();
 		const auto due = _outputRefreshClock.Due(now, _overlayPresentationClock.Interval());
@@ -1333,9 +1327,6 @@ bool Renderer::_FrontendRender(
 		}
 	} else if (!stableBaseOnly && !frontEdgePacing) {
 		_frontEdgeClock.Reset();
-		if (!followSourcePacing) {
-			_lastFollowSourcePresentTime = {};
-		}
 	}
 	if (stableBaseOnly && !idleRedraw && !paced &&
 		!(windowOverlay ? _CanRenderOverlay() : _presenter->NeedsRedraw())) return false;
@@ -1497,12 +1488,12 @@ bool Renderer::_FrontendRender(
 	_pendingFrontendFrame = PendingFrontendFrame{
 		.stableBaseOnly = stableBaseOnly, .contentFrame = contentFrame,
 		.generatedFrame = generatedFrame, .independentOverlay = uiInIndependentLayer,
-		.waitForGpu = waitForGpu, .paced = submitPaced, .idleRedraw = idleRedraw,
+		.waitForGpu = waitForGpu, .paced = paced, .idleRedraw = idleRedraw,
 		.overlayRevision = overlayActionRevision,
 		.contentKey = _lastAccessMutexKeys[sharedTextureSlot], .diagnosticReasons = diagnosticReasons,
 		.updateReason = stableBaseOnly ? FrameUpdateReason::RenderRefresh : sourceMetadata.updateReason
 	};
-	if (submitPaced) _frontendResources.GetD3DDC()->Flush();
+	if (paced) _frontendResources.GetD3DDC()->Flush();
 	const bool submitted = _SubmitFrontendFrame();
 	if (timings) timings->endFrame = std::chrono::steady_clock::now() - endFrameStart;
 	return submitted;
@@ -1542,36 +1533,13 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		return false;
 	}
 	const auto submitStart = std::chrono::steady_clock::now();
-	if (frame.paced && _presenter->SupportsDeferredPresent() &&
+	if (frame.paced && ActiveFrameSyncBackend() == FrameSyncBackend::FrontEdge &&
+		_presenter->SupportsDeferredPresent() &&
 		!ScalingWindow::Get().IsResizingOrMoving()) {
-		if (ActiveFrameSyncBackend() == FrameSyncBackend::None) {
-			if (_frontendPacingDeadline) {
-				if (submitStart < *_frontendPacingDeadline) {
-					return false;
-				}
-			} else {
-				const int64_t intervalNs = _followSourcePaceIntervalNs.load(std::memory_order_acquire);
-				if (intervalNs > 0 && _lastFollowSourcePresentTime != std::chrono::steady_clock::time_point{}) {
-					const auto minInterval = std::chrono::nanoseconds(std::max<int64_t>(1, intervalNs * 98 / 100));
-					auto due = _lastFollowSourcePresentTime + minInterval;
-					const auto maxHold = std::min(
-						std::chrono::nanoseconds(std::chrono::microseconds(4000)),
-						std::chrono::nanoseconds(std::max<int64_t>(1, intervalNs * 45 / 100)));
-					if (due > submitStart + maxHold) {
-						due = submitStart + maxHold;
-					}
-					if (submitStart < due) {
-						_frontendPacingDeadline = due;
-						return false;
-					}
-				}
-			}
-		} else {
-			const auto due = _frontEdgeClock.Due(submitStart);
-			if (submitStart < due) {
-				_frontendPacingDeadline = due;
-				return false;
-			}
+		const auto due = _frontEdgeClock.Due(submitStart);
+		if (submitStart < due) {
+			_frontendPacingDeadline = due;
+			return false;
 		}
 	}
 	_frontendPacingDeadline.reset();
@@ -1620,15 +1588,6 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 			std::chrono::duration<double>(1.0 / _FrameSyncFrameRate())));
 		_frontEdgeClock.Submitted(_UsesVrrCaptureRefresh() ? std::chrono::steady_clock::now() :
 			_presenter->LastSubmissionTime());
-	} else if (submitted && contentFrame &&
-		ActiveFrameSyncBackend() == FrameSyncBackend::None && !_hasFrameGeneration &&
-		_presenter->SupportsDeferredPresent() && !ScalingWindow::Get().IsResizingOrMoving()) {
-		const int64_t followNs = _followSourcePaceIntervalNs.load(std::memory_order_acquire);
-		if (followNs > 0) {
-			_lastFollowSourcePresentTime = _presenter->LastSubmissionTime();
-		} else {
-			_lastFollowSourcePresentTime = {};
-		}
 	}
 	if (submitted && contentFrame && updateReason == FrameUpdateReason::NewCapture &&
 		_presenter->LastPresentedFrameCount() == 1u)
@@ -2165,7 +2124,6 @@ void Renderer::_UpdateOverlayRefreshRate() noexcept {
 	_cursorDrawer.SetDisplayRate(refreshRate);
 	_cursorDrawer.ResetVisual();
 	_frontEdgeClock.Reset();
-	_lastFollowSourcePresentTime = {};
 	_overlayContentionUntil.reset();
 	if (_backendThreadDispatcher) {
 		_backendThreadDispatcher.TryEnqueue([this] { _UpdateFrameRateLimits(); });
@@ -2425,7 +2383,6 @@ bool Renderer::OnResize() noexcept {
 	_pendingFrontendFrame.reset();
 	_frontendPacingDeadline.reset();
 	_frontEdgeClock.Reset();
-	_lastFollowSourcePresentTime = {};
 	_outputRefreshClock.Reset();
 	_lastFreshContentSubmission = {};
 	_vrrCaptureRefreshRetry = {};
@@ -4000,19 +3957,9 @@ bool Renderer::_DrainBackendPublication() noexcept {
 	dc->Flush();
 	if (!_WaitForPublicationFence(value, registration, "Wait for backend publication lifecycle drain")) return false;
 	_lastPublishedContentFence = 0;
-	_armedFollowSourceFence = 0;
 	Logger::Get().Info(fmt::format("Backend publication lifecycle drain: value={} cpuMs={:.3f}", value,
 		std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()));
 	return true;
-}
-
-bool Renderer::_FollowSourceGpuBusy() const noexcept {
-	return !_frameSyncEnabled &&
-		!ScalingWindow::Get().Options().IsBenchmarkMode() &&
-		_publicationUsesGpuOrdering &&
-		_d3dFence && _fenceEvent &&
-		_lastPublishedContentFence > 0 &&
-		_d3dFence->GetCompletedValue() < _lastPublishedContentFence;
 }
 
 bool Renderer::_WaitForPublicationFence(uint64_t value, HRESULT registration, const char* operation) noexcept {
@@ -4360,7 +4307,6 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		onlyAuditedNative && !_nvidiaVfxFrameGenerator;
 	_publicationUsesGpuOrdering = auditedWgcNative || auditedFg;
 	_lastPublishedContentFence = 0;
-	_armedFollowSourceFence = 0;
 	Logger::Get().Info(fmt::format(
 		"Backend publication policy: mode={} publicationCpuWait={} deferredLifecycleDrain={}; CPU timings measure API wall time, not GPU duration",
 		_publicationUsesGpuOrdering ? "gpu-ordered" : "cpu-completion",
@@ -4496,7 +4442,6 @@ void Renderer::_BackendThreadProc() noexcept {
 					std::chrono::steady_clock::now() - _lastPublishedContentSubmitTime).count());
 			}
 			_lastPublishedContentFence = 0;
-			_armedFollowSourceFence = 0;
 		}
 		bool waitedForContent = false;
 		FrameTrace::Scope traceWait(FrameTrace::Event::BackendWait);
@@ -4542,35 +4487,6 @@ void Renderer::_BackendThreadProc() noexcept {
 			if (MsgWaitForMultipleObjectsEx(1, &consumed, 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
 				_StopForBackendWaitFailure("Wait for GPU-ordered slot consumption", HRESULT_FROM_WIN32(GetLastError()));
 				continue;
-			}
-		} else if (_FollowSourceGpuBusy()) {
-			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::PublicationAck),
-				_lastPublishedContentFence);
-			waitedForContent = true;
-			if (_armedFollowSourceFence != _lastPublishedContentFence) {
-				ResetEvent(_fenceEvent.get());
-				const HRESULT armHr = _d3dFence->SetEventOnCompletion(_lastPublishedContentFence, _fenceEvent.get());
-				if (FAILED(armHr)) {
-					_lastPublishedContentFence = 0;
-					_armedFollowSourceFence = 0;
-				} else {
-					_armedFollowSourceFence = _lastPublishedContentFence;
-				}
-			}
-			if (_armedFollowSourceFence == _lastPublishedContentFence && _lastPublishedContentFence > 0) {
-				HANDLE fenceHandle = _fenceEvent.get();
-				if (MsgWaitForMultipleObjectsEx(1, &fenceHandle, 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
-					_StopForBackendWaitFailure("Wait for follow-source GPU completion", HRESULT_FROM_WIN32(GetLastError()));
-					continue;
-				}
-				if (_d3dFence->GetCompletedValue() >= _lastPublishedContentFence) {
-					if (_lastPublishedContentSubmitTime != std::chrono::steady_clock::time_point{}) {
-						recordFollowSourceGpuBurst(std::chrono::duration<double, std::milli>(
-							std::chrono::steady_clock::now() - _lastPublishedContentSubmitTime).count());
-					}
-					_lastPublishedContentFence = 0;
-					_armedFollowSourceFence = 0;
-				}
 			}
 		} else if (!_pendingFrameSyncOutput) {
 			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::Capture),
@@ -4627,7 +4543,8 @@ void Renderer::_BackendThreadProc() noexcept {
 		if (waitedForContent && _passThroughWakePending.load(std::memory_order_acquire)) {
 			_PublishPassThroughOnly();
 		}
-		if (_FrameSyncBlocksCapture() || _GpuOrderedSlot0Busy() || _FollowSourceGpuBusy()) continue;
+		if (_FrameSyncBlocksCapture()) continue;
+		if (_GpuOrderedSlot0Busy()) continue;
 		// Refresh StepTimer's frame-start timestamp before accepting new input.
 		if (waitedForContent) continue;
 		if (!_pendingEffectParameterUpdates.empty()) {
@@ -4679,8 +4596,6 @@ void Renderer::_BackendThreadProc() noexcept {
 		switch (frameSourceState) {
 		case FrameSourceState::Waiting:
 			if (_frameSource->IsCaptureInterrupted()) {
-				_followSourcePacer.Reset();
-				_followSourcePaceIntervalNs.store(0, std::memory_order_release);
 				_followSourceGpuBurstEmaMs = 0.0;
 				_nextBurstGpuPriorityCheck = {};
 				if (_backendScreenshotRequest &&
@@ -4721,38 +4636,8 @@ void Renderer::_BackendThreadProc() noexcept {
 			[[fallthrough]];
 		case FrameSourceState::NewFrame:
 		{
-			if (frameSourceState == FrameSourceState::NewFrame) {
-				const auto acceptNow = std::chrono::steady_clock::now();
-				if (noWaitSource) {
-					lastNoWaitCaptureTime = acceptNow;
-				}
-				if (!_frameSyncEnabled && !ScalingWindow::Get().Options().IsBenchmarkMode()) {
-					const auto paceChange = _followSourcePacer.Observe({
-						.now = acceptNow,
-						.sourceTimestamp100ns = _frameSource->CaptureTimestamp100ns(),
-						.gpuBurstMs = _lastFollowSourceGpuBurstMs
-					});
-					_followSourcePaceIntervalNs.store(
-						_followSourcePacer.TargetInterval().count(), std::memory_order_release);
-					if (paceChange == FollowSourcePacer::StateChange::Engaged) {
-						const auto diag = _followSourcePacer.LastDiagnostics();
-						Logger::Get().Info(fmt::format(
-							"Follow-source auto-pacing engaged: targetMs={:.3f} (fps={:.1f}) p50Ms={:.3f} p90Ms={:.3f} inlierMeanMs={:.3f} spreadMs={:.3f} gpuBurstMs={:.3f}",
-							diag.targetMs, diag.targetMs > 0.0 ? (1000.0 / diag.targetMs) : 0.0,
-							diag.p50Ms, diag.p90Ms, diag.inlierMeanMs, diag.spreadMs, diag.gpuBurstMs));
-					} else if (paceChange == FollowSourcePacer::StateChange::Disengaged) {
-						const auto diag = _followSourcePacer.LastDiagnostics();
-						Logger::Get().Info(fmt::format(
-							"Follow-source auto-pacing disengaged: p50Ms={:.3f} spreadMs={:.3f}",
-							diag.p50Ms, diag.spreadMs));
-					} else if (_followSourcePacer.IsEngaged() && _capturedFrameId > 0 && (_capturedFrameId % 240 == 0)) {
-						const auto diag = _followSourcePacer.LastDiagnostics();
-						Logger::Get().Info(fmt::format(
-							"Follow-source auto-pacing status: targetMs={:.3f} (fps={:.1f}) p50Ms={:.3f} p90Ms={:.3f} inlierMeanMs={:.3f} spreadMs={:.3f} gpuBurstMs={:.3f}",
-							diag.targetMs, diag.targetMs > 0.0 ? (1000.0 / diag.targetMs) : 0.0,
-							diag.p50Ms, diag.p90Ms, diag.inlierMeanMs, diag.spreadMs, diag.gpuBurstMs));
-					}
-				}
+			if (frameSourceState == FrameSourceState::NewFrame && noWaitSource) {
+				lastNoWaitCaptureTime = std::chrono::steady_clock::now();
 			}
 			const FrameUpdateReason updateReason = frameSourceState == FrameSourceState::NewFrame ?
 				FrameUpdateReason::NewCapture : _forceNextRender ? FrameUpdateReason::ParameterUpdate :
@@ -4871,10 +4756,6 @@ void Renderer::_UpdateFrameRateLimits() noexcept {
 	if (_frameSyncBackend == FrameSyncBackend::Reflex)
 		_reflex.SetFrameRateLimit(FrameSyncIntervalUs(_FrameSyncFrameRate()));
 	_appliedFrameSyncBackend = ActiveFrameSyncBackend();
-	if (_frameSyncEnabled) {
-		_followSourcePacer.Reset();
-		_followSourcePaceIntervalNs.store(0, std::memory_order_release);
-	}
 	if (_frameSyncBackend == FrameSyncBackend::Reflex &&
 		_appliedFrameSyncBackend == FrameSyncBackend::Async && !_reflex.CanResume() && !_reflexFallbackLogged) {
 		_reflexFallbackLogged = true;
@@ -5177,8 +5058,6 @@ void Renderer::_BackendRender(
 			_activeResourceGeneration.store(
 				_frameSource->ResourceGeneration(), std::memory_order_release);
 			_captureCadence.RestartSequence();
-			_followSourcePacer.Reset();
-			_followSourcePaceIntervalNs.store(0, std::memory_order_release);
 			_followSourceGpuBurstEmaMs = 0.0;
 			_nextBurstGpuPriorityCheck = {};
 			_EnsureGpuPriority(true);
@@ -5448,6 +5327,7 @@ void Renderer::_BackendRender(
 					_processedFrame.frameId == _capturedFrameId,
 				.guidanceGpuMs = _frameGuidanceService.LastGpuMilliseconds(),
 				.guidanceGpuSample = _frameGuidanceService.LastGpuSample(),
+				.guidanceTimingEnabled = _effectsProfiler.IsProfiling() || NativeBackendTiming::Enabled,
 				.frameGuidance = !_processedFrame.newContent && !diagnostic && !nr ? guidance.zero : guidance.produced,
 				.zeroFrameGuidance = guidance.zero
 			};
@@ -6172,7 +6052,6 @@ bool Renderer::_PublishBackendTexture(
 		} else {
 			_lastFollowSourceGpuBurstMs = fenceMs;
 			_lastPublishedContentFence = 0;
-			_armedFollowSourceFence = 0;
 		}
 	}
 	_publicationTransactionTotalMs += transactionMs;

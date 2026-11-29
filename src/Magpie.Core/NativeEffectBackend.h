@@ -40,6 +40,7 @@ struct NativeEffectDrawContext {
 	bool captureQueued = false;
 	double guidanceGpuMs = 0;
 	uint64_t guidanceGpuSample = 0;
+	bool guidanceTimingEnabled = false;
 	const FrameGuidanceView& frameGuidance;
 	const FrameGuidanceView& zeroFrameGuidance;
 };
