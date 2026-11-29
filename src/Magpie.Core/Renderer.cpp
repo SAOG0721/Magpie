@@ -459,7 +459,7 @@ void Renderer::_UpdateCaptureJitterRatio(int64_t timestamp100ns) noexcept {
 void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	const auto now = std::chrono::steady_clock::now();
 	if (!force && now < _nextGpuPriorityCheck) return;
-	_nextGpuPriorityCheck = now + std::chrono::seconds(1);
+	_nextGpuPriorityCheck = now + std::chrono::milliseconds(250);
 
 	constexpr NTSTATUS kStatusPrivilegeNotHeld = static_cast<NTSTATUS>(0xC0000061L);
 	constexpr NTSTATUS kStatusAccessDenied = static_cast<NTSTATUS>(0xC0000022L);
@@ -1318,10 +1318,11 @@ bool Renderer::_FrontendRender(
 			_frontendPacingDeadline = prepareAt;
 			return submitted;
 		}
-	} else if (followSourcePacing && !stableBaseOnly && IsContentUpdate(updateReason)) {
-		_frontEdgeClock.SetIntervalPreservingPhase(std::chrono::nanoseconds(followSourceIntervalNs));
-	} else if (!stableBaseOnly && !frontEdgePacing && !followSourcePacing) {
+	} else if (!stableBaseOnly && !frontEdgePacing) {
 		_frontEdgeClock.Reset();
+		if (!followSourcePacing) {
+			_lastFollowSourcePresentTime = {};
+		}
 	}
 	if (stableBaseOnly && !idleRedraw && !paced &&
 		!(windowOverlay ? _CanRenderOverlay() : _presenter->NeedsRedraw())) return false;
@@ -1524,23 +1525,28 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	const auto submitStart = std::chrono::steady_clock::now();
 	if (frame.paced && _presenter->SupportsDeferredPresent() &&
 		!ScalingWindow::Get().IsResizingOrMoving()) {
-		auto due = _frontEdgeClock.Due(submitStart);
 		if (ActiveFrameSyncBackend() == FrameSyncBackend::None) {
 			const int64_t intervalNs = _followSourcePaceIntervalNs.load(std::memory_order_acquire);
-			if (intervalNs <= 0) {
-				due = submitStart;
-			} else {
+			if (intervalNs > 0 && _lastFollowSourcePresentTime != std::chrono::steady_clock::time_point{}) {
+				const auto minInterval = std::chrono::nanoseconds(std::max<int64_t>(1, intervalNs * 98 / 100));
+				auto due = _lastFollowSourcePresentTime + minInterval;
 				const auto maxHold = std::min(
-					std::chrono::nanoseconds(std::chrono::milliseconds(4)),
+					std::chrono::nanoseconds(std::chrono::microseconds(3500)),
 					std::chrono::nanoseconds(std::max<int64_t>(1, intervalNs * 35 / 100)));
 				if (due > submitStart + maxHold) {
 					due = submitStart + maxHold;
 				}
+				if (submitStart < due) {
+					_frontendPacingDeadline = due;
+					return false;
+				}
 			}
-		}
-		if (submitStart < due) {
-			_frontendPacingDeadline = due;
-			return false;
+		} else {
+			const auto due = _frontEdgeClock.Due(submitStart);
+			if (submitStart < due) {
+				_frontendPacingDeadline = due;
+				return false;
+			}
 		}
 	}
 	_frontendPacingDeadline.reset();
@@ -1594,10 +1600,9 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		_presenter->SupportsDeferredPresent() && !ScalingWindow::Get().IsResizingOrMoving()) {
 		const int64_t followNs = _followSourcePaceIntervalNs.load(std::memory_order_acquire);
 		if (followNs > 0) {
-			_frontEdgeClock.SetIntervalPreservingPhase(std::chrono::nanoseconds(followNs));
-			_frontEdgeClock.Submitted(_presenter->LastSubmissionTime());
+			_lastFollowSourcePresentTime = _presenter->LastSubmissionTime();
 		} else {
-			_frontEdgeClock.Reset();
+			_lastFollowSourcePresentTime = {};
 		}
 	}
 	if (submitted && contentFrame && updateReason == FrameUpdateReason::NewCapture &&
@@ -2000,6 +2005,7 @@ void Renderer::_UpdateOverlayRefreshRate() noexcept {
 	_cursorDrawer.SetDisplayRate(refreshRate);
 	_cursorDrawer.ResetVisual();
 	_frontEdgeClock.Reset();
+	_lastFollowSourcePresentTime = {};
 	_overlayContentionUntil.reset();
 	if (_backendThreadDispatcher) {
 		_backendThreadDispatcher.TryEnqueue([this] { _UpdateFrameRateLimits(); });
@@ -2259,6 +2265,7 @@ bool Renderer::OnResize() noexcept {
 	_pendingFrontendFrame.reset();
 	_frontendPacingDeadline.reset();
 	_frontEdgeClock.Reset();
+	_lastFollowSourcePresentTime = {};
 	_outputRefreshClock.Reset();
 	_lastFreshContentSubmission = {};
 	_vrrCaptureRefreshRetry = {};

@@ -236,6 +236,7 @@ private:
 	std::atomic<double> _existingBaseFrameRateLimit = 0.0;
 	double _FrameSyncFrameRate() const noexcept;
 	FrontEdgeSyncClock _frontEdgeClock;
+	std::chrono::steady_clock::time_point _lastFollowSourcePresentTime{};
 	std::optional<std::chrono::steady_clock::time_point> _frontendPacingDeadline;
 	wil::unique_handle _frontendPacingTimer;
 	std::atomic<uint64_t> _frameSyncAcknowledgedKey = 0;

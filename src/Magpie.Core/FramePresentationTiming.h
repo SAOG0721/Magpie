@@ -389,16 +389,16 @@ private:
 	}
 
 	// Never ratchet _targetInterval on a single outlier frame; only advance
-	// phase cleanly and count genuine misses for the 12-frame regulator.
+	// phase cleanly without 0.75x catch-up pips and count misses for the 12-frame regulator.
 	void _AdvanceEngagedClock(const Observation& obs) noexcept {
 		const auto lateness = std::chrono::duration_cast<std::chrono::nanoseconds>(obs.now - _nextDue);
 		if (!obs.hadImmediateFrame && lateness > std::chrono::milliseconds(1)) {
 			++_lateFrames;
 		}
-		if (obs.now > _nextDue + _targetInterval / 2) {
+		if (lateness > std::chrono::microseconds(1500)) {
 			_nextDue = obs.now + _targetInterval;
 		} else {
-			_nextDue = std::max(_nextDue + _targetInterval, obs.now + _targetInterval * 3 / 4);
+			_nextDue = std::max(_nextDue + _targetInterval, obs.now + _targetInterval * 95 / 100);
 		}
 	}
 
@@ -431,7 +431,8 @@ private:
 		if (spreadMs >= 2.0 && (jitterRatio >= 1.16 || relativeSpread >= 0.22) &&
 			p50 >= kMinInterval && p50 <= kMaxTargetInterval) {
 			const auto floorInterval = _FloorInterval();
-			const double seededMs = std::clamp(trimmedMeanMs * 1.03, ToMs(floorInterval), p90Ms);
+			const double seedBaseMs = std::min(p50Ms * 1.03, trimmedMeanMs * 1.02);
+			const double seededMs = std::clamp(seedBaseMs, ToMs(floorInterval), p90Ms);
 			_targetInterval = std::clamp(FromMs(seededMs), floorInterval, kMaxTargetInterval);
 			_nextDue = now + _targetInterval;
 			_engaged = true;
@@ -472,31 +473,46 @@ private:
 		const auto floorInterval = _FloorInterval();
 		const double currentMs = ToMs(_targetInterval);
 
-		// Priority 1: Game is producing >=2 frames per Magpie cycle (queued drops) -> speed up immediately.
-		if (_queuedFrames >= 2) {
-			const double qFrac = static_cast<double>(_queuedFrames) / static_cast<double>(kControlWindowSize);
-			const double stepPct = _queuedFrames >= 6 ? 0.10 : (0.04 + 0.05 * qFrac);
+		// Smooth proportional control without bang-bang hunting:
+		if (_queuedFrames >= 6) {
+			// Case 1: True 2x runaway -> fast step down (-8%).
 			const auto step = std::max(
 				std::chrono::nanoseconds(300'000),
-				FromMs(currentMs * stepPct));
+				FromMs(currentMs * 0.08));
 			_targetInterval = std::max(floorInterval, _targetInterval - step);
 			_cleanProbeStreaks = 0;
 			_smoothSince = {};
-		} else if (_lateFrames >= 4 && _queuedFrames == 0) {
-			// Priority 2: Genuine scene slowdown (>=33% misses, zero queued drops) -> relax toward P50.
-			const double desiredMs = p50Ms * (sourceSmooth ? 1.0 : 1.02);
-			if (desiredMs > currentMs) {
-				const double nextMs = currentMs + (desiredMs - currentMs) * 0.45;
-				_targetInterval = std::clamp(FromMs(nextMs), floorInterval, kMaxTargetInterval);
-			}
-			_cleanProbeStreaks = 0;
-		} else if (_lateFrames <= 1 && _heldFrames >= 9) {
-			// Priority 3: Consistent headroom -> gently probe faster to hug 1:1 equilibrium.
-			++_cleanProbeStreaks;
-			const double stepPct = _cleanProbeStreaks == 1 ? 0.02 :
-				(_cleanProbeStreaks == 2 ? 0.04 : 0.06);
+		} else if (_queuedFrames >= 2 && _lateFrames <= 1) {
+			// Case 2: Mild game surplus -> gentle step down (-2.5%).
 			const auto step = std::max(
 				std::chrono::nanoseconds(200'000),
+				FromMs(currentMs * 0.025));
+			_targetInterval = std::max(floorInterval, _targetInterval - step);
+			_cleanProbeStreaks = 0;
+			_smoothSince = {};
+		} else if (_queuedFrames == 1 && _lateFrames == 0 && _heldFrames >= 10) {
+			// Case 3: Tiny 1:1 surplus -> gently tighten (-1.5%) to close FPS gap.
+			const auto step = std::max(
+				std::chrono::nanoseconds(150'000),
+				FromMs(currentMs * 0.015));
+			_targetInterval = std::max(floorInterval, _targetInterval - step);
+			_cleanProbeStreaks = 0;
+			_smoothSince = {};
+		} else if (_lateFrames >= 4 && _lateFrames > _queuedFrames * 2) {
+			// Case 4: Genuine slowdown (not blocked by a stray queued frame) -> smooth relax, capped +4%.
+			const double desiredMs = p50Ms * (sourceSmooth ? 1.0 : 1.015);
+			if (desiredMs > currentMs) {
+				const double deltaMs = std::min((desiredMs - currentMs) * 0.30, currentMs * 0.04);
+				_targetInterval = std::clamp(FromMs(currentMs + deltaMs), floorInterval, kMaxTargetInterval);
+			}
+			_cleanProbeStreaks = 0;
+		} else if (_lateFrames == 0 && _heldFrames >= 10) {
+			// Case 5: Clean headroom -> gently probe faster (-1.5% / -3% / -5%).
+			++_cleanProbeStreaks;
+			const double stepPct = _cleanProbeStreaks == 1 ? 0.015 :
+				(_cleanProbeStreaks == 2 ? 0.03 : 0.05);
+			const auto step = std::max(
+				std::chrono::nanoseconds(150'000),
 				FromMs(currentMs * stepPct));
 			if (_targetInterval > floorInterval) {
 				_targetInterval = std::max(floorInterval, _targetInterval - step);
