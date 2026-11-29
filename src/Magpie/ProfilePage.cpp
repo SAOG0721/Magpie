@@ -8,6 +8,7 @@
 #include "CommonSharedConstants.h"
 #include "ControlHelper.h"
 #include "Profile.h"
+#include "ProfileScalingModePicker.h"
 #include "ScalingMode.h"
 
 using namespace ::Magpie;
@@ -44,6 +45,7 @@ void ProfilePage::ScalingModeFlyout_Opening(IInspectable const&, IInspectable co
 		StackPanel panel;
 		panel.Spacing(2);
 		panel.Padding(Thickness{ 0, 4, 0, 4 });
+		panel.Tag(box_value(idx));
 
 		TextBlock titleBlock;
 		titleBlock.Text(title);
@@ -65,6 +67,7 @@ void ProfilePage::ScalingModeFlyout_Opening(IInspectable const&, IInspectable co
 		ListViewItem item;
 		item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
 		item.Content(panel);
+		item.Tag(box_value(idx));
 		const hstring tip = subtitle.empty() ? title : hstring(std::wstring(title) + L"\n" + std::wstring(subtitle));
 		ToolTipService::SetToolTip(item, box_value(tip));
 		listView.Items().Append(item);
@@ -87,11 +90,8 @@ void ProfilePage::ScalingModeFlyout_Opening(IInspectable const&, IInspectable co
 void ProfilePage::ScalingModeListView_ItemClick(IInspectable const&, Controls::ItemClickEventArgs const& args) {
 	if (!_viewModel) return;
 	const auto listView = ScalingModeListView();
-	const auto items = listView.Items();
-	const auto clicked = args.ClickedItem();
-	uint32_t idx = 0;
-	if (items.IndexOf(clicked, idx)) {
-		_viewModel->ScalingMode(static_cast<int>(idx));
+	if (const std::optional<int> idx = ResolveClickedScalingModeIndex(listView.Items(), args.ClickedItem())) {
+		_viewModel->ScalingMode(*idx);
 	}
 	ScalingModeFlyout().Hide();
 }

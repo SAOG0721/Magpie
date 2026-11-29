@@ -706,6 +706,7 @@
     <ClInclude Include="EffectPickerModel.h" />
     <ClInclude Include="EffectPickerLayout.h" />
     <ClInclude Include="EffectChoiceItems.h" />
+    <ClInclude Include="ProfileScalingModePicker.h" />
     <ClInclude Include="ParameterItems.h" />
     <None Include="EffectCatalog\zh-Hans.json" />
     <None Include="EffectCatalog\en-US.json" />

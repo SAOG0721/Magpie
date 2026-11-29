@@ -69,7 +69,7 @@ ProfileViewModel::ProfileViewModel(int profileIdx, bool initializePageData)
 		_NotifyFrameRefreshChanged();
 	});
 	_scalingModeChangedRevoker = ProfileService::Get().ScalingModeChanged(auto_revoke, [this](const Profile& profile) {
-		if (profile.runtimeIdentity != _data->runtimeIdentity) return;
+		if (!_data || profile.runtimeIdentity != _data->runtimeIdentity) return;
 		RaisePropertyChanged(L"ScalingMode");
 		RaisePropertyChanged(L"SelectedScalingModeName");
 		RaisePropertyChanged(L"ScalingModeDescription");
@@ -403,10 +403,18 @@ IVector<IInspectable> ProfileViewModel::ScalingModes() const noexcept {
 }
 
 int ProfileViewModel::ScalingMode() const noexcept {
+	if (!_data) return 0;
+	const auto& modes = AppSettings::Get().ScalingModes();
+	if (_data->scalingMode < 0 || static_cast<size_t>(_data->scalingMode) >= modes.size()) {
+		return 0;
+	}
 	return _data->scalingMode + 1;
 }
 
 void ProfileViewModel::ScalingMode(int value) {
+	if (!_data) return;
+	const auto& modes = AppSettings::Get().ScalingModes();
+	if (value < 0 || static_cast<size_t>(value) > modes.size()) return;
 	if (_data->scalingMode == value - 1) return;
 	_data->scalingMode = value - 1;
 	AppSettings::Get().SaveAsync();
