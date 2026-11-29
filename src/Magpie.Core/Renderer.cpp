@@ -817,6 +817,8 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		}
 		_cursorDrawer.SetDisplayRate(_presentationRefreshRate.load(std::memory_order_acquire));
 		_cursorDrawer.SetSharedSwapChainFrameGen(_hasFrameGeneration && _presenter && !_presenter->HasIndependentOverlay());
+	} else {
+		_cursorDrawer.Disable();
 	}
 	_gpuTelemetry.Initialize(_frontendResources.GetGraphicsAdapter());
 	_overlayDrawer.SetGpuTelemetryMonitor(&_gpuTelemetry, [this] { _SyncGpuTelemetryState(); });
@@ -885,6 +887,19 @@ void Renderer::OnSourceFocusChanged() noexcept {
 
 bool Renderer::MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
 	if (msg == WM_DISPLAYCHANGE && _presenter) _presenter->OutputEnvironmentChanged(true);
+	if (msg == WM_DISPLAYCHANGE && !_sessionLifetime->IsStopping()) {
+		_overlayMonitor = nullptr;
+		_UpdateOverlayRefreshRate();
+	}
+	if ((msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE) && !_sessionLifetime->IsStopping()) {
+		if (_backendThreadDispatcher) {
+			_backendThreadDispatcher.TryEnqueue([this] {
+				if (_frameSource && !_sessionLifetime->IsStopping()) {
+					_frameSource->InvalidateColorDescriptionCache();
+				}
+			});
+		}
+	}
 	if ((msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE) &&
 		ScalingWindow::Get().Options().IsHdrCompatibilityEnabled()) {
 		_overlayWhiteMonitor = nullptr;
@@ -1351,7 +1366,7 @@ bool Renderer::_FrontendRender(
 			// consuming content, advancing history, or moving its deadline.
 			const bool overlayPending = windowOverlay &&
 				(_HasPendingOverlayAction() ||
-				_cursorDrawer.NeedRedraw() || _overlayDrawer.NeedRedraw(_stepTimer.FPS()));
+				(hasCursorDrawer && _cursorDrawer.NeedRedraw()) || _overlayDrawer.NeedRedraw(_stepTimer.FPS()));
 			const bool submitted = !stableBaseOnly && _frontendPresentedBaseValid && overlayPending &&
 				_FrontendRender(false, sharedTextureSlot, nullptr, true);
 			_frontendPacingDeadline = prepareAt;
@@ -2150,15 +2165,23 @@ void Renderer::_UpdateOverlayRefreshRate() noexcept {
 	const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
 	if (monitor == _overlayMonitor && _overlayMonitor) return;
 	_overlayMonitor = monitor;
-	const double refreshRate = GetDisplayRefreshRate(window);
+	double refreshRate = GetDisplayRefreshRate(window);
+	if (!(refreshRate >= 1.0 && refreshRate <= 1000.0)) {
+		const double previous = _presentationRefreshRate.load(std::memory_order_acquire);
+		refreshRate = (previous >= 1.0 && previous <= 1000.0) ? previous : 60.0;
+	}
 	_presentationRefreshRate.store(refreshRate, std::memory_order_release);
 	_overlayPresentationClock.SetRefreshRate(refreshRate);
 	_cursorDrawer.SetDisplayRate(refreshRate);
 	_cursorDrawer.ResetVisual();
 	_frontEdgeClock.Reset();
 	_overlayContentionUntil.reset();
-	if (_backendThreadDispatcher) {
-		_backendThreadDispatcher.TryEnqueue([this] { _UpdateFrameRateLimits(); });
+	if (_backendThreadDispatcher && !_sessionLifetime->IsStopping()) {
+		_backendThreadDispatcher.TryEnqueue([this] {
+			if (!_sessionLifetime->IsStopping()) {
+				_UpdateFrameRateLimits();
+			}
+		});
 	}
 	Logger::Get().Info(fmt::format("Overlay-only presentation interval: {:.3f} ms",
 		std::chrono::duration<double, std::milli>(_overlayPresentationClock.Interval()).count()));
@@ -6677,7 +6700,7 @@ LRESULT CALLBACK Renderer::_LowLevelKeyboardHook(int nCode, WPARAM wParam, LPARA
 		// 为了缩短钩子处理时间，异步执行所有逻辑
 		ScalingWindow::Dispatcher().TryEnqueue([session = renderer->_sessionLifetime]() -> winrt::fire_and_forget {
 			auto& window = ScalingWindow::Get();
-			if (!session->IsCurrent(ScalingWindow::RunId()) || !window || !window.TryGetRenderer()) co_return;
+			if (!session->IsCurrent(ScalingWindow::RunId()) || !window || !window.TryGetRenderer() || window.IsMonitorCapture()) co_return;
 			// 暂时隐藏光标
 			Renderer& currentRenderer = window.Renderer();
 			currentRenderer._cursorDrawer.IsCursorVisible(false);

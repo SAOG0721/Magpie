@@ -299,11 +299,18 @@ ColorDescription FrameSourceBase::_GetSourceColorDescription() const noexcept {
 	if (_output) {
 		_output->GetDesc(&capturedDesc);
 	}
+	const uint64_t generation = _colorCacheGeneration.load(std::memory_order_acquire);
+	auto* factory = _deviceResources->GetDXGIFactory();
+	const bool factoryCurrent = !factory || factory->IsCurrent() != FALSE;
 	const ULONGLONG nowMs = GetTickCount64();
+	const ULONGLONG cacheTtlMs = factoryCurrent ? 15000 : 1000;
+	const bool staleTopology = !factoryCurrent && _cachedFactoryCurrent;
 	if (_cachedColorValid &&
+		!staleTopology &&
+		_cachedColorGeneration == generation &&
 		_cachedColorMonitor == monitor &&
 		_cachedColorFormat == capturedDesc.Format &&
-		nowMs - _cachedColorTimestampMs < 1000) {
+		nowMs - _cachedColorTimestampMs < cacheTtlMs) {
 		return _cachedColorDescription;
 	}
 
@@ -358,6 +365,8 @@ ColorDescription FrameSourceBase::_GetSourceColorDescription() const noexcept {
 			_cachedColorFormat = capturedDesc.Format;
 			_cachedColorTimestampMs = nowMs;
 			_cachedColorDescription = result;
+			_cachedColorGeneration = generation;
+			_cachedFactoryCurrent = factoryCurrent;
 			_cachedColorValid = true;
 			return result;
 		}
@@ -384,6 +393,8 @@ ColorDescription FrameSourceBase::_GetSourceColorDescription() const noexcept {
 		_cachedColorFormat = capturedDesc.Format;
 		_cachedColorTimestampMs = nowMs;
 		_cachedColorDescription = result;
+		_cachedColorGeneration = generation;
+		_cachedFactoryCurrent = factoryCurrent;
 		_cachedColorValid = true;
 		return result;
 	}

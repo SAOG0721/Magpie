@@ -205,35 +205,37 @@ std::vector<Win32Helper::DisplayMonitorInfo> Win32Helper::GetDisplayMonitors() n
 		}
 
 		// 旧系统或显示驱动未提供 DisplayConfig 信息时保留原有回退逻辑。
-		std::wstring fallbackId;
-		std::wstring fallbackName;
-		for (DWORD index = 0;; ++index) {
-			DISPLAY_DEVICEW device{};
-			device.cb = sizeof(device);
-			if (!EnumDisplayDevicesW(
-				monitorInfo.szDevice,
-				index,
-				&device,
-				EDD_GET_DEVICE_INTERFACE_NAME)) {
-				break;
+		if (info.deviceId.empty() || info.friendlyName.empty()) {
+			std::wstring fallbackId;
+			std::wstring fallbackName;
+			for (DWORD index = 0;; ++index) {
+				DISPLAY_DEVICEW device{};
+				device.cb = sizeof(device);
+				if (!EnumDisplayDevicesW(
+					monitorInfo.szDevice,
+					index,
+					&device,
+					EDD_GET_DEVICE_INTERFACE_NAME)) {
+					break;
+				}
+
+				if (fallbackId.empty()) {
+					fallbackId = device.DeviceID;
+					fallbackName = device.DeviceString;
+				}
+				if ((device.StateFlags & DISPLAY_DEVICE_ACTIVE) != 0) {
+					fallbackId = device.DeviceID;
+					fallbackName = device.DeviceString;
+					break;
+				}
 			}
 
-			if (fallbackId.empty()) {
-				fallbackId = device.DeviceID;
-				fallbackName = device.DeviceString;
+			if (info.deviceId.empty()) {
+				info.deviceId = std::move(fallbackId);
 			}
-			if ((device.StateFlags & DISPLAY_DEVICE_ACTIVE) != 0) {
-				fallbackId = device.DeviceID;
-				fallbackName = device.DeviceString;
-				break;
+			if (info.friendlyName.empty()) {
+				info.friendlyName = std::move(fallbackName);
 			}
-		}
-
-		if (info.deviceId.empty()) {
-			info.deviceId = std::move(fallbackId);
-		}
-		if (info.friendlyName.empty()) {
-			info.friendlyName = std::move(fallbackName);
 		}
 		if (info.deviceId.empty()) {
 			info.deviceId = info.gdiDeviceName;

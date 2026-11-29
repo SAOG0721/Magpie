@@ -546,13 +546,25 @@ ScalingError ScalingWindow::_StartMonitorCapture(bool& rendererInitializationFai
 	_captureMonitor = source->handle;
 	_outputMonitor = output->handle;
 	_monitorCaptureRect = source->rect;
+	_captureMonitorGdiName = source->gdiDeviceName;
+	_outputMonitorGdiName = output->gdiDeviceName;
+	_monitorCount = GetSystemMetrics(SM_CMONITORS);
+	_monitorDisplayChanged = false;
+	_lastMonitorHitTestCursor = { std::numeric_limits<LONG>::min(), std::numeric_limits<LONG>::min() };
+	_nextMonitorHitTestCheck = {};
 	_lastMonitorForeground = nullptr;
 	_monitorTopmostRecheckUntil = {};
 	_nextMonitorTopmostCheck = {};
+	_ignoredTopmostBlockerCount = 0;
+	_lastTopmostBlocker = nullptr;
+	_sameTopmostBlockerCount = 0;
+	_lastTopmostBlockerAt = {};
 	_windowRect = _rendererRect = output->rect;
 	_topBorderThicknessInClient = 0;
 	_nonTopBorderThicknessInClient = 0;
 	const bool overlapsCapture = Win32Helper::IsRectOverlap(source->rect, output->rect);
+	_monitorCaptureOverlaps = overlapsCapture;
+	_monitorCaptureTransparent = overlapsCapture;
 	if (overlapsCapture && !Win32Helper::GetOSVersion().Is20H1OrNewer()) {
 		_startupFailureContext = "Overlapping display capture needs Windows capture exclusion";
 		return ScalingError::DisplayCaptureExclusionFailed;
@@ -578,6 +590,8 @@ ScalingError ScalingWindow::_StartMonitorCapture(bool& rendererInitializationFai
 		return ScalingError::DisplayCaptureExclusionFailed;
 	}
 	_hwndRenderer = Handle();
+	NvidiaForegroundCompatibility::Prepare({}, _hwndRenderer, RunId(),
+		false, false, _options.mainUI);
 	LogRects(_monitorCaptureRect, _rendererRect, _windowRect);
 	Logger::Get().Info(fmt::format("Display capture: source={} output={} overlap={} captureExcluded={}",
 		StrHelper::UTF16ToUTF8(source->gdiDeviceName), StrHelper::UTF16ToUTF8(output->gdiDeviceName),
@@ -586,12 +600,19 @@ ScalingError ScalingWindow::_StartMonitorCapture(bool& rendererInitializationFai
 }
 
 void ScalingWindow::_CheckMonitorLayout() noexcept {
-	MONITORINFO sourceInfo{ sizeof(MONITORINFO) };
-	MONITORINFO outputInfo{ sizeof(MONITORINFO) };
-	if (!std::exchange(_monitorLayoutDirty, false) &&
-		GetMonitorInfo(_captureMonitor, &sourceInfo) && GetMonitorInfo(_outputMonitor, &outputInfo) &&
+	const bool displayChanged = std::exchange(_monitorDisplayChanged, false);
+	_monitorLayoutDirty = false;
+	MONITORINFOEXW sourceInfo{};
+	sourceInfo.cbSize = sizeof(sourceInfo);
+	MONITORINFOEXW outputInfo{};
+	outputInfo.cbSize = sizeof(outputInfo);
+	if (!displayChanged &&
+		GetSystemMetrics(SM_CMONITORS) == _monitorCount &&
+		GetMonitorInfoW(_captureMonitor, &sourceInfo) && GetMonitorInfoW(_outputMonitor, &outputInfo) &&
 		EqualRect(&sourceInfo.rcMonitor, &_monitorCaptureRect) &&
-		EqualRect(&outputInfo.rcMonitor, &_windowRect)) {
+		EqualRect(&outputInfo.rcMonitor, &_windowRect) &&
+		_captureMonitorGdiName == sourceInfo.szDevice &&
+		_outputMonitorGdiName == outputInfo.szDevice) {
 		return;
 	}
 	const auto& target = *_options.monitorCapture;
@@ -600,6 +621,9 @@ void ScalingWindow::_CheckMonitorLayout() noexcept {
 	const auto* output = Win32Helper::FindDisplayMonitor(monitors, target.outputDeviceId);
 	if (source && output && source->handle == _captureMonitor && output->handle == _outputMonitor &&
 		EqualRect(&source->rect, &_monitorCaptureRect) && EqualRect(&output->rect, &_windowRect)) {
+		_monitorCount = GetSystemMetrics(SM_CMONITORS);
+		_captureMonitorGdiName = source->gdiDeviceName;
+		_outputMonitorGdiName = output->gdiDeviceName;
 		return;
 	}
 
@@ -795,23 +819,45 @@ void ScalingWindow::Destroy() noexcept {
 	CompletePendingDestroy();
 }
 
-void ScalingWindow::_UpdateMonitorCaptureHitTest() noexcept {
-	if (!Handle() || _isDestroying || !_renderer || !IsMonitorCapture()) return;
+void ScalingWindow::_UpdateMonitorCaptureHitTest(std::chrono::steady_clock::time_point now) noexcept {
+	if (!Handle() || _isDestroying || _isFirstFrame || !_renderer || !IsMonitorCapture() || !_monitorCaptureOverlaps) {
+		return;
+	}
 	POINT cursorPos{};
 	if (!GetCursorPos(&cursorPos)) return;
-	const bool wantsInput = _renderer->HasOwnedOverlayMouseButtons() ||
-		_renderer->IsOKLabColorPicking() ||
+	const bool activeInput = _renderer->HasOwnedOverlayMouseButtons() || _renderer->IsOKLabColorPicking();
+	if (!activeInput &&
+		cursorPos.x == _lastMonitorHitTestCursor.x &&
+		cursorPos.y == _lastMonitorHitTestCursor.y &&
+		now < _nextMonitorHitTestCheck) {
+		return;
+	}
+	_lastMonitorHitTestCursor = cursorPos;
+	_nextMonitorHitTestCheck = now + 16ms;
+
+	const bool wantsInput = activeInput ||
 		_renderer->IsPointerOverOverlay(cursorPos) ||
 		_renderer->IsToolbarAt(cursorPos) ||
 		_renderer->IsInToolbarRevealZone(cursorPos);
-	const LONG_PTR exStyle = GetWindowLongPtr(Handle(), GWL_EXSTYLE);
-	const bool isTransparent = (exStyle & WS_EX_TRANSPARENT) != 0;
-	if (wantsInput == isTransparent) {
-		const LONG_PTR nextExStyle = wantsInput
-			? (exStyle & ~LONG_PTR(WS_EX_TRANSPARENT))
-			: (exStyle | LONG_PTR(WS_EX_TRANSPARENT));
-		SetWindowLongPtr(Handle(), GWL_EXSTYLE, nextExStyle);
+	if (wantsInput == _monitorCaptureTransparent) {
+		const LONG_PTR exStyle = GetWindowLongPtr(Handle(), GWL_EXSTYLE);
+		const bool isTransparent = (exStyle & WS_EX_TRANSPARENT) != 0;
+		if (wantsInput == isTransparent) {
+			const LONG_PTR nextExStyle = wantsInput
+				? (exStyle & ~LONG_PTR(WS_EX_TRANSPARENT))
+				: (exStyle | LONG_PTR(WS_EX_TRANSPARENT));
+			SetWindowLongPtr(Handle(), GWL_EXSTYLE, nextExStyle);
+		}
+		_monitorCaptureTransparent = !wantsInput;
 	}
+}
+
+static bool IsWindowAboveInZOrder(HWND target, HWND candidate) noexcept {
+	HWND prev = GetWindow(target, GW_HWNDPREV);
+	for (int steps = 0; prev && steps < 64; ++steps, prev = GetWindow(prev, GW_HWNDPREV)) {
+		if (prev == candidate) return true;
+	}
+	return false;
 }
 
 static bool IsMonitorCaptureShellOverlayWindow(HWND hwnd) noexcept {
@@ -844,39 +890,86 @@ void ScalingWindow::_EnsureMonitorCaptureTopmost(std::chrono::steady_clock::time
 	if (hwndFore != _lastMonitorForeground) {
 		_lastMonitorForeground = hwndFore;
 		_monitorTopmostRecheckUntil = now + 1500ms;
+		_nextMonitorTopmostCheck = std::min(_nextMonitorTopmostCheck, now + 50ms);
+		_ignoredTopmostBlockerCount = 0;
+		_lastTopmostBlocker = nullptr;
+		_sameTopmostBlockerCount = 0;
 	}
-	if (now > _monitorTopmostRecheckUntil && now < _nextMonitorTopmostCheck) {
+	if (now < _nextMonitorTopmostCheck) {
 		return;
 	}
-	_nextMonitorTopmostCheck = now + 250ms;
+	_nextMonitorTopmostCheck = now + (now <= _monitorTopmostRecheckUntil ? 100ms : 500ms);
 
-	bool needsRestore = !IsTopmostWindow(Handle());
-	if (!needsRestore) {
+	auto isIgnoredBlocker = [&](HWND candidate) noexcept {
+		for (size_t i = 0; i < _ignoredTopmostBlockerCount; ++i) {
+			if (_ignoredTopmostBlockers[i] == candidate) return true;
+		}
+		return false;
+	};
+	auto addIgnoredBlocker = [&](HWND candidate) noexcept {
+		if (!candidate || isIgnoredBlocker(candidate)) return;
+		if (_ignoredTopmostBlockerCount < _ignoredTopmostBlockers.size()) {
+			_ignoredTopmostBlockers[_ignoredTopmostBlockerCount++] = candidate;
+		} else {
+			for (size_t i = 1; i < _ignoredTopmostBlockers.size(); ++i) {
+				_ignoredTopmostBlockers[i - 1] = _ignoredTopmostBlockers[i];
+			}
+			_ignoredTopmostBlockers.back() = candidate;
+		}
+	};
+
+	const bool isTopmost = IsTopmostWindow(Handle());
+	HWND blockingWindow = nullptr;
+	if (isTopmost) {
 		const DWORD selfPid = GetCurrentProcessId();
 		HWND prev = GetWindow(Handle(), GW_HWNDPREV);
 		for (int steps = 0; prev && steps < 64; ++steps, prev = GetWindow(prev, GW_HWNDPREV)) {
 			if (!IsWindowVisible(prev) || IsIconic(prev)) continue;
+			if (isIgnoredBlocker(prev)) continue;
 			DWORD pid = 0;
 			GetWindowThreadProcessId(prev, &pid);
 			if (pid == selfPid) continue;
+			const LONG_PTR prevEx = GetWindowExStyle(prev);
+			if ((prevEx & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) == (WS_EX_LAYERED | WS_EX_TRANSPARENT)) {
+				continue;
+			}
+			RECT rc{};
+			if (!GetWindowRect(prev, &rc)) continue;
+			RECT intersection{};
+			if (!IntersectRect(&intersection, &rc, &_windowRect)) continue;
 			DWORD cloaked = 0;
 			if (SUCCEEDED(DwmGetWindowAttribute(prev, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) {
 				continue;
 			}
 			if (IsMonitorCaptureShellOverlayWindow(prev)) continue;
-			RECT rc{};
-			if (!GetWindowRect(prev, &rc)) continue;
-			RECT intersection{};
-			if (IntersectRect(&intersection, &rc, &_windowRect)) {
-				needsRestore = true;
-				break;
-			}
+			blockingWindow = prev;
+			break;
 		}
 	}
 
-	if (needsRestore) {
-		SetWindowPos(Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
-		SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
+	if (!isTopmost || blockingWindow != nullptr) {
+		if (!isTopmost) {
+			SetWindowPos(Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE | SWP_NOREDRAW);
+			SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE | SWP_NOREDRAW);
+		} else {
+			SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE | SWP_NOREDRAW);
+		}
+
+		if (blockingWindow != nullptr) {
+			if (IsWindowAboveInZOrder(Handle(), blockingWindow)) {
+				addIgnoredBlocker(blockingWindow);
+				_nextMonitorTopmostCheck = now + 500ms;
+			} else if (blockingWindow == _lastTopmostBlocker && (now - _lastTopmostBlockerAt) <= 3s) {
+				if (++_sameTopmostBlockerCount >= 3) {
+					addIgnoredBlocker(blockingWindow);
+					_nextMonitorTopmostCheck = now + 500ms;
+				}
+			} else {
+				_lastTopmostBlocker = blockingWindow;
+				_sameTopmostBlockerCount = 1;
+			}
+			_lastTopmostBlockerAt = now;
+		}
 	}
 }
 
@@ -928,7 +1021,8 @@ void ScalingWindow::PollSourceState() noexcept {
 	if (_isDestroying) return;
 	const auto now = std::chrono::steady_clock::now();
 	if (IsMonitorCapture()) {
-		_UpdateMonitorCaptureHitTest();
+		NvidiaForegroundCompatibility::Poll();
+		_UpdateMonitorCaptureHitTest(now);
 		_EnsureMonitorCaptureTopmost(now);
 		if (Handle() && !HasPendingSourceTransition() && (_monitorLayoutDirty || now >= _nextSourceStateCheck)) {
 			_nextSourceStateCheck = now + 250ms;
@@ -1204,10 +1298,22 @@ void ScalingWindow::CleanAfterSrcRepositioned() noexcept {
 	}
 	_captureMonitor = nullptr;
 	_outputMonitor = nullptr;
+	_captureMonitorGdiName.clear();
+	_outputMonitorGdiName.clear();
+	_monitorCount = 0;
+	_monitorCaptureOverlaps = false;
+	_monitorCaptureTransparent = false;
 	_monitorLayoutDirty = false;
+	_monitorDisplayChanged = false;
+	_lastMonitorHitTestCursor = { std::numeric_limits<LONG>::min(), std::numeric_limits<LONG>::min() };
+	_nextMonitorHitTestCheck = {};
 	_lastMonitorForeground = nullptr;
 	_monitorTopmostRecheckUntil = {};
 	_nextMonitorTopmostCheck = {};
+	_ignoredTopmostBlockerCount = 0;
+	_lastTopmostBlocker = nullptr;
+	_sameTopmostBlockerCount = 0;
+	_lastTopmostBlockerAt = {};
 	_lastWindowedRendererWidth = 0;
 	_isSrcRepositioning = false;
 }
@@ -1366,15 +1472,21 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 	if (IsMonitorCapture()) {
 		switch (msg) {
 		case WM_CREATE:
+			SetProp(Handle(), L"TreatAsDesktopFullscreen", (HANDLE)TRUE);
+			_currentDpi = GetDpiForWindow(Handle());
 			if (!SetLayeredWindowAttributes(Handle(), 0, 255, LWA_ALPHA)) {
 				return -1;
 			}
 			timeBeginPeriod(1);
 			_ElevateProcessPriority();
 			return 0;
+		case WM_DPICHANGED:
+			_currentDpi = HIWORD(wParam);
+			return 0;
 		case WM_WINDOWPOSCHANGING: {
 			WINDOWPOS& windowPos = *(WINDOWPOS*)lParam;
-			if (!(windowPos.flags & SWP_NOZORDER) && !_options.IsDebugMode() && !_options.IsTopmostDisabled()) {
+			if (!(windowPos.flags & SWP_NOZORDER) && !_options.IsDebugMode() &&
+				!_options.IsTopmostDisabled() && !HasPendingSourceTransition()) {
 				if (windowPos.hwndInsertAfter != HWND_TOP) {
 					windowPos.hwndInsertAfter = HWND_TOPMOST;
 				}
@@ -1382,8 +1494,17 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 			return 0;
 		}
 		case WM_DISPLAYCHANGE:
+			_monitorDisplayChanged = true;
 			_monitorLayoutDirty = true;
+			if (_renderer && !_isDestroying) {
+				_renderer->MessageHandler(msg, wParam, lParam);
+			}
 			return 0;
+		case WM_SETTINGCHANGE:
+			if (_renderer && !_isDestroying) {
+				_renderer->MessageHandler(msg, wParam, lParam);
+			}
+			return base_type::_MessageHandler(msg, wParam, lParam);
 		case WM_DEVICECHANGE:
 			if (wParam == DBT_DEVNODES_CHANGED) _monitorLayoutDirty = true;
 			return TRUE;
@@ -1394,9 +1515,13 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 		case WM_MOUSEACTIVATE:
 			return MA_NOACTIVATE;
 		case WM_CONTEXTMENU: {
+			if (_monitorCaptureOverlaps) {
+				return 0;
+			}
 			POINT point{};
 			GetCursorPos(&point);
-			if (_renderer && (_renderer->IsPointerOverOverlay(point) || _renderer->IsOKLabColorPicking())) {
+			if (_renderer && (_renderer->IsPointerOverOverlay(point) ||
+				_renderer->IsToolbarAt(point) || _renderer->IsOKLabColorPicking())) {
 				return 0;
 			}
 			// Cross-screen projection has no input target behind its image.
@@ -1429,11 +1554,13 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 		case WM_CAPTURECHANGED:
 		case WM_CANCELMODE:
 		case CommonSharedConstants::WM_OVERLAY_KEY_INPUT:
-		case CommonSharedConstants::WM_OVERLAY_CHAR_INPUT:
-			if (_renderer && !_isDestroying) {
-				_renderer->MessageHandler(msg, wParam, lParam);
+		case CommonSharedConstants::WM_OVERLAY_CHAR_INPUT: {
+			const bool handled = _renderer && !_isDestroying && _renderer->MessageHandler(msg, wParam, lParam);
+			if (msg == WM_RBUTTONUP && !handled && !_monitorCaptureOverlaps) {
+				return base_type::_MessageHandler(msg, wParam, lParam);
 			}
 			return 0;
+		}
 		case CommonSharedConstants::WM_FRONTEND_RENDER:
 		case CommonSharedConstants::WM_FRONTEND_RENDER_DLSSFG:
 			break;
@@ -2301,13 +2428,17 @@ bool ScalingWindow::_ShowMonitorCapture() noexcept {
 	if (_isDestroying || HasPendingSourceTransition()) return false;
 	_CheckMonitorLayout();
 	if (HasPendingSourceTransition()) return false;
-	if (SetWindowPos(Handle(), HWND_TOPMOST, 0, 0, 0, 0,
+	const bool useTopmost = !_options.IsDebugMode() && !_options.IsTopmostDisabled();
+	if (SetWindowPos(Handle(), useTopmost ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0,
 		SWP_SHOWWINDOW | SWP_NO_ACTIVATE_MOVE_SIZE) && IsWindowVisible(Handle())) {
-		if (!_options.IsDebugMode() && !_options.IsTopmostDisabled()) {
+		if (useTopmost) {
 			SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
 		}
+		const auto now = std::chrono::steady_clock::now();
 		_lastMonitorForeground = Win32Helper::GetRealForegroundWindow();
-		_monitorTopmostRecheckUntil = std::chrono::steady_clock::now() + 1500ms;
+		_monitorTopmostRecheckUntil = now + 1500ms;
+		_nextMonitorTopmostCheck = now + 100ms;
+		NvidiaForegroundCompatibility::OutputShown();
 		return true;
 	}
 	const DWORD error = GetLastError();

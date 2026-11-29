@@ -13,6 +13,12 @@ public:
 	CursorDrawer(CursorDrawer&&) = delete;
 
 	bool Initialize(DeviceResources& deviceResources) noexcept;
+	void Disable() noexcept {
+		_refreshPolicy.Disable();
+		_isBackgroundDependent = false;
+		_drawSucceeded = false;
+	}
+	bool IsEnabled() const noexcept { return _refreshPolicy.IsEnabled(); }
 	void SetDisplayRate(double value) noexcept { _refreshPolicy.SetDisplayRate(value); }
 	void SetSharedSwapChainFrameGen(bool sharedFg) noexcept { _refreshPolicy.SetSharedSwapChainFrameGen(sharedFg); }
 	void ResetVisual() noexcept { _refreshPolicy.ResetVisual(); }

@@ -36,7 +36,13 @@ public:
 		_settings = settings;
 		SetDisplayRate(displayRate);
 	}
+	void Disable() noexcept {
+		*this = {};
+		_enabled = false;
+	}
+	bool IsEnabled() const noexcept { return _enabled; }
 	void SetDisplayRate(double displayRate) noexcept {
+		if (!_enabled) return;
 		if (!(displayRate >= 1.0 && displayRate <= 1000.0)) displayRate = 60.0;
 		_displayRate = displayRate;
 		const double smoothRate = std::min<double>(
@@ -50,13 +56,16 @@ public:
 		_interval = _smoothInterval;
 	}
 	void SetSharedSwapChainFrameGen(bool sharedFg) noexcept {
+		if (!_enabled) return;
 		_sharedSwapChainFg = sharedFg;
 	}
 	void ResetVisual() noexcept {
+		if (!_enabled) return;
 		_started = _hasPublished = _prepared = false;
 		_published = {};
 	}
 	void ObserveContent(CursorContentIdentity identity, bool generated) noexcept {
+		if (!_enabled) return;
 		// Generated images may carry the same capture ID as the later original.
 		if (!generated && identity.frameId) {
 			if (identity != _availableOriginal) {
@@ -66,28 +75,34 @@ public:
 		}
 	}
 	bool HasNewOriginal() const noexcept {
+		if (!_enabled) return false;
 		return _availableOriginal.frameId && _availableOriginal != _committedOriginal;
 	}
 	bool NeedsRedraw(const CursorVisualState& state, Clock::time_point now) const noexcept {
+		if (!_enabled) return false;
 		return Changed(state) && CanPublish(state, now);
 	}
 	bool MinimumDue(const CursorVisualState& state, Clock::time_point now) const noexcept {
+		if (!_enabled) return false;
 		return Changed(state) && _settings.minimumRefreshEnabled &&
 			(!_started || now - _lastPublished >= _CurrentInterval(now));
 	}
 	bool Transition(const CursorVisualState& state) const noexcept {
+		if (!_enabled) return false;
 		// Visibility and cursor ownership must not leave a stale or double cursor.
 		return !_hasPublished || bool(state.handle) != bool(_published.handle) ||
 			state.captured != _published.captured || state.toolbarMove != _published.toolbarMove ||
 			state.suppressed != _published.suppressed;
 	}
 	CursorVisualState Prepare(const CursorVisualState& state, Clock::time_point now) noexcept {
+		if (!_enabled) return {};
 		_pending = CanPublish(state, now) ? state : _published;
 		_pendingOriginal = _availableOriginal;
 		_prepared = true;
 		return _pending;
 	}
 	bool Presented(bool success, Clock::time_point now) noexcept {
+		if (!_enabled) return false;
 		if (!_prepared) return false;
 		_prepared = false;
 		if (!success) return false;
@@ -104,9 +119,11 @@ public:
 	// XeSS can successfully submit content without changing its independent UI
 	// surface. Consume an unchanged original so a later mouse move cannot use it.
 	void AcknowledgeUnchangedOriginal(const CursorVisualState& state) noexcept {
+		if (!_enabled) return;
 		if (_hasPublished && !Changed(state)) _committedOriginal = _availableOriginal;
 	}
 	std::chrono::nanoseconds PollInterval(Clock::time_point now) const noexcept {
+		if (!_enabled) return std::chrono::nanoseconds::max();
 		const auto curInterval = _CurrentInterval(now);
 		auto interval = std::min(curInterval, std::chrono::nanoseconds(std::chrono::milliseconds(8)));
 		if (_settings.minimumRefreshEnabled && _started) {
@@ -141,6 +158,7 @@ private:
 	std::chrono::nanoseconds _interval{ 8'333'333 };
 	std::chrono::nanoseconds _smoothInterval{ 8'333'333 };
 	std::chrono::nanoseconds _sharedFgActiveInterval{ 16'666'666 };
+	bool _enabled = true;
 	bool _hasPublished = false, _started = false, _prepared = false;
 };
 

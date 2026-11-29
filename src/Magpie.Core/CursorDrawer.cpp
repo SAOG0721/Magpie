@@ -89,6 +89,11 @@ bool CursorDrawer::Initialize(DeviceResources& deviceResources) noexcept {
 
 void CursorDrawer::Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 	ID3D11Texture2D* sceneTexture) noexcept {
+	if (!_refreshPolicy.IsEnabled() || !_deviceResources) {
+		_drawSucceeded = false;
+		_isBackgroundDependent = false;
+		return;
+	}
 	_drawSucceeded = _Draw(backBuffer, drawOffset, sceneTexture);
 }
 
@@ -358,10 +363,15 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 }
 
 bool CursorDrawer::NeedRedraw() noexcept {
+	if (!_refreshPolicy.IsEnabled()) return false;
 	return _refreshPolicy.NeedsRedraw(_SampleCursorState(), std::chrono::steady_clock::now());
 }
 
 void CursorDrawer::OnPresent(bool success, bool independentLayer) noexcept {
+	if (!_refreshPolicy.IsEnabled()) {
+		_drawSucceeded = false;
+		return;
+	}
 	const bool original = _refreshPolicy.HasNewOriginal();
 	if (_refreshPolicy.Presented(success && _drawSucceeded, std::chrono::steady_clock::now())) {
 		// Count changed cursor states, not every cached redraw or input sample.
@@ -374,14 +384,17 @@ void CursorDrawer::OnPresent(bool success, bool independentLayer) noexcept {
 }
 
 bool CursorDrawer::IsMinimumRefreshDue() noexcept {
+	if (!_refreshPolicy.IsEnabled()) return false;
 	return _refreshPolicy.MinimumDue(_SampleCursorState(), std::chrono::steady_clock::now());
 }
 
 bool CursorDrawer::HasVisibilityTransition() noexcept {
+	if (!_refreshPolicy.IsEnabled()) return false;
 	return _refreshPolicy.Transition(_SampleCursorState());
 }
 
 void CursorDrawer::OnContentPresented(CursorContentIdentity identity, bool generated) noexcept {
+	if (!_refreshPolicy.IsEnabled()) return;
 	_refreshPolicy.ObserveContent(identity, generated);
 	_refreshPolicy.AcknowledgeUnchangedOriginal(_SampleCursorState());
 }

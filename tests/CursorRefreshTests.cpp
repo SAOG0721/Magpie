@@ -135,5 +135,26 @@ int main() {
 	Check(p.Presented(true, epoch), "Changed successful image not counted");
 	p.Prepare(Cursor(1), epoch + 1s);
 	Check(!p.Presented(true, epoch + 1s), "Cached image counted as publication");
+
+	// Monitor capture disables cursor drawing; policy must stay completely inert.
+	p.Disable();
+	Check(!p.IsEnabled(), "Disabled cursor policy reported enabled");
+	Check(!p.NeedsRedraw(Cursor(1), epoch), "Disabled cursor policy requested redraw");
+	Check(!p.MinimumDue(Cursor(1), epoch), "Disabled cursor policy reported minimum due");
+	Check(!p.Transition(Cursor(1)), "Disabled cursor policy reported transition");
+	Check(!p.HasNewOriginal(), "Disabled cursor policy reported new original");
+	Check(p.PollInterval(epoch) == std::chrono::nanoseconds::max(), "Disabled cursor policy clamped poll interval");
+	p.SetDisplayRate(240);
+	p.SetSharedSwapChainFrameGen(true);
+	p.ResetVisual();
+	p.ObserveContent({99, 1, 1}, false);
+	Check(p.Prepare(Cursor(5), epoch + 1s).handle == 0, "Disabled cursor policy prepared a cursor");
+	Check(!p.Presented(true, epoch + 1s), "Disabled cursor policy recorded presentation");
+	Check(!p.IsEnabled() && !p.NeedsRedraw(Cursor(6), epoch + 2s) && !p.MinimumDue(Cursor(6), epoch + 2s) &&
+		!p.Transition(Cursor(6)) && !p.HasNewOriginal() &&
+		p.PollInterval(epoch + 2s) == std::chrono::nanoseconds::max(),
+		"Disabled cursor policy became active after lifecycle calls");
+	p.Configure({false, true, 60}, 144);
+	Check(p.IsEnabled() && p.NeedsRedraw(Cursor(1), epoch), "Configure did not re-enable cursor policy");
 	std::cout << "Cursor publication policy: " << checks << " checks passed\n";
 }

@@ -83,6 +83,9 @@ public:
 	}
 
 	bool PrepareHdrOutputForResize() noexcept;
+	void InvalidateColorDescriptionCache() noexcept {
+		_colorCacheGeneration.fetch_add(1, std::memory_order_release);
+	}
 	bool IsHdrFrameReady() const noexcept { return !_hdrEnabled || _hdrFrameReady; }
 
 	std::pair<uint32_t, uint32_t> GetStatisticsForDynamicDetection() const noexcept;
@@ -154,6 +157,9 @@ private:
 	mutable ULONGLONG _cachedColorTimestampMs = 0;
 	mutable ColorDescription _cachedColorDescription{};
 	mutable bool _cachedColorValid = false;
+	std::atomic<uint64_t> _colorCacheGeneration{ 1 };
+	mutable uint64_t _cachedColorGeneration = 0;
+	mutable bool _cachedFactoryCurrent = true;
 	FrameSourceState _FilterDuplicateFrame(FrameSourceState state, bool forceAccept) noexcept;
 	void _ResetDuplicateDetection() noexcept;
 	uint64_t _duplicateCaptureSequence = 0;
