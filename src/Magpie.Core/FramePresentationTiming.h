@@ -46,6 +46,13 @@ public:
 		interval = std::max(interval, std::chrono::nanoseconds(1));
 		if (_interval != interval) { _interval = interval; Reset(); }
 	}
+	void SetIntervalPreservingPhase(std::chrono::nanoseconds interval) noexcept {
+		interval = std::max(interval, std::chrono::nanoseconds(1));
+		if (_started && _interval != interval) {
+			_next += interval - _interval;
+		}
+		_interval = interval;
+	}
 	Clock::time_point Due(Clock::time_point now) const noexcept {
 		return _started ? _next : now;
 	}
@@ -239,6 +246,282 @@ public:
 private:
 	Clock::time_point _last{};
 	bool _started = false;
+};
+
+// Adaptive Follow-Source pacer for GPU-saturated workloads. Remains dormant on
+// steady/capped sources, engages automatically on high-frequency oscillation,
+// tracks sustainable equilibrium via fast-attack / gentle-probe control, and
+// disengages cleanly without bang-bang flapping once the source steadies.
+class FollowSourcePacer {
+public:
+	using Clock = std::chrono::steady_clock;
+
+	enum class StateChange { None, Engaged, Disengaged };
+
+	struct Observation {
+		Clock::time_point now{};
+		int64_t sourceTimestamp100ns = 0;
+		bool hadImmediateFrame = false;
+		bool captureQueued = false;
+		double gpuBurstMs = 0.0;
+	};
+
+	struct Diagnostics {
+		double targetMs = 0.0;
+		double p50Ms = 0.0;
+		double p90Ms = 0.0;
+		double spreadMs = 0.0;
+		double gpuBurstMs = 0.0;
+	};
+
+	StateChange Observe(const Observation& obs) noexcept {
+		if (obs.gpuBurstMs > 0.0 && obs.gpuBurstMs < 250.0) {
+			_lastGpuBurstMs = _lastGpuBurstMs > 0.0
+				? (_lastGpuBurstMs * 0.75 + obs.gpuBurstMs * 0.25)
+				: obs.gpuBurstMs;
+		}
+
+		const bool hasPrev = _lastAcceptTime != Clock::time_point{};
+		const auto rawGap = hasPrev
+			? std::chrono::duration_cast<std::chrono::nanoseconds>(obs.now - _lastAcceptTime)
+			: std::chrono::nanoseconds::zero();
+		_lastAcceptTime = obs.now;
+
+		const int64_t prevSourceTs = _lastSourceTimestamp100ns;
+		if (obs.sourceTimestamp100ns > 0) {
+			_lastSourceTimestamp100ns = obs.sourceTimestamp100ns;
+		}
+
+		if (!hasPrev || rawGap <= std::chrono::nanoseconds::zero()) {
+			if (_engaged) {
+				_nextDue = obs.now + _targetInterval;
+			}
+			return StateChange::None;
+		}
+
+		// Long pause or scene transition: re-anchor cleanly without corrupting window.
+		if (rawGap > kMaxValidGap) {
+			if (_engaged) {
+				_nextDue = obs.now + _targetInterval;
+				_onTimeStreak = 0;
+				_cleanProbeStreaks = 0;
+				_smoothSince = {};
+			}
+			_ResetWindow();
+			return StateChange::None;
+		}
+
+		if (_engaged) {
+			_UpdateEngagedSchedule(obs, rawGap);
+		}
+
+		_intervals[_sampleCount] = rawGap;
+		if (obs.sourceTimestamp100ns > prevSourceTs && prevSourceTs > 0) {
+			const auto tsGap = std::chrono::nanoseconds((obs.sourceTimestamp100ns - prevSourceTs) * 100);
+			if (tsGap > std::chrono::nanoseconds::zero() && tsGap <= kMaxValidGap) {
+				_sourceIntervals[_sourceSampleCount++] = tsGap;
+			}
+		}
+		if (_engaged && obs.hadImmediateFrame) {
+			++_heldFrames;
+		}
+		if (obs.captureQueued) {
+			++_queuedFrames;
+		}
+		++_sampleCount;
+
+		if (_sampleCount < kWindowSize) {
+			return StateChange::None;
+		}
+
+		const StateChange change = _EvaluateWindow(obs.now);
+		_ResetWindow();
+		return change;
+	}
+
+	bool IsEngaged() const noexcept { return _engaged; }
+
+	std::chrono::nanoseconds TargetInterval() const noexcept {
+		return _engaged ? _targetInterval : std::chrono::nanoseconds::zero();
+	}
+
+	Clock::time_point NextDue(Clock::time_point now) const noexcept {
+		return _engaged ? _nextDue : now;
+	}
+
+	Diagnostics LastDiagnostics() const noexcept { return _diagnostics; }
+
+	void Reset() noexcept { *this = {}; }
+
+private:
+	static constexpr size_t kWindowSize = 24;
+	static constexpr size_t kTrimCount = 3; // 15% each side on 24 samples
+	static constexpr auto kMinInterval = std::chrono::nanoseconds(1'000'000);   // 1.0 ms
+	static constexpr auto kMaxTargetInterval = std::chrono::nanoseconds(50'000'000); // 50.0 ms (20 FPS)
+	static constexpr auto kMaxValidGap = std::chrono::nanoseconds(120'000'000); // 120 ms
+	static constexpr auto kDisengageP50 = std::chrono::nanoseconds(55'000'000); // ~18 FPS
+	static constexpr auto kDisengageHoldDuration = std::chrono::seconds(2);
+
+	static double ToMs(std::chrono::nanoseconds ns) noexcept {
+		return static_cast<double>(ns.count()) / 1'000'000.0;
+	}
+
+	static std::chrono::nanoseconds FromMs(double ms) noexcept {
+		return std::chrono::nanoseconds(static_cast<int64_t>(ms * 1'000'000.0 + 0.5));
+	}
+
+	void _ResetWindow() noexcept {
+		_sampleCount = 0;
+		_sourceSampleCount = 0;
+		_heldFrames = 0;
+		_queuedFrames = 0;
+	}
+
+	void _UpdateEngagedSchedule(const Observation& obs, std::chrono::nanoseconds actualInterval) noexcept {
+		const auto lateness = std::chrono::duration_cast<std::chrono::nanoseconds>(obs.now - _nextDue);
+		const auto clampedActual = std::clamp(actualInterval, kMinInterval, kMaxTargetInterval);
+
+		if (!obs.hadImmediateFrame && lateness > std::chrono::microseconds(500)) {
+			const bool bigMiss = lateness > std::chrono::milliseconds(1);
+			const double desiredMs = ToMs(clampedActual) * (bigMiss ? 1.03 : 1.0);
+			const double currentMs = ToMs(_targetInterval);
+			if (desiredMs > currentMs) {
+				const double alpha = bigMiss ? 0.30 : 0.25;
+				const double nextMs = currentMs + (desiredMs - currentMs) * alpha;
+				_targetInterval = std::clamp(FromMs(nextMs), kMinInterval, kMaxTargetInterval);
+			}
+			_onTimeStreak = 0;
+			_cleanProbeStreaks = 0;
+			if (obs.now > _nextDue + _targetInterval / 2) {
+				_nextDue = obs.now + _targetInterval;
+			} else {
+				_nextDue = std::max(_nextDue + _targetInterval, obs.now + _targetInterval * 3 / 4);
+			}
+			_diagnostics.targetMs = ToMs(_targetInterval);
+			_diagnostics.gpuBurstMs = _lastGpuBurstMs;
+			return;
+		}
+
+		_nextDue = std::max(_nextDue + _targetInterval, obs.now + _targetInterval * 3 / 4);
+
+		if (obs.hadImmediateFrame) {
+			++_onTimeStreak;
+			if (_onTimeStreak >= 16) {
+				_onTimeStreak = 0;
+				++_cleanProbeStreaks;
+				const double stepPct = _cleanProbeStreaks == 1 ? 0.02 :
+					(_cleanProbeStreaks == 2 ? 0.04 : 0.06);
+				const auto step = std::max(
+					std::chrono::nanoseconds(200'000),
+					FromMs(ToMs(_targetInterval) * stepPct));
+				const double burstFloorMs = _lastGpuBurstMs > 0.5 ? (_lastGpuBurstMs * 1.05) : 1.0;
+				const auto floorInterval = std::clamp(FromMs(burstFloorMs), kMinInterval, kMaxTargetInterval);
+				if (_targetInterval > floorInterval) {
+					_targetInterval = std::max(floorInterval, _targetInterval - step);
+					_diagnostics.targetMs = ToMs(_targetInterval);
+				}
+			}
+		} else {
+			_onTimeStreak = 0;
+		}
+		_diagnostics.gpuBurstMs = _lastGpuBurstMs;
+	}
+
+	StateChange _EvaluateWindow(Clock::time_point now) noexcept {
+		auto sorted = _intervals;
+		std::sort(sorted.begin(), sorted.end());
+		const auto p10 = sorted[kWindowSize / 10];
+		const auto p50 = (sorted[kWindowSize / 2 - 1] + sorted[kWindowSize / 2]) / 2;
+		const auto p90 = sorted[(kWindowSize * 9) / 10];
+		const double p10Ms = ToMs(p10);
+		const double p50Ms = ToMs(p50);
+		const double p90Ms = ToMs(p90);
+		const double spreadMs = p90Ms - p10Ms;
+		const double jitterRatio = p50Ms > 0.5 ? (p90Ms / p50Ms) : 1.0;
+
+		std::chrono::nanoseconds trimmedSum{};
+		for (size_t i = kTrimCount; i < kWindowSize - kTrimCount; ++i) {
+			trimmedSum += sorted[i];
+		}
+		const double trimmedMeanMs = ToMs(trimmedSum) / static_cast<double>(kWindowSize - 2 * kTrimCount);
+		const double relativeSpread = trimmedMeanMs > 0.5 ? (spreadMs / trimmedMeanMs) : 0.0;
+
+		_diagnostics.p50Ms = p50Ms;
+		_diagnostics.p90Ms = p90Ms;
+		_diagnostics.spreadMs = spreadMs;
+		_diagnostics.gpuBurstMs = _lastGpuBurstMs;
+
+		if (!_engaged) {
+			if (spreadMs >= 2.0 && (jitterRatio >= 1.16 || relativeSpread >= 0.22) &&
+				p50 >= kMinInterval && p50 <= kMaxTargetInterval) {
+				const double seededMs = std::clamp(trimmedMeanMs * 1.04, 1.0, p90Ms);
+				_targetInterval = std::clamp(FromMs(seededMs), kMinInterval, kMaxTargetInterval);
+				_nextDue = now + _targetInterval;
+				_engaged = true;
+				_onTimeStreak = 0;
+				_cleanProbeStreaks = 0;
+				_smoothSince = {};
+				_diagnostics.targetMs = ToMs(_targetInterval);
+				return StateChange::Engaged;
+			}
+			return StateChange::None;
+		}
+
+		// Evaluate disengage with anti-flapping guards.
+		bool sourceSmooth = spreadMs < 1.0 && jitterRatio < 1.06;
+		if (_sourceSampleCount >= 8) {
+			auto tsSorted = _sourceIntervals;
+			std::sort(tsSorted.begin(), tsSorted.begin() + _sourceSampleCount);
+			const double tsP10Ms = ToMs(tsSorted[_sourceSampleCount / 10]);
+			const double tsP50Ms = (_sourceSampleCount % 2 == 0)
+				? ToMs((tsSorted[_sourceSampleCount / 2 - 1] + tsSorted[_sourceSampleCount / 2]) / 2)
+				: ToMs(tsSorted[_sourceSampleCount / 2]);
+			const double tsP90Ms = ToMs(tsSorted[(_sourceSampleCount * 9) / 10]);
+			const double tsSpreadMs = tsP90Ms - tsP10Ms;
+			const double tsRatio = tsP50Ms > 0.5 ? (tsP90Ms / tsP50Ms) : 1.0;
+			sourceSmooth = tsSpreadMs < 1.0 && tsRatio < 1.06;
+		}
+
+		const double holdFraction = static_cast<double>(_heldFrames) / static_cast<double>(kWindowSize);
+		const bool lowFps = p50 > kDisengageP50;
+		const bool canDisengage = lowFps || (holdFraction < 0.15 && _queuedFrames == 0 && sourceSmooth);
+		if (canDisengage) {
+			if (_smoothSince == Clock::time_point{}) {
+				_smoothSince = now;
+			} else if (lowFps || (now - _smoothSince >= kDisengageHoldDuration)) {
+				_engaged = false;
+				_targetInterval = {};
+				_nextDue = {};
+				_onTimeStreak = 0;
+				_cleanProbeStreaks = 0;
+				_smoothSince = {};
+				_diagnostics.targetMs = 0.0;
+				return StateChange::Disengaged;
+			}
+		} else {
+			_smoothSince = {};
+		}
+
+		_diagnostics.targetMs = ToMs(_targetInterval);
+		return StateChange::None;
+	}
+
+	std::array<std::chrono::nanoseconds, kWindowSize> _intervals{};
+	std::array<std::chrono::nanoseconds, kWindowSize> _sourceIntervals{};
+	size_t _sampleCount = 0;
+	size_t _sourceSampleCount = 0;
+	uint32_t _heldFrames = 0;
+	uint32_t _queuedFrames = 0;
+	Clock::time_point _lastAcceptTime{};
+	int64_t _lastSourceTimestamp100ns = 0;
+	bool _engaged = false;
+	std::chrono::nanoseconds _targetInterval{};
+	Clock::time_point _nextDue{};
+	uint32_t _onTimeStreak = 0;
+	uint32_t _cleanProbeStreaks = 0;
+	Clock::time_point _smoothSince{};
+	double _lastGpuBurstMs = 0.0;
+	Diagnostics _diagnostics{};
 };
 
 }

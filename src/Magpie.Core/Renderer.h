@@ -226,6 +226,8 @@ private:
 			_lastConsumedSlot0Key.load(std::memory_order_acquire) !=
 			_sharedTextureMutexKeys[0].load(std::memory_order_acquire);
 	}
+	bool _FollowSourceGpuBusy() const noexcept;
+	bool _FollowSourcePacePending(std::chrono::steady_clock::time_point now) const noexcept;
 	bool _StageFrameSyncOutput(ID3D11Texture2D* output, bool isNewCaptureFrame) noexcept;
 	bool _PublishPendingFrameSyncOutput() noexcept;
 	bool _frameSyncLimiterFailed = false;
@@ -548,6 +550,13 @@ private:
 	// Backend-owned. Only the audited SDR NR path defers publication CPU waits
 	// to the owner lifecycle; all shared-slot and native-resource fences remain.
 	bool _publicationUsesGpuOrdering = false;
+	uint64_t _lastPublishedContentFence = 0;
+	uint64_t _armedFollowSourceFence = 0;
+	std::chrono::steady_clock::time_point _lastPublishedContentSubmitTime{};
+	double _lastFollowSourceGpuBurstMs = 0.0;
+	FollowSourcePacer _followSourcePacer;
+	wil::unique_handle _followSourcePaceTimer;
+	std::atomic<int64_t> _followSourcePaceIntervalNs{ 0 };
 
 	std::array<winrt::com_ptr<ID3D11Texture2D>, MAX_SHARED_TEXTURE_SLOTS>
 		_backendSharedTextures;
