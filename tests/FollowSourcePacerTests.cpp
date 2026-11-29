@@ -34,25 +34,25 @@ static void TestSmoothLockedSourceNeverEngages() {
 		const auto step = std::chrono::microseconds(16'667 + ((i % 3) - 1) * 80);
 		now += step;
 		ts100ns += step.count() * 10;
-		const auto change = pacer.Observe({ now, ts100ns, false, false, 4.0 });
+		const auto change = pacer.Observe({ now, ts100ns, 4.0 });
 		assert(change == FollowSourcePacer::StateChange::None);
 		assert(!pacer.IsEngaged());
 		assert(pacer.TargetInterval().count() == 0);
 	}
 }
 
-static void TestRollercoasterEngagesAndStabilizes() {
+static void TestBimodalOscillationEngagesAtInlierMean() {
 	FollowSourcePacer pacer;
 	auto now = FollowSourcePacer::Clock::time_point(1s);
 	int64_t ts100ns = 10'000'000;
 	bool engaged = false;
 	for (int i = 0; i < 30; ++i) {
 		const auto step = (i % 2 == 0)
-			? std::chrono::microseconds(6'200)
-			: std::chrono::microseconds(15'000);
+			? std::chrono::microseconds(6'670)
+			: std::chrono::microseconds(13'330);
 		now += step;
 		ts100ns += step.count() * 10;
-		const auto change = pacer.Observe({ now, ts100ns, false, i % 2 == 0, 6.0 });
+		const auto change = pacer.Observe({ now, ts100ns, 5.3 });
 		if (change == FollowSourcePacer::StateChange::Engaged) {
 			engaged = true;
 			break;
@@ -60,61 +60,61 @@ static void TestRollercoasterEngagesAndStabilizes() {
 	}
 	assert(engaged && pacer.IsEngaged());
 	const double targetMs = ToMs(pacer.TargetInterval());
-	assert(targetMs >= 10.5 && targetMs <= 11.6);
-
-	// Anti-flapping: while pacer actively holds frames (hadImmediateFrame = true),
-	// it stays engaged even though paced intervals are very smooth.
-	for (int i = 0; i < 260; ++i) {
-		const auto due = pacer.NextDue(now);
-		now = due;
-		ts100ns += std::chrono::duration_cast<std::chrono::nanoseconds>(pacer.TargetInterval()).count() / 100;
-		const auto change = pacer.Observe({ now, ts100ns, true, false, 6.0 });
-		assert(change != FollowSourcePacer::StateChange::Disengaged);
-		assert(pacer.IsEngaged());
-	}
-	// Probing must never drop below gpuBurstMs * 1.02 (~6.12 ms).
-	assert(ToMs(pacer.TargetInterval()) >= 6.0 * 1.01);
+	assert(targetMs >= 9.6 && targetMs <= 10.4);
 }
 
-static void TestHeavyAttackAndLightProbe() {
+static void Test300HzQuantizedStaircaseTracksTrueMean() {
+	// Mimics DLSS-NR 640x360 at ~183 FPS (5.46 ms true mean) on a 300 Hz (3.333 ms) DWM/WGC clock:
+	// ~64% of intervals are 6.67 ms and ~36% are 3.33 ms (p50 = 6.67 ms, true mean ~5.46 ms).
+	FollowSourcePacer pacer;
+	auto now = FollowSourcePacer::Clock::time_point(1s);
+	int64_t ts100ns = 10'000'000;
+	for (int i = 0; i < 120; ++i) {
+		const bool shortTick = (i % 11 == 0 || i % 11 == 3 || i % 11 == 6 || i % 11 == 9);
+		const auto step = shortTick
+			? std::chrono::microseconds(3'333)
+			: std::chrono::microseconds(6'667);
+		now += step;
+		ts100ns += step.count() * 10;
+		pacer.Observe({ now, ts100ns, 1.5 });
+	}
+	assert(pacer.IsEngaged());
+	const double targetMs = ToMs(pacer.TargetInterval());
+	// Must track the true inlier mean (~5.45 ms), NOT the 6.67 ms p50!
+	assert(targetMs >= 5.15 && targetMs <= 5.85);
+}
+
+static void TestStartupTransientSpikeRecoversFast() {
+	// Mimics Run #11: transient ~30 ms startup stutter followed by 11.6 ms VSR steady load.
 	FollowSourcePacer pacer;
 	auto now = FollowSourcePacer::Clock::time_point(1s);
 	int64_t ts100ns = 10'000'000;
 	for (int i = 0; i < 25; ++i) {
 		const auto step = (i % 2 == 0)
-			? std::chrono::microseconds(6'200)
-			: std::chrono::microseconds(15'000);
+			? std::chrono::microseconds(24'000)
+			: std::chrono::microseconds(36'000);
 		now += step;
 		ts100ns += step.count() * 10;
-		pacer.Observe({ now, ts100ns, false, true, 4.0 });
+		pacer.Observe({ now, ts100ns, 29.0 });
 	}
 	assert(pacer.IsEngaged());
-	const double initialMs = ToMs(pacer.TargetInterval());
+	assert(ToMs(pacer.TargetInterval()) >= 28.0);
 
-	// Scene gets heavier (~14.5 ms): adapts upward smoothly via 12-frame P50 windows (capped +4%/window).
-	for (int i = 0; i < 96; ++i) {
-		now += std::chrono::microseconds(14'500);
-		ts100ns += 145'000;
-		pacer.Observe({ now, ts100ns, false, false, 4.0 });
+	// Load recovers immediately to 11.6 ms (with mild 300 Hz quantization):
+	// target must converge below 13.0 ms within 36 frames (3 update windows).
+	for (int i = 0; i < 36; ++i) {
+		const auto step = (i % 3 == 0)
+			? std::chrono::microseconds(13'333)
+			: std::chrono::microseconds(10'000);
+		now += step;
+		ts100ns += step.count() * 10;
+		pacer.Observe({ now, ts100ns, 6.8 });
 	}
-	const double heavyMs = ToMs(pacer.TargetInterval());
-	assert(heavyMs > initialMs + 2.5);
-	assert(heavyMs >= 13.5 && heavyMs <= 15.2);
-
-	// Scene gets lighter (frames ready immediately at deadline, GPU burst 4.0 ms):
-	// headroom probing smoothly speeds back down within ~1.6s (~156 frames).
-	for (int i = 0; i < 156; ++i) {
-		const auto due = pacer.NextDue(now);
-		now = due;
-		ts100ns += std::chrono::duration_cast<std::chrono::nanoseconds>(pacer.TargetInterval()).count() / 100;
-		pacer.Observe({ now, ts100ns, true, false, 4.0 });
-	}
-	const double lightMs = ToMs(pacer.TargetInterval());
-	assert(lightMs < 9.0);
-	assert(lightMs >= 4.0 * 1.01);
+	const double recoveredMs = ToMs(pacer.TargetInterval());
+	assert(recoveredMs < 13.0 && recoveredMs > 10.0);
 }
 
-static void TestSingleOutlierDoesNotRatchet() {
+static void TestSingleOutlierIgnoredWithoutRatchet() {
 	FollowSourcePacer pacer;
 	auto now = FollowSourcePacer::Clock::time_point(1s);
 	int64_t ts100ns = 10'000'000;
@@ -124,57 +124,63 @@ static void TestSingleOutlierDoesNotRatchet() {
 			: std::chrono::microseconds(15'400);
 		now += step;
 		ts100ns += step.count() * 10;
-		pacer.Observe({ now, ts100ns, false, i % 2 == 0, 6.8 });
+		pacer.Observe({ now, ts100ns, 6.8 });
 	}
 	assert(pacer.IsEngaged());
 
-	// Inject 1-2 heavy 22 ms spikes per 12-frame window alongside steady 11.2 ms frames:
-	// P50 regulator must NOT ratchet targetInterval up to 15-16 ms!
+	// Inject 1 heavy 32 ms outlier (> 2.5 * p50) per 12-frame window alongside 11.0 ms frames:
+	// inlier mean must ignore the outlier and never ratchet targetMs past 12.0 ms.
 	for (int i = 0; i < 120; ++i) {
 		const bool spike = (i % 12 == 5);
-		const auto step = spike ? std::chrono::microseconds(22'000) : std::chrono::microseconds(11'200);
+		const auto step = spike
+			? std::chrono::microseconds(32'000)
+			: std::chrono::microseconds(11'000);
 		now += step;
 		ts100ns += step.count() * 10;
-		pacer.Observe({ now, ts100ns, !spike, false, 6.8 });
+		pacer.Observe({ now, ts100ns, 6.8 });
 	}
-	const double targetMs = ToMs(pacer.TargetInterval());
-	assert(targetMs <= 12.2);
+	assert(ToMs(pacer.TargetInterval()) <= 12.0);
 }
 
-static void TestAnti2xGameRunawayRecovery() {
+static void TestRegimeShiftAdaptsQuickly() {
 	FollowSourcePacer pacer;
 	auto now = FollowSourcePacer::Clock::time_point(1s);
 	int64_t ts100ns = 10'000'000;
 	for (int i = 0; i < 25; ++i) {
 		const auto step = (i % 2 == 0)
-			? std::chrono::microseconds(6'800)
-			: std::chrono::microseconds(15'400);
+			? std::chrono::microseconds(7'000)
+			: std::chrono::microseconds(14'000);
 		now += step;
 		ts100ns += step.count() * 10;
-		pacer.Observe({ now, ts100ns, false, i % 2 == 0, 6.8 });
+		pacer.Observe({ now, ts100ns, 5.3 });
 	}
 	assert(pacer.IsEngaged());
+	assert(ToMs(pacer.TargetInterval()) >= 9.5 && ToMs(pacer.TargetInterval()) <= 11.5);
 
-	// Push target up to ~15.0 ms via genuinely heavy scene.
-	for (int i = 0; i < 96; ++i) {
-		now += std::chrono::microseconds(15'800);
-		ts100ns += 158'000;
-		pacer.Observe({ now, ts100ns, false, false, 6.8 });
+	// Shift to lighter DLSS tier (~5.4 ms quantized): converges quickly within 36 frames.
+	for (int i = 0; i < 36; ++i) {
+		const auto step = (i % 3 == 0)
+			? std::chrono::microseconds(3'333)
+			: std::chrono::microseconds(6'667);
+		now += step;
+		ts100ns += step.count() * 10;
+		pacer.Observe({ now, ts100ns, 1.5 });
 	}
-	assert(ToMs(pacer.TargetInterval()) >= 14.2);
+	assert(ToMs(pacer.TargetInterval()) >= 5.0 && ToMs(pacer.TargetInterval()) <= 6.5);
 
-	// Now game runs 2x (captureQueued = true): regulator must snap rapidly back < 11.8 ms within 60 frames.
-	for (int i = 0; i < 60; ++i) {
-		const auto due = pacer.NextDue(now);
-		now = due;
-		ts100ns += std::chrono::duration_cast<std::chrono::nanoseconds>(pacer.TargetInterval()).count() / 100;
-		pacer.Observe({ now, ts100ns, true, true, 6.8 });
+	// Shift to heavier scene (~14.5 ms): adapts upward cleanly within 36 frames.
+	for (int i = 0; i < 36; ++i) {
+		const auto step = (i % 2 == 0)
+			? std::chrono::microseconds(12'500)
+			: std::chrono::microseconds(16'500);
+		now += step;
+		ts100ns += step.count() * 10;
+		pacer.Observe({ now, ts100ns, 6.8 });
 	}
-	assert(ToMs(pacer.TargetInterval()) <= 11.8);
-	assert(ToMs(pacer.TargetInterval()) >= 6.8 * 1.01);
+	assert(ToMs(pacer.TargetInterval()) >= 13.5 && ToMs(pacer.TargetInterval()) <= 15.5);
 }
 
-static void TestCleanDisengageOnSteadyLockedSource() {
+static void TestCleanDisengageOnSteadySourceAndLowFps() {
 	FollowSourcePacer pacer;
 	auto now = FollowSourcePacer::Clock::time_point(1s);
 	int64_t ts100ns = 10'000'000;
@@ -184,16 +190,16 @@ static void TestCleanDisengageOnSteadyLockedSource() {
 			: std::chrono::microseconds(15'000);
 		now += step;
 		ts100ns += step.count() * 10;
-		pacer.Observe({ now, ts100ns, false, true, 4.0 });
+		pacer.Observe({ now, ts100ns, 4.0 });
 	}
 	assert(pacer.IsEngaged());
 
-	// Switch to a steady 60 FPS capped game (16.67 ms, never queued, never held).
+	// Switch to a steady 60 FPS capped game (16.67 ms): disengages cleanly after >= 2 s.
 	bool disengaged = false;
 	for (int i = 0; i < 200; ++i) {
 		now += std::chrono::microseconds(16'667);
 		ts100ns += 166'670;
-		const auto change = pacer.Observe({ now, ts100ns, false, false, 4.0 });
+		const auto change = pacer.Observe({ now, ts100ns, 4.0 });
 		if (change == FollowSourcePacer::StateChange::Disengaged) {
 			disengaged = true;
 			break;
@@ -201,9 +207,30 @@ static void TestCleanDisengageOnSteadyLockedSource() {
 	}
 	assert(disengaged && !pacer.IsEngaged());
 	assert(pacer.TargetInterval().count() == 0);
+
+	// Re-engage, then drop below ~18 FPS (60 ms): must disengage immediately on next window.
+	for (int i = 0; i < 25; ++i) {
+		const auto step = (i % 2 == 0)
+			? std::chrono::microseconds(6'200)
+			: std::chrono::microseconds(15'000);
+		now += step;
+		ts100ns += step.count() * 10;
+		pacer.Observe({ now, ts100ns, 4.0 });
+	}
+	assert(pacer.IsEngaged());
+	bool lowFpsDisengaged = false;
+	for (int i = 0; i < 12; ++i) {
+		now += std::chrono::microseconds(60'000);
+		ts100ns += 600'000;
+		if (pacer.Observe({ now, ts100ns, 4.0 }) == FollowSourcePacer::StateChange::Disengaged) {
+			lowFpsDisengaged = true;
+			break;
+		}
+	}
+	assert(lowFpsDisengaged && !pacer.IsEngaged());
 }
 
-static void TestPauseReanchorsWithoutCatchUpBurst() {
+static void TestLongPausePreservesTarget() {
 	FollowSourcePacer pacer;
 	auto now = FollowSourcePacer::Clock::time_point(1s);
 	int64_t ts100ns = 10'000'000;
@@ -213,73 +240,29 @@ static void TestPauseReanchorsWithoutCatchUpBurst() {
 			: std::chrono::microseconds(15'000);
 		now += step;
 		ts100ns += step.count() * 10;
-		pacer.Observe({ now, ts100ns, false, true, 5.0 });
+		pacer.Observe({ now, ts100ns, 5.0 });
 	}
 	assert(pacer.IsEngaged());
 	const auto targetBefore = pacer.TargetInterval();
 
-	// 500 ms pause: must re-anchor cleanly to now + targetInterval, no burst.
+	// 500 ms pause: resets current window without corrupting _targetInterval.
 	now += 500ms;
 	ts100ns += 5'000'000;
-	pacer.Observe({ now, ts100ns, false, false, 5.0 });
+	pacer.Observe({ now, ts100ns, 5.0 });
 	assert(pacer.IsEngaged());
 	assert(pacer.TargetInterval() == targetBefore);
-	assert(pacer.NextDue(now) == now + targetBefore);
-}
-
-static void TestNoCatchUpPipAndMixedLateQueued() {
-	FollowSourcePacer pacer;
-	auto now = FollowSourcePacer::Clock::time_point(1s);
-	int64_t ts100ns = 10'000'000;
-	for (int i = 0; i < 25; ++i) {
-		const auto step = (i % 2 == 0)
-			? std::chrono::microseconds(6'200)
-			: std::chrono::microseconds(14'800);
-		now += step;
-		ts100ns += step.count() * 10;
-		pacer.Observe({ now, ts100ns, false, i % 2 == 0, 5.3 });
-	}
-	assert(pacer.IsEngaged());
-	const auto target = pacer.TargetInterval();
-
-	// Late frame (+3 ms): NextDue must NOT dip to 0.75x (must be >= 0.95x).
-	now = pacer.NextDue(now) + 3ms;
-	ts100ns += 140'000;
-	pacer.Observe({ now, ts100ns, false, false, 5.3 });
-	assert(pacer.NextDue(now) >= now + target * 95 / 100);
-
-	// L2502 regression: late=6/12 with 1 stray queued frame must still relax upward.
-	const double beforeMs = ToMs(pacer.TargetInterval());
-	for (int w = 0; w < 2; ++w) {
-		for (int i = 0; i < 12; ++i) {
-			const auto step = std::chrono::microseconds(13'500);
-			now += step;
-			ts100ns += step.count() * 10;
-			pacer.Observe({ now, ts100ns, false, i == 0, 5.3 });
-		}
-	}
-	assert(ToMs(pacer.TargetInterval()) > beforeMs + 0.3);
-
-	// Case 3: queued=1/12 with late=0/12 and held>=10 gently steps faster.
-	const double afterRelaxMs = ToMs(pacer.TargetInterval());
-	for (int i = 0; i < 24; ++i) {
-		now = pacer.NextDue(now);
-		ts100ns += std::chrono::duration_cast<std::chrono::nanoseconds>(pacer.TargetInterval()).count() / 100;
-		pacer.Observe({ now, ts100ns, true, (i % 12) == 0, 5.3 });
-	}
-	assert(ToMs(pacer.TargetInterval()) < afterRelaxMs);
 }
 
 int main() {
 	TestSetIntervalPreservingPhase();
 	TestSmoothLockedSourceNeverEngages();
-	TestRollercoasterEngagesAndStabilizes();
-	TestHeavyAttackAndLightProbe();
-	TestSingleOutlierDoesNotRatchet();
-	TestAnti2xGameRunawayRecovery();
-	TestNoCatchUpPipAndMixedLateQueued();
-	TestCleanDisengageOnSteadyLockedSource();
-	TestPauseReanchorsWithoutCatchUpBurst();
-	std::cout << "PASS: FollowSourcePacer & FrontEdgeSyncClock::SetIntervalPreservingPhase\n";
+	TestBimodalOscillationEngagesAtInlierMean();
+	Test300HzQuantizedStaircaseTracksTrueMean();
+	TestStartupTransientSpikeRecoversFast();
+	TestSingleOutlierIgnoredWithoutRatchet();
+	TestRegimeShiftAdaptsQuickly();
+	TestCleanDisengageOnSteadySourceAndLowFps();
+	TestLongPausePreservesTarget();
+	std::cout << "FollowSourcePacerTests PASS\n";
 	return 0;
 }

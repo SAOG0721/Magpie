@@ -76,11 +76,11 @@ int main() {
   Renderer r;
   r._EnsureGpuPriority(true);
   assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && reads==2 && writes==1 && r._gpuPriorityVerified);
-  // Normal frame loops do no kernel work until the next one-second check.
+  // Normal frame loops do no kernel work until the next 100 ms check.
   for(int i=0;i<1000;++i) r._EnsureGpuPriority();
   assert(reads==2 && writes==1);
   priority=D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
-  testNow+=1s; r._EnsureGpuPriority();
+  testNow+=100ms; r._EnsureGpuPriority();
   assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME && writes==2 && r._gpuPriorityVerified);
   // Resource recreation checks immediately, even within the same interval.
   priority=D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL; r._EnsureGpuPriority(true);
