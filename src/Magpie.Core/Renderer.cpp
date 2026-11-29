@@ -4537,6 +4537,12 @@ void Renderer::_BackendThreadProc() noexcept {
 						Logger::Get().Info(fmt::format(
 							"Follow-source auto-pacing disengaged: p50Ms={:.3f} spreadMs={:.3f}",
 							diag.p50Ms, diag.spreadMs));
+					} else if (_followSourcePacer.IsEngaged() && _capturedFrameId > 0 && (_capturedFrameId % 240 == 0)) {
+						const auto diag = _followSourcePacer.LastDiagnostics();
+						Logger::Get().Info(fmt::format(
+							"Follow-source auto-pacing status: targetMs={:.3f} (fps={:.1f}) p50Ms={:.3f} p90Ms={:.3f} queued={}/12 late={}/12 gpuBurstMs={:.3f}",
+							diag.targetMs, diag.targetMs > 0.0 ? (1000.0 / diag.targetMs) : 0.0,
+							diag.p50Ms, diag.p90Ms, diag.queuedFrames, diag.lateFrames, diag.gpuBurstMs));
 					}
 				}
 				missedImmediateCapture = false;
