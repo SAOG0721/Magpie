@@ -174,38 +174,57 @@
 					<local:SettingsCard.HeaderIcon>
 						<PathIcon Data="{StaticResource SpecialEffectSizeIconData}"/>
 					</local:SettingsCard.HeaderIcon>
-					<Button MinWidth="{StaticResource ProfileControlColumnWidth}"
+					<Grid MinWidth="{StaticResource ProfileControlColumnWidth}"
+						ColumnSpacing="{StaticResource ProfileControlGap}"
 						HorizontalAlignment="Stretch"
-						HorizontalContentAlignment="Stretch"
-						Padding="11,5,11,6">
-						<Grid ColumnSpacing="8">
-							<Grid.ColumnDefinitions>
-								<ColumnDefinition Width="*"/>
-								<ColumnDefinition Width="Auto"/>
-							</Grid.ColumnDefinitions>
-							<TextBlock Text="{x:Bind ViewModel.SelectedScalingModeName, Mode=OneWay}"
-								TextTrimming="CharacterEllipsis"
-								VerticalAlignment="Center"/>
-							<FontIcon Grid.Column="1"
-								Glyph="&#xE70D;"
-								FontSize="10"
-								Opacity="0.8"
-								VerticalAlignment="Center"/>
-						</Grid>
-						<Button.Flyout>
-							<Flyout x:Name="ScalingModeFlyout"
-								Placement="BottomEdgeAlignedRight"
-								Opening="ScalingModeFlyout_Opening">
-								<ListView x:Name="ScalingModeListView"
-									SelectionMode="Single"
-									IsItemClickEnabled="True"
-									ItemClick="ScalingModeListView_ItemClick"
-									MaxHeight="360"
-									MinWidth="300"
-									MaxWidth="460"/>
-							</Flyout>
-						</Button.Flyout>
-					</Button>
+						VerticalAlignment="Center">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="*"/>
+							<ColumnDefinition Width="Auto"/>
+						</Grid.ColumnDefinitions>
+						<Button Grid.Column="0"
+							HorizontalAlignment="Stretch"
+							HorizontalContentAlignment="Stretch"
+							Padding="11,5,11,6">
+							<Grid ColumnSpacing="8">
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="*"/>
+									<ColumnDefinition Width="Auto"/>
+								</Grid.ColumnDefinitions>
+								<TextBlock Text="{x:Bind ViewModel.SelectedScalingModeName, Mode=OneWay}"
+									TextTrimming="CharacterEllipsis"
+									VerticalAlignment="Center"/>
+								<FontIcon Grid.Column="1"
+									Glyph="&#xE70D;"
+									FontSize="10"
+									Opacity="0.8"
+									VerticalAlignment="Center"/>
+							</Grid>
+							<Button.Flyout>
+								<Flyout x:Name="ScalingModeFlyout"
+									Placement="BottomEdgeAlignedRight"
+									Opening="ScalingModeFlyout_Opening">
+									<ListView x:Name="ScalingModeListView"
+										SelectionMode="Single"
+										IsItemClickEnabled="True"
+										ItemClick="ScalingModeListView_ItemClick"
+										MaxHeight="360"
+										MinWidth="300"
+										MaxWidth="460"/>
+								</Flyout>
+							</Button.Flyout>
+						</Button>
+						<Button Grid.Column="1"
+							x:Name="OpenScalingModeButton"
+							MinWidth="34"
+							VerticalAlignment="Stretch"
+							Padding="8,0"
+							Click="{x:Bind ViewModel.OpenSelectedScalingMode}"
+							AutomationProperties.Name="{x:Bind ViewModel.OpenScalingModeTooltip, Mode=OneWay}"
+							ToolTipService.ToolTip="{x:Bind ViewModel.OpenScalingModeTooltip, Mode=OneWay}">
+							<FontIcon FontSize="14" Glyph="&#xE8A7;"/>
+						</Button>
+					</Grid>
 				</local:SettingsCard>
 				<local:SettingsCard x:Uid="Profile_General_CaptureMethod" IsWrapEnabled="True">
 					<local:SettingsCard.HeaderIcon>

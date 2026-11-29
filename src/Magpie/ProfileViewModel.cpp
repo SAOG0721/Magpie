@@ -73,6 +73,7 @@ ProfileViewModel::ProfileViewModel(int profileIdx, bool initializePageData)
 		RaisePropertyChanged(L"ScalingMode");
 		RaisePropertyChanged(L"SelectedScalingModeName");
 		RaisePropertyChanged(L"ScalingModeDescription");
+		RaisePropertyChanged(L"OpenScalingModeTooltip");
 	});
 	_BuildMonitorOptions();
 	_BuildGraphicsCards();
@@ -422,6 +423,7 @@ void ProfileViewModel::ScalingMode(int value) {
 	RaisePropertyChanged(L"ScalingMode");
 	RaisePropertyChanged(L"SelectedScalingModeName");
 	RaisePropertyChanged(L"ScalingModeDescription");
+	RaisePropertyChanged(L"OpenScalingModeTooltip");
 }
 
 hstring ProfileViewModel::SelectedScalingModeName() const noexcept {
@@ -444,6 +446,26 @@ hstring ProfileViewModel::ScalingModeDescription() const noexcept {
 	}
 	return ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID)
 		.GetString(L"Profile_General_ScalingMode_Empty");
+}
+
+hstring ProfileViewModel::OpenScalingModeTooltip() const noexcept {
+	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
+	const auto& modes = AppSettings::Get().ScalingModes();
+	if (_data && _data->scalingMode >= 0 && static_cast<size_t>(_data->scalingMode) < modes.size()) {
+		return loader.GetString(L"Profile_General_ScalingMode_JumpToGroup");
+	}
+	return loader.GetString(L"Profile_General_ScalingMode_JumpToList");
+}
+
+void ProfileViewModel::OpenSelectedScalingMode() const {
+	const auto& rootPage = App::Get().RootPage();
+	if (!rootPage) return;
+	const auto& modes = AppSettings::Get().ScalingModes();
+	if (_data && _data->scalingMode >= 0 && static_cast<size_t>(_data->scalingMode) < modes.size()) {
+		rootPage->NavigateToScalingMode(static_cast<uint32_t>(_data->scalingMode));
+	} else {
+		rootPage->NavigateToScalingModes();
+	}
 }
 
 IVector<IInspectable> ProfileViewModel::CaptureMethods() const noexcept {

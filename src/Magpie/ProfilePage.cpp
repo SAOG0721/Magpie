@@ -36,55 +36,21 @@ void ProfilePage::ScalingModeFlyout_Opening(IInspectable const&, IInspectable co
 			listView.MaxHeight(std::clamp(rootH * 0.55, 160.0, 420.0));
 		}
 	}
-	listView.Items().Clear();
 
 	const auto loader = ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
 	const int selectedIdx = _viewModel->ScalingMode();
-
-	auto addItem = [&](int idx, hstring const& title, hstring const& subtitle) {
-		StackPanel panel;
-		panel.Spacing(2);
-		panel.Padding(Thickness{ 0, 4, 0, 4 });
-		panel.Tag(box_value(idx));
-
-		TextBlock titleBlock;
-		titleBlock.Text(title);
-		titleBlock.TextTrimming(TextTrimming::CharacterEllipsis);
-		titleBlock.FontWeight(idx == selectedIdx
-			? Windows::UI::Text::FontWeights::SemiBold()
-			: Windows::UI::Text::FontWeights::Normal());
-		panel.Children().Append(titleBlock);
-
-		if (!subtitle.empty()) {
-			TextBlock subBlock;
-			subBlock.Text(subtitle);
-			subBlock.FontSize(12);
-			subBlock.Opacity(0.68);
-			subBlock.TextTrimming(TextTrimming::CharacterEllipsis);
-			panel.Children().Append(subBlock);
-		}
-
-		ListViewItem item;
-		item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-		item.Content(panel);
-		item.Tag(box_value(idx));
-		const hstring tip = subtitle.empty() ? title : hstring(std::wstring(title) + L"\n" + std::wstring(subtitle));
-		ToolTipService::SetToolTip(item, box_value(tip));
-		listView.Items().Append(item);
-	};
-
-	addItem(0, loader.GetString(L"Profile_General_ScalingMode_None"), hstring{});
 	const hstring emptyText = loader.GetString(L"Profile_General_ScalingMode_Empty");
 	const auto& modes = AppSettings::Get().ScalingModes();
-	for (size_t i = 0; i < modes.size(); ++i) {
-		const std::wstring chain = FormatScalingModeEffects(modes[i].effects);
-		addItem(static_cast<int>(i + 1), hstring(modes[i].name), chain.empty() ? emptyText : hstring(chain));
+
+	std::vector<ScalingModePickerEntry> entries;
+	entries.reserve(modes.size() + 1);
+	entries.push_back({ loader.GetString(L"Profile_General_ScalingMode_None"), hstring{} });
+	for (const auto& mode : modes) {
+		const std::wstring chain = FormatScalingModeEffects(mode.effects);
+		entries.push_back({ hstring(mode.name), chain.empty() ? emptyText : hstring(chain) });
 	}
 
-	if (selectedIdx >= 0 && static_cast<uint32_t>(selectedIdx) < listView.Items().Size()) {
-		listView.SelectedIndex(selectedIdx);
-		listView.ScrollIntoView(listView.Items().GetAt(selectedIdx));
-	}
+	PopulateScalingModePickerList(listView, entries, selectedIdx);
 }
 
 void ProfilePage::ScalingModeListView_ItemClick(IInspectable const&, Controls::ItemClickEventArgs const& args) {

@@ -24,6 +24,8 @@ struct ScalingModesViewModel : ScalingModesViewModelT<ScalingModesViewModel>,
 
 	void RefreshHdrStatus();
 
+	bool EnsureLoadedThrough(uint32_t targetIndex, bool expandTarget);
+
 	void IsReordering(bool value) noexcept {
 		if (_isReordering == value) return;
 		_isReordering = value;

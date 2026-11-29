@@ -16,6 +16,7 @@ struct ScalingModesPage : ScalingModesPageT<ScalingModesPage> {
 	~ScalingModesPage();
 	void Page_Loaded(IInspectable const&, RoutedEventArgs const&);
 	void RevealIssueTarget(const ::Magpie::IssueContext& context);
+	void RevealScalingMode(uint32_t targetIndex);
 
 	winrt::Magpie::ScalingModesViewModel ViewModel() const noexcept {
 		return *_viewModel;
@@ -94,11 +95,14 @@ struct ScalingModesPage : ScalingModesPageT<ScalingModesPage> {
 		Input::PointerRoutedEventArgs const& args);
 private:
 	bool _TryRevealIssueTarget();
+	bool _TryRevealScalingMode();
 	::Magpie::IssueContext _issueTarget;
 	std::wstring _issueModeName;
 	std::vector<std::wstring> _issueEffectNames;
 	uint32_t _issueEffectIndex = UINT32_MAX;
 	event_token _issueLayoutToken{};
+	uint32_t _revealScalingModeIndex = UINT32_MAX;
+	LayoutUpdated_revoker _revealLayoutRevoker;
 	void _ParameterSlider_Pressed(IInspectable const& sender,
 		Input::PointerRoutedEventArgs const& args);
 	void _ParameterSlider_Moved(IInspectable const& sender,

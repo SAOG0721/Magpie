@@ -75,6 +75,7 @@ struct RootPage : RootPageT<RootPage> {
 	void NavigateToSettingsPage();
 	bool NavigateToIssueProfile(std::wstring_view name, std::wstring_view pathRule, std::wstring_view classRule);
 	void NavigateToScalingModes();
+	void NavigateToScalingMode(uint32_t scalingModeIdx);
 	void NavigateToHome();
 	void NavigateToIssueEffects(const ::Magpie::IssueContext& context);
 

@@ -50,6 +50,28 @@ void ScalingModesViewModel::RefreshHdrStatus() {
 	}
 }
 
+bool ScalingModesViewModel::EnsureLoadedThrough(uint32_t targetIndex, bool expandTarget) {
+	const uint32_t total = ScalingModesService::Get().GetScalingModeCount();
+	if (targetIndex >= total) {
+		return false;
+	}
+
+	uint32_t curSize = _scalingModes.Size();
+	if (targetIndex >= curSize) {
+		_updatingScalingModes = true;
+		const auto resetUpdating = wil::scope_exit([this] { _updatingScalingModes = false; });
+		for (; curSize <= targetIndex; ++curSize) {
+			_scalingModes.Append(make<ScalingModeItem>(
+				curSize, expandTarget && curSize == targetIndex, false));
+		}
+	} else if (expandTarget) {
+		if (const auto modeItem = _scalingModes.GetAt(targetIndex).try_as<winrt::Magpie::ScalingModeItem>()) {
+			get_self<ScalingModeItem>(modeItem)->IsExpanded(true);
+		}
+	}
+	return true;
+}
+
 static std::optional<std::filesystem::path> OpenFileDialogForJson(
 	IFileDialog* fileDialog,
 	const wchar_t* title,

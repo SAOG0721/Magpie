@@ -3762,7 +3762,7 @@
     <value>影片超解析度（通用）</value>
   </data>
   <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
-    <value>影片 / 2D 遊戲超解析度（RTX 20–50）</value>
+    <value>影片 / 2D / Gal 超解析度（RTX 20–50）</value>
   </data>
   <data name="ScalingMode_Default_2DGames" xml:space="preserve">
     <value>2D 遊戲 / GalGame（通用）</value>
@@ -3790,5 +3790,11 @@
   </data>
   <data name="Overlay_EffectParameters_SwitchingMode" xml:space="preserve">
     <value>正在切換效果組...</value>
+  </data>
+  <data name="Profile_General_ScalingMode_JumpToGroup" xml:space="preserve">
+    <value>跳轉至此效果組並展開</value>
+  </data>
+  <data name="Profile_General_ScalingMode_JumpToList" xml:space="preserve">
+    <value>前往效果組頁面</value>
   </data>
 </root>

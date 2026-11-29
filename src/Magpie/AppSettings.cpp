@@ -1637,7 +1637,7 @@ void AppSettings::_SetDefaultScalingModes() noexcept {
 	// 1. Video / 2D Upscaling (RTX 20-50)
 	{
 		auto& mode = _scalingModes[1];
-		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_Video2DNvidia", L"Video / 2D Upscaling (RTX 20\u201350)");
+		mode.name = LoadDefaultScalingModeName(L"ScalingMode_Default_Video2DNvidia", L"Video / 2D / Gal Upscaling (RTX 20\u201350)");
 		auto& vsr = mode.effects.emplace_back();
 		vsr.name = L"RTXVideo\\RTXVideo_VSR";
 		vsr.parameters[L"category"] = 0.0f;

@@ -460,6 +460,13 @@ void RootPage::NavigateToScalingModes() {
 	nv.SelectedItem(nv.MenuItems().GetAt(1));
 }
 
+void RootPage::NavigateToScalingMode(uint32_t scalingModeIdx) {
+	NavigateToScalingModes();
+	if (const auto page = ContentFrame().Content().try_as<winrt::Magpie::ScalingModesPage>()) {
+		get_self<ScalingModesPage>(page)->RevealScalingMode(scalingModeIdx);
+	}
+}
+
 TitleBarControl& RootPage::TitleBar() {
 	return *get_self<TitleBarControl>(RootPageT::TitleBar());
 }

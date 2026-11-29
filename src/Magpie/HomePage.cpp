@@ -11,7 +11,9 @@
 #include "ControlHelper.h"
 #include "IconHelper.h"
 #include "MainWindow.h"
+#include "ProfileScalingModePicker.h"
 #include "ProfileService.h"
+#include "RootPage.h"
 #include "ScalingMode.h"
 #include "ScalingService.h"
 #include "SourceWindowRelations.h"
@@ -715,20 +717,80 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		windowLaunchPanel.Children().Append(windowOutputText);
 
 		// Shared Effect group selector (Column 0 on both tabs)
-		ComboBox effectGroupCombo;
-		effectGroupCombo.Header(box_value(loader.GetString(L"Home_CaptureSource_EffectGroup")));
-		effectGroupCombo.PlaceholderText(loader.GetString(L"Profile_General_ScalingMode_None"));
-		effectGroupCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+		const hstring noneText = loader.GetString(L"Profile_General_ScalingMode_None");
+		const hstring emptyModeText = loader.GetString(L"Profile_General_ScalingMode_Empty");
+		const hstring jumpToGroupTip = loader.GetString(L"Profile_General_ScalingMode_JumpToGroup");
+		const hstring jumpToListTip = loader.GetString(L"Profile_General_ScalingMode_JumpToList");
 		const auto& scalingModes = settings.ScalingModes();
-		for (const auto& sm : scalingModes) {
-			ComboBoxItem item;
-			item.Content(box_value(hstring(sm.name)));
-			const std::wstring chain = FormatScalingModeEffects(sm.effects);
-			if (!chain.empty()) {
-				ToolTipService::SetToolTip(item, box_value(hstring(chain)));
-			}
-			effectGroupCombo.Items().Append(item);
-		}
+
+		TextBlock effectGroupLabel;
+		effectGroupLabel.Text(loader.GetString(L"Home_CaptureSource_EffectGroup"));
+		effectGroupLabel.FontSize(14);
+		effectGroupLabel.Margin(Thickness{ 0, 0, 0, 4 });
+
+		TextBlock effectGroupButtonText;
+		effectGroupButtonText.TextTrimming(TextTrimming::CharacterEllipsis);
+		effectGroupButtonText.VerticalAlignment(VerticalAlignment::Center);
+
+		FontIcon effectGroupChevron;
+		effectGroupChevron.Glyph(L"\uE70D");
+		effectGroupChevron.FontSize(10);
+		effectGroupChevron.Opacity(0.8);
+		effectGroupChevron.VerticalAlignment(VerticalAlignment::Center);
+
+		Grid effectGroupButtonContent;
+		effectGroupButtonContent.ColumnSpacing(8);
+		ColumnDefinition egBtnCol0, egBtnCol1;
+		egBtnCol0.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+		egBtnCol1.Width(GridLengthHelper::Auto());
+		effectGroupButtonContent.ColumnDefinitions().Append(egBtnCol0);
+		effectGroupButtonContent.ColumnDefinitions().Append(egBtnCol1);
+		Grid::SetColumn(effectGroupButtonText, 0);
+		Grid::SetColumn(effectGroupChevron, 1);
+		effectGroupButtonContent.Children().Append(effectGroupButtonText);
+		effectGroupButtonContent.Children().Append(effectGroupChevron);
+
+		ListView effectGroupListView;
+		effectGroupListView.SelectionMode(ListViewSelectionMode::Single);
+		effectGroupListView.IsItemClickEnabled(true);
+		effectGroupListView.MaxHeight(320);
+		effectGroupListView.MinWidth(280);
+		effectGroupListView.MaxWidth(440);
+
+		Flyout effectGroupFlyout;
+		effectGroupFlyout.Placement(Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft);
+		effectGroupFlyout.Content(effectGroupListView);
+
+		Button effectGroupButton;
+		effectGroupButton.HorizontalAlignment(HorizontalAlignment::Stretch);
+		effectGroupButton.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+		effectGroupButton.Padding(Thickness{ 11, 5, 11, 6 });
+		effectGroupButton.Content(effectGroupButtonContent);
+		effectGroupButton.Flyout(effectGroupFlyout);
+
+		FontIcon jumpEffectGroupIcon;
+		jumpEffectGroupIcon.Glyph(L"\uE8A7");
+		jumpEffectGroupIcon.FontSize(14);
+
+		Button jumpEffectGroupButton;
+		jumpEffectGroupButton.MinWidth(34);
+		jumpEffectGroupButton.VerticalAlignment(VerticalAlignment::Stretch);
+		jumpEffectGroupButton.Padding(Thickness{ 8, 0, 8, 0 });
+		jumpEffectGroupButton.Content(jumpEffectGroupIcon);
+
+		Grid effectGroupRow;
+		effectGroupRow.ColumnSpacing(8);
+		effectGroupRow.HorizontalAlignment(HorizontalAlignment::Stretch);
+		ColumnDefinition egRowCol0, egRowCol1;
+		egRowCol0.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+		egRowCol1.Width(GridLengthHelper::Auto());
+		effectGroupRow.ColumnDefinitions().Append(egRowCol0);
+		effectGroupRow.ColumnDefinitions().Append(egRowCol1);
+		Grid::SetColumn(effectGroupButton, 0);
+		Grid::SetColumn(jumpEffectGroupButton, 1);
+		effectGroupRow.Children().Append(effectGroupButton);
+		effectGroupRow.Children().Append(jumpEffectGroupButton);
+
 		int displayScalingModeIdx = -1;
 		const std::wstring& lastModeName = settings.LastMonitorCaptureScalingModeName();
 		if (!lastModeName.empty()) {
@@ -748,13 +810,26 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			}
 		}
 		std::optional<int> windowScalingModeOverride;
-		bool suppressEffectCombo = false;
-		auto syncEffectGroupCombo = [&]() {
-			suppressEffectCombo = true;
+		int selectedEffectGroupIdx = -1;
+		bool jumpToScalingModesRequested = false;
+		std::optional<uint32_t> jumpToScalingModeIdx;
+
+		auto updateEffectGroupVisuals = [&]() {
+			const bool valid = selectedEffectGroupIdx >= 0 &&
+				static_cast<size_t>(selectedEffectGroupIdx) < scalingModes.size();
+			effectGroupButtonText.Text(valid ? hstring(scalingModes[selectedEffectGroupIdx].name) : noneText);
+			effectGroupButtonText.Opacity(valid ? 1.0 : 0.65);
+			effectGroupButton.IsEnabled(!scalingModes.empty());
+			const hstring& jumpTip = valid ? jumpToGroupTip : jumpToListTip;
+			ToolTipService::SetToolTip(jumpEffectGroupButton, box_value(jumpTip));
+			Automation::AutomationProperties::SetName(jumpEffectGroupButton, jumpTip);
+		};
+
+		auto syncEffectGroupPicker = [&]() {
 			if (isDisplayTab) {
-				effectGroupCombo.SelectedIndex(
+				selectedEffectGroupIdx =
 					displayScalingModeIdx >= 0 && size_t(displayScalingModeIdx) < scalingModes.size()
-					? displayScalingModeIdx : -1);
+					? displayScalingModeIdx : -1;
 			} else {
 				int targetIdx = -1;
 				if (windowScalingModeOverride) {
@@ -764,14 +839,11 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 						targetIdx = prof->scalingMode;
 					}
 				}
-				effectGroupCombo.SelectedIndex(
-					targetIdx >= 0 && size_t(targetIdx) < scalingModes.size() ? targetIdx : -1);
+				selectedEffectGroupIdx =
+					targetIdx >= 0 && size_t(targetIdx) < scalingModes.size() ? targetIdx : -1;
 			}
-			effectGroupCombo.IsEnabled(!scalingModes.empty());
-			suppressEffectCombo = false;
+			updateEffectGroupVisuals();
 		};
-		const auto effectComboOpened = effectGroupCombo.DropDownOpened(auto_revoke,
-			[](const auto& s, const auto&) { ControlHelper::ComboBox_DropDownOpened(s); });
 
 		ComboBox outputCombo;
 		outputCombo.Header(box_value(loader.GetString(L"Home_CaptureSource_OutputDisplay")));
@@ -840,7 +912,8 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 
 		StackPanel effectGroupPanel;
 		effectGroupPanel.Spacing(4);
-		effectGroupPanel.Children().Append(effectGroupCombo);
+		effectGroupPanel.Children().Append(effectGroupLabel);
+		effectGroupPanel.Children().Append(effectGroupRow);
 		effectGroupPanel.Children().Append(effectChainPreviewText);
 
 		outputCombo.VerticalAlignment(VerticalAlignment::Top);
@@ -909,7 +982,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 				if (outIdx >= 0 && size_t(outIdx) < allDisplays.size()) {
 					opts.outputDisplayId = allDisplays[outIdx].displayId;
 				}
-				const int modeIdx = effectGroupCombo.SelectedIndex();
+				const int modeIdx = selectedEffectGroupIdx;
 				if (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size()) {
 					opts.scalingModeOverride = modeIdx;
 				}
@@ -959,20 +1032,21 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			windowLaunchPanel.Visibility(!isDisplayTab && source ? Visibility::Visible : Visibility::Collapsed);
 
 			if (source) {
-				const int modeIdx = effectGroupCombo.SelectedIndex();
+				const int modeIdx = selectedEffectGroupIdx;
 				if (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size()) {
 					const std::wstring chain = FormatScalingModeEffects(scalingModes[modeIdx].effects);
 					if (!chain.empty()) {
 						effectChainPreviewText.Text(hstring(chain));
 						effectChainPreviewText.Visibility(Visibility::Visible);
-						ToolTipService::SetToolTip(effectGroupCombo, box_value(hstring(scalingModes[modeIdx].name + L"\n" + chain)));
+						ToolTipService::SetToolTip(effectGroupButton, box_value(hstring(scalingModes[modeIdx].name + L"\n" + chain)));
 					} else {
-						effectChainPreviewText.Visibility(Visibility::Collapsed);
-						ToolTipService::SetToolTip(effectGroupCombo, box_value(hstring(scalingModes[modeIdx].name)));
+						effectChainPreviewText.Text(emptyModeText);
+						effectChainPreviewText.Visibility(Visibility::Visible);
+						ToolTipService::SetToolTip(effectGroupButton, box_value(hstring(scalingModes[modeIdx].name + L"\n" + std::wstring(emptyModeText))));
 					}
 				} else {
 					effectChainPreviewText.Visibility(Visibility::Collapsed);
-					ToolTipService::SetToolTip(effectGroupCombo, nullptr);
+					ToolTipService::SetToolTip(effectGroupButton, nullptr);
 				}
 
 				if (isDisplayTab) {
@@ -1151,7 +1225,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 					}
 				}
 			}
-			syncEffectGroupCombo();
+			syncEffectGroupPicker();
 			suppressSelection = false;
 			updatePreview();
 		};
@@ -1233,7 +1307,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 					selectedHwnd = filteredRows[idx]->hwnd;
 					windowedOverride.reset();
 					windowScalingModeOverride.reset();
-					syncEffectGroupCombo();
+					syncEffectGroupPicker();
 				}
 			}
 			updatePreview();
@@ -1248,15 +1322,44 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			windowedOverride = true;
 			updatePreview();
 		});
-		const auto effectRevoker = effectGroupCombo.SelectionChanged(auto_revoke, [&](const auto&, const auto&) {
-			if (suppressSelection || suppressEffectCombo) return;
-			const int modeIdx = effectGroupCombo.SelectedIndex();
-			if (isDisplayTab) {
-				displayScalingModeIdx = modeIdx;
-			} else if (modeIdx >= 0 && size_t(modeIdx) < scalingModes.size()) {
-				windowScalingModeOverride = modeIdx;
+		const auto effectFlyoutOpeningRevoker = effectGroupFlyout.Opening(auto_revoke, [&](const auto&, const auto&) {
+			const double rootH = static_cast<double>(xamlRoot.Size().Height);
+			if (rootH > 0.0) {
+				effectGroupListView.MaxHeight(std::clamp(rootH * 0.5, 160.0, 360.0));
 			}
-			updatePreview();
+			std::vector<ScalingModePickerEntry> entries;
+			entries.reserve(scalingModes.size());
+			for (const auto& sm : scalingModes) {
+				const std::wstring chain = FormatScalingModeEffects(sm.effects);
+				entries.push_back({ hstring(sm.name), chain.empty() ? emptyModeText : hstring(chain) });
+			}
+			PopulateScalingModePickerList(effectGroupListView, entries, selectedEffectGroupIdx);
+			XamlHelper::UpdateThemeOfXamlPopups(xamlRoot, ActualTheme());
+		});
+		const auto effectListClickRevoker = effectGroupListView.ItemClick(auto_revoke, [&](const auto&, Controls::ItemClickEventArgs const& args) {
+			if (const std::optional<int> idx = ResolveClickedScalingModeIndex(effectGroupListView.Items(), args.ClickedItem());
+				idx && *idx >= 0 && static_cast<size_t>(*idx) < scalingModes.size()) {
+				selectedEffectGroupIdx = *idx;
+				if (isDisplayTab) {
+					displayScalingModeIdx = *idx;
+				} else {
+					windowScalingModeOverride = *idx;
+				}
+				updateEffectGroupVisuals();
+				updatePreview();
+			}
+			effectGroupFlyout.Hide();
+		});
+		const auto jumpRevoker = jumpEffectGroupButton.Click(auto_revoke, [&](const auto&, const auto&) {
+			jumpToScalingModesRequested = true;
+			if (selectedEffectGroupIdx >= 0 && static_cast<size_t>(selectedEffectGroupIdx) < scalingModes.size()) {
+				jumpToScalingModeIdx = static_cast<uint32_t>(selectedEffectGroupIdx);
+			} else {
+				jumpToScalingModeIdx.reset();
+			}
+			effectGroupFlyout.Hide();
+			identifyOverlay.Dismiss();
+			dialog.Hide();
 		});
 		const auto outputRevoker = outputCombo.SelectionChanged(auto_revoke, [&](const auto&, const auto&) {
 			if (!suppressSelection) {
@@ -1274,6 +1377,16 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 		rebuildList();
 
 		const auto result = co_await ContentDialogHelper::ShowAsync(dialog);
+		if (jumpToScalingModesRequested) {
+			if (const auto& rootPage = App::Get().RootPage()) {
+				if (jumpToScalingModeIdx) {
+					rootPage->NavigateToScalingMode(*jumpToScalingModeIdx);
+				} else {
+					rootPage->NavigateToScalingModes();
+				}
+			}
+			co_return;
+		}
 		if (result != ContentDialogResult::Primary && !activatedByDoubleClick) co_return;
 		const ManualCaptureSource* source = currentSource();
 		const ManualCaptureOptions opts = currentOptions();

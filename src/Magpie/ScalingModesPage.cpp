@@ -33,6 +33,8 @@ namespace winrt::Magpie::implementation {
 
 ScalingModesPage::ScalingModesPage() {
 	_pageUnloadedRevoker = Unloaded(auto_revoke, [this](auto const&, auto const&) {
+		_revealLayoutRevoker.revoke();
+		_revealScalingModeIndex = UINT32_MAX;
 		_FinishReorder(false);
 		_CancelActiveSliderDrag();
 		if (_sliderDragWatchTimer) {
@@ -160,6 +162,61 @@ bool ScalingModesPage::_TryRevealIssueTarget() {
 		return true;
 	}
 	return false;
+}
+
+void ScalingModesPage::RevealScalingMode(uint32_t targetIndex) {
+	_revealLayoutRevoker.revoke();
+	_revealScalingModeIndex = UINT32_MAX;
+	if (!_viewModel || !_viewModel->EnsureLoadedThrough(targetIndex, true)) {
+		return;
+	}
+
+	_revealScalingModeIndex = targetIndex;
+	if (_TryRevealScalingMode()) {
+		return;
+	}
+
+	_revealLayoutRevoker = LayoutUpdated(auto_revoke, [weak = get_weak()](const IInspectable&, const IInspectable&) {
+		if (const auto self = weak.get(); self && self->_TryRevealScalingMode()) {
+			self->_revealLayoutRevoker.revoke();
+		}
+	});
+}
+
+bool ScalingModesPage::_TryRevealScalingMode() {
+	if (!_viewModel || _revealScalingModeIndex == UINT32_MAX) {
+		return true;
+	}
+
+	const auto items = _viewModel->ScalingModes();
+	if (_revealScalingModeIndex >= items.Size()) {
+		if (_revealScalingModeIndex >= ScalingModesService::Get().GetScalingModeCount()) {
+			_revealScalingModeIndex = UINT32_MAX;
+			return true;
+		}
+		return false;
+	}
+
+	const auto item = items.GetAt(_revealScalingModeIndex);
+	if (const auto modeItem = item.try_as<winrt::Magpie::ScalingModeItem>()) {
+		get_self<ScalingModeItem>(modeItem)->IsExpanded(true);
+	}
+
+	ScalingModeList().ScrollIntoView(item);
+	const auto container = ScalingModeList().ContainerFromItem(item);
+	const auto expander = FindIssueElement<winrt::Magpie::SettingsExpander>(container);
+	if (!expander || expander.ActualHeight() <= 0.0) {
+		return false;
+	}
+
+	expander.IsExpanded(true);
+	BringIntoViewOptions options;
+	options.VerticalAlignmentRatio(0.0);
+	options.AnimationDesired(true);
+	expander.StartBringIntoView(options);
+
+	_revealScalingModeIndex = UINT32_MAX;
+	return true;
 }
 
 void ScalingModesPage::ComboBox_DropDownOpened(IInspectable const& sender, IInspectable const&) {
@@ -826,6 +883,8 @@ static void RestoreListReorderTransform(FrameworkElement const& container, Trans
 }
 
 ScalingModesPage::~ScalingModesPage() {
+	_revealLayoutRevoker.revoke();
+	_revealScalingModeIndex = UINT32_MAX;
 	_FinishReorder(false);
 	if (_sliderDragWatchTimer) {
 		_sliderDragWatchTimer.Stop();

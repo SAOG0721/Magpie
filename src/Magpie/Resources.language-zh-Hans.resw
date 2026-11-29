@@ -3823,7 +3823,7 @@
     <value>视频超分（通用）</value>
   </data>
   <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
-    <value>视频 / 2D 游戏超分（RTX 20–50）</value>
+    <value>视频 / 2D / Gal 超分（RTX 20–50）</value>
   </data>
   <data name="ScalingMode_Default_2DGames" xml:space="preserve">
     <value>2D 游戏 / GalGame（通用）</value>
@@ -3851,5 +3851,11 @@
   </data>
   <data name="Overlay_EffectParameters_SwitchingMode" xml:space="preserve">
     <value>正在切换效果组...</value>
+  </data>
+  <data name="Profile_General_ScalingMode_JumpToGroup" xml:space="preserve">
+    <value>跳转到此效果组并展开</value>
+  </data>
+  <data name="Profile_General_ScalingMode_JumpToList" xml:space="preserve">
+    <value>前往效果组页面</value>
   </data>
 </root>

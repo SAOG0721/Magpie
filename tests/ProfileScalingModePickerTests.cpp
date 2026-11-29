@@ -1,10 +1,11 @@
-// Real XAML Islands regression test for ProfilePage effect group ListView ItemClick resolution.
+// Real XAML Islands regression test for ProfilePage and Capture Source effect group ListView picker.
 #define NOMINMAX
 #include <windows.h>
 #undef GetCurrentTime
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
 #include <winrt/Windows.UI.Xaml.Automation.Provider.h>
@@ -72,39 +73,6 @@ int main() {
 	listView.Width(360);
 	listView.Height(360);
 
-	std::vector<ListViewItem> containers;
-	std::vector<StackPanel> panels;
-
-	auto addItem = [&](int idx, hstring const& title, hstring const& subtitle) {
-		StackPanel panel;
-		panel.Spacing(2);
-		panel.Tag(box_value(idx));
-
-		TextBlock titleBlock;
-		titleBlock.Text(title);
-		panel.Children().Append(titleBlock);
-
-		if (!subtitle.empty()) {
-			TextBlock subBlock;
-			subBlock.Text(subtitle);
-			panel.Children().Append(subBlock);
-		}
-
-		ListViewItem item;
-		item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-		item.Content(panel);
-		item.Tag(box_value(idx));
-
-		listView.Items().Append(item);
-		containers.push_back(item);
-		panels.push_back(panel);
-	};
-
-	addItem(0, L"None", hstring{});
-	addItem(1, L"Group A", L"DLSS SR -> RCAS");
-	addItem(2, L"Group B", L"FSR3 -> Sharp");
-	listView.SelectedIndex(1);
-
 	int clickCount = 0;
 	bool lastOldIndexOfMatched = true;
 	bool lastClickedIsContent = false;
@@ -117,28 +85,32 @@ int main() {
 		uint32_t dummy = 0;
 		lastOldIndexOfMatched = listView.Items().IndexOf(clicked, dummy);
 		lastResolvedIdx = Magpie::ResolveClickedScalingModeIndex(listView.Items(), clicked);
-		if (expectedIdxForCheck >= 0 && static_cast<size_t>(expectedIdxForCheck) < panels.size()) {
-			lastClickedIsContent = (clicked == panels[expectedIdxForCheck]);
+		if (expectedIdxForCheck >= 0 && static_cast<uint32_t>(expectedIdxForCheck) < listView.Items().Size()) {
+			const auto container = listView.Items().GetAt(static_cast<uint32_t>(expectedIdxForCheck)).as<ListViewItem>();
+			lastClickedIsContent = (clicked == container.Content());
 		} else {
 			lastClickedIsContent = false;
 		}
 	});
 
 	source.Content(listView);
-	listView.Measure({ 480.0f, 420.0f });
-	listView.Arrange({ 0.0f, 0.0f, 480.0f, 420.0f });
-	listView.UpdateLayout();
-	PumpMessages();
 
-	// Exercise real ItemClick on different items and on the already-selected item.
-	for (int targetIdx : { 2, 0, 1, 1 }) {
+	auto layoutList = [&]() {
+		listView.Measure({ 480.0f, 420.0f });
+		listView.Arrange({ 0.0f, 0.0f, 480.0f, 420.0f });
+		listView.UpdateLayout();
+		PumpMessages();
+	};
+
+	auto invokeAndAssert = [&](int targetIdx) {
 		const int beforeCount = clickCount;
 		expectedIdxForCheck = targetIdx;
 		lastOldIndexOfMatched = true;
 		lastClickedIsContent = false;
 		lastResolvedIdx.reset();
 
-		auto peer = FrameworkElementAutomationPeer::CreatePeerForElement(containers[targetIdx]);
+		const auto container = listView.Items().GetAt(static_cast<uint32_t>(targetIdx)).as<ListViewItem>();
+		auto peer = FrameworkElementAutomationPeer::CreatePeerForElement(container);
 		assert(peer != nullptr);
 		auto invokePattern = peer.GetPattern(PatternInterface::Invoke);
 		assert(invokePattern != nullptr);
@@ -151,6 +123,36 @@ int main() {
 		assert(!lastOldIndexOfMatched);
 		assert(lastClickedIsContent);
 		assert(lastResolvedIdx.has_value() && *lastResolvedIdx == targetIdx);
+	};
+
+	// 1. Profile mode: leading "None" item (empty subtitle) + effect groups with subtitles.
+	const std::vector<Magpie::ScalingModePickerEntry> profileEntries{
+		{ L"None", hstring{} },
+		{ L"Group A", L"DLSS SR -> RCAS" },
+		{ L"Group B", L"FSR3 -> Sharp" },
+	};
+	Magpie::PopulateScalingModePickerList(listView, profileEntries, 1);
+	layoutList();
+
+	assert(listView.Items().Size() == 3);
+	assert(listView.SelectedIndex() == 1);
+
+	{
+		const auto noneItem = listView.Items().GetAt(0).as<ListViewItem>();
+		const auto nonePanel = noneItem.Content().as<StackPanel>();
+		assert(nonePanel.Children().Size() == 1);
+		assert(unbox_value<hstring>(ToolTipService::GetToolTip(noneItem)) == L"None");
+
+		const auto groupAItem = listView.Items().GetAt(1).as<ListViewItem>();
+		const auto groupAPanel = groupAItem.Content().as<StackPanel>();
+		assert(groupAPanel.Children().Size() == 2);
+		assert(groupAPanel.Children().GetAt(0).as<TextBlock>().FontWeight().Weight ==
+			Windows::UI::Text::FontWeights::SemiBold().Weight);
+		assert(unbox_value<hstring>(ToolTipService::GetToolTip(groupAItem)) == L"Group A\nDLSS SR -> RCAS");
+	}
+
+	for (int targetIdx : { 2, 0, 1, 1 }) {
+		invokeAndAssert(targetIdx);
 	}
 
 	// Direct unit cases for ResolveClickedScalingModeIndex.
@@ -159,13 +161,30 @@ int main() {
 	StackPanel unrelatedPanel;
 	assert(!Magpie::ResolveClickedScalingModeIndex(listView.Items(), unrelatedPanel).has_value());
 
-	// Direct ListViewItem container passed as clicked item.
 	for (int i = 0; i < 3; ++i) {
-		const auto resolved = Magpie::ResolveClickedScalingModeIndex(listView.Items(), containers[i]);
+		const auto container = listView.Items().GetAt(static_cast<uint32_t>(i));
+		const auto resolved = Magpie::ResolveClickedScalingModeIndex(listView.Items(), container);
 		assert(resolved.has_value() && *resolved == i);
 	}
 
-	// ListView containing direct non-ListViewItem elements.
+	// 2. Capture Source mode: no "None" item, initially unselected (selectedIdx == -1), then selected.
+	const std::vector<Magpie::ScalingModePickerEntry> captureEntries{
+		{ L"Video / 2D / Gal Upscaling (RTX 20–50)", L"VSR -> Anime4K" },
+		{ L"OKLab Color Adjustment (Universal)", L"No effects in this group" },
+	};
+	Magpie::PopulateScalingModePickerList(listView, captureEntries, -1);
+	layoutList();
+
+	assert(listView.Items().Size() == 2);
+	assert(listView.SelectedIndex() == -1);
+	invokeAndAssert(0);
+
+	Magpie::PopulateScalingModePickerList(listView, captureEntries, 0);
+	layoutList();
+	assert(listView.SelectedIndex() == 0);
+	invokeAndAssert(1);
+
+	// 3. ListView containing direct non-ListViewItem elements.
 	ListView directList;
 	TextBlock direct0, direct1;
 	direct0.Text(L"Direct 0");
@@ -179,6 +198,6 @@ int main() {
 	DestroyWindow(host);
 	manager.Close();
 
-	std::cout << "PASS: ProfileScalingModePickerTests (real XAML ItemClick + direct/edge cases)\n";
+	std::cout << "PASS: ProfileScalingModePickerTests (Profile + Capture Source XAML ItemClick + direct/edge cases)\n";
 	return 0;
 }

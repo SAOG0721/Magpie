@@ -3823,7 +3823,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Video Upscaling (Universal)</value>
   </data>
   <data name="ScalingMode_Default_Video2DNvidia" xml:space="preserve">
-    <value>Video / 2D Upscaling (RTX 20–50)</value>
+    <value>Video / 2D / Gal Upscaling (RTX 20–50)</value>
   </data>
   <data name="ScalingMode_Default_2DGames" xml:space="preserve">
     <value>2D Games / GalGame (Universal)</value>
@@ -3851,5 +3851,11 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="Overlay_EffectParameters_SwitchingMode" xml:space="preserve">
     <value>Switching effect group...</value>
+  </data>
+  <data name="Profile_General_ScalingMode_JumpToGroup" xml:space="preserve">
+    <value>Go to and expand this effect group</value>
+  </data>
+  <data name="Profile_General_ScalingMode_JumpToList" xml:space="preserve">
+    <value>Open Effect Groups page</value>
   </data>
 </root>

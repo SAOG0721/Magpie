@@ -83,6 +83,8 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	void ScalingMode(int value);
 	hstring SelectedScalingModeName() const noexcept;
 	hstring ScalingModeDescription() const noexcept;
+	hstring OpenScalingModeTooltip() const noexcept;
+	void OpenSelectedScalingMode() const;
 
 	IVector<IInspectable> CaptureMethods() const noexcept;
 
