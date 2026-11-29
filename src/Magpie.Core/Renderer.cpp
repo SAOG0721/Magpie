@@ -741,7 +741,8 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 			return effect.name == "DLSSNR\\DLSSNR_AI_Filter";
 		});
 	if (_frameSyncEnabled || frameGeneration.first == FrameGenerationEffectKind::DLSS ||
-		frameGeneration.first == FrameGenerationEffectKind::NvidiaVfx || _hasHeavyGpuWorkload) {
+		frameGeneration.first == FrameGenerationEffectKind::NvidiaVfx ||
+		_HasProxyFrameGenerator() || _hasHeavyGpuWorkload) {
 		_frameSyncConsumedEvent.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
 		if (!_frameSyncConsumedEvent) {
 			Logger::Get().Win32Error("Create frame pacing event failed");
@@ -1019,7 +1020,10 @@ bool Renderer::_OpenFrontendSharedTextures() noexcept {
 		_lastPassThroughAccessKeys[i] = 0;
 		_discardedFrontendKeys[i] = 0;
 	}
-	_lastConsumedSlot0Key.store(0, std::memory_order_release);
+	_nextFrontendFifoSlot = 0;
+	for (auto& consumedKey : _lastConsumedSlotKeys) {
+		consumedKey.store(0, std::memory_order_release);
+	}
 	for (uint32_t i = 0; i < _sharedTextureSlotCount; ++i) {
 		if (!_sharedTextureHandles[i]) {
 			Logger::Get().Error("DLSSFG shared presentation slot has no handle");
@@ -1091,6 +1095,7 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 	const uint64_t currentKey =
 		_sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
 	if (currentKey != 0 && _discardedFrontendKeys[sharedTextureSlot] == currentKey) {
+		_AcknowledgeProxyFgSlot(sharedTextureSlot, currentKey);
 		return FrontendBaseResult::Dropped;
 	}
 	if (_lastAccessMutexKeys[sharedTextureSlot] == currentKey && _frontendBaseValid) {
@@ -1138,15 +1143,12 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 		// Dropping a slot also finishes its consumption transaction. Keep this
 		// acknowledgement under accessLock, before the producer can reuse it.
 		// It is not a presentation and must not advance presentation statistics.
-		if (sharedTextureSlot == 0) {
-			_lastConsumedSlot0Key.store(releaseKey, std::memory_order_release);
-		}
 		if (_frameSyncEnabled && _frameSyncUsesSharedSlot) {
 			_frameSyncAcknowledgedKey.store(releaseKey, std::memory_order_release);
 			FrameTrace::Mark(FrameTrace::Event::FrameSyncAck, releaseKey, -1);
 			SetEvent(_frameSyncConsumedEvent.get());
-		} else if (sharedTextureSlot == 0 && _frameSyncConsumedEvent) {
-			SetEvent(_frameSyncConsumedEvent.get());
+		} else {
+			_AcknowledgeProxyFgSlot(sharedTextureSlot, releaseKey);
 		}
 		Logger::Get().Info(fmt::format(
 			"Dropped stale frontend slot={} sequence={}/{} resourceGeneration={}/{}",
@@ -1264,11 +1266,8 @@ Renderer::FrontendBaseResult Renderer::_UpdateFrontendBase(uint32_t sharedTextur
 	}
 	_sharedTextureMutexKeys[sharedTextureSlot].store(releaseKey, std::memory_order_release);
 	_lastAccessMutexKeys[sharedTextureSlot] = releaseKey;
-	if (sharedTextureSlot == 0) {
-		_lastConsumedSlot0Key.store(releaseKey, std::memory_order_release);
-		if (_frameSyncConsumedEvent) SetEvent(_frameSyncConsumedEvent.get());
-	}
 	if (FAILED(hr)) {
+		_AcknowledgeProxyFgSlot(sharedTextureSlot, releaseKey);
 		Logger::Get().ComError("Create stable frontend base texture failed", hr);
 		return FrontendBaseResult::Retry;
 	}
@@ -1318,7 +1317,7 @@ bool Renderer::_FrontendRender(
 	const bool windowOverlay = true;
 	_frontendPacingDeadline.reset();
 	if (sharedTextureSlot >= _sharedTextureSlotCount) {
-		sharedTextureSlot = _latestSharedTextureSlot.load(std::memory_order_acquire);
+		sharedTextureSlot = _FrontendContentSlot();
 	}
 	const bool hasUncopiedPublication = !stableBaseOnly && _lastAccessMutexKeys[sharedTextureSlot] !=
 		_sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
@@ -1522,7 +1521,8 @@ bool Renderer::_FrontendRender(
 		.generatedFrame = generatedFrame, .independentOverlay = uiInIndependentLayer,
 		.waitForGpu = waitForGpu, .paced = paced, .idleRedraw = idleRedraw,
 		.overlayRevision = overlayActionRevision,
-		.contentKey = _lastAccessMutexKeys[sharedTextureSlot], .diagnosticReasons = diagnosticReasons,
+		.contentKey = _lastAccessMutexKeys[sharedTextureSlot],
+		.sharedTextureSlot = sharedTextureSlot, .diagnosticReasons = diagnosticReasons,
 		.updateReason = stableBaseOnly ? FrameUpdateReason::RenderRefresh : sourceMetadata.updateReason
 	};
 	if (paced) _frontendResources.GetD3DDC()->Flush();
@@ -1576,7 +1576,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	}
 	_frontendPacingDeadline.reset();
 	const auto [stableBaseOnly, contentFrame, generatedFrame, uiInIndependentLayer,
-		waitForGpu, paced, idleRedraw, overlayActionRevision, contentKey, diagnosticReasons, updateReason] = frame;
+		waitForGpu, paced, idleRedraw, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
 	const auto& traceSource = stableBaseOnly ? _frontendPresentedFrameMetadata : _frontendFrameMetadata;
 	FrameTrace::SetFrame(traceSource.frameId);
 	const bool submitted = _presenter->EndFrame(waitForGpu);
@@ -1701,6 +1701,11 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		_frameSyncAcknowledgedKey.store(contentKey, std::memory_order_release);
 		FrameTrace::Mark(FrameTrace::Event::FrameSyncAck, contentKey, static_cast<int64_t>(ActiveFrameSyncBackend()));
 		SetEvent(_frameSyncConsumedEvent.get());
+	} else if (submitted && !stableBaseOnly) {
+		_AcknowledgeProxyFgSlot(sharedTextureSlot, contentKey);
+		if (HasPendingContent()) {
+			PostMessage(ScalingWindow::Get().Handle(), CommonSharedConstants::WM_FRONTEND_RENDER, 0, 0);
+		}
 	}
 
 	if (!windowOverlay) return submitted;
@@ -1860,9 +1865,7 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 		return RenderOverlay();
 	}
 
-	const uint32_t sharedTextureSlot = std::min(
-		_latestSharedTextureSlot.load(std::memory_order_acquire),
-		_sharedTextureSlotCount - 1);
+	const uint32_t sharedTextureSlot = _FrontendContentSlot();
 	const bool hasNewBackendFrame =
 		_lastAccessMutexKeys[sharedTextureSlot] !=
 		_sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_relaxed) ||
@@ -1873,7 +1876,7 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 		(force ? 1 : 0) | (hasNewBackendFrame ? 2 : 0) |
 		(_frontendBaseNeedsPresent ? 4 : 0) | (_isPassThroughActive ? 8 : 0));
 	if (!hasNewBackendFrame) {
-		_TryConsumePendingPassThrough(sharedTextureSlot);
+		_TryConsumePendingPassThrough();
 	}
 	// Comparison/forced UI refresh can mark the stable base as pending. Keep
 	// updating the independent overlay without resubmitting that source ID or
@@ -1884,13 +1887,19 @@ bool Renderer::Render(bool force, bool waitForGpu) noexcept {
 		_frontendFrameMetadata.captureSequence == _frontendPresentedFrameMetadata.captureSequence &&
 		_frontendFrameMetadata.resourceGeneration == _frontendPresentedFrameMetadata.resourceGeneration &&
 		_frontendFrameMetadata.outputHistoryRevision == _frontendPresentedFrameMetadata.outputHistoryRevision) {
-		_frontendBaseNeedsPresent = false;
+		if (_frontendBaseNeedsPresent) {
+			_frontendBaseNeedsPresent = false;
+			_AcknowledgeProxyFgSlot(sharedTextureSlot, _lastAccessMutexKeys[sharedTextureSlot]);
+			if (HasPendingContent()) {
+				PostMessage(ScalingWindow::Get().Handle(), CommonSharedConstants::WM_FRONTEND_RENDER, 0, 0);
+			}
+		}
 		return _TryIdleRedraw() || _FrontendOverlayRender();
 	}
 	if ((_hasFrameGeneration || _UsesVrrCaptureRefresh()) && !hasNewBackendFrame &&
 		!_frontendBaseNeedsPresent && _TryIdleRedraw()) return true;
 	if (!force && !hasNewBackendFrame && !_frontendBaseNeedsPresent) {
-		if (_lastAccessMutexKeys[sharedTextureSlot] == 0) {
+		if (!_frontendPresentedBaseValid && _lastAccessMutexKeys[sharedTextureSlot] == 0) {
 			// 第一帧尚未完成
 			return false;
 		}
@@ -2104,8 +2113,7 @@ bool Renderer::HasPendingContent() const noexcept {
 		_synchronousFramePresentationEnabled.load(std::memory_order_acquire)) {
 		return _pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) != 0;
 	}
-	const uint32_t slot = std::min(_latestSharedTextureSlot.load(std::memory_order_acquire),
-		_sharedTextureSlotCount - 1);
+	const uint32_t slot = _FrontendContentSlot();
 	return _frontendBaseNeedsPresent ||
 		(_frameSyncEnabled && _frameSyncUsesSharedSlot &&
 			_frameSyncAcknowledgedKey.load(std::memory_order_acquire) !=
@@ -4180,7 +4188,8 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		}
 	}
 	_sharedTextureSlotCount = _HasSoftwareFrameGenerator() ?
-		std::clamp(_SoftwareFrameMultiplier() + 2u, 4u, MAX_SHARED_TEXTURE_SLOTS) : 1u;
+		std::clamp(_SoftwareFrameMultiplier() + 2u, 4u, MAX_SHARED_TEXTURE_SLOTS) :
+		(_UsesProxyFgDoubleBuffer() ? 2u : 1u);
 	_sharedTextureGeneration.fetch_add(1, std::memory_order_release);
 	_nativeOutputIdleClock.Reset();
 	std::ranges::fill(_refreshedNativeOutputVersions, 0);
@@ -4208,7 +4217,9 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		_sharedTextureTimestamps[i].store(0, std::memory_order_relaxed);
 		_sharedFrameMetadata[i] = {};
 	}
-	_lastConsumedSlot0Key.store(0, std::memory_order_release);
+	for (auto& consumedKey : _lastConsumedSlotKeys) {
+		consumedKey.store(0, std::memory_order_release);
+	}
 
 	for (uint32_t i = 0; i < _sharedTextureSlotCount; ++i) {
 		_backendSharedTextures[i] = DirectXHelper::CreateTexture2D(
@@ -4291,7 +4302,8 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 	}
 	if (_sharedTextureSlotCount > 1) {
 		Logger::Get().Info(fmt::format(
-			"DLSSFG bounded presentation ring initialized: slots={}",
+			"{} presentation ring initialized: slots={}",
+			_HasSoftwareFrameGenerator() ? "DLSSFG bounded" : "Proxy FG FIFO",
 			_sharedTextureSlotCount));
 	}
 	if (xessFgHdrTerminal) {
@@ -4553,13 +4565,13 @@ void Renderer::_BackendThreadProc() noexcept {
 				_StopForBackendWaitFailure("Wait for publication acknowledgement", HRESULT_FROM_WIN32(GetLastError()));
 				continue;
 			}
-		} else if (_GpuOrderedSlot0Busy()) {
+		} else if (_ProxyFgNextSlotBusy()) {
 			traceWait.Data(static_cast<int64_t>(FrameTrace::BackendWaitReason::PublicationAck),
-				_sharedTextureMutexKeys[0].load(std::memory_order_acquire));
+				_sharedTextureMutexKeys[_nextBackendSharedTextureSlot % _sharedTextureSlotCount].load(std::memory_order_acquire));
 			waitedForContent = true;
 			HANDLE consumed = _frameSyncConsumedEvent.get();
 			if (MsgWaitForMultipleObjectsEx(1, &consumed, 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
-				_StopForBackendWaitFailure("Wait for GPU-ordered slot consumption", HRESULT_FROM_WIN32(GetLastError()));
+				_StopForBackendWaitFailure("Wait for Proxy FG slot consumption", HRESULT_FROM_WIN32(GetLastError()));
 				continue;
 			}
 		} else if (_ProxyFgFollowSourceGpuBusy()) {
@@ -4658,7 +4670,7 @@ void Renderer::_BackendThreadProc() noexcept {
 			_PublishPassThroughOnly();
 		}
 		if (_FrameSyncBlocksCapture()) continue;
-		if (_GpuOrderedSlot0Busy() || _ProxyFgFollowSourceGpuBusy()) continue;
+		if (_ProxyFgNextSlotBusy() || _ProxyFgFollowSourceGpuBusy()) continue;
 		// Refresh StepTimer's frame-start timestamp before accepting new input.
 		if (waitedForContent) continue;
 		if (!_pendingEffectParameterUpdates.empty()) {
@@ -5949,7 +5961,7 @@ bool Renderer::_PublishBackendTexture(
 	const bool queuedPresentation = synchronous &&
 		_synchronousFramePresentationEnabled.load(std::memory_order_acquire);
 	const uint32_t sharedTextureSlot =
-		_nextBackendSharedTextureSlot++ % _sharedTextureSlotCount;
+		_nextBackendSharedTextureSlot % _sharedTextureSlotCount;
 	if (ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() &&
 		_capturedFrameId <= 2) {
 		_LogHdrTextureStats(publicationTexture, fmt::format(
@@ -6120,7 +6132,10 @@ bool Renderer::_PublishBackendTexture(
 			_sharedReflexIds[sharedTextureSlot] = IsContentUpdate(publicationMetadata.updateReason) ?
 				std::pair{ _processedFrame.reflexFrameId, reflexPresentId } : std::pair<uint64_t, uint64_t>{};
 			hr = ReleasePresentationTextures(mutexes, key);
-			if (SUCCEEDED(hr)) _sharedTextureMutexKeys[sharedTextureSlot].store(key, std::memory_order_release);
+			if (SUCCEEDED(hr)) {
+				_sharedTextureMutexKeys[sharedTextureSlot].store(key, std::memory_order_release);
+				++_nextBackendSharedTextureSlot;
+			}
 		}
 	}
 	if (FAILED(hr)) {

@@ -224,6 +224,8 @@ private:
 	bool _profilerWindowLayoutDirty = false;
 	bool _profilerSettingsDirty = false;
 	bool _lastProfilerCompactHud = false;
+	bool _lastProfilerClickThrough = false;
+	float _lastProfilerLockedHeight = -1.0f;
 	ImVec2 _profilerViewport{};
 	ImVec2 _profilerViewportOrigin{};
 	OverlayWindowRect _profilerWindowRect{};

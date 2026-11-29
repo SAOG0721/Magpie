@@ -65,6 +65,8 @@ bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions&
 	_overlayOptions = &overlayOptions;
 	_parameterPanelOpacity = std::clamp(overlayOptions.parameterPanelOpacity, 0.40f, 1.0f);
 	_lastProfilerCompactHud = overlayOptions.profiler.compactHud;
+	_lastProfilerClickThrough = overlayOptions.profiler.clickThrough;
+	_lastProfilerLockedHeight = -1.0f;
 	const auto& scalingWindow = ScalingWindow::Get();
 	const auto& scalingOptions = scalingWindow.Options();
 	_parameterFocusSwitchingEnabled = scalingOptions.isParameterFocusSwitchingEnabled &&
@@ -556,7 +558,7 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 		const bool smoothGraphs = _overlayOptions &&
 			_overlayOptions->profiler.graphsExpanded &&
 			!_overlayOptions->profiler.compactHud &&
-			!_overlayOptions->profiler.windowCollapsed &&
+			(!_overlayOptions->profiler.windowCollapsed || _overlayOptions->profiler.clickThrough) &&
 			presentedFps < 20;
 		if (steady_clock::now() - _lastProfilerDrawTime >= (smoothGraphs ? 33ms : 200ms)) return true;
 	}
@@ -4053,32 +4055,47 @@ bool OverlayDrawer::_BeginProfilerWindow() noexcept {
 	OverlayWindowOption& windowOption = _overlayOptions->windows.at(PROFILER_WINDOW_ID);
 	windowOption.zoom = std::clamp(windowOption.zoom, 0.75f, 1.60f);
 	const bool compact = _overlayOptions->profiler.compactHud;
+	const bool clickThrough = _overlayOptions->profiler.clickThrough;
+	const bool lockedFull = clickThrough && !compact;
 	const float minW = (compact ? 220.0f : PROFILER_MIN_WIDTH) * _dpiScale * windowOption.zoom;
-	const float minH = (compact ? 54.0f : PROFILER_MIN_HEIGHT) * _dpiScale * windowOption.zoom;
+	const float minH = (compact || clickThrough ? 54.0f : PROFILER_MIN_HEIGHT) * _dpiScale * windowOption.zoom;
 	ImGui::SetNextWindowSizeConstraints(
 		{ std::min(minW, maxWindowSize.x), std::min(minH, maxWindowSize.y) }, maxWindowSize);
 
 	const bool exitingCompact = _lastProfilerCompactHud && !compact;
-	const bool restoreLayout = !_profilerWindowLayoutInitialized || exitingCompact ||
+	const bool exitingClickThrough = _lastProfilerClickThrough && !clickThrough;
+	const bool restoreLayout = !_profilerWindowLayoutInitialized || exitingCompact || exitingClickThrough ||
 		_profilerViewport.x != displaySize.x || _profilerViewport.y != displaySize.y ||
 		_profilerViewportOrigin.x != viewportOrigin.x || _profilerViewportOrigin.y != viewportOrigin.y;
+	float restoredWidth = _profilerWindowRect.width;
 	if (restoreLayout) {
 		const auto rect = RestoreProfilerWindow(windowOption, displaySize.x, displaySize.y, _dpiScale);
 		if (!compact) {
 			ImGui::SetNextWindowSize({ rect.width, rect.height });
 		}
 		ImGui::SetNextWindowPos({ rect.x + viewportOrigin.x, rect.y + viewportOrigin.y });
-		ImGui::SetNextWindowCollapsed(_overlayOptions->profiler.windowCollapsed);
+		ImGui::SetNextWindowCollapsed(clickThrough ? false : _overlayOptions->profiler.windowCollapsed);
+		restoredWidth = rect.width;
 		_profilerWindowLayoutInitialized = true;
 		_profilerViewport = displaySize;
 		_profilerViewportOrigin = viewportOrigin;
+	} else if (clickThrough) {
+		ImGui::SetNextWindowCollapsed(false);
+	}
+	if (lockedFull) {
+		const float fallbackWidth = restoredWidth > 0.0f ? restoredWidth
+			: RestoreProfilerWindow(windowOption, displaySize.x, displaySize.y, _dpiScale).width;
+		const float lockedWidth = std::clamp(fallbackWidth, std::min(minW, maxWindowSize.x), maxWindowSize.x);
+		ImGui::SetNextWindowSize({ lockedWidth, 0.0f }, ImGuiCond_Always);
+		ImGui::SetNextWindowScroll({ 0.0f, 0.0f });
 	}
 	_lastProfilerCompactHud = compact;
+	_lastProfilerClickThrough = clickThrough;
 
 	const std::string title = StrHelper::Concat(_GetResourceString(L"Overlay_Profiler"), "##", PROFILER_WINDOW_ID);
 	ImGuiWindow* previousWindow = ImGui::FindWindowByName(title.c_str());
 	ImGuiWindow* hoveredWindow = ImGui::GetCurrentContext()->HoveredWindow;
-	if (!_overlayOptions->profiler.clickThrough &&
+	if (!clickThrough &&
 		UpdateEffectParameterZoom(windowOption.zoom, previousWindow && hoveredWindow && hoveredWindow->RootWindow == previousWindow)) {
 		_profilerWindowLayoutDirty = true;
 	}
@@ -4088,13 +4105,13 @@ bool OverlayDrawer::_BeginProfilerWindow() noexcept {
 	ImGui::PushStyleColor(ImGuiCol_ResizeGripActive, ImVec4(0.35f, 0.67f, 0.95f, 1.0f));
 	ImGui::SetNextWindowBgAlpha(_isHdrOverlay ? 1.0f : _overlayOptions->profiler.opacity);
 	const ImGuiWindowFlags flags =
-		(_overlayOptions->profiler.clickThrough ? ImGuiWindowFlags_NoInputs : ImGuiWindowFlags_None) |
-		(compact ? (ImGuiWindowFlags_AlwaysAutoResize | (_overlayOptions->profiler.clickThrough ? ImGuiWindowFlags_NoTitleBar : ImGuiWindowFlags_None)) : ImGuiWindowFlags_None);
+		(clickThrough ? (ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize) : ImGuiWindowFlags_None) |
+		(compact ? ImGuiWindowFlags_AlwaysAutoResize : ImGuiWindowFlags_None);
 	const bool expanded = ImGui::Begin(title.c_str(), &_isProfilerVisible, flags);
 	ImGui::SetWindowFontScale(windowOption.zoom);
 	ImGui::PopStyleColor(3);
 	ImGuiWindow* window = ImGui::GetCurrentWindow();
-	if (_overlayOptions->profiler.windowCollapsed != window->Collapsed) {
+	if (!clickThrough && _overlayOptions->profiler.windowCollapsed != window->Collapsed) {
 		_overlayOptions->profiler.windowCollapsed = window->Collapsed;
 		_profilerSettingsDirty = true;
 	}
@@ -4105,7 +4122,7 @@ bool OverlayDrawer::_BeginProfilerWindow() noexcept {
 		window->SizeFull.x, window->SizeFull.y
 	};
 	ImGui::SetWindowPos(window, { rect.x, rect.y });
-	if (!restoreLayout && !_imguiImpl.FrameInputCanceled() &&
+	if (!clickThrough && !restoreLayout && !_imguiImpl.FrameInputCanceled() &&
 		(ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseReleased(ImGuiMouseButton_Left))) {
 		const auto& previous = _profilerWindowRect;
 		const bool moved = rect.x != previous.x || rect.y != previous.y;
@@ -4125,6 +4142,9 @@ bool OverlayDrawer::_BeginProfilerWindow() noexcept {
 }
 
 bool OverlayDrawer::_DrawProfilerGraphs(const EffectsProfilerSnapshot& profile) noexcept {
+	if (_overlayOptions->profiler.clickThrough && !_overlayOptions->profiler.graphsExpanded) {
+		return false;
+	}
 	ImGui::Spacing();
 	const bool wasExpanded = _overlayOptions->profiler.graphsExpanded;
 	const bool expanded = _DrawProfilerHeader(
@@ -4223,6 +4243,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	const float profilerScale = _dpiScale * windowOption.zoom;
 
 	if (!_BeginProfilerWindow()) {
+		_lastProfilerLockedHeight = -1.0f;
 		ImGui::End();
 		return needRedraw;
 	}
@@ -4241,7 +4262,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			needRedraw = true;
 		}
 		ImGui::SameLine();
-		if (ImGui::SmallButton(_GetResourceString(L"Overlay_Profiler_Lock").c_str())) {
+		if (ImGui::Button(_GetResourceString(L"Overlay_Profiler_Lock").c_str())) {
 			_overlayOptions->profiler.clickThrough = true;
 			needRedraw = true;
 		}
@@ -4410,7 +4431,10 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		effectsTotalTime += _latestAvgOpticalFlowTiming;
 	}
 
+	const ImGuiWindowFlags childFlags = ImGuiWindowFlags_NoScrollbar |
+		(_overlayOptions->profiler.clickThrough ? ImGuiWindowFlags_NoInputs : ImGuiWindowFlags_None);
 	if (_overlayOptions->profiler.compactHud) {
+		_lastProfilerLockedHeight = -1.0f;
 		ImGui::PushFont(_fontMonoNumbers);
 		ImGui::TextUnformatted(fmt::format("{}  |  {}", _FormatFrameRate(fps),
 			_profilerTimingKnown ? fmt::format("{:.2f} ms", effectsTotalTime) : "-- ms").c_str());
@@ -4472,7 +4496,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		const float heroCardH = std::ceil(sharedContentH + style.WindowPadding.y * 2.0f);
 
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.16f, 0.185f, 0.85f));
-		ImGui::BeginChild("##heroFps", ImVec2(0.0f, heroCardH), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+		ImGui::BeginChild("##heroFps", ImVec2(0.0f, heroCardH), ImGuiChildFlags_Borders, childFlags);
 		ImGui::SetWindowFontScale(1.0f);
 		const float fpsTopPad = std::floor((sharedContentH - fpsContentH) * 0.5f);
 		if (fpsTopPad > 0.0f) {
@@ -4519,7 +4543,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 
 		ImGui::TableNextColumn();
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.16f, 0.185f, 0.85f));
-		ImGui::BeginChild("##heroGpu", ImVec2(0.0f, heroCardH), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+		ImGui::BeginChild("##heroGpu", ImVec2(0.0f, heroCardH), ImGuiChildFlags_Borders, childFlags);
 		ImGui::SetWindowFontScale(1.0f);
 		const float gpuTopPad = std::floor((sharedContentH - gpuContentH) * 0.5f);
 		if (gpuTopPad > 0.0f) {
@@ -4596,7 +4620,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 
 	// 2. GPU Hardware Telemetry Strip (Name + Capture | Usage %, Temp C, Power %)
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.145f, 0.153f, 0.175f, 0.78f));
-	ImGui::BeginChild("##gpuTelemetryCard", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+	ImGui::BeginChild("##gpuTelemetryCard", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, childFlags);
 	{
 		const float headerStartX = ImGui::GetCursorPosX();
 		const char* capName = renderer.FrameSource().Name();
@@ -4701,8 +4725,11 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	bool showPasses = hasDeveloperContent && _overlayOptions->profiler.showPasses;
 
 #ifdef MP_DEBUG_INFO_ON_OVERLAY
-	ImGui::Spacing();
-	if (_DrawProfilerHeader("调试信息", _overlayOptions->profiler.debugExpanded)) {
+	const bool showDebugSection = !_overlayOptions->profiler.clickThrough || _overlayOptions->profiler.debugExpanded;
+	if (showDebugSection) {
+		ImGui::Spacing();
+	}
+	if (showDebugSection && _DrawProfilerHeader("调试信息", _overlayOptions->profiler.debugExpanded)) {
 		ImGui::TextUnformatted(StrHelper::Concat("源矩形: ",
 			RectToStr(renderer.SrcRect())).c_str());
 		ImGui::TextUnformatted(StrHelper::Concat("目标矩形: ",
@@ -4729,10 +4756,13 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	}
 #endif
 
-	ImGui::Spacing();
 	// 效果渲染用时
+	const bool showTimingsSection = !_overlayOptions->profiler.clickThrough || _overlayOptions->profiler.timingsExpanded;
+	if (showTimingsSection) {
+		ImGui::Spacing();
+	}
 	const std::string& timingsStr = _GetResourceString(L"Overlay_Profiler_Timings");
-	if (_DrawProfilerHeader(timingsStr.c_str(), _overlayOptions->profiler.timingsExpanded)) {
+	if (showTimingsSection && _DrawProfilerHeader(timingsStr.c_str(), _overlayOptions->profiler.timingsExpanded)) {
 		if (hasDeveloperContent) {
 			const std::string& buttonStr = _GetResourceString(showPasses
 				? L"Overlay_Profiler_Timings_SwitchToEffects"
@@ -5020,6 +5050,16 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 	}
 
 	if (_DrawProfilerGraphs(profile)) needRedraw = true;
+
+	if (_overlayOptions->profiler.clickThrough && !_overlayOptions->profiler.compactHud) {
+		const float currentHeight = ImGui::GetWindowSize().y;
+		if (currentHeight != _lastProfilerLockedHeight) {
+			_lastProfilerLockedHeight = currentHeight;
+			needRedraw = true;
+		}
+	} else {
+		_lastProfilerLockedHeight = -1.0f;
+	}
 
 	ImGui::End();
 	return needRedraw;
