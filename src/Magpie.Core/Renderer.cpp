@@ -3995,7 +3995,7 @@ bool Renderer::_DrawNvidiaVfxPostEffects(ID3D11Texture2D* input, uint32_t index,
 	if (_vfxExecutionPlan.postStart < _effectDrawers.size()) {
 		if (!_vfxPostInput) return false;
 		if (!cudaFrame) {
-			dc->ClearState(); dc->CopyResource(_vfxPostInput.get(), input);
+			dc->CopyResource(_vfxPostInput.get(), input);
 			result = _vfxPostInput.get();
 		}
 		FrameGuidanceView noGuidance{};
@@ -4601,10 +4601,10 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		hasAuditedNative = true;
 	}
 	const auto& options = ScalingWindow::Get().Options();
-	const bool auditedWgcNative = hasAuditedNative && onlyAuditedNative && !_nvidiaVfxFrameGenerator &&
+	const bool auditedWgcNative = hasAuditedNative && onlyAuditedNative &&
 		options.captureMethod == CaptureMethod::GraphicsCapture;
-	const bool auditedFg = (_isXeSSFrameGenerationActive || _dlssFrameGenerator) &&
-		onlyAuditedNative && !_nvidiaVfxFrameGenerator;
+	const bool auditedFg = (_isXeSSFrameGenerationActive || _isFSR3FrameGenerationActive ||
+		_dlssFrameGenerator || _nvidiaVfxFrameGenerator) && onlyAuditedNative;
 	_gpuOrderedPureHlsl = !hasAnyNative &&
 		!_nvidiaVfxFrameGenerator && !_dlssFrameGenerator && !_HasProxyFrameGenerator() &&
 		options.captureMethod == CaptureMethod::GraphicsCapture;
@@ -6394,13 +6394,10 @@ bool Renderer::_PublishBackendTexture(
 	FrameTrace::Scope traceFence(FrameTrace::Event::PublicationFence);
 	traceFence.FrameId(publicationMetadata.frameId);
 	const auto transactionEnd = std::chrono::steady_clock::now();
-	// Generated/native paths retain their source-texture completion guarantee.
-	// Audited NR instead orders its next D3D12 overwrite behind the next input-
-	// ready signal on this D3D11 context, after the current copy. Destination
-	// access remains protected by the keyed-mutex transaction above.
-	const bool waitForCopy = !_publicationUsesGpuOrdering ||
-		(generatedFrame && !_dlssFrameGenerator) ||
-		(queuedPresentation && !_dlssFrameGenerator);
+	// Audited GPU-ordered paths rely on D3D11/CUDA stream ordering and the
+	// keyed-mutex/ring-slot transaction above rather than blocking CPU per copy.
+	// Unaudited paths retain the synchronous CPU completion wait.
+	const bool waitForCopy = !_publicationUsesGpuOrdering;
 	hr = d3dDC->Signal(_d3dFence.get(), ++_fenceValue);
 	traceFence.Data(_fenceValue, generatedFrame);
 	if (FAILED(hr)) {

@@ -11,14 +11,17 @@
 
 namespace Magpie {
 
-// Creates a D3D12 command queue honoring MAGPIE_D3D12_QUEUE_PRIORITY
-// ("realtime" [default], "high", or "normal") with automatic fallback so
-// unsupported privileges or drivers never fail initialization.
+// Creates a D3D12 command queue honoring optional per-owner env var override,
+// then global MAGPIE_D3D12_QUEUE_PRIORITY ("realtime", "high", or "normal"),
+// then caller-supplied defaultPriority, with automatic fallback so unsupported
+// privileges or drivers never fail initialization.
 inline HRESULT CreatePrioritizedD3D12CommandQueue(
 	ID3D12Device* device,
 	D3D12_COMMAND_LIST_TYPE type,
 	winrt::com_ptr<ID3D12CommandQueue>& outQueue,
-	const char* ownerName
+	const char* ownerName,
+	D3D12_COMMAND_QUEUE_PRIORITY defaultPriority = D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME,
+	const wchar_t* ownerEnvVar = nullptr
 ) noexcept {
 	outQueue = nullptr;
 	if (!device) {
@@ -31,26 +34,61 @@ inline HRESULT CreatePrioritizedD3D12CommandQueue(
 		Normal
 	};
 
-	RequestedPriority requested = RequestedPriority::Realtime;
-	const char* requestedName = "realtime";
-	wchar_t envBuf[32]{};
-	const DWORD envLen = GetEnvironmentVariableW(
-		L"MAGPIE_D3D12_QUEUE_PRIORITY", envBuf, static_cast<DWORD>(std::size(envBuf)));
-	if (envLen > 0 && envLen < std::size(envBuf)) {
-		if (_wcsicmp(envBuf, L"realtime") == 0) {
-			requested = RequestedPriority::Realtime;
-			requestedName = "realtime";
-		} else if (_wcsicmp(envBuf, L"high") == 0) {
-			requested = RequestedPriority::High;
-			requestedName = "high";
-		} else if (_wcsicmp(envBuf, L"normal") == 0) {
-			requested = RequestedPriority::Normal;
-			requestedName = "normal";
-		} else {
-			Logger::Get().Warn(fmt::format(
-				"{} ignoring unknown MAGPIE_D3D12_QUEUE_PRIORITY value; defaulting to realtime",
-				ownerName ? ownerName : "D3D12"));
+	const char* label = ownerName ? ownerName : "D3D12";
+
+	RequestedPriority requested = RequestedPriority::Normal;
+	const char* requestedName = "normal";
+	if (defaultPriority == D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME) {
+		requested = RequestedPriority::Realtime;
+		requestedName = "realtime";
+	} else if (defaultPriority == D3D12_COMMAND_QUEUE_PRIORITY_HIGH) {
+		requested = RequestedPriority::High;
+		requestedName = "high";
+	}
+
+	auto tryParsePriorityEnv = [label](
+		const wchar_t* envVarName,
+		const char* envLabel,
+		RequestedPriority& outPriority,
+		const char*& outName
+	) noexcept -> bool {
+		if (!envVarName || !*envVarName) {
+			return false;
 		}
+		wchar_t envBuf[32]{};
+		const DWORD envLen = GetEnvironmentVariableW(
+			envVarName, envBuf, static_cast<DWORD>(std::size(envBuf)));
+		if (envLen == 0) {
+			return false;
+		}
+		if (envLen < std::size(envBuf)) {
+			if (_wcsicmp(envBuf, L"realtime") == 0) {
+				outPriority = RequestedPriority::Realtime;
+				outName = "realtime";
+				return true;
+			}
+			if (_wcsicmp(envBuf, L"high") == 0) {
+				outPriority = RequestedPriority::High;
+				outName = "high";
+				return true;
+			}
+			if (_wcsicmp(envBuf, L"normal") == 0) {
+				outPriority = RequestedPriority::Normal;
+				outName = "normal";
+				return true;
+			}
+		}
+		Logger::Get().Warn(fmt::format(
+			"{} ignoring unknown {} value; falling back to next priority source",
+			label, envLabel));
+		return false;
+	};
+
+	const char* prioritySource = "default";
+	if (tryParsePriorityEnv(ownerEnvVar, "per-owner queue priority override", requested, requestedName)) {
+		prioritySource = "owner_env";
+	} else if (tryParsePriorityEnv(L"MAGPIE_D3D12_QUEUE_PRIORITY", "MAGPIE_D3D12_QUEUE_PRIORITY", requested, requestedName)) {
+		prioritySource = "global_env";
 	}
 
 	bool realtimePrivilegeUnavailable = false;
@@ -83,15 +121,14 @@ inline HRESULT CreatePrioritizedD3D12CommandQueue(
 		desc.Priority = candidates[i].priority;
 		lastHr = device->CreateCommandQueue(&desc, IID_PPV_ARGS(outQueue.put()));
 		if (SUCCEEDED(lastHr)) {
-			const char* label = ownerName ? ownerName : "D3D12";
 			if (realtimePrivilegeUnavailable) {
 				Logger::Get().Info(fmt::format(
-					"{} D3D12 queue priority: requested={} granted={} (SeIncreaseBasePriorityPrivilege unavailable)",
-					label, requestedName, candidates[i].name));
+					"{} D3D12 queue priority: requested={} granted={} source={} (SeIncreaseBasePriorityPrivilege unavailable)",
+					label, requestedName, candidates[i].name, prioritySource));
 			} else {
 				Logger::Get().Info(fmt::format(
-					"{} D3D12 queue priority: requested={} granted={}",
-					label, requestedName, candidates[i].name));
+					"{} D3D12 queue priority: requested={} granted={} source={}",
+					label, requestedName, candidates[i].name, prioritySource));
 			}
 			if (candidates[i].priority == D3D12_COMMAND_QUEUE_PRIORITY_NORMAL &&
 				requested != RequestedPriority::Normal) {

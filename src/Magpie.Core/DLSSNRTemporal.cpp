@@ -221,9 +221,11 @@ bool DLSSNRTemporal::Initialize(DeviceResources& resources, ID3D11Texture2D* inp
 	}
 	if (mode == 4) {
 		desc.Width = (desc.Width+1)/2; desc.Height = (desc.Height+1)/2;
+		guideDesc.Width = desc.Width; guideDesc.Height = desc.Height;
 		for (size_t i = 0; i < 2; ++i) {
 			winrt::com_ptr<ID3D11Texture2D> texture;
-			if (FAILED(impl->device->CreateTexture2D(&desc, nullptr, texture.put())) ||
+			const auto& lowDesc = i == 1 ? guideDesc : desc;
+			if (FAILED(impl->device->CreateTexture2D(&lowDesc, nullptr, texture.put())) ||
 				FAILED(impl->device->CreateShaderResourceView(texture.get(), nullptr, impl->low[i].put())) ||
 				FAILED(impl->device->CreateUnorderedAccessView(texture.get(), nullptr, impl->lowOut[i].put()))) return false;
 		}
@@ -345,7 +347,7 @@ bool DLSSNRTemporal::Draw(const NativeEffectDrawContext& context, bool bypassHis
 	} constants{impl.extent.width, impl.extent.height, motion ? 1u : 0u, impl.hdr ? 1u : 0u,
 		weight, static_cast<uint32_t>(impl.mode), (impl.extent.width+1)/2, (impl.extent.height+1)/2,
 		region.x, region.y, region.x+region.width, region.y+region.height,
-		impl.chromaStrength, (impl.enforceZero ? 1u : 0u) | (impl.rawIsResidual ? 2u : 0u),
+		impl.chromaStrength, (impl.enforceZero ? 1u : 0u) | (impl.rawIsResidual ? 2u : 0u) | (impl.baseFollowsInput ? 4u : 0u),
 		(impl.reuseValidity ? 1u : 0u) | (impl.sparseHistory ? 2u : 0u), discardHistory ? 1u : 0u};
 	static_assert(sizeof(constants) == 64);
 	{

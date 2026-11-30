@@ -124,6 +124,13 @@ bool FSR2ZeroMVUpscaler::Initialize(
 	ec = reinterpret_cast<decltype(&ffxFsr2ContextCreate)>(_contextCreate)(
 		static_cast<FfxFsr2Context*>(_context), &desc);
 	if (ec != FFX_OK) { Logger::Get().Error(fmt::format("ffxFsr2ContextCreate failed ({})", (int)ec)); _Reset(); return false; }
+	static constexpr float ZERO[4]{};
+	static constexpr float REACTIVE_OF[4]{ 0.5f, 0.5f, 0.5f, 0.5f };
+	static constexpr float REACTIVE_ZEROMV[4]{ 0.9f, 0.9f, 0.9f, 0.9f };
+	_d3dDC->ClearUnorderedAccessViewFloat(_zeroDepthUav.get(), ZERO);
+	_d3dDC->ClearUnorderedAccessViewFloat(_zeroMotionUav.get(), ZERO);
+	_d3dDC->ClearUnorderedAccessViewFloat(_reactiveUav.get(),
+		_enableOpticalFlow ? REACTIVE_OF : REACTIVE_ZEROMV);
 	Logger::Get().Info(fmt::format("FSR2 D3D11 initialized (opticalFlow={}, jitter={}): {}x{} -> {}x{}",
 		_enableOpticalFlow, _enableJitter, inDesc.Width, inDesc.Height, outDesc.Width, outDesc.Height));
 	return true;
@@ -153,18 +160,10 @@ bool FSR2ZeroMVUpscaler::Draw(const NativeEffectDrawContext& drawContext) noexce
 	const bool resetInput = drawContext.inputHistoryReset || !drawContext.isNewCaptureFrame;
 	_resetHistory |= resetInput;
 	if (resetInput && _opticalFlow) _opticalFlow->ResetHistory();
-	static constexpr float ZERO[4]{};
-	static constexpr float REACTIVE_OF[4]{ 0.5f,0.5f,0.5f,0.5f };
-	static constexpr float REACTIVE_ZEROMV[4]{ 0.9f,0.9f,0.9f,0.9f };
-	_d3dDC->ClearUnorderedAccessViewFloat(_zeroDepthUav.get(), ZERO);
 	ID3D11Texture2D* motionVectors = _zeroMotion.get();
 	if (_enableOpticalFlow) {
 		if (!_opticalFlow || !_opticalFlow->Estimate(input)) return false;
 		motionVectors = _opticalFlow->GetMotionTexture();
-		_d3dDC->ClearUnorderedAccessViewFloat(_reactiveUav.get(), REACTIVE_OF);
-	} else {
-		_d3dDC->ClearUnorderedAccessViewFloat(_zeroMotionUav.get(), ZERO);
-		_d3dDC->ClearUnorderedAccessViewFloat(_reactiveUav.get(), REACTIVE_ZEROMV);
 	}
 	D3D11_TEXTURE2D_DESC inDesc{};
 	input->GetDesc(&inDesc);

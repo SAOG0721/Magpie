@@ -88,10 +88,10 @@ int2 LoadFlow(int2 p) {
     p = clamp(p, int2(0, 0), int2(SparseExtent) - 1);
     return SparseFlow.Load(int3(p, 0));
 }
-[numthreads(8, 8, 1)]
+[numthreads(16, 16, 1)]
 void Densify(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
     float2 ratio = float2(OpticalFlowExtent) / float2(SourceExtent);
-    int2 base = int2(floor(((float2(gid.xy * 8u) + 0.5) * ratio) / 8.0 - 0.5));
+    int2 base = int2(floor(((float2(gid.xy * 16u) + 0.5) * ratio) / 8.0 - 0.5));
     if (gtid.x < 4u && gtid.y < 4u) {
         sFlow[gtid.y][gtid.x] = LoadFlow(base + int2(gtid.x, gtid.y));
     }
@@ -153,11 +153,14 @@ bool WaitForFence(ID3D12Fence* fence, uint64_t value, HANDLE reusableEvent = nul
 }
 
 struct AmdOpticalFlowProvider::Impl {
-	static constexpr uint32_t RING_SIZE = 2;
+	static constexpr uint32_t RING_SIZE = 4;
 
 	~Impl() { Destroy(); }
 
 	void Destroy() noexcept {
+		if (context11) {
+			context11->Flush();
+		}
 		if (queue12 && fence12 && lastSubmittedValue) {
 			WaitForFence(fence12.get(), lastSubmittedValue, fenceEvent.get());
 		}
@@ -399,7 +402,8 @@ struct AmdOpticalFlowProvider::Impl {
 		initializationError = OpticalFlowInitializationError::InteropFailed;
 
 		HRESULT hr = CreatePrioritizedD3D12CommandQueue(
-			device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, queue12, "AMDOF");
+			device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, queue12, "AMDOF",
+			D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_AMDOF");
 		for (uint32_t i = 0; SUCCEEDED(hr) && i < RING_SIZE; ++i) {
 			hr = device12->CreateCommandAllocator(
 				D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(allocators12[i].put()));
@@ -646,7 +650,7 @@ struct AmdOpticalFlowProvider::Impl {
 		context11->CSSetShaderResources(0, 1, &srv);
 		context11->CSSetUnorderedAccessViews(0, ARRAYSIZE(uavs), uavs, nullptr);
 		context11->CSSetConstantBuffers(0, 1, &cb);
-		context11->Dispatch((extent.width + 7) / 8, (extent.height + 7) / 8, 1);
+		context11->Dispatch((extent.width + 15) / 16, (extent.height + 15) / 16, 1);
 		ID3D11ShaderResourceView* nullSrv = nullptr;
 		ID3D11UnorderedAccessView* nullUavs[2]{};
 		context11->CSSetShaderResources(0, 1, &nullSrv);
@@ -909,9 +913,12 @@ bool AmdOpticalFlowProvider::BeginFrame(
 	}
 	const auto prepareStart = std::chrono::steady_clock::now();
 	if (!frame.color || frame.sourceExtent != impl.extent || !impl.contextCreated) return fail();
-	// Wait only on this ring slot's fence (from 2 frames ago) so we do not stall
-	// the CPU on the immediately-preceding frame's D3D12 execution.
+	// Wait only on this ring slot's fence (from RING_SIZE frames ago) so we do not stall
+	// the CPU on the immediately-preceding frame's D3D12 execution or D3D11 readback.
 	const uint32_t slot = impl.ringSlot;
+	if (impl.slotFence[slot] && impl.fence12->GetCompletedValue() < impl.slotFence[slot]) {
+		impl.context11->Flush();
+	}
 	if (!WaitForFence(impl.fence12.get(), impl.slotFence[slot], impl.fenceEvent.get())) return fail();
 	const bool timingActive = impl.gpuTimingAvailable && (impl.timingEnabled || NativeBackendTiming::Enabled);
 	if (timingActive) impl.PollGpuTimings();
@@ -998,8 +1005,8 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		impl.slotD3d12Generation[d3d12TsSlot] = impl.timingGeneration;
 		impl.slotHasD3d12Ts[d3d12TsSlot] = 1;
 	}
-	if (FAILED(impl.queue12->Signal(impl.fence12.get(), outputReady)) || FAILED(
-		impl.context11->Wait(impl.fence11.get(), outputReady))) return fail();
+	if (FAILED(impl.queue12->Signal(impl.fence12.get(), outputReady))) return fail();
+	if (FAILED(impl.context11->Wait(impl.fence11.get(), outputReady))) return fail();
 	const auto opticalFlowEnd = std::chrono::steady_clock::now();
 
 	if (d3d11Timing) {
@@ -1033,6 +1040,11 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		impl.context11->End(d3d11Timing->postEnd.get());
 		impl.context11->End(d3d11Timing->postDisjoint.get());
 		d3d11Timing->pending = true;
+	}
+	const uint64_t postReadDone = ++impl.fenceValue;
+	if (SUCCEEDED(impl.context11->Signal(impl.fence11.get(), postReadDone))) {
+		impl.slotFence[slot] = postReadDone;
+		impl.lastSubmittedValue = std::max(impl.lastSubmittedValue, postReadDone);
 	}
 	const auto densifyEnd = std::chrono::steady_clock::now();
 	++impl.executeCount;

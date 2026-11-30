@@ -91,7 +91,16 @@ private:
 	void _BeginCall(const char* operation, bool lifecycle) noexcept;
 	void _EndCall(int status) noexcept;
 	std::shared_ptr<NvidiaVfxDiagnosticState> _diagnostics;
-	bool _PrepareD3D(ID3D11Texture2D* texture, NvCVImage& gpuImage, bool importing, bool& outConvert) noexcept;
+	static constexpr size_t OutputD3DCacheCapacity = 8;
+	struct OutputD3DCacheEntry {
+		winrt::com_ptr<ID3D11Texture2D> texture;
+		NvCVImage d3dImage;
+		D3D11_TEXTURE2D_DESC desc{};
+	};
+	OutputD3DCacheEntry* _FindOutputCache(ID3D11Texture2D* texture) noexcept;
+	OutputD3DCacheEntry* _BindOutputD3D(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& desc) noexcept;
+	void _ClearOutputCache(const char* unregisterStage) noexcept;
+	bool _PrepareD3D(ID3D11Texture2D* texture, NvCVImage& gpuImage, bool importing, bool& outConvert, NvCVImage*& outWrapper) noexcept;
 	bool _Transfer(ID3D11Texture2D* texture, NvCVImage& gpuImage, bool importing) noexcept;
 	NvidiaVfxCudaContext _context;
 	std::unique_ptr<NvidiaVfxCudaTimings> _timings;
@@ -100,11 +109,13 @@ private:
 	void* _inFlightEvents[3]{};
 	bool _inFlightRecorded[3]{};
 	uint32_t _inFlightSlot = 0;
-	NvCVImage _inputD3D, _outputD3D, _temporary;
+	NvCVImage _inputD3D, _temporary;
 	// Persistent linear buffers for explicit RGBA/BGRA edge conversions.
 	NvCVImage _inputBridge, _outputBridge;
-	winrt::com_ptr<ID3D11Texture2D> _inputTexture, _outputTexture;
-	D3D11_TEXTURE2D_DESC _inputDesc{}, _outputDesc{};
+	winrt::com_ptr<ID3D11Texture2D> _inputTexture;
+	D3D11_TEXTURE2D_DESC _inputDesc{};
+	OutputD3DCacheEntry _outputCache[OutputD3DCacheCapacity];
+	size_t _outputCacheCount = 0;
 	using SynchronizeFn = NvCV_Status(NvVFX_API*)(CUstream);
 	SynchronizeFn _synchronize = nullptr;
 };

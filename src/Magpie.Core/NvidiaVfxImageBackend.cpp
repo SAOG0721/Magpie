@@ -9,9 +9,6 @@
 #include "BackendDescriptorStore.h"
 #include "HdrSurfaceAdapter.h"
 #include "Logger.h"
-#include "EffectCompiler.h"
-#include "EffectDrawer.h"
-#include "EffectsProfiler.h"
 #ifdef MP_ENABLE_NVIDIA_VFX
 #include <nvVFXUpscale.h>
 #include <nvVFXTrueHDR.h>
@@ -21,6 +18,82 @@
 namespace Magpie {
 #ifdef MP_ENABLE_NVIDIA_VFX
 
+namespace {
+struct BicubicAdaptationConstants {
+	float inputSize[2];
+	float inputPt[2];
+	float outputPt[2];
+	uint32_t outputSize[2];
+};
+static_assert(sizeof(BicubicAdaptationConstants) == 32);
+
+// 1-pass Catmull-Rom / Bicubic (B = 0, C = 0.5; Keys a = -0.5) matching Magpie's Bicubic.hlsl.
+constexpr char UPSCALE_BICUBIC_CS[] = R"(
+cbuffer BicubicParams : register(b0) {
+	float2 inputSize;
+	float2 inputPt;
+	float2 outputPt;
+	uint2 outputSize;
+};
+Texture2D<float4> srcTex : register(t0);
+RWTexture2D<unorm float4> dstTex : register(u0);
+SamplerState linearClamp : register(s0);
+
+float4 CatmullRomWeights(float f) {
+	float f2 = f * f;
+	float f3 = f2 * f;
+	return float4(
+		-0.5 * f3 + f2 - 0.5 * f,
+		 1.5 * f3 - 2.5 * f2 + 1.0,
+		-1.5 * f3 + 2.0 * f2 + 0.5 * f,
+		 0.5 * f3 - 0.5 * f2
+	);
+}
+
+[numthreads(16, 16, 1)]
+void Main(uint3 id : SV_DispatchThreadID) {
+	if (id.x >= outputSize.x || id.y >= outputSize.y) return;
+
+	float2 pos = (float2(id.xy) + 0.5) * outputPt * inputSize;
+	int2 i1 = int2(floor(pos - 0.5));
+	float2 pos1 = float2(i1) + 0.5;
+	float2 f = pos - pos1;
+
+	float4 wx = CatmullRomWeights(f.x);
+	float4 wy = CatmullRomWeights(f.y);
+
+	float2 uv1 = pos1 * inputPt;
+	float2 uv0 = uv1 - inputPt;
+	float2 uv3 = uv1 + 2.0 * inputPt;
+
+	float uxSum = wx.y + wx.z;
+	float uMid = uv1.x + (wx.z / uxSum) * inputPt.x;
+
+	float vySum = wy.y + wy.z;
+	float vMid = uv1.y + (wy.z / vySum) * inputPt.y;
+
+	int2 maxCoord = int2(inputSize) - int2(1, 1);
+	int2 c0 = clamp(i1 - int2(1, 1), int2(0, 0), maxCoord);
+	int2 c3 = clamp(i1 + int2(2, 2), int2(0, 0), maxCoord);
+
+	float3 top = srcTex.Load(int3(c0, 0)).rgb * wx.x
+		+ srcTex.SampleLevel(linearClamp, float2(uMid, uv0.y), 0.0).rgb * uxSum
+		+ srcTex.Load(int3(c3.x, c0.y, 0)).rgb * wx.w;
+
+	float3 mid = srcTex.SampleLevel(linearClamp, float2(uv0.x, vMid), 0.0).rgb * wx.x
+		+ srcTex.SampleLevel(linearClamp, float2(uMid, vMid), 0.0).rgb * uxSum
+		+ srcTex.SampleLevel(linearClamp, float2(uv3.x, vMid), 0.0).rgb * wx.w;
+
+	float3 bot = srcTex.Load(int3(c0.x, c3.y, 0)).rgb * wx.x
+		+ srcTex.SampleLevel(linearClamp, float2(uMid, uv3.y), 0.0).rgb * uxSum
+		+ srcTex.Load(int3(c3, 0)).rgb * wx.w;
+
+	float3 color = top * wy.x + mid * vySum + bot * wy.w;
+	dstTex[id.xy] = float4(saturate(color), 1.0);
+}
+)";
+}
+
 struct NvidiaVfxImageBackend::Impl {
 	DeviceResources* resources = nullptr;
 	NvidiaVfxSession session;
@@ -28,8 +101,15 @@ struct NvidiaVfxImageBackend::Impl {
 	HdrSurfaceAdapter adapter;
 	winrt::com_ptr<ID3D11Texture2D> packedHdr;
 	winrt::com_ptr<ID3D11Texture2D> nativeUpscale;
-	EffectDrawer adaptation;
-	EffectsProfiler adaptationProfiler;
+	ID3D11ShaderResourceView* nativeUpscaleSrv = nullptr;
+	winrt::com_ptr<ID3D11ComputeShader> adaptationShader;
+	winrt::com_ptr<ID3D11Buffer> adaptationConstants;
+	ID3D11SamplerState* adaptationSampler = nullptr;
+	winrt::com_ptr<ID3D11Texture2D> adaptationFallback;
+	ID3D11UnorderedAccessView* adaptationFallbackUav = nullptr;
+	ID3D11Texture2D* adaptationCachedOutput = nullptr;
+	ID3D11UnorderedAccessView* adaptationCachedUav = nullptr;
+	bool adaptationDirectUav = false;
 	NvidiaVfxImageKind kind = NvidiaVfxImageKind::Vsr;
 	EffectOption settings;
 	uint32_t inputWidth = 0, inputHeight = 0, outputWidth = 0, outputHeight = 0;
@@ -41,6 +121,116 @@ struct NvidiaVfxImageBackend::Impl {
 		NVVFXTRUEHDR_CONTRAST, NVVFXTRUEHDR_SATURATION, NVVFXTRUEHDR_MIDDLE_GRAY,
 		NVVFXTRUEHDR_LUMINANCE, NVVFXTRUEHDR_DEBANDING_OFF
 	};
+	bool InitializeAdaptation(ID3D11Texture2D* output, const D3D11_TEXTURE2D_DESC& out,
+		uint32_t nativeWidth, uint32_t nativeHeight) noexcept {
+		auto* device = resources->GetD3DDevice();
+		nativeUpscale = DirectXHelper::CreateTexture2D(device, DXGI_FORMAT_R8G8B8A8_UNORM,
+			nativeWidth, nativeHeight, D3D11_BIND_SHADER_RESOURCE);
+		descriptors.Initialize(device);
+		if (!nativeUpscale) return false;
+		nativeUpscaleSrv = descriptors.GetShaderResourceView(nativeUpscale.get());
+		if (!nativeUpscaleSrv) return false;
+
+		winrt::com_ptr<ID3DBlob> blob;
+		if (!DirectXHelper::CompileComputeShader(UPSCALE_BICUBIC_CS, "Main", blob.put(),
+			"NvidiaVfxUpscaleBicubic", nullptr, {}, true) ||
+			FAILED(device->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(),
+				nullptr, adaptationShader.put()))) {
+			return false;
+		}
+		adaptationSampler = resources->GetSampler(D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_TEXTURE_ADDRESS_CLAMP);
+		if (!adaptationSampler) return false;
+
+		const BicubicAdaptationConstants params{
+			{ float(nativeWidth), float(nativeHeight) },
+			{ 1.f / float(nativeWidth), 1.f / float(nativeHeight) },
+			{ 1.f / float(out.Width), 1.f / float(out.Height) },
+			{ out.Width, out.Height }
+		};
+		const D3D11_BUFFER_DESC cbDesc{
+			.ByteWidth = sizeof(params),
+			.Usage = D3D11_USAGE_IMMUTABLE,
+			.BindFlags = D3D11_BIND_CONSTANT_BUFFER
+		};
+		const D3D11_SUBRESOURCE_DATA initData{ .pSysMem = &params };
+		if (FAILED(device->CreateBuffer(&cbDesc, &initData, adaptationConstants.put()))) {
+			return false;
+		}
+
+		if (out.BindFlags & D3D11_BIND_UNORDERED_ACCESS) {
+			if (ID3D11UnorderedAccessView* uav = descriptors.GetUnorderedAccessView(output)) {
+				adaptationCachedOutput = output;
+				adaptationCachedUav = uav;
+				adaptationDirectUav = true;
+				return true;
+			}
+		}
+		adaptationFallback = DirectXHelper::CreateTexture2D(device, out.Format,
+			out.Width, out.Height, D3D11_BIND_UNORDERED_ACCESS);
+		if (!adaptationFallback) return false;
+		adaptationFallbackUav = descriptors.GetUnorderedAccessView(adaptationFallback.get());
+		if (!adaptationFallbackUav) return false;
+		adaptationCachedOutput = output;
+		adaptationCachedUav = adaptationFallbackUav;
+		adaptationDirectUav = false;
+		return true;
+	}
+	bool RunAdaptation(ID3D11Texture2D* output) noexcept {
+		if (!output || !nativeUpscaleSrv || !adaptationShader || !adaptationConstants || !adaptationSampler) {
+			return false;
+		}
+		ID3D11UnorderedAccessView* targetUav = nullptr;
+		bool directUav = false;
+		if (output == adaptationCachedOutput && adaptationCachedUav) {
+			targetUav = adaptationCachedUav;
+			directUav = adaptationDirectUav;
+		} else {
+			D3D11_TEXTURE2D_DESC outDesc{};
+			output->GetDesc(&outDesc);
+			if (outDesc.Width != outputWidth || outDesc.Height != outputHeight || outDesc.Format != outputFormat) {
+				return false;
+			}
+			if (outDesc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) {
+				targetUav = descriptors.GetUnorderedAccessView(output);
+				directUav = targetUav != nullptr;
+			}
+			if (!targetUav) {
+				if (!adaptationFallback) {
+					adaptationFallback = DirectXHelper::CreateTexture2D(resources->GetD3DDevice(), outputFormat,
+						outputWidth, outputHeight, D3D11_BIND_UNORDERED_ACCESS);
+					if (!adaptationFallback) return false;
+					adaptationFallbackUav = descriptors.GetUnorderedAccessView(adaptationFallback.get());
+					if (!adaptationFallbackUav) return false;
+				}
+				targetUav = adaptationFallbackUav;
+				directUav = false;
+			}
+			adaptationCachedOutput = output;
+			adaptationCachedUav = targetUav;
+			adaptationDirectUav = directUav;
+		}
+		auto* dc = resources->GetD3DDC();
+		ID3D11Buffer* cb = adaptationConstants.get();
+		dc->CSSetShader(adaptationShader.get(), nullptr, 0);
+		dc->CSSetConstantBuffers(0, 1, &cb);
+		dc->CSSetSamplers(0, 1, &adaptationSampler);
+		dc->CSSetShaderResources(0, 1, &nativeUpscaleSrv);
+		dc->CSSetUnorderedAccessViews(0, 1, &targetUav, nullptr);
+		dc->Dispatch((outputWidth + 15u) / 16u, (outputHeight + 15u) / 16u, 1u);
+		ID3D11ShaderResourceView* nullSrv = nullptr;
+		ID3D11UnorderedAccessView* nullUav = nullptr;
+		ID3D11Buffer* nullCb = nullptr;
+		ID3D11SamplerState* nullSampler = nullptr;
+		dc->CSSetShaderResources(0, 1, &nullSrv);
+		dc->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
+		dc->CSSetConstantBuffers(0, 1, &nullCb);
+		dc->CSSetSamplers(0, 1, &nullSampler);
+		dc->CSSetShader(nullptr, nullptr, 0);
+		if (!directUav) {
+			dc->CopyResource(output, adaptationFallback.get());
+		}
+		return true;
+	}
 	NvVFX_Handle CreateCandidate(const EffectOption& option) noexcept {
 		const auto value = [&](const char* key, float fallback) { const auto it = option.parameters.find(key); return it == option.parameters.end() ? fallback : it->second; };
 		NvVFX_Handle effect = nullptr;
@@ -133,10 +323,13 @@ bool NvidiaVfxImageBackend::Initialize(DeviceResources& resources, ID3D11Texture
 	candidate->kind = kind;
 	if (!candidate->session.Initialize(resources, library)) return false;
 	NvidiaVfxContextScope scope(candidate->session.Context());
-	// Every RGB8 model requires RGBA. Import/Export converts BGRA texture
-	// boundaries explicitly; TrueHDR alone produces packed RGB10A2.
-	constexpr auto inputEncoding = NVCV_RGBA;
-	constexpr auto outputEncoding = NVCV_RGBA;
+	// VSR supports RGBA and BGRA natively in RGB8 mode; match the D3D11
+	// texture encodings directly to avoid per-frame color-bridge copies.
+	// Upscale and TrueHDR require RGBA input; TrueHDR outputs packed RGB10A2.
+	const auto inputEncoding = (kind == NvidiaVfxImageKind::Vsr && in.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+		? NVCV_BGRA : NVCV_RGBA;
+	const auto outputEncoding = (kind == NvidiaVfxImageKind::Vsr && out.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+		? NVCV_BGRA : NVCV_RGBA;
 	if (!scope || !NvidiaVfxSucceeded(NvCVImage_Alloc(&candidate->session.input, in.Width, in.Height,
 		inputEncoding, NVCV_U8, NVCV_INTERLEAVED, NVCV_GPU, 32), "Alloc(input)") ||
 		!NvidiaVfxSucceeded(NvCVImage_Alloc(&candidate->session.output,
@@ -154,19 +347,8 @@ bool NvidiaVfxImageBackend::Initialize(DeviceResources& resources, ID3D11Texture
 		if (!candidate->packedHdr || !candidate->adapter.Initialize(resources, candidate->descriptors)) return false;
 	}
 	if (kind == NvidiaVfxImageKind::Upscale && upscale.adaptation != NvidiaVfxAdaptation::None) {
-		candidate->nativeUpscale = DirectXHelper::CreateTexture2D(resources.GetD3DDevice(), DXGI_FORMAT_R8G8B8A8_UNORM,
-			upscale.native.width, upscale.native.height, D3D11_BIND_SHADER_RESOURCE);
-		candidate->descriptors.Initialize(resources.GetD3DDevice());
-		EffectOption resize{ .name = "Bicubic", .parameters{{"paramB", 0.f}, {"paramC", .5f}},
-			.scalingType = ScalingType::Absolute, .scale = {float(out.Width), float(out.Height)} };
-		EffectDesc desc{ .name = "Bicubic" };
-		if (!candidate->nativeUpscale || EffectCompiler::Compile(desc, EffectCompilerFlags::InlineParams, &resize.parameters)) return false;
-		ID3D11Texture2D* handoff = candidate->nativeUpscale.get();
-		if (!candidate->adaptation.Initialize(desc, resize, resources, candidate->descriptors, &handoff)) return false;
-		D3D11_TEXTURE2D_DESC adapted{};
-		candidate->adaptation.GetOutputTexture()->GetDesc(&adapted);
-		if (adapted.Format != out.Format || adapted.Width != out.Width || adapted.Height != out.Height) {
-			Logger::Get().Error("Nvidia VFX Upscale adaptation output is incompatible with its texture boundary");
+		if (!candidate->InitializeAdaptation(output, out, upscale.native.width, upscale.native.height)) {
+			Logger::Get().Error("Nvidia VFX Upscale adaptation initialization failed");
 			return false;
 		}
 	}
@@ -218,19 +400,15 @@ bool NvidiaVfxImageBackend::Draw(const NativeEffectDrawContext& context) noexcep
 	_impl->hasCudaOutput = false;
 	NvidiaVfxContextScope scope(_impl->session.Context());
 	if (!scope) return false;
-	if (_kind != NvidiaVfxImageKind::TrueHdr && !_impl->nativeUpscale) {
-		return _impl->session.ExecuteD3D11(context.input, context.output, "Run image effect");
+	if (_kind != NvidiaVfxImageKind::TrueHdr) {
+		if (!_impl->nativeUpscale) {
+			return _impl->session.ExecuteD3D11(context.input, context.output, "Run image effect");
+		}
+		return _impl->session.ExecuteD3D11(context.input, _impl->nativeUpscale.get(), "Run image effect") &&
+			_impl->RunAdaptation(context.output);
 	}
 	if (!_impl->session.Import(context.input, _impl->session.input) ||
 		!_impl->session.Run("Run image effect")) return false;
-	if (_kind != NvidiaVfxImageKind::TrueHdr) {
-		if (!_impl->nativeUpscale) return _impl->session.Export(_impl->session.output, context.output);
-		if (!_impl->session.Export(_impl->session.output, _impl->nativeUpscale.get()) ||
-			!_impl->adaptation.Draw(_impl->adaptationProfiler)) return false;
-		_impl->resources->GetD3DDC()->ClearState();
-		_impl->resources->GetD3DDC()->CopyResource(context.output, _impl->adaptation.GetOutputTexture());
-		return true;
-	}
 	return _ExportTrueHdr(context);
 #else
 	(void)context; return false;
@@ -291,11 +469,8 @@ bool NvidiaVfxImageBackend::DrawNvidiaVfxCudaInput(const NativeEffectDrawContext
 	if (!ran || !released || !restored) return false;
 	if (_kind != NvidiaVfxImageKind::TrueHdr) {
 		if (!_impl->nativeUpscale) return session.Export(session.output, context.output);
-		if (!session.Export(session.output, _impl->nativeUpscale.get()) ||
-			!_impl->adaptation.Draw(_impl->adaptationProfiler)) return false;
-		_impl->resources->GetD3DDC()->ClearState();
-		_impl->resources->GetD3DDC()->CopyResource(context.output, _impl->adaptation.GetOutputTexture());
-		return true;
+		return session.Export(session.output, _impl->nativeUpscale.get()) &&
+			_impl->RunAdaptation(context.output);
 	}
 	return _ExportTrueHdr(context);
 #else

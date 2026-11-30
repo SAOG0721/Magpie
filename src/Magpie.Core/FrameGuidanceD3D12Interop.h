@@ -34,7 +34,7 @@ public:
 	ID3D12Resource* Depth() const noexcept { return _activeDepth12; }
 
 private:
-	static constexpr size_t CACHE_CAPACITY = 4;
+	static constexpr size_t CACHE_CAPACITY = 12;
 	struct CacheEntry {
 		ID3D11Texture2D* key = nullptr;
 		winrt::com_ptr<ID3D12Resource> resource;

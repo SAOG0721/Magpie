@@ -27,8 +27,8 @@ float3 ResidualZones(float lightness) {
 }
 float3 ApplyOklabControls(float3 original, float3 denoised, out float4 metrics) {
     metrics = float4(0,1,1,1); // delta L, protection, compression, gamut scale
-    float3 residual = (denoised-original)*ResidualMultiplier;
-    if (ResidualMultiplier == 0 || all(residual == 0)) return original;
+    float3 residual = denoised-original;
+    if (all(residual == 0)) return original;
     float3 o = DetailToLab(original);
     // Extended sRGB (SDR) or linear FP16 (HDR) with signed cube roots retain the unclipped RGB candidate.
     float3 d = DetailToLab(original+residual)-o;
@@ -104,9 +104,15 @@ float3 ControlledColor(uint2 local, float3 o, float3 n, out float4 metrics) {
         residual = LowFrequencyGain*low+DetailGain*(residual-low);
         n = o+residual;
     }
-    // Exact neutral output, no conversion work. Near-neutral values converge
-    // to this candidate because the gamut map is identity on in-gamut RGB.
-    if (ResidualMultiplier == 1 && ResidualSaturation == 1 && ResidualLightness == 1 &&
+    if (ResidualMultiplier != 1) {
+        residual *= ResidualMultiplier;
+        if (all(residual == 0)) return o;
+        n = o+residual;
+    }
+    // Exact neutral Oklab controls: no Lab round-trip work even when
+    // ResidualMultiplier != 1, since scaling linear RGB residual before Lab
+    // is identity when all Lab controls are neutral.
+    if (ResidualSaturation == 1 && ResidualLightness == 1 &&
         ShadowStructureMultiplier == 1 && ReflectionGlowMultiplier == 1 && MidtoneStrength == 1 &&
         HueProtection == 0 && DarkProtection == 0 && HighlightProtection == 0 &&
         ChromaProtection == 0 &&

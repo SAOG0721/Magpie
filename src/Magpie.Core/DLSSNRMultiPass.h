@@ -54,7 +54,9 @@ public:
 				"Invalid DLSSNR performance configuration: check processing mode, Multi Pass, optical flow and anti-flicker"};
 			return false;
 		}
-		if (antiFlicker) {
+		const bool deferRawOutput = antiFlicker != 0 && !_adaptiveEnabled &&
+			!_sparseProcessing && _visibleResolution.full == 100 && !DebugEnabled();
+		if (antiFlicker && !deferRawOutput) {
 			D3D11_TEXTURE2D_DESC desc{};
 			output->GetDesc(&desc);
 			if (!hdr) desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -76,7 +78,7 @@ public:
 		}
 		auto filter = std::make_unique<DLSSNRFilter>();
 		if (!filter->InitializeChain(resources, core, input,
-			antiFlicker ? _rawOutput.get() : output, settings, _adaptiveEnabled)) {
+			_rawOutput ? _rawOutput.get() : output, settings, _adaptiveEnabled)) {
 			_failure = filter->GetDlssNrFailure();
 			_libraryInfo = filter->LibraryInfo();
 			return false;
@@ -92,7 +94,7 @@ public:
 			const bool recoverNvidiaHistory = primary.processingMode == DLSSNRProcessingMode::Alternating &&
 				primary.motionRequest.method == OpticalFlowMethod::Nvidia;
 			if (!_temporal->Initialize(resources, input, input,
-				_rawOutput.get(), output, antiFlicker, hdr,
+				_rawOutput ? _rawOutput.get() : input, output, antiFlicker, hdr,
 				NormalizeDLSSNRAntiFlickerTimeMs(Value("antiFlickerTimeMs", DLSSNR_ANTI_FLICKER_TIME_DEFAULT_MS)),
 				recoverNvidiaHistory)) return false;
 			_filter->ConfigureTemporalHistory(*_temporal);
@@ -157,7 +159,20 @@ public:
 			// history. The enhancement pool uses a distinct generation after commit.
 			_resolutionChanged = false;
 		}
-		chain.output = _temporal ? _rawOutput.get() : context.output;
+		if (_temporal && !_rawOutput && DebugEnabled()) {
+			D3D11_TEXTURE2D_DESC desc{};
+			context.output->GetDesc(&desc);
+			desc.Usage = D3D11_USAGE_DEFAULT;
+			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+			desc.CPUAccessFlags = desc.MiscFlags = 0;
+			const HRESULT hr = _resources->GetD3DDevice()->CreateTexture2D(&desc, nullptr, _rawOutput.put());
+			if (FAILED(hr)) {
+				_failure = DlssNrApiFailure(DlssNrStage::Evaluate, DlssNrCodeKind::HResult, static_cast<uint32_t>(hr), "Create anti-flicker debug output");
+				Logger::Get().ComError("Create DLSSNR anti-flicker debug raw output failed", hr);
+				return false;
+			}
+		}
+		chain.output = (_temporal && _rawOutput) ? _rawOutput.get() : context.output;
 		const bool drew = _filter->Draw(chain);
 		if (!drew) {
 			_processing = false;
@@ -175,6 +190,7 @@ public:
 		targetContext.output = context.output;
 		if (_temporal) _filter->ConfigureTemporalHistory(*_temporal);
 		if (_temporal && DebugEnabled()) {
+			if (_rawOutput) _temporal->SetRawInput(_rawOutput.get(), false);
 			_temporal->Reset();
 			const bool success = _temporal->Draw(targetContext, true);
 			if (success) CommitOutputVersion();

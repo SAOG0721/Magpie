@@ -119,15 +119,11 @@ struct NvidiaVfxFrameGenerator::Impl {
 		}
 	}
 
+	static constexpr size_t MAX_GENERATED_SLOTS = 7;
 	NvidiaVfxSession session;
 	CudaEventTimingRing vfgGpuTiming;
 	DeviceResources* resources = nullptr;
-	winrt::com_ptr<ID3D11Texture2D> generated;
-	winrt::com_ptr<ID3D11ComputeShader> compareShader;
-	winrt::com_ptr<ID3D11ShaderResourceView> generatedView, currentView;
-	winrt::com_ptr<ID3D11Texture2D> currentViewTexture;
-	winrt::com_ptr<ID3D11Buffer> difference, differenceReadback;
-	winrt::com_ptr<ID3D11UnorderedAccessView> differenceView;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, MAX_GENERATED_SLOTS> generated{};
 	NvidiaVfxFrameIdentity previousIdentity{};
 	bool hasPrevious = false;
 	bool currentUsesInput = true;
@@ -136,52 +132,6 @@ struct NvidiaVfxFrameGenerator::Impl {
 	NvidiaVfxD3dTimings comparisonTimings;
 	std::atomic<float> lastGpuMs{ 0.0f };
 	std::atomic<uint32_t> lastGeneratedCount{ 0 };
-
-	// The vendor's automatic cut detector copies B on a discontinuity. Do not
-	// publish that same real image M times. Read back only a four-byte GPU flag,
-	// never video pixels. This also handles a static pair without false motion.
-	bool IsCurrentFrame(ID3D11Texture2D* current, bool& equal) noexcept {
-		const auto started = NativeBackendTiming::Now();
-		auto measure = wil::scope_exit([&] {
-			if constexpr (NativeBackendTiming::Enabled) {
-				++measurements.comparisons;
-				measurements.comparisonCpuMs += NativeBackendTiming::ElapsedMilliseconds(started);
-			}
-		});
-		D3D11_TEXTURE2D_DESC textureDesc{}; current->GetDesc(&textureDesc);
-		if (currentViewTexture.get() != current) {
-			winrt::com_ptr<ID3D11ShaderResourceView> candidate;
-			if (FAILED(resources->GetD3DDevice()->CreateShaderResourceView(current, nullptr, candidate.put()))) return false;
-			currentView = std::move(candidate);
-			currentViewTexture.copy_from(current);
-			if constexpr (NativeBackendTiming::Enabled) ++measurements.srvCreations;
-		}
-		auto* dc = resources->GetD3DDC();
-		const int gpuTicket = comparisonTimings.Begin(resources->GetD3DDevice(), dc);
-		const UINT zeros[4]{}; dc->ClearUnorderedAccessViewUint(differenceView.get(), zeros);
-		ID3D11ShaderResourceView* views[]{ generatedView.get(), currentView.get() };
-		ID3D11UnorderedAccessView* uav = differenceView.get();
-		dc->CSSetShader(compareShader.get(), nullptr, 0);
-		dc->CSSetShaderResources(0, 2, views); dc->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		const uint32_t sampleWidth = (textureDesc.Width + 3u) / 4u;
-		const uint32_t sampleHeight = (textureDesc.Height + 3u) / 4u;
-		dc->Dispatch((sampleWidth + 7u) / 8u, (sampleHeight + 7u) / 8u, 1u);
-		comparisonTimings.End(dc, gpuTicket);
-		ID3D11ShaderResourceView* nullSrvs[2]{};
-		ID3D11UnorderedAccessView* nullUav = nullptr;
-		dc->CSSetShaderResources(0, 2, nullSrvs);
-		dc->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
-		dc->CSSetShader(nullptr, nullptr, 0);
-		dc->CopyResource(differenceReadback.get(), difference.get());
-		D3D11_MAPPED_SUBRESOURCE mapped{};
-		const auto readbackStarted = NativeBackendTiming::Now();
-		const HRESULT mappedStatus = dc->Map(differenceReadback.get(), 0, D3D11_MAP_READ, 0, &mapped);
-		if constexpr (NativeBackendTiming::Enabled) measurements.readbackWaitCpuMs += NativeBackendTiming::ElapsedMilliseconds(readbackStarted);
-		if (FAILED(mappedStatus)) return false;
-		equal = *static_cast<const uint32_t*>(mapped.pData) == 0;
-		dc->Unmap(differenceReadback.get(), 0);
-		return true;
-	}
 };
 #else
 struct NvidiaVfxFrameGenerator::Impl {};
@@ -228,41 +178,14 @@ bool NvidiaVfxFrameGenerator::Initialize(DeviceResources& resources, ID3D11Textu
 		!NvidiaVfxSucceeded(NvVFX_SetImage(effect, NVVFX_OUTPUT_IMAGE, &candidate->session.output), "VFG output") ||
 		!NvidiaVfxSucceeded(NvVFX_Load(effect), "VFG Load")) return false;
 	candidate->resources = &resources;
-	candidate->generated = DirectXHelper::CreateTexture2D(resources.GetD3DDevice(), td.Format, td.Width, td.Height,
-		D3D11_BIND_SHADER_RESOURCE);
-	if (!candidate->generated) return false;
-	constexpr char compare[] = R"(
-Texture2D<float4> generated : register(t0);
-Texture2D<float4> current : register(t1);
-RWByteAddressBuffer difference : register(u0);
-groupshared uint groupDifferent;
-[numthreads(8,8,1)] void Main(uint3 id : SV_DispatchThreadID, uint localIndex : SV_GroupIndex) {
-    if (localIndex == 0) groupDifferent = 0;
-    GroupMemoryBarrierWithGroupSync();
-    uint w,h; current.GetDimensions(w,h);
-    uint2 pos = id.xy * 4u;
-    // Edge threads must reach both barriers even when outside the texture.
-    if (pos.x < w && pos.y < h &&
-        any(generated.Load(int3(pos,0)) != current.Load(int3(pos,0)))) {
-        InterlockedOr(groupDifferent, 1u);
-    }
-    GroupMemoryBarrierWithGroupSync();
-    if (localIndex == 0 && groupDifferent != 0) {
-        uint old; difference.InterlockedOr(0,1,old);
-    }
-})";
-	winrt::com_ptr<ID3DBlob> blob;
-	if (!DirectXHelper::CompileComputeShader(compare, "Main", blob.put(), "NvidiaVfxFrameCompare", nullptr, {}, true) ||
-		FAILED(resources.GetD3DDevice()->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, candidate->compareShader.put())) ||
-		FAILED(resources.GetD3DDevice()->CreateShaderResourceView(candidate->generated.get(), nullptr, candidate->generatedView.put()))) return false;
-	D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 4; bd.Usage = D3D11_USAGE_DEFAULT;
-	bd.BindFlags = D3D11_BIND_UNORDERED_ACCESS; bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
-	if (FAILED(resources.GetD3DDevice()->CreateBuffer(&bd, nullptr, candidate->difference.put()))) return false;
-	D3D11_UNORDERED_ACCESS_VIEW_DESC ud{}; ud.Format = DXGI_FORMAT_R32_TYPELESS;
-	ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; ud.Buffer.NumElements = 1; ud.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
-	if (FAILED(resources.GetD3DDevice()->CreateUnorderedAccessView(candidate->difference.get(), &ud, candidate->differenceView.put()))) return false;
-	bd.Usage = D3D11_USAGE_STAGING; bd.BindFlags = 0; bd.MiscFlags = 0; bd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-	if (FAILED(resources.GetD3DDevice()->CreateBuffer(&bd, nullptr, candidate->differenceReadback.put()))) return false;
+	const uint32_t generatedCount = std::min<uint32_t>(
+		settings.multiplier > 1u ? settings.multiplier - 1u : 1u,
+		static_cast<uint32_t>(candidate->generated.size()));
+	for (uint32_t i = 0; i < generatedCount; ++i) {
+		candidate->generated[i] = DirectXHelper::CreateTexture2D(resources.GetD3DDevice(), td.Format, td.Width, td.Height,
+			D3D11_BIND_SHADER_RESOURCE);
+		if (!candidate->generated[i]) return false;
+	}
 	_impl = std::move(candidate); _settings = settings;
 	return true;
 #else
@@ -297,29 +220,23 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 			NvidiaVfxSucceeded(NvVFX_SetImage(s.effect, NVVFX_INPUT_IMAGE_1, &current), "VFG bind B") &&
 			NvidiaVfxSucceeded(NvVFX_SetU32(s.effect, NVVFXVIDEOFRAMEGENERATION_SHOT_CHANGE, 0), "VFG clear ShotChange");
 		for (uint32_t index = 1; interpolationSucceeded && index < _settings.multiplier; ++index) {
+			const size_t generatedSlot = std::min<size_t>(index - 1u, _impl->generated.size() - 1u);
+			ID3D11Texture2D* const generatedTexture = _impl->generated[generatedSlot].get();
 			const int timingTicket = recordGpuTiming ? _impl->vfgGpuTiming.Begin(s.stream) : -1;
 			interpolationSucceeded = NvidiaVfxSucceeded(NvVFX_SetU32(s.effect, NVVFXVIDEOFRAMEGENERATION_FRAME_INDEX, index), "VFG FrameIndex") &&
 				s.Run("VFG Run");
 			if (interpolationSucceeded && timingTicket >= 0) {
 				_impl->vfgGpuTiming.End(timingTicket, s.stream);
 			}
-			// The exact first-output comparison still needs its D3D texture.
-			// Otherwise an adjacent CUDA consumer can read the SDK output directly.
-			if (interpolationSucceeded && (!publishCuda || (index == 1 && _settings.automaticShotDetection)))
-				interpolationSucceeded = s.Export(s.output, _impl->generated.get());
+			// Keep async GPU-ordered publishing without blocking CPU readback;
+			// VFG's built-in automatic shot-change detector already outputs clean frames on cuts.
+			if (interpolationSucceeded && !publishCuda)
+				interpolationSucceeded = s.Export(s.output, generatedTexture);
 			if (interpolationSucceeded) {
 				++frameGenerated;
 			}
 			if (!interpolationSucceeded) break;
-			if (index == 1 && _settings.automaticShotDetection) {
-				bool equal = false;
-				if (!_impl->IsCurrentFrame(input, equal)) { interpolationSucceeded = false; break; }
-				if (equal) {
-					if constexpr (NativeBackendTiming::Enabled) ++_impl->measurements.bypassedPairs;
-					break;
-				}
-			}
-			if (!publishOutput(_impl->generated.get(), s.output, index)) { _impl->hasPrevious = false; return false; }
+			if (!publishOutput(generatedTexture, s.output, index)) { _impl->hasPrevious = false; return false; }
 			if constexpr (NativeBackendTiming::Enabled) ++_impl->measurements.generatedOutputs;
 		}
 	}

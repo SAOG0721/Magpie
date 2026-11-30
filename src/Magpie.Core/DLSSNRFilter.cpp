@@ -291,6 +291,7 @@ void DownsampleColorHorizontal(uint3 tid : SV_DispatchThreadID) {
 
 constexpr char GUIDANCE_DOWNSAMPLE_HLSL[] = R"(
 Texture2D<float2> InputMotion : register(t0);
+SamplerState LinearClamp : register(s0);
 RWTexture2D<float2> OutputMotion : register(u0);
 
 cbuffer ResampleParams : register(b0) {
@@ -320,31 +321,18 @@ cbuffer ResampleParams : register(b0) {
 [numthreads(8, 8, 1)]
 void DownsampleGuidance(uint3 tid : SV_DispatchThreadID) {
     if (any(tid.xy >= TargetExtent)) return;
-    float2 sourceStart = float2(tid.xy) * float2(SourceExtent) /
-        float2(TargetExtent);
-    float2 sourceEnd = float2(tid.xy + 1) * float2(SourceExtent) /
-        float2(TargetExtent);
-    int2 first = int2(floor(sourceStart));
-    int2 last = int2(ceil(sourceEnd));
-    float2 motionTotal = 0.0;
-    float totalWeight = 0.0;
-    [loop]
-    for (int y = first.y; y < last.y; ++y) {
-        float weightY = max(0.0, min(sourceEnd.y, float(y + 1)) -
-            max(sourceStart.y, float(y)));
-        [loop]
-        for (int x = first.x; x < last.x; ++x) {
-            float weightX = max(0.0, min(sourceEnd.x, float(x + 1)) -
-                max(sourceStart.x, float(x)));
-            float weight = weightX * weightY;
-            int2 sourcePixel = clamp(
-                int2(x, y), int2(0, 0), int2(SourceExtent) - 1);
-            float2 motion = InputMotion.Load(int3(sourcePixel, 0));
-            motionTotal += motion * weight;
-            totalWeight += weight;
-        }
+    float2 uv = (float2(tid.xy) + 0.5) / float2(TargetExtent);
+    float2 motion;
+    if (min(MotionScale.x, MotionScale.y) >= 0.5) {
+        motion = InputMotion.SampleLevel(LinearClamp, uv, 0);
+    } else {
+        float2 offset = 0.25 / float2(TargetExtent);
+        motion = 0.25 * (
+            InputMotion.SampleLevel(LinearClamp, uv + float2(-offset.x, -offset.y), 0) +
+            InputMotion.SampleLevel(LinearClamp, uv + float2( offset.x, -offset.y), 0) +
+            InputMotion.SampleLevel(LinearClamp, uv + float2(-offset.x,  offset.y), 0) +
+            InputMotion.SampleLevel(LinearClamp, uv + float2( offset.x,  offset.y), 0));
     }
-    float2 motion = motionTotal / max(totalWeight, 1e-6);
     OutputMotion[tid.xy] = motion * MotionScale;
 }
 )";
@@ -720,6 +708,7 @@ struct DLSSNRFilter::Impl {
 	winrt::com_ptr<ID3D11ComputeShader> residualVerticalCompositeShader11;
 	winrt::com_ptr<ID3D11ComputeShader> residualVerticalExtractShader11;
 	winrt::com_ptr<ID3D11Buffer> resampleConstants11;
+	winrt::com_ptr<ID3D11SamplerState> linearClampSampler11;
 	winrt::com_ptr<ID3D11Buffer> lanczosLutBuffer11;
 	winrt::com_ptr<ID3D11ShaderResourceView> lanczosLutSrv11;
 	winrt::com_ptr<ID3D11Texture2D> reducedMotion11;
@@ -886,10 +875,9 @@ struct DLSSNRFilter::Performance {
 		}
 	};
 	struct MotionStep {
-		Texture motion, confidence;
+		Texture motion;
 		uint64_t sequence = 0;
 		bool valid = false;
-		bool confidenceAvailable = false;
 	};
 	Impl composition;
 	Texture validity, generated;
@@ -920,14 +908,14 @@ struct DLSSNRFilter::Performance {
 	std::chrono::steady_clock::time_point submittedAt{};
 	double fullTurnaroundMs = 0;
 	Texture pendingMotion, pendingConfidence;
-	Texture pendingDepth, zeroMotion, zeroConfidence;
+	Texture zeroMotion, zeroConfidence;
 	// Residual reuse needs at most three steps; successive full NR observations
 	// can be four accepted captures apart and require all four for NGX history.
 	std::array<MotionStep, 4> motion;
 	winrt::com_ptr<ID3D11SamplerState> sampler;
-	winrt::com_ptr<ID3D11Buffer> constants, invalid, invalidReadback;
+	winrt::com_ptr<ID3D11Buffer> constants, invalid;
 	winrt::com_ptr<ID3D11UnorderedAccessView> invalidUav;
-	winrt::com_ptr<ID3D11ComputeShader> publishShader, composeShader, checkShader, motionShader, coverageShader;
+	winrt::com_ptr<ID3D11ComputeShader> publishShader, composeShader, motionShader, coverageShader;
 	struct CoverageSample { winrt::com_ptr<ID3D11Buffer> buffer; winrt::com_ptr<ID3D11Query> done; bool pending = false; };
 	std::array<CoverageSample, 3> coverageSamples;
 	double enhancementCoverage = -1, zeroEnhancementFraction = -1;
@@ -973,8 +961,7 @@ struct DLSSNRFilter::Performance {
 			const auto& step = motion[(state.sequence-i)%motion.size()];
 			if (!step.valid || step.sequence != state.sequence-i) return false;
 			srvs[3+i] = step.motion.srv.get();
-			srvs[7+i] = step.confidence.srv.get();
-			if (step.confidenceAvailable) values.confidenceBits |= 1u<<i;
+			srvs[7+i] = nullptr;
 		}
 		return true;
 	}
@@ -1696,14 +1683,15 @@ static void CollectGpuTiming(
 		++impl.evaluateGpuSamples;
 		FrameGuidancePerformance::PublishDlssnrGpuTiming(gpuMs);
 	}
-	for (uint32_t i = slot.timestampFirstPass; i < slot.timestampPassCount; ++i) {
-		const size_t q = 2 + size_t(i) * 2;
-		if (timestamps[q + 1] >= timestamps[q]) {
-			auto& pass = i ? *impl.laterPasses[i - 1] : impl;
-			const double ms = double(timestamps[q + 1] - timestamps[q]) * 1000.0 / double(impl.timestampFrequency);
-			pass.passGpuTimings.Add(ms);
-			if constexpr (NativeBackendTiming::Enabled)
+	if constexpr (NativeBackendTiming::Enabled) {
+		for (uint32_t i = slot.timestampFirstPass; i < slot.timestampPassCount; ++i) {
+			const size_t q = 2 + size_t(i) * 2;
+			if (timestamps[q + 1] >= timestamps[q]) {
+				auto& pass = i ? *impl.laterPasses[i - 1] : impl;
+				const double ms = double(timestamps[q + 1] - timestamps[q]) * 1000.0 / double(impl.timestampFrequency);
+				pass.passGpuTimings.Add(ms);
 				Logger::Get().Info(fmt::format("DLSSNR GPU pass {}: frame={} ms={:.3f}", i + 1, slot.timestampFrameId, ms));
+			}
 		}
 	}
 	slot.timestampPending = false;
@@ -1848,6 +1836,40 @@ static bool CreateSharedTexture(
 	return true;
 }
 
+static bool CreatePrivateD3D12Texture(
+	DLSSNRFilter::Impl& impl,
+	const D3D11_TEXTURE2D_DESC& sourceDesc,
+	winrt::com_ptr<ID3D12Resource>& texture12
+) noexcept {
+	D3D12_HEAP_PROPERTIES heapProps{};
+	heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
+	heapProps.CreationNodeMask = 1;
+	heapProps.VisibleNodeMask = 1;
+
+	D3D12_RESOURCE_DESC desc{};
+	desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	desc.Width = sourceDesc.Width;
+	desc.Height = sourceDesc.Height;
+	desc.DepthOrArraySize = 1;
+	desc.MipLevels = 1;
+	desc.Format = sourceDesc.Format;
+	desc.SampleDesc.Count = 1;
+	desc.SampleDesc.Quality = 0;
+	desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+	desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+
+	const HRESULT hr = impl.device12->CreateCommittedResource(
+		&heapProps, D3D12_HEAP_FLAG_NONE, &desc,
+		D3D12_RESOURCE_STATE_COMMON, nullptr,
+		IID_PPV_ARGS(texture12.put()));
+	if (FAILED(hr)) {
+		impl.failure = DlssNrApiFailure(DlssNrStage::Initialize, DlssNrCodeKind::HResult, static_cast<uint32_t>(hr), "Create DLSSNR private D3D12 intermediate texture failed");
+		Logger::Get().ComError("Create DLSSNR private D3D12 intermediate texture failed", hr);
+		return false;
+	}
+	return true;
+}
+
 static bool CreateComputeShader(
 	DLSSNRFilter::Impl& impl,
 	std::string_view source,
@@ -1934,7 +1956,7 @@ static bool CreateResolutionScalingResources(
 		hr = impl.device11->CreateShaderResourceView(
 			impl.sharedInput11.get(), nullptr, impl.sharedInputSrv11.put());
 	}
-	if (SUCCEEDED(hr)) {
+	if (SUCCEEDED(hr) && impl.sharedOutput11) {
 		hr = impl.device11->CreateShaderResourceView(
 			impl.sharedOutput11.get(), nullptr, impl.sharedOutputSrv11.put());
 	}
@@ -2064,6 +2086,16 @@ static bool CreateResolutionScalingResources(
 		if (FAILED(hr)) {
 			impl.failure = DlssNrApiFailure(DlssNrStage::Initialize, DlssNrCodeKind::HResult, static_cast<uint32_t>(hr), "Create DLSSNR Lanczos2 LUT failed");
 			Logger::Get().ComError("Create DLSSNR Lanczos2 LUT failed", hr);
+			return false;
+		}
+		D3D11_SAMPLER_DESC samplerDesc{};
+		samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+		samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+		samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+		hr = impl.device11->CreateSamplerState(&samplerDesc, impl.linearClampSampler11.put());
+		if (FAILED(hr)) {
+			impl.failure = DlssNrApiFailure(DlssNrStage::Initialize, DlssNrCodeKind::HResult, static_cast<uint32_t>(hr), "Create DLSSNR linear clamp sampler failed");
+			Logger::Get().ComError("Create DLSSNR linear clamp sampler failed", hr);
 			return false;
 		}
 	}
@@ -2454,22 +2486,26 @@ static bool PrepareReducedGuidance(
 		impl.reducedMotionUav11.get()
 	};
 	ID3D11Buffer* constantBuffer = impl.resampleConstants11.get();
+	ID3D11SamplerState* sampler = impl.linearClampSampler11.get();
 	impl.context11->CSSetShader(
 		impl.guidanceDownsampleShader11.get(), nullptr, 0);
 	impl.context11->CSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
 	impl.context11->CSSetUnorderedAccessViews(
 		0, ARRAYSIZE(uavs), uavs, nullptr);
 	impl.context11->CSSetConstantBuffers(0, 1, &constantBuffer);
+	impl.context11->CSSetSamplers(0, 1, &sampler);
 	impl.context11->Dispatch(
 		(impl.width + 7) / 8, (impl.height + 7) / 8, 1);
 	ID3D11ShaderResourceView* nullSrvs[ARRAYSIZE(srvs)]{};
 	ID3D11UnorderedAccessView* nullUavs[ARRAYSIZE(uavs)]{};
 	ID3D11Buffer* nullBuffer = nullptr;
+	ID3D11SamplerState* nullSampler = nullptr;
 	impl.context11->CSSetShaderResources(
 		0, ARRAYSIZE(nullSrvs), nullSrvs);
 	impl.context11->CSSetUnorderedAccessViews(
 		0, ARRAYSIZE(nullUavs), nullUavs, nullptr);
 	impl.context11->CSSetConstantBuffers(0, 1, &nullBuffer);
+	impl.context11->CSSetSamplers(0, 1, &nullSampler);
 	impl.context11->CSSetShader(nullptr, nullptr, 0);
 	return true;
 }
@@ -2949,7 +2985,8 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 	impl->device12.copy_from(ngxCore.Device());
 	impl->failure.operation = "Create DLSSNR graphics resources";
 	HRESULT hr = CreatePrioritizedD3D12CommandQueue(
-		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "DLSSNR");
+		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "DLSSNR",
+		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_DLSSNR");
 	if (SUCCEEDED(hr)) {
 		hr = impl->device12->CreateCommandAllocator(
 			D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocator12.put()));
@@ -2972,8 +3009,9 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 	sharedDesc.Height = impl->height;
 	if (!CreateSharedTexture(*impl, sharedDesc, true,
 		impl->sharedInput11, impl->sharedInput12) ||
-		!CreateSharedTexture(*impl, sharedDesc, true,
-			impl->sharedOutput11, impl->sharedOutput12)) {
+		!(passes.size() == 1
+			? CreateSharedTexture(*impl, sharedDesc, true, impl->sharedOutput11, impl->sharedOutput12)
+			: CreatePrivateD3D12Texture(*impl, sharedDesc, impl->sharedOutput12))) {
 		return false;
 	}
 	if (impl->useResolutionScaling) {
@@ -3151,10 +3189,14 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		child->useSignedSnippet = impl->useSignedSnippet;
 		child->diagnosticSynchronousRelease = impl->diagnosticSynchronousRelease;
 		child->releasePassIndex = static_cast<uint32_t>(i) + 1;
-		if (!CreateSharedTexture(*impl, sharedDesc, true,
-			child->sharedOutput11, child->sharedOutput12)) return false;
-		if (impl->useResolutionScaling && i + 1 == passes.size() && FAILED(impl->device11->CreateShaderResourceView(
-			child->sharedOutput11.get(), nullptr, child->sharedOutputSrv11.put()))) return false;
+		if (i + 1 == passes.size()) {
+			if (!CreateSharedTexture(*impl, sharedDesc, true,
+				child->sharedOutput11, child->sharedOutput12)) return false;
+			if (impl->useResolutionScaling && FAILED(impl->device11->CreateShaderResourceView(
+				child->sharedOutput11.get(), nullptr, child->sharedOutputSrv11.put()))) return false;
+		} else if (!CreatePrivateD3D12Texture(*impl, sharedDesc, child->sharedOutput12)) {
+			return false;
+		}
 		if (!ngxCore.AllocateParameters(&child->parameters, "DLSSNR")) {
 			impl->failure = coreFailure(DlssNrStage::CreateFeature);
 			return false;
@@ -3248,8 +3290,8 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		impl->experimentalHdrPath, impl->experimentalHdrScale));
 	_failure = {};
 	_libraryInfo = impl->libraryInfo;
-	// Performance-mode counters and diagnostic builds still read these queries.
-	const bool timeForeground = _collectForegroundTiming || settings.processingMode != DLSSNRProcessingMode::EveryFrame ||
+	// Adaptive resolution and diagnostic builds read foreground GPU timing queries.
+	const bool timeForeground = _collectForegroundTiming ||
 		NativeBackendTiming::Enabled || FrameTrace::NativeNrStagesEnabled();
 	if ((timeForeground && !impl->foregroundTimer.Initialize(impl->device11)) || FAILED(impl->device11->CreateFence(
 		0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(impl->retirementFence.put())))) return false;
@@ -3422,11 +3464,15 @@ void DLSSNRFilter::Submission::Execute(Job& job) noexcept {
 			list->Close();
 			fail("parameters-seh"); return;
 		}
-		const uint32_t query = slot.timestampQuery + 2 + static_cast<uint32_t>(i) * 2;
 		Impl::EvaluateFeatureFn function = nullptr;
 		{
 			FrameTrace::NativeNrScope trace(FrameTrace::NativeNrStage::InferenceRecord, job.frame, passIndex);
-			if (job.recordTimestamps) list->EndQuery(impl.timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+			if constexpr (NativeBackendTiming::Enabled) {
+				if (job.recordTimestamps) {
+					const uint32_t query = slot.timestampQuery + 2 + static_cast<uint32_t>(i) * 2;
+					list->EndQuery(impl.timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+				}
+			}
 			function = pass.useSignedSnippet ? pass.snippetEvaluateFeature :
 				static_cast<Impl::EvaluateFeatureFn>(&NVSDK_NGX_D3D12_EvaluateFeature);
 		}
@@ -3440,8 +3486,11 @@ void DLSSNRFilter::Submission::Execute(Job& job) noexcept {
 			job.evaluated[i] = evaluated;
 			if (!evaluated || job.evaluateNumbers[i] == 1) Logger::Get().Info(fmt::format(
 				"DLSSNR pass {}: frame={} result={:#x} SEH={:#x}", i + 1, job.frame, static_cast<uint32_t>(result), seh));
-			if (job.recordTimestamps) {
-				list->EndQuery(impl.timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, query + 1);
+			if constexpr (NativeBackendTiming::Enabled) {
+				if (job.recordTimestamps) {
+					const uint32_t query = slot.timestampQuery + 2 + static_cast<uint32_t>(i) * 2;
+					list->EndQuery(impl.timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, query + 1);
+				}
 			}
 			TransitionColor(list, pass.sharedInput12.get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
 				D3D12_RESOURCE_STATE_COMMON);
@@ -3458,7 +3507,7 @@ void DLSSNRFilter::Submission::Execute(Job& job) noexcept {
 	impl.guidanceInterop->Transition(list, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
 	if (job.recordTimestamps) {
 		list->EndQuery(impl.timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, slot.timestampQuery + 1);
-		const uint32_t queryCount = 2 + static_cast<uint32_t>(count) * 2;
+		const uint32_t queryCount = NativeBackendTiming::Enabled ? (2 + static_cast<uint32_t>(count) * 2) : 2u;
 		list->ResolveQueryData(impl.timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP,
 			slot.timestampQuery, queryCount,
 			impl.timestampReadback.get(), uint64_t(slot.timestampQuery) * sizeof(uint64_t));

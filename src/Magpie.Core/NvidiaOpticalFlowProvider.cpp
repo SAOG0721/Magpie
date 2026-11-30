@@ -58,18 +58,20 @@ cbuffer Params : register(b0) {
     uint3 Padding;
 };
 
-groupshared float2 sFlow[4][4];
+groupshared float2 sFlow[10][10];
 
 float2 LoadFlow(int2 p) {
     p = clamp(p, int2(0, 0), int2(FlowExtent) - 1);
     return float2(ForwardFlow.Load(int3(p, 0))) / 32.0;
 }
 
-[numthreads(8, 8, 1)]
+[numthreads(16, 16, 1)]
 void Densify(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
     float invGrid = 1.0 / float(GridSize);
-    int2 base = int2(floor((float2(gid.xy * 8u) + 0.5) * invGrid - 0.5));
-    if (gtid.x < 4u && gtid.y < 4u) {
+    int2 base = int2(floor((float2(gid.xy * 16u) + 0.5) * invGrid - 0.5));
+    // Exact footprint: 6x6 for GridSize=4, 10x10 for GridSize=2, 4x4 for GridSize=8.
+    uint tileSpan = min(10u, (16u + GridSize - 1u) / GridSize + 2u);
+    if (gtid.x < tileSpan && gtid.y < tileSpan) {
         sFlow[gtid.y][gtid.x] = LoadFlow(base + int2(gtid.x, gtid.y));
     }
     GroupMemoryBarrierWithGroupSync();
@@ -80,8 +82,9 @@ void Densify(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gtid
     int2 p0 = int2(floor(gridPos));
     float2 f = frac(gridPos);
     int2 rel = p0 - base;
+    int maxRel = int(tileSpan) - 2;
     float2 a, b, c, d;
-    if (rel.x >= 0 && rel.y >= 0 && rel.x <= 2 && rel.y <= 2) {
+    if (rel.x >= 0 && rel.y >= 0 && rel.x <= maxRel && rel.y <= maxRel) {
         a = sFlow[rel.y][rel.x];
         b = sFlow[rel.y][rel.x + 1];
         c = sFlow[rel.y + 1][rel.x];
@@ -108,6 +111,41 @@ void Convert(uint3 tid : SV_DispatchThreadID) {
 }
 )";
 
+constexpr char HDR_TO_NVOF_GRAY8_HLSL[] = R"(
+Texture2D<float4> Source : register(t0);
+RWTexture2D<unorm float> Target : register(u0);
+[numthreads(8, 8, 1)]
+void Convert(uint3 tid : SV_DispatchThreadID) {
+    uint width, height; Target.GetDimensions(width, height);
+    if (tid.x >= width || tid.y >= height) return;
+    float3 rgb = saturate(max(Source.Load(int3(tid.xy, 0)).rgb, 0.0) / 4.5);
+    Target[tid.xy] = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+}
+)";
+
+constexpr char SDR_SWIZZLE_TO_NVOF_HLSL[] = R"(
+Texture2D<float4> Source : register(t0);
+RWTexture2D<unorm float4> Target : register(u0);
+[numthreads(8, 8, 1)]
+void Convert(uint3 tid : SV_DispatchThreadID) {
+    uint width, height; Target.GetDimensions(width, height);
+    if (tid.x >= width || tid.y >= height) return;
+    Target[tid.xy] = Source.Load(int3(tid.xy, 0));
+}
+)";
+
+constexpr char SDR_TO_NVOF_GRAY8_HLSL[] = R"(
+Texture2D<float4> Source : register(t0);
+RWTexture2D<unorm float> Target : register(u0);
+[numthreads(8, 8, 1)]
+void Convert(uint3 tid : SV_DispatchThreadID) {
+    uint width, height; Target.GetDimensions(width, height);
+    if (tid.x >= width || tid.y >= height) return;
+    float3 rgb = Source.Load(int3(tid.xy, 0)).rgb;
+    Target[tid.xy] = saturate(dot(rgb, float3(0.299, 0.587, 0.114)));
+}
+)";
+
 template <typename T>
 T GetExport(HMODULE module, const char* name) noexcept {
 	return reinterpret_cast<T>(GetProcAddress(module, name));
@@ -115,6 +153,11 @@ T GetExport(HMODULE module, const char* name) noexcept {
 
 bool HasFormat(const std::vector<DXGI_FORMAT>& formats, DXGI_FORMAT value) {
 	return std::find(formats.begin(), formats.end(), value) != formats.end();
+}
+
+bool IsSdrRgba8Format(DXGI_FORMAT format) noexcept {
+	return format == DXGI_FORMAT_B8G8R8A8_UNORM ||
+		format == DXGI_FORMAT_R8G8B8A8_UNORM;
 }
 
 bool WaitForFence(ID3D12Fence* fence, uint64_t value, HANDLE reusableEvent = nullptr) noexcept {
@@ -334,8 +377,11 @@ struct NvidiaOpticalFlowProvider::Impl {
 		densifyShader = nullptr;
 		paramsBuffer = nullptr;
 		hdrToNvofShader = nullptr;
-		hdrSourceSrv = nullptr;
-		hdrSourceTexture = nullptr;
+		sdrSwizzleToNvofShader = nullptr;
+		convertSourceSrv = nullptr;
+		convertSourceTexture = nullptr;
+		convertSourceFormat = DXGI_FORMAT_UNKNOWN;
+		loggedSdrSwizzle = false;
 		for (D3D11TimingSlot& slot : d3d11TimingSlots) {
 			slot.preDisjoint = nullptr;
 			slot.preStart = nullptr;
@@ -367,6 +413,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		d3d11TimingWindow.Reset();
 		nextD3d12TimingSlot = 0;
 		nextD3d11TimingSlot = 0;
+		timingFrameCounter = 0;
 		gpuTimingSampleCount = 0;
 		timingGeneration = 0;
 		gpuTimingAvailable = false;
@@ -687,12 +734,19 @@ struct NvidiaOpticalFlowProvider::Impl {
 	}
 
 	bool CreatePostProcess() noexcept {
+		const bool targetGray8 = inputDxgiFormat == DXGI_FORMAT_R8_UNORM;
 		winrt::com_ptr<ID3DBlob> hdrBlob;
 		if (!DirectXHelper::CompileComputeShader(
-			HDR_TO_NVOF_HLSL, "Convert", hdrBlob.put(),
+			targetGray8 ? HDR_TO_NVOF_GRAY8_HLSL : HDR_TO_NVOF_HLSL, "Convert", hdrBlob.put(),
 			"FrameGuidance/NVOF_HdrToInput.hlsl") ||
 			FAILED(device->CreateComputeShader(hdrBlob->GetBufferPointer(),
 				hdrBlob->GetBufferSize(), nullptr, hdrToNvofShader.put()))) return false;
+		winrt::com_ptr<ID3DBlob> sdrSwizzleBlob;
+		if (!DirectXHelper::CompileComputeShader(
+			targetGray8 ? SDR_TO_NVOF_GRAY8_HLSL : SDR_SWIZZLE_TO_NVOF_HLSL, "Convert", sdrSwizzleBlob.put(),
+			"FrameGuidance/NVOF_SdrSwizzleToInput.hlsl") ||
+			FAILED(device->CreateComputeShader(sdrSwizzleBlob->GetBufferPointer(),
+				sdrSwizzleBlob->GetBufferSize(), nullptr, sdrSwizzleToNvofShader.put()))) return false;
 		winrt::com_ptr<ID3DBlob> shaderBlob;
 		if (!DirectXHelper::CompileComputeShader(
 			DENSIFY_FLOW_TILED_HLSL, "Densify", shaderBlob.put(),
@@ -815,27 +869,22 @@ struct NvidiaOpticalFlowProvider::Impl {
 		}
 		const bool hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() ||
 			ScalingWindow::Get().Options().hdrComponents.captureHdr;
-		if (!hdrEnabled) {
-			if (!HasFormat(inputFormats, DXGI_FORMAT_B8G8R8A8_UNORM)) {
-				Logger::Get().Warn("NVOF required ABGR8 input format unavailable");
-				return false;
-			}
-			inputDxgiFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
-			inputBufferFormat = NV_OF_BUFFER_FORMAT_ABGR8;
+		if (hdrEnabled && HasFormat(inputFormats, DXGI_FORMAT_R8_UNORM)) {
+			inputDxgiFormat = DXGI_FORMAT_R8_UNORM;
+			inputBufferFormat = NV_OF_BUFFER_FORMAT_GRAYSCALE8;
 		} else if (HasFormat(inputFormats, DXGI_FORMAT_B8G8R8A8_UNORM)) {
 			inputDxgiFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
 			inputBufferFormat = NV_OF_BUFFER_FORMAT_ABGR8;
 		} else if (HasFormat(inputFormats, DXGI_FORMAT_R8G8B8A8_UNORM)) {
 			inputDxgiFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 			inputBufferFormat = NV_OF_BUFFER_FORMAT_ABGR8;
-		} else if (HasFormat(inputFormats, DXGI_FORMAT_R8_UNORM)) {
-			inputDxgiFormat = DXGI_FORMAT_R8_UNORM;
-			inputBufferFormat = NV_OF_BUFFER_FORMAT_GRAYSCALE8;
-		} else if (HasFormat(inputFormats, DXGI_FORMAT_NV12)) {
+		} else if (hdrEnabled && HasFormat(inputFormats, DXGI_FORMAT_NV12)) {
 			inputDxgiFormat = DXGI_FORMAT_NV12;
 			inputBufferFormat = NV_OF_BUFFER_FORMAT_NV12;
 		} else {
-			Logger::Get().Warn("NVOF input formats unavailable (ABGR8/GRAYSCALE8/NV12)");
+			Logger::Get().Warn(hdrEnabled
+				? "NVOF input formats unavailable (ABGR8/GRAYSCALE8/NV12)"
+				: "NVOF required ABGR8 input format unavailable");
 			return false;
 		}
 
@@ -888,11 +937,12 @@ struct NvidiaOpticalFlowProvider::Impl {
 		flowSlot = 0;
 		Logger::Get().Info(fmt::format(
 			"Frame Guidance NVOF initialized (D3D12): profile={} grid={}x{} perf={} "
-			"driverApi={}.{} cost=none bidirectional=false input={}x{} output={}x{} "
+			"driverApi={}.{} cost=none bidirectional=false input={}x{} inputDxgi={} output={}x{} "
 			"convention=current-to-previous/source-pixels/S10.5-self-test-passed",
 			profile.label, gridSize, gridSize, profile.perfLabel,
 			driverVersion >> 4, driverVersion & 0xf,
 			extent.width, extent.height,
+			static_cast<uint32_t>(inputDxgiFormat),
 			(extent.width + gridSize - 1) / gridSize,
 			(extent.height + gridSize - 1) / gridSize));
 		initializationError = OpticalFlowInitializationError::None;
@@ -944,7 +994,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		context->CSSetShaderResources(0, 1, &srv);
 		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
 		context->CSSetConstantBuffers(0, 1, &buffer);
-		context->Dispatch((extent.width + 7) / 8, (extent.height + 7) / 8, 1);
+		context->Dispatch((extent.width + 15) / 16, (extent.height + 15) / 16, 1);
 
 		ID3D11ShaderResourceView* nullSrv = nullptr;
 		ID3D11UnorderedAccessView* nullUav = nullptr;
@@ -1020,6 +1070,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 	FrameGuidanceResetReason resetReason = FrameGuidanceResetReason::Initialize;
 	uint32_t nextD3d12TimingSlot = 0;
 	uint32_t nextD3d11TimingSlot = 0;
+	uint32_t timingFrameCounter = 0;
 	uint32_t gridSize = 0;
 	uint32_t previousSlot = 0;
 	uint32_t flowSlot = 0;
@@ -1029,9 +1080,12 @@ struct NvidiaOpticalFlowProvider::Impl {
 	bool confidenceIsNormal = false;
 	bool paramsInitialized = false;
 	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, INPUT_RING_SIZE> inputUav;
-	winrt::com_ptr<ID3D11ShaderResourceView> hdrSourceSrv;
-	ID3D11Texture2D* hdrSourceTexture = nullptr;
+	winrt::com_ptr<ID3D11ShaderResourceView> convertSourceSrv;
+	ID3D11Texture2D* convertSourceTexture = nullptr;
+	DXGI_FORMAT convertSourceFormat = DXGI_FORMAT_UNKNOWN;
 	winrt::com_ptr<ID3D11ComputeShader> hdrToNvofShader;
+	winrt::com_ptr<ID3D11ComputeShader> sdrSwizzleToNvofShader;
+	bool loggedSdrSwizzle = false;
 	bool gpuTimingAvailable = false;
 	bool timingEnabled = false;
 	bool historyValid = false;
@@ -1068,9 +1122,15 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 	}
 	D3D11_TEXTURE2D_DESC frameDesc{};
 	frame.color->GetDesc(&frameDesc);
+	const bool isExactFormat = frameDesc.Format == impl.inputDxgiFormat;
+	const bool isHdrInput = !isExactFormat &&
+		frameDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+		impl.inputDxgiFormat != DXGI_FORMAT_NV12;
+	const bool isSdrSwizzleInput = !isExactFormat &&
+		IsSdrRgba8Format(frameDesc.Format) &&
+		(IsSdrRgba8Format(impl.inputDxgiFormat) || impl.inputDxgiFormat == DXGI_FORMAT_R8_UNORM);
 	if (frameDesc.Width != impl.extent.width || frameDesc.Height != impl.extent.height ||
-		(frameDesc.Format != impl.inputDxgiFormat &&
-			frameDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT)) {
+		(!isExactFormat && !isHdrInput && !isSdrSwizzleInput)) {
 		Logger::Get().Warn(fmt::format(
 			"NVOF input format mismatch: frame={}x{} dxgi={}, session dxgi={}; "
 			"supported contracts are ABGR8/GRAYSCALE8/NV12",
@@ -1095,28 +1155,44 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 
 	const bool timingActive = impl.gpuTimingAvailable && (impl.timingEnabled || NativeBackendTiming::Enabled);
 	if (timingActive) impl.PollGpuTimings();
+	// Gate NVOF GPU profiling to 1-in-4 frames (matching FrameGuidanceService) so
+	// timestamp capture does not inject two extra D3D12 command lists every frame.
+	const bool sampleTimingThisFrame = timingActive && impl.historyValid &&
+		((impl.timingFrameCounter++ & 3u) == 0u);
 
-	const bool isHdrInput = frameDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
-	if (isHdrInput && impl.hdrSourceTexture != frame.color) {
-		impl.hdrSourceSrv = nullptr;
+	const bool needsConvert = isHdrInput || isSdrSwizzleInput;
+	if (needsConvert &&
+		(impl.convertSourceTexture != frame.color || impl.convertSourceFormat != frameDesc.Format)) {
+		impl.convertSourceSrv = nullptr;
 		if (FAILED(impl.device->CreateShaderResourceView(
-			frame.color, nullptr, impl.hdrSourceSrv.put()))) return false;
-		impl.hdrSourceTexture = frame.color;
+			frame.color, nullptr, impl.convertSourceSrv.put()))) return false;
+		impl.convertSourceTexture = frame.color;
+		impl.convertSourceFormat = frameDesc.Format;
 	}
-	if (isHdrInput && !impl.inputUav[currentSlot]) {
+	ID3D11ComputeShader* convertShader = isHdrInput
+		? impl.hdrToNvofShader.get()
+		: (isSdrSwizzleInput ? impl.sdrSwizzleToNvofShader.get() : nullptr);
+	if (needsConvert && (!impl.inputUav[currentSlot] || !convertShader)) {
 		return false;
 	}
+	if (isSdrSwizzleInput && !impl.loggedSdrSwizzle) {
+		impl.loggedSdrSwizzle = true;
+		Logger::Get().Info(fmt::format(
+			"NVOF SDR format swizzle active: frame dxgi={} -> session dxgi={}",
+			static_cast<uint32_t>(frameDesc.Format),
+			static_cast<uint32_t>(impl.inputDxgiFormat)));
+	}
 
-	Impl::D3D11TimingSlot* d3d11Timing = (impl.historyValid && timingActive)
+	Impl::D3D11TimingSlot* d3d11Timing = sampleTimingThisFrame
 		? impl.AcquireD3D11TimingSlot() : nullptr;
 	if (d3d11Timing) {
 		impl.context->Begin(d3d11Timing->preDisjoint.get());
 		impl.context->End(d3d11Timing->preStart.get());
 	}
-	if (isHdrInput) {
-		ID3D11ShaderResourceView* srv = impl.hdrSourceSrv.get();
+	if (needsConvert) {
+		ID3D11ShaderResourceView* srv = impl.convertSourceSrv.get();
 		ID3D11UnorderedAccessView* uav = impl.inputUav[currentSlot].get();
-		impl.context->CSSetShader(impl.hdrToNvofShader.get(), nullptr, 0);
+		impl.context->CSSetShader(convertShader, nullptr, 0);
 		impl.context->CSSetShaderResources(0, 1, &srv);
 		impl.context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
 		impl.context->Dispatch((impl.extent.width + 7) / 8,
@@ -1163,7 +1239,7 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 		impl.context->Flush();
 		impl.lastSubmittedFence = std::max(impl.lastSubmittedFence, fInputReady);
 
-		uint32_t d3d12TsSlot = timingActive ? impl.AcquireD3D12TimingSlot() : Impl::GPU_TIMING_SLOT_COUNT;
+		uint32_t d3d12TsSlot = sampleTimingThisFrame ? impl.AcquireD3D12TimingSlot() : Impl::GPU_TIMING_SLOT_COUNT;
 		uint64_t fOfWait = fInputReady;
 		if (d3d12TsSlot < Impl::GPU_TIMING_SLOT_COUNT) {
 			Impl::D3D12TimingSlot& tsSlot = impl.d3d12TimingSlots[d3d12TsSlot];
@@ -1354,6 +1430,7 @@ void NvidiaOpticalFlowProvider::SetTimingEnabled(bool enabled) noexcept {
 		_impl->d3d11TimingWindow.Reset();
 		_impl->gpuTimingWindow = {};
 		_impl->gpuTimingSampleCount = 0;
+		_impl->timingFrameCounter = 0;
 	}
 }
 

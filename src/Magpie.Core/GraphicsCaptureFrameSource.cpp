@@ -5,12 +5,14 @@
 #include "DeviceResources.h"
 #include "DirectXHelper.h"
 #include "Logger.h"
+#include "MotionVectorRequest.h"
 #include "ScalingWindow.h"
 #include "StrHelper.h"
 #include "Win32Helper.h"
 #include <dwmapi.h>
 #include <Windows.Graphics.DirectX.Direct3D11.interop.h>
 #include <array>
+#include <cmath>
 #include <mutex>
 
 namespace winrt {
@@ -116,31 +118,64 @@ bool GraphicsCaptureFrameSource::_Initialize() noexcept {
 	}
 
 	bool preferRgba8 = false;
+	bool hasRgbaConsumer = false;
+	bool hasNvofConsumer = false;
 	if (!scaling.Options().IsHdrCaptureEnabled()) {
-		bool hasRgbaConsumer = false;
-		bool hasNvofConsumer = false;
+		const auto readIntParam = [](const EffectOption& effect, const char* key, int defaultValue) noexcept -> int {
+			const auto it = effect.parameters.find(key);
+			if (it == effect.parameters.end() || !std::isfinite(it->second)) {
+				return defaultValue;
+			}
+			return static_cast<int>(std::lround(it->second));
+		};
+
 		for (const auto& effect : scaling.Options().effects) {
-			if (effect.name == "DLSSNR\\DLSSNR_AI_Filter" ||
-				effect.name == "RTXVideo\\RTXVideo_VSR" ||
+			if (effect.name == "DLSSNR\\DLSSNR_AI_Filter") {
+				// Fixed <100% downscale runs DownsampleColorVertical on BGRA8 directly
+				const int resControl = readIntParam(effect, "resolutionControl", 0);
+				const int inputPercent = readIntParam(effect, "inputResolutionPercent", 100);
+				if (!(resControl == 1 && inputPercent < 100)) {
+					hasRgbaConsumer = true;
+				}
+			} else if (effect.name == "RTXVideo\\RTXVideo_VSR" ||
 				effect.name == "RTXVideo\\RTXVideo_HDR" ||
 				effect.name.starts_with("NvidiaVFX\\") ||
 				effect.name.starts_with("XeSS\\")) {
 				hasRgbaConsumer = true;
 			}
-			if (effect.name == "XeSSFG\\XeSS_FrameGeneration" ||
-				effect.name == "DLSSNR\\DLSSNR_AI_Filter") {
-				const auto it = effect.parameters.find("opticalFlowMethod");
-				if (it != effect.parameters.end()) {
-					if (it->second == 0.0f) {
-						hasNvofConsumer = true;
-					} else if (it->second == 1.0f) {
-						hasRgbaConsumer = true;
-					}
+
+			int defaultFlowMethod = static_cast<int>(OpticalFlowMethod::None);
+			if (effect.name == "FSR3FG\\FSR3_FrameGeneration") {
+				defaultFlowMethod = static_cast<int>(OpticalFlowMethod::Amd);
+			}
+
+			int flowMethod = readIntParam(effect, "opticalFlowMethod", defaultFlowMethod);
+			if (effect.name == "FSR3FG\\FSR3_FrameGeneration" &&
+				flowMethod == static_cast<int>(OpticalFlowMethod::None)) {
+				// FSR3 FG requires external motion; 0 falls back to AMDOF in Renderer.cpp
+				flowMethod = static_cast<int>(OpticalFlowMethod::Amd);
+			}
+			if (effect.name == "DLSSFG\\DLSS_FrameGeneration" &&
+				flowMethod == static_cast<int>(OpticalFlowMethod::None) &&
+				readIntParam(effect, "renderPreset", 0) == 3) {
+				// DLSS FG preset C forces AMDOF Quality when opticalFlowMethod is omitted/0
+				hasRgbaConsumer = true;
+			}
+
+			if (flowMethod == static_cast<int>(OpticalFlowMethod::Nvidia)) {
+				hasNvofConsumer = true;
+			} else if (flowMethod == static_cast<int>(OpticalFlowMethod::Amd)) {
+				// AMDOF Performance (0) already runs Prepare CS on BGRA; Quality (1) / HigherQuality (2) benefit from RGBA8
+				if (readIntParam(effect, "amdOpticalFlowMode", 1) >= 1) {
+					hasRgbaConsumer = true;
 				}
 			}
 		}
 		preferRgba8 = hasRgbaConsumer && !hasNvofConsumer;
 	}
+	Logger::Get().Info(fmt::format(
+		"WGC format decision: preferRgba8={} (hasRgbaConsumer={}, hasNvofConsumer={}, hdrCapture={})",
+		preferRgba8, hasRgbaConsumer, hasNvofConsumer, scaling.Options().IsHdrCaptureEnabled()));
 
 	const UINT outW = _frameBox.right - _frameBox.left;
 	const UINT outH = _frameBox.bottom - _frameBox.top;

@@ -25,6 +25,8 @@ struct NvidiaVfxDiagnosticState {
 	std::atomic<const char*> operation{ nullptr };
 	std::atomic<ULONGLONG> started{ 0 }, lastWarning{ 0 };
 	std::atomic<bool> lifecycle{ false };
+	uint32_t callDepth = 0;
+	int nestedStatus = 0;
 };
 
 // Observe SDK calls from a separate thread. The observer only records a slow
@@ -88,6 +90,8 @@ private:
 static void BeginVfxCall(const std::shared_ptr<NvidiaVfxDiagnosticState>& state,
 	const char* operation, bool lifecycle) noexcept {
 	if (!state) return;
+	if (state->callDepth++ > 0) return;
+	state->nestedStatus = 0;
 	const auto now = GetTickCount64();
 	const auto tid = GetCurrentThreadId();
 	const auto callId = state->call.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -107,6 +111,12 @@ static void BeginVfxCall(const std::shared_ptr<NvidiaVfxDiagnosticState>& state,
 }
 static void EndVfxCall(const std::shared_ptr<NvidiaVfxDiagnosticState>& state, int status) noexcept {
 	if (!state) return;
+	if (state->callDepth == 0) return;
+	if (--state->callDepth > 0) {
+		if (status != 0 && state->nestedStatus == 0) state->nestedStatus = status;
+		return;
+	}
+	if (status == 0 && state->nestedStatus != 0) status = state->nestedStatus;
 	const char* op = state->operation.exchange(nullptr, std::memory_order_acq_rel);
 	const auto elapsed = GetTickCount64() - state->started.load(std::memory_order_relaxed);
 	if (state->lifecycle.load(std::memory_order_relaxed) || status != 0 || elapsed >= 500) {
@@ -336,10 +346,11 @@ NvidiaVfxSession::~NvidiaVfxSession() {
 	if (effect) { Call("DestroyEffect", [&] { NvVFX_DestroyEffect(effect); }, true); effect = nullptr; }
 	const std::pair<const char*, NvCVImage*> images[] = {
 		{"DeallocInput", &input}, {"DeallocPrevious", &previous}, {"DeallocOutput", &output},
-		{"UnregisterInputD3D", &_inputD3D}, {"UnregisterOutputD3D", &_outputD3D}, {"DeallocTemporary", &_temporary},
+		{"UnregisterInputD3D", &_inputD3D}, {"DeallocTemporary", &_temporary},
 		{"DeallocInputBridge", &_inputBridge}, {"DeallocOutputBridge", &_outputBridge}
 	};
 	for (const auto& [name, image] : images) Call(name, [&] { NvCVImage_Dealloc(image); }, true);
+	_ClearOutputCache("UnregisterOutputD3D");
 	if (stream) { Call("CudaStreamDestroy", [&] { NvVFX_CudaStreamDestroy(stream); }, true); stream = nullptr; }
 }
 bool NvidiaVfxSession::Synchronize() noexcept {
@@ -420,14 +431,51 @@ NvidiaVfxRuntimeMeasurements NvidiaVfxSession::TakeMeasurements() noexcept {
 	if (scope && _timings) _timings->Poll();
 	return std::exchange(_measurements, {});
 }
-bool NvidiaVfxSession::_PrepareD3D(ID3D11Texture2D* texture, NvCVImage& image, bool importing, bool& outConvert) noexcept {
+NvidiaVfxSession::OutputD3DCacheEntry* NvidiaVfxSession::_FindOutputCache(ID3D11Texture2D* texture) noexcept {
+	for (size_t i = 0; i < _outputCacheCount; ++i) {
+		if (_outputCache[i].texture.get() == texture) return &_outputCache[i];
+	}
+	return nullptr;
+}
+void NvidiaVfxSession::_ClearOutputCache(const char* unregisterStage) noexcept {
+	for (size_t i = 0; i < _outputCacheCount; ++i) {
+		Call(unregisterStage, [&] { NvCVImage_Dealloc(&_outputCache[i].d3dImage); }, true);
+		_outputCache[i].texture = nullptr;
+		_outputCache[i].desc = {};
+	}
+	_outputCacheCount = 0;
+}
+NvidiaVfxSession::OutputD3DCacheEntry* NvidiaVfxSession::_BindOutputD3D(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& desc) noexcept {
+	if (auto* existing = _FindOutputCache(texture)) return existing;
+	if (_outputCacheCount >= OutputD3DCacheCapacity) {
+		if (!Synchronize()) return nullptr;
+		_ClearOutputCache("UnregisterReboundD3D");
+	}
+	auto& slot = _outputCache[_outputCacheCount];
+	Logger::Get().Info(fmt::format("Nvidia VFX interop binding: output DXGI={} {}x{} texture={:#x} slot={}",
+		uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture), _outputCacheCount));
+	if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&slot.d3dImage, texture); }, true), "InitFromD3D11Texture")) {
+		NvCVImage_Dealloc(&slot.d3dImage);
+		return nullptr;
+	}
+	slot.texture.copy_from(texture);
+	slot.desc = desc;
+	++_outputCacheCount;
+	return &slot;
+}
+bool NvidiaVfxSession::_PrepareD3D(ID3D11Texture2D* texture, NvCVImage& image, bool importing, bool& outConvert, NvCVImage*& outWrapper) noexcept {
+	outWrapper = nullptr;
 	if (!texture) return false;
-	auto& wrapper = importing ? _inputD3D : _outputD3D;
-	auto& retained = importing ? _inputTexture : _outputTexture;
-	auto& cachedDesc = importing ? _inputDesc : _outputDesc;
+	OutputD3DCacheEntry* cachedOutput = importing ? nullptr : _FindOutputCache(texture);
 	D3D11_TEXTURE2D_DESC desc{};
-	if (retained.get() == texture) {
-		desc = cachedDesc;
+	if (importing) {
+		if (_inputTexture.get() == texture) {
+			desc = _inputDesc;
+		} else {
+			texture->GetDesc(&desc);
+		}
+	} else if (cachedOutput) {
+		desc = cachedOutput->desc;
 	} else {
 		texture->GetDesc(&desc);
 	}
@@ -448,20 +496,30 @@ bool NvidiaVfxSession::_PrepareD3D(ID3D11Texture2D* texture, NvCVImage& image, b
 			int(image.pixelFormat), int(image.componentType), uint32_t(image.planar), image.pitch, image.width, image.height));
 		return false;
 	}
-	if (retained.get() != texture) {
-		if (!Synchronize()) return false;
-		Call("UnregisterReboundD3D", [&] { NvCVImage_Dealloc(&wrapper); }, true);
-		retained = nullptr;
-		cachedDesc = {};
-		Logger::Get().Info(fmt::format("Nvidia VFX interop binding: {} DXGI={} {}x{} texture={:#x}",
-			importing ? "input" : "output", uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture)));
-		if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&wrapper, texture); }, true), "InitFromD3D11Texture")) return false;
-		retained.copy_from(texture);
-		cachedDesc = desc;
+	NvCVImage* wrapper = nullptr;
+	if (importing) {
+		if (_inputTexture.get() != texture) {
+			if (!Synchronize()) return false;
+			Call("UnregisterReboundD3D", [&] { NvCVImage_Dealloc(&_inputD3D); }, true);
+			_inputTexture = nullptr;
+			_inputDesc = {};
+			Logger::Get().Info(fmt::format("Nvidia VFX interop binding: input DXGI={} {}x{} texture={:#x}",
+				uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture)));
+			if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&_inputD3D, texture); }, true), "InitFromD3D11Texture")) return false;
+			_inputTexture.copy_from(texture);
+			_inputDesc = desc;
+		}
+		wrapper = &_inputD3D;
+	} else {
+		if (!cachedOutput) {
+			cachedOutput = _BindOutputD3D(texture, desc);
+			if (!cachedOutput) return false;
+		}
+		wrapper = &cachedOutput->d3dImage;
 	}
-	const bool valid = wrapper.width == desc.Width && wrapper.height == desc.Height && wrapper.pixelFormat == encoding &&
-		wrapper.componentType == component && wrapper.planar == NVCV_INTERLEAVED &&
-		wrapper.gpuMem == NVCV_CUDA_ARRAY && wrapper.pixelBytes == 4;
+	const bool valid = wrapper->width == desc.Width && wrapper->height == desc.Height && wrapper->pixelFormat == encoding &&
+		wrapper->componentType == component && wrapper->planar == NVCV_INTERLEAVED &&
+		wrapper->gpuMem == NVCV_CUDA_ARRAY && wrapper->pixelBytes == 4;
 	if (!valid) {
 		Logger::Get().Error("Nvidia VFX D3D wrapper does not match the texture encoding");
 		return false;
@@ -473,73 +531,87 @@ bool NvidiaVfxSession::_PrepareD3D(ID3D11Texture2D* texture, NvCVImage& image, b
 		if (!NvidiaVfxSucceeded(NvCVImage_Alloc(&bridge, desc.Width, desc.Height, encoding, NVCV_U8,
 			NVCV_INTERLEAVED, NVCV_GPU, 32), "Alloc color bridge")) return false;
 	}
+	outWrapper = wrapper;
 	return true;
 }
 
 bool NvidiaVfxSession::ExecuteD3D11(ID3D11Texture2D* inputTex, ID3D11Texture2D* outputTex, std::string_view operation) noexcept {
 	bool convertIn = false;
 	bool convertOut = false;
-	if (!_PrepareD3D(inputTex, input, true, convertIn) ||
-		!_PrepareD3D(outputTex, output, false, convertOut)) {
+	NvCVImage* inputWrapper = nullptr;
+	NvCVImage* outputWrapper = nullptr;
+	if (!_PrepareD3D(inputTex, input, true, convertIn, inputWrapper) ||
+		!_PrepareD3D(outputTex, output, false, convertOut, outputWrapper)) {
 		return false;
 	}
-	bool inputMapped = false;
-	bool outputMapped = false;
-	bool unmapOk = true;
-	auto unmapGuard = wil::scope_exit([&] {
-		if (outputMapped) {
-			unmapOk &= NvidiaVfxSucceeded(Call("UnmapOutput", [&] { return NvCVImage_UnmapResource(&_outputD3D, stream); }), "UnmapResource");
+	const bool first = _diagnostics && _diagnostics->frame.load(std::memory_order_relaxed) == 0;
+	bool ok = false;
+	Call("ExecuteD3D11", [&]() -> int {
+		bool inputMapped = false;
+		bool outputMapped = false;
+		bool unmapOk = true;
+		int status = 0;
+		auto record = [&](NvCV_Status s, std::string_view op) noexcept -> bool {
+			if (NvidiaVfxSucceeded(s, op)) return true;
+			if (status == 0) status = int(s);
+			return false;
+		};
+		auto unmapGuard = wil::scope_exit([&] {
+			if (outputMapped) {
+				unmapOk &= record(NvCVImage_UnmapResource(outputWrapper, stream), "UnmapResource");
+			}
+			if (inputMapped) {
+				unmapOk &= record(NvCVImage_UnmapResource(inputWrapper, stream), "UnmapResource");
+			}
+		});
+		if (!record(NvCVImage_MapResource(inputWrapper, stream), "MapResource")) {
+			return status;
 		}
-		if (inputMapped) {
-			unmapOk &= NvidiaVfxSucceeded(Call("UnmapInput", [&] { return NvCVImage_UnmapResource(&_inputD3D, stream); }), "UnmapResource");
+		inputMapped = true;
+		if (!record(NvCVImage_MapResource(outputWrapper, stream), "MapResource")) {
+			return status;
 		}
-	});
-	if (!NvidiaVfxSucceeded(Call("MapInput", [&] { return NvCVImage_MapResource(&_inputD3D, stream); }), "MapResource")) {
-		return false;
-	}
-	inputMapped = true;
-	if (!NvidiaVfxSucceeded(Call("MapOutput", [&] { return NvCVImage_MapResource(&_outputD3D, stream); }), "MapResource")) {
-		return false;
-	}
-	outputMapped = true;
+		outputMapped = true;
 
-	auto& inTransfer = convertIn ? _inputBridge : input;
-	if (!NvidiaVfxSucceeded(Call("TransferInput", [&] {
-		return NvCVImage_Transfer(&_inputD3D, &inTransfer, 1.f, stream, &_temporary);
-	}), "Transfer")) {
-		return false;
-	}
-	if (convertIn && !NvidiaVfxSucceeded(Call("ConvertImportEncoding", [&] {
-		return NvCVImage_Transfer(&_inputBridge, &input, 1.f, stream, &_temporary);
-	}), "Convert import encoding")) {
-		return false;
-	}
-	if (!Run(operation)) {
-		return false;
-	}
-	if (convertOut && !NvidiaVfxSucceeded(Call("ConvertExportEncoding", [&] {
-		return NvCVImage_Transfer(&output, &_outputBridge, 1.f, stream, &_temporary);
-	}), "Convert export encoding")) {
-		return false;
-	}
-	auto& outTransfer = convertOut ? _outputBridge : output;
-	if (!NvidiaVfxSucceeded(Call("TransferOutput", [&] {
-		return NvCVImage_Transfer(&outTransfer, &_outputD3D, 1.f, stream, &_temporary);
-	}), "Transfer")) {
-		return false;
-	}
-	unmapGuard.reset();
-	return unmapOk && (VfxAsyncEnabled || Synchronize());
+		auto& inTransfer = convertIn ? _inputBridge : input;
+		if (!record(NvCVImage_Transfer(inputWrapper, &inTransfer, 1.f, stream, &_temporary), "Transfer")) {
+			return status;
+		}
+		if (convertIn && !record(NvCVImage_Transfer(&_inputBridge, &input, 1.f, stream, &_temporary), "Convert import encoding")) {
+			return status;
+		}
+		if (!Run(operation)) {
+			return status != 0 ? status : ((_diagnostics && _diagnostics->nestedStatus != 0) ? _diagnostics->nestedStatus : -1);
+		}
+		if (convertOut && !record(NvCVImage_Transfer(&output, &_outputBridge, 1.f, stream, &_temporary), "Convert export encoding")) {
+			return status;
+		}
+		auto& outTransfer = convertOut ? _outputBridge : output;
+		if (!record(NvCVImage_Transfer(&outTransfer, outputWrapper, 1.f, stream, &_temporary), "Transfer")) {
+			return status;
+		}
+		unmapGuard.reset();
+		ok = unmapOk && (VfxAsyncEnabled || Synchronize());
+		if (!ok) {
+			return status != 0 ? status : ((_diagnostics && _diagnostics->nestedStatus != 0) ? _diagnostics->nestedStatus : -1);
+		}
+		return status;
+	}, first);
+	return ok;
 }
 
 bool NvidiaVfxSession::_Transfer(ID3D11Texture2D* texture, NvCVImage& image, bool importing) noexcept {
 	if (!texture) return false;
-	auto& wrapper = importing ? _inputD3D : _outputD3D;
-	auto& retained = importing ? _inputTexture : _outputTexture;
-	auto& cachedDesc = importing ? _inputDesc : _outputDesc;
+	OutputD3DCacheEntry* cachedOutput = importing ? nullptr : _FindOutputCache(texture);
 	D3D11_TEXTURE2D_DESC desc{};
-	if (retained.get() == texture) {
-		desc = cachedDesc;
+	if (importing) {
+		if (_inputTexture.get() == texture) {
+			desc = _inputDesc;
+		} else {
+			texture->GetDesc(&desc);
+		}
+	} else if (cachedOutput) {
+		desc = cachedOutput->desc;
 	} else {
 		texture->GetDesc(&desc);
 	}
@@ -569,21 +641,31 @@ bool NvidiaVfxSession::_Transfer(ID3D11Texture2D* texture, NvCVImage& image, boo
 			++stage.cpuCalls; stage.cpuMs += NativeBackendTiming::ElapsedMilliseconds(started);
 		}
 	});
-	if (retained.get() != texture) {
-		if (!Synchronize()) return false;
-		Call("UnregisterReboundD3D", [&] { NvCVImage_Dealloc(&wrapper); }, true);
-		retained = nullptr;
-		cachedDesc = {};
-		Logger::Get().Info(fmt::format("Nvidia VFX interop binding: {} DXGI={} {}x{} texture={:#x}",
-			importing ? "input" : "output", uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture)));
-		if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&wrapper, texture); }, true), "InitFromD3D11Texture")) return false;
-		retained.copy_from(texture);
-		cachedDesc = desc;
+	NvCVImage* wrapper = nullptr;
+	if (importing) {
+		if (_inputTexture.get() != texture) {
+			if (!Synchronize()) return false;
+			Call("UnregisterReboundD3D", [&] { NvCVImage_Dealloc(&_inputD3D); }, true);
+			_inputTexture = nullptr;
+			_inputDesc = {};
+			Logger::Get().Info(fmt::format("Nvidia VFX interop binding: input DXGI={} {}x{} texture={:#x}",
+				uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture)));
+			if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&_inputD3D, texture); }, true), "InitFromD3D11Texture")) return false;
+			_inputTexture.copy_from(texture);
+			_inputDesc = desc;
+		}
+		wrapper = &_inputD3D;
+	} else {
+		if (!cachedOutput) {
+			cachedOutput = _BindOutputD3D(texture, desc);
+			if (!cachedOutput) return false;
+		}
+		wrapper = &cachedOutput->d3dImage;
 	}
 	const auto wrapperValid = [&] {
-		return wrapper.width == desc.Width && wrapper.height == desc.Height && wrapper.pixelFormat == encoding &&
-			wrapper.componentType == component && wrapper.planar == NVCV_INTERLEAVED &&
-			wrapper.gpuMem == NVCV_CUDA_ARRAY && wrapper.pixelBytes == 4;
+		return wrapper->width == desc.Width && wrapper->height == desc.Height && wrapper->pixelFormat == encoding &&
+			wrapper->componentType == component && wrapper->planar == NVCV_INTERLEAVED &&
+			wrapper->gpuMem == NVCV_CUDA_ARRAY && wrapper->pixelBytes == 4;
 	};
 	if (!wrapperValid()) {
 		Logger::Get().Error("Nvidia VFX D3D wrapper does not match the texture encoding"); return false;
@@ -599,14 +681,14 @@ bool NvidiaVfxSession::_Transfer(ID3D11Texture2D* texture, NvCVImage& image, boo
 	// arrays only copy to/from a matching encoding, in either direction.
 	if (convert && !importing && !NvidiaVfxSucceeded(
 		Call("ConvertExportEncoding", [&] { return NvCVImage_Transfer(&image, &bridge, 1.f, stream, &_temporary); }), "Convert export encoding")) return false;
-	if (!NvidiaVfxSucceeded(Call(importing ? "MapInput" : "MapOutput", [&] { return NvCVImage_MapResource(&wrapper, stream); }), "MapResource")) return false;
+	if (!NvidiaVfxSucceeded(Call(importing ? "MapInput" : "MapOutput", [&] { return NvCVImage_MapResource(wrapper, stream); }), "MapResource")) return false;
 	auto& transferImage = convert ? bridge : image;
 	const bool mappedValid = wrapperValid();
 	if (!mappedValid) Logger::Get().Error("Nvidia VFX mapped wrapper encoding changed unexpectedly");
 	const bool transferred = mappedValid && NvidiaVfxSucceeded(Call(importing ? "TransferInput" : "TransferOutput", [&] { return importing
-		? NvCVImage_Transfer(&wrapper, &transferImage, 1.f, stream, &_temporary)
-		: NvCVImage_Transfer(&transferImage, &wrapper, 1.f, stream, &_temporary); }), "Transfer");
-	const bool unmapped = NvidiaVfxSucceeded(Call(importing ? "UnmapInput" : "UnmapOutput", [&] { return NvCVImage_UnmapResource(&wrapper, stream); }), "UnmapResource");
+		? NvCVImage_Transfer(wrapper, &transferImage, 1.f, stream, &_temporary)
+		: NvCVImage_Transfer(&transferImage, wrapper, 1.f, stream, &_temporary); }), "Transfer");
+	const bool unmapped = NvidiaVfxSucceeded(Call(importing ? "UnmapInput" : "UnmapOutput", [&] { return NvCVImage_UnmapResource(wrapper, stream); }), "UnmapResource");
 	const bool converted = transferred && unmapped && (!convert || !importing || NvidiaVfxSucceeded(
 		Call("ConvertImportEncoding", [&] { return NvCVImage_Transfer(&bridge, &image, 1.f, stream, &_temporary); }), "Convert import encoding"));
 	if (_timings) { _timings->End(ticket, stream); timingEnded = true; }
@@ -620,8 +702,8 @@ bool NvidiaVfxSession::Export(NvCVImage& image, ID3D11Texture2D* texture) noexce
 bool NvidiaVfxSession::ExportPackedHdr10(NvCVImage& image, ID3D11Texture2D* texture) noexcept {
 	D3D11_TEXTURE2D_DESC desc{};
 	if (texture) {
-		if (_outputTexture.get() == texture) {
-			desc = _outputDesc;
+		if (const auto* cached = _FindOutputCache(texture)) {
+			desc = cached->desc;
 		} else {
 			texture->GetDesc(&desc);
 		}

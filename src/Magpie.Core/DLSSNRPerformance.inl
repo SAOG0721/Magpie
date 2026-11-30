@@ -368,12 +368,12 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 	c.useResolutionScaling = true; c.convertInputToRgba = full.convertInputToRgba;
 	const DXGI_FORMAT referenceFormat = full.experimentalHdrPath ?
 		DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+	const bool pipeline = _settings.processingMode == DLSSNRProcessingMode::Pipeline;
 	_failure.operation = "Create DLSSNR performance snapshots";
 	if (!p.generated.Create(c.device11, c.width, c.height, DXGI_FORMAT_R16G16B16A16_FLOAT) ||
 		!p.validity.Create(c.device11, c.width, c.height, DXGI_FORMAT_R8_UNORM) ||
 		!p.pendingMotion.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R16G16_FLOAT, true) ||
 		!p.pendingConfidence.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R8_UNORM, true) ||
-		!p.pendingDepth.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R32_FLOAT, true) ||
 		!p.zeroMotion.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R16G16_FLOAT, true) ||
 		!p.zeroConfidence.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R8_UNORM, true)) return false;
 	for (auto& slot : p.results) {
@@ -381,13 +381,16 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 			!slot.reference.Create(c.device11, c.width, c.height, referenceFormat)) return false;
 	}
 	if (FAILED(c.device11->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(p.poolFence.put())))) return false;
-	D3D11_TEXTURE2D_DESC latestDesc{}; input->GetDesc(&latestDesc);
-	latestDesc.Usage = D3D11_USAGE_DEFAULT; latestDesc.CPUAccessFlags = latestDesc.MiscFlags = 0;
-	latestDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	if (FAILED(c.device11->CreateTexture2D(&latestDesc, nullptr, p.latestInput.put()))) return false;
-	if (p.recoverNvidiaResidual &&
-		(c.width != c.sourceWidth || c.height != c.sourceHeight) &&
-		FAILED(c.device11->CreateShaderResourceView(p.latestInput.get(), nullptr, p.latestInputSrv.put()))) return false;
+	const bool needSourceGuideSnapshot = p.recoverNvidiaResidual &&
+		(c.width != c.sourceWidth || c.height != c.sourceHeight);
+	if (pipeline || needSourceGuideSnapshot) {
+		D3D11_TEXTURE2D_DESC latestDesc{}; input->GetDesc(&latestDesc);
+		latestDesc.Usage = D3D11_USAGE_DEFAULT; latestDesc.CPUAccessFlags = latestDesc.MiscFlags = 0;
+		latestDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+		if (FAILED(c.device11->CreateTexture2D(&latestDesc, nullptr, p.latestInput.put()))) return false;
+		if (needSourceGuideSnapshot &&
+			FAILED(c.device11->CreateShaderResourceView(p.latestInput.get(), nullptr, p.latestInputSrv.put()))) return false;
+	}
 	const float zero[4]{};
 	c.context11->ClearUnorderedAccessViewFloat(p.zeroMotion.uav.get(), zero);
 	c.context11->ClearUnorderedAccessViewFloat(p.zeroConfidence.uav.get(), zero);
@@ -397,15 +400,16 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 	D3D11_TEXTURE2D_DESC outputDesc{}; output->GetDesc(&outputDesc);
 	if (!c.sharedInput11 || !CreateResolutionScalingResources(c, input, output, outputDesc)) return false;
 	// Equal-size RGBA needs only its existing copies. Reuse prepared pixels
-	// only when it actually removes a downsample or colour-conversion dispatch.
-	if (c.convertInputToRgba || c.width != c.sourceWidth || c.height != c.sourceHeight) {
+	// only for asynchronous Pipeline mailbox submission when it removes a
+	// downsample or colour-conversion dispatch. Synchronous Alternating passes
+	// c.sharedInput11 directly.
+	if (pipeline && (c.convertInputToRgba || c.width != c.sourceWidth || c.height != c.sourceHeight)) {
 		D3D11_TEXTURE2D_DESC preparedDesc{}; c.sharedInput11->GetDesc(&preparedDesc);
 		preparedDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 		if (FAILED(c.device11->CreateTexture2D(&preparedDesc, nullptr, p.latestPreparedInput.put()))) return false;
 	}
 	for (auto& step : p.motion) {
-		if (!step.motion.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R16G16_FLOAT) ||
-			!step.confidence.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R8_UNORM)) return false;
+		if (!step.motion.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R16G16_FLOAT)) return false;
 	}
 	D3D11_BUFFER_DESC buffer{};
 	buffer.ByteWidth = sizeof(Performance::Constants); buffer.Usage = D3D11_USAGE_DEFAULT;
@@ -420,7 +424,6 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 	if (FAILED(c.device11->CreateUnorderedAccessView(p.invalid.get(), &uav, p.invalidUav.put()))) return false;
 	buffer.Usage = D3D11_USAGE_STAGING; buffer.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
 	buffer.BindFlags = buffer.MiscFlags = 0;
-	if (FAILED(c.device11->CreateBuffer(&buffer, nullptr, p.invalidReadback.put()))) return false;
 	for (auto& sample : p.coverageSamples) {
 		D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
 		if (FAILED(c.device11->CreateBuffer(&buffer, nullptr, sample.buffer.put())) ||
@@ -435,7 +438,6 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 	const char* composeName = p.recoverNvidiaResidual ? "DLSSNRComposeNvidiaAlternating" : "DLSSNRComposeCurrent";
 	if (!CreateComputeShader(c, DLSSNR_PERFORMANCE_HLSL, "PublishEnhancement", "DLSSNRPublishEnhancement", p.publishShader) ||
 		!CreateComputeShader(c, DLSSNR_PERFORMANCE_HLSL, composeEntry, composeName, p.composeShader) ||
-		!CreateComputeShader(c, DLSSNR_PERFORMANCE_HLSL, "CheckReuse", "DLSSNRCheckReuse", p.checkShader) ||
 		!CreateComputeShader(c, DLSSNR_PERFORMANCE_HLSL, "ComposeMotion", "DLSSNRComposeMotion", p.motionShader) ||
 		!CreateComputeShader(c, DLSSNR_PERFORMANCE_HLSL, "MeasureCoverage", "DLSSNRMeasureCoverage", p.coverageShader)) return false;
 
@@ -507,7 +509,6 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 		step.valid = !p.state.reset && previousFrame == context.previousCaptureFrameId &&
 			!guidance.motion.metadata.isZero && !guidance.requiresHistoryReset &&
 			guidance.motion.metadata.validRegion == FrameGuidanceRegion::Full(extent);
-		step.confidenceAvailable = false;
 		if (step.valid) {
 			const auto& sync = guidance.motion.metadata.sync;
 			if (sync.fence && sync.value && FAILED(dc->Wait(sync.fence, sync.value))) return fail("DLSSNR motion snapshot wait");
@@ -529,10 +530,10 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 		if (!force && ((p.lastInferenceSequence == p.state.sequence && p.lastInferenceEpoch == p.state.epoch) ||
 			(p.latestWaiting && p.latestSequence == p.state.sequence && p.latestEpoch == p.state.epoch))) return;
 		if (p.latestWaiting) ++p.replacedRequests;
-		dc->CopyResource(p.latestInput.get(), context.input);
+		if (pipeline || p.latestInputSrv) dc->CopyResource(p.latestInput.get(), context.input);
 		// Both textures belong to the same capture/epoch/revision below. The
 		// replaceable mailbox never aliases the full branch's in-flight input.
-		if (p.latestPreparedInput) dc->CopyResource(p.latestPreparedInput.get(), c.sharedInput11.get());
+		if (pipeline && p.latestPreparedInput) dc->CopyResource(p.latestPreparedInput.get(), c.sharedInput11.get());
 		p.latestZero = context.zeroFrameGuidance;
 		p.latestDepth.copy_from(context.zeroFrameGuidance.depth.texture);
 		p.latestDepthFence.copy_from(context.zeroFrameGuidance.depth.metadata.sync.fence);
@@ -604,20 +605,6 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 			selectHistory();
 			if (!values.hasHistory || values.age != 0)
 				return fail("DLSSNR pipeline invalid current full output");
-			if (alternating) {
-				// Preserve Alternating's existing hard-recovery validation. Pipeline
-				// handles pixel confidence entirely in the composition shader.
-				const UINT zero[4]{}; dc->ClearUnorderedAccessViewUint(p.invalidUav.get(), zero);
-				ID3D11UnorderedAccessView* checkUavs[4]{nullptr, nullptr, p.invalidUav.get()};
-				p.Dispatch(p.checkShader.get(), values, srvs, checkUavs);
-				dc->CopyResource(p.invalidReadback.get(), p.invalid.get());
-				D3D11_MAPPED_SUBRESOURCE mapped{};
-				if (FAILED(dc->Map(p.invalidReadback.get(), 0, D3D11_MAP_READ, 0, &mapped)))
-					return fail("DLSSNR alternating current coverage readback");
-				const bool incomplete = *static_cast<const uint32_t*>(mapped.pData) != 0;
-				dc->Unmap(p.invalidReadback.get(), 0);
-				if (incomplete) return fail("DLSSNR alternating invalid current full output");
-			}
 		}
 	}
 	ID3D11UnorderedAccessView* uavs[4]{p.generated.uav.get(), p.validity.uav.get()};
@@ -754,9 +741,8 @@ bool DLSSNRFilter::SubmitPerformanceInput(bool background) noexcept {
 	p.pendingSlot = slot;
 	const auto depthSync = p.latestZero.depth.metadata.sync;
 	if (depthSync.fence && depthSync.value && FAILED(dc->Wait(depthSync.fence, depthSync.value))) return false;
-	dc->CopyResource(p.pendingDepth.texture.get(), p.latestDepth.get());
 	FrameGuidanceView privateZero = p.latestZero;
-	privateZero.depth.texture = p.pendingDepth.texture.get();
+	privateZero.depth.texture = p.latestDepth.get();
 	privateZero.motion.texture = p.zeroMotion.texture.get();
 	privateZero.confidence.texture = p.zeroConfidence.texture.get();
 	for (auto* channel : {&privateZero.depth, &privateZero.motion, &privateZero.confidence}) channel->metadata.sync = {};
@@ -788,7 +774,8 @@ bool DLSSNRFilter::SubmitPerformanceInput(bool background) noexcept {
 	p.submittedAt = std::chrono::steady_clock::now();
 	auto& result = p.results[slot];
 	result.submittedAt = p.submittedAt; result.readyObserved = result.adopted = false;
-	if (!DrawInference(context, background, false, p.latestPreparedInput.get()) || !IsHealthy()) return false;
+	ID3D11Texture2D* const preparedInput = background ? p.latestPreparedInput.get() : c.sharedInput11.get();
+	if (!DrawInference(context, background, false, preparedInput) || !IsHealthy()) return false;
 	p.completionToObserve = full.pendingInferenceValue;
 	p.pendingSequence = p.latestSequence; p.pendingEpoch = p.latestEpoch;
 	p.lastInferenceSequence = p.latestSequence; p.lastInferenceEpoch = p.latestEpoch;

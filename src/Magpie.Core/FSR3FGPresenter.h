@@ -45,6 +45,7 @@ public:
 	bool BeginOverlayFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept override;
 	bool EndOverlayFrame() noexcept override;
+	void SetOverlayContentVisible(bool visible) noexcept override;
 	bool UsesFrameLatencyWaitableObject() const noexcept override { return true; }
 	bool OnResize() noexcept override;
 protected:

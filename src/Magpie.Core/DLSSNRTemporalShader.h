@@ -27,24 +27,31 @@ cbuffer Settings : register(b0) {
 };
 groupshared float4 TileInput[100];
 groupshared float4 TileResidual[100];
+groupshared float2 TileMotion[100];
+groupshared float2 TileRawMeta[100];
 bool EnforceZeroEnabled() { return (EnforceZero & 1) != 0; }
 bool RawIsResidual() { return (EnforceZero & 2) != 0; }
-void LoadTemporalTileSample(uint idx, int2 tileOrigin, bool rawIsResidual) {
+bool BaseEqualsInput() { return (EnforceZero & 4) != 0; }
+void LoadTemporalTileSample(uint idx, int2 tileOrigin, bool rawIsResidual, bool baseEqualsInput) {
     uint ty = idx / 10;
     uint tx = idx % 10;
     int2 coord = clamp(tileOrigin + int2(tx, ty), int2(0, 0), int2(Size) - 1);
     float4 inVal = Input.Load(int3(coord, 0));
     float4 rawVal = Raw.Load(int3(coord, 0));
-    float3 resVal = rawIsResidual ? rawVal.rgb : (rawVal.rgb - Base.Load(int3(coord, 0)).rgb);
+    float3 baseRgb = (rawIsResidual || baseEqualsInput) ? inVal.rgb : Base.Load(int3(coord, 0)).rgb;
+    float3 resVal = rawIsResidual ? rawVal.rgb : (rawVal.rgb - baseRgb);
     TileInput[idx] = inVal;
     TileResidual[idx] = float4(resVal, all(isfinite(resVal)) ? 1.0 : 0.0);
+    TileRawMeta[idx] = float2(rawVal.a, all(isfinite(rawVal)) ? 1.0 : 0.0);
+    if (UseMotion != 0) TileMotion[idx] = Motion.Load(int3(coord, 0));
 }
 void LoadTemporalTile(uint2 group, uint lane) {
     [branch] if (HistoryWeight > 0 && !BypassHistory) {
         int2 tileOrigin = int2(group * 8) - 1;
         bool rawIsResidual = RawIsResidual();
-        LoadTemporalTileSample(lane, tileOrigin, rawIsResidual);
-        if (lane < 36) LoadTemporalTileSample(lane + 64, tileOrigin, rawIsResidual);
+        bool baseEqualsInput = BaseEqualsInput();
+        LoadTemporalTileSample(lane, tileOrigin, rawIsResidual, baseEqualsInput);
+        if (lane < 36) LoadTemporalTileSample(lane + 64, tileOrigin, rawIsResidual, baseEqualsInput);
     }
     GroupMemoryBarrierWithGroupSync();
 }
@@ -59,11 +66,11 @@ bool Inside(int2 p) { return all(p >= int2(Region.xy)) && all(p < int2(Region.zw
 bool PreviousFootprintInside(float2 previous) {
     return all(previous >= float2(Region.xy)) && all(previous <= float2(Region.zw) - 1);
 }
-bool PreviousPosition(int2 p, out float2 previous) {
+bool PreviousPositionTile(int2 p, uint tileIdx, out float2 previous) {
     previous = p;
     if (!Inside(p)) return false;
     if (UseMotion) {
-        float2 mv = Motion.Load(int3(p, 0));
+        float2 mv = TileMotion[tileIdx];
         if (!all(isfinite(mv))) return false;
         previous += mv;
     }
@@ -126,8 +133,8 @@ struct TemporalPatch {
     float3 lo, hi;
     float confidence;
 };
-bool TemporalPosition(int2 p, bool localMatch, float2 offset, out float2 previous) {
-    if (!localMatch) return PreviousPosition(p,previous);
+bool TemporalPositionTile(int2 p, uint tileIdx, bool localMatch, float2 offset, out float2 previous) {
+    if (!localMatch) return PreviousPositionTile(p,tileIdx,previous);
     previous=p+offset;
     return Inside(p) && PreviousFootprintInside(previous);
 }
@@ -141,10 +148,10 @@ TemporalPatch MatchTemporalPatch(int2 p, uint2 local, float3 current, bool local
     TemporalPatch patch;
     patch.lo=patch.hi=current;
     patch.confidence=0;
-    if (!TemporalPosition(p,localMatch,offset,patch.previous)) return patch;
+    uint centerIdx=(local.y+1)*10+(local.x+1);
+    if (!TemporalPositionTile(p,centerIdx,localMatch,offset,patch.previous)) return patch;
     const bool useLoad = !UseMotion && (!localMatch || all(frac(offset) == 0));
     // Test center pixel (0,0) first to reject mismatched/disoccluded pixels early.
-    uint centerIdx=(local.y+1)*10+(local.x+1);
     float4 input0=TileInput[centerIdx];
     float4 res0=TileResidual[centerIdx];
     float4 old0=FetchPreviousGuide(patch.previous, useLoad);
@@ -159,13 +166,13 @@ TemporalPatch MatchTemporalPatch(int2 p, uint2 local, float3 current, bool local
                 [unroll] for (int x=-1; x<=1; ++x) {
                     if (x==0 && y==0) continue;
                     int2 n=p+int2(x,y);
+                    uint tileIdx=uint(int(local.y)+1+y)*10+uint(int(local.x)+1+x);
                     float2 previousN;
-                    if (!TemporalPosition(n,localMatch,offset,previousN)) { valid=false; continue; }
+                    if (!TemporalPositionTile(n,tileIdx,localMatch,offset,previousN)) { valid=false; continue; }
                     // Keep patches on the same side of a motion discontinuity.
                     if (!localMatch && UseMotion && any(abs((previousN-n)-(patch.previous-p))>2)) {
                         valid=false; continue;
                     }
-                    uint tileIdx=uint(int(local.y)+1+y)*10+uint(int(local.x)+1+x);
                     float4 inputN=TileInput[tileIdx];
                     float4 old=FetchPreviousGuide(previousN, useLoad);
                     float4 resN=TileResidual[tileIdx];
@@ -188,12 +195,31 @@ void ProcessTemporal(uint2 pixel, uint2 local, bool recoverNvidiaHistory, float2
     int2 p=pixel;
     if (any(pixel>=Size)) return;
     const bool rawIsResidual = RawIsResidual();
-    float4 original = Input.Load(int3(p,0));
-    float4 base = rawIsResidual ? original : Base.Load(int3(p,0));
-    float4 raw = Raw.Load(int3(p,0));
-    float4 rawColor = rawIsResidual ? float4(base.rgb + raw.rgb, original.a) : raw;
-    bool finiteInput = all(isfinite(original));
-    bool finiteCurrent = finiteInput && (rawIsResidual || all(isfinite(base))) && all(isfinite(raw));
+    const bool baseEqualsInput = BaseEqualsInput();
+    const bool tileLoaded = HistoryWeight > 0 && !BypassHistory;
+    float4 original, base, rawColor;
+    float3 current;
+    bool finiteInput, finiteCurrent;
+    if (tileLoaded) {
+        uint centerIdx = (local.y + 1) * 10 + (local.x + 1);
+        original = TileInput[centerIdx];
+        base = (rawIsResidual || baseEqualsInput) ? original : Base.Load(int3(p,0));
+        float4 tileRes = TileResidual[centerIdx];
+        float2 rawMeta = TileRawMeta[centerIdx];
+        current = tileRes.rgb;
+        rawColor = float4(base.rgb + current, rawIsResidual ? original.a : rawMeta.x);
+        finiteInput = all(isfinite(original));
+        finiteCurrent = finiteInput && (rawIsResidual || baseEqualsInput || all(isfinite(base))) &&
+            rawMeta.y >= .5 && tileRes.a >= .5;
+    } else {
+        original = Input.Load(int3(p,0));
+        base = (rawIsResidual || baseEqualsInput) ? original : Base.Load(int3(p,0));
+        float4 raw = Raw.Load(int3(p,0));
+        rawColor = rawIsResidual ? float4(base.rgb + raw.rgb, original.a) : raw;
+        finiteInput = all(isfinite(original));
+        finiteCurrent = finiteInput && (rawIsResidual || baseEqualsInput || all(isfinite(base))) && all(isfinite(raw));
+        current = rawIsResidual ? raw.rgb : (raw.rgb - base.rgb);
+    }
     NextGuide[p] = finiteInput ? float4(Guide(original.rgb),1) : 0;
     if (!finiteCurrent) {
         NextHistory[p] = 0;
@@ -205,7 +231,6 @@ void ProcessTemporal(uint2 pixel, uint2 local, bool recoverNvidiaHistory, float2
         Output[p] = FinalTemporalColor(rawColor);
         return;
     }
-    float3 current = rawIsResidual ? raw.rgb : (raw.rgb - base.rgb);
     // Invalid or only partially trusted enhancement must not be resurrected
     // through the post-filter. Current-frame lightweight NR remains intact.
     float reuse = 1;
@@ -334,9 +359,10 @@ void mainNvidiaAlternating(uint3 id : SV_DispatchThreadID, uint3 group : SV_Grou
         bool needsRecovery=false;
         if (IsLocalHistoryAnchor(lane) && all(id.xy<Size)) {
             int2 p=id.xy;
-            color=Guide(Input.Load(int3(p,0)).rgb);
+            uint centerIdx=(lane/8+1)*10+(lane%8+1);
+            color=Guide(TileInput[centerIdx].rgb);
             float2 previous;
-            needsRecovery=!PreviousPosition(p,previous);
+            needsRecovery=!PreviousPositionTile(p,centerIdx,previous);
             if (!needsRecovery) {
                 float4 guide=PreviousGuide.SampleLevel(LinearClamp,(previous+.5)/Size,0);
                 needsRecovery=guide.a<.999 || !all(isfinite(guide)) ||
@@ -373,6 +399,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     float count = 0;
     bool valid = true;
     const bool rawIsResidual = (EnforceZero & 2) != 0;
+    const bool baseEqualsInput = (EnforceZero & 4) != 0;
     [unroll] for (uint y=0; y<2; ++y) {
         [unroll] for (uint x=0; x<2; ++x) {
             uint2 p = id.xy*2+uint2(x,y);
@@ -384,8 +411,8 @@ void main(uint3 id : SV_DispatchThreadID) {
                 if (!all(isfinite(i)) || !all(isfinite(o))) { valid = false; continue; }
                 r += o.rgb;
             } else {
-                float4 b = Base.Load(int3(p,0));
-                if (!all(isfinite(i)) || !all(isfinite(b)) || !all(isfinite(o))) { valid = false; continue; }
+                float4 b = baseEqualsInput ? i : Base.Load(int3(p,0));
+                if (!all(isfinite(i)) || (!baseEqualsInput && !all(isfinite(b))) || !all(isfinite(o))) { valid = false; continue; }
                 r += o.rgb-b.rgb;
             }
             g += Hdr ? i.rgb/(1+abs(i.rgb)) : i.rgb;

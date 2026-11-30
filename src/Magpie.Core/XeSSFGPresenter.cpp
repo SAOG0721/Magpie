@@ -528,7 +528,8 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	}
 
 	hr = CreatePrioritizedD3D12CommandQueue(
-		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "XeSSFG");
+		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "XeSSFG",
+		D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME, L"MAGPIE_D3D12_QUEUE_PRIORITY_XESSFG");
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < BUFFER_COUNT; ++i) {
 		hr = impl->device12->CreateCommandAllocator(
 			D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -1102,6 +1103,9 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 	HRESULT hr = impl.context11->Signal(impl.fence11.get(), inputReady);
 	if (FAILED(hr)) return impl.Fail("XeSSFG frame resource command failed", hr);
 	impl.context11->Flush();
+	if (impl.frameGenerationEnabled && !impl.idlePresentation) {
+		if (!WaitForFence(impl, inputReady)) return impl.Fail("XeSSFG input ready wait timed out");
+	}
 	hr = impl.queue12->Wait(impl.fence12.get(), inputReady);
 	if (FAILED(hr)) return impl.Fail("XeSSFG input fence handoff failed", hr);
 
@@ -1195,16 +1199,18 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 			constants.frameRenderTime = static_cast<float>(
 				std::chrono::duration<double, std::milli>(now - impl.lastPresent).count());
 		}
+		impl.sourceQueueMs = impl.sourceReceivedAtMs > 0 ?
+			std::chrono::duration<double, std::milli>(now.time_since_epoch()).count() - impl.sourceReceivedAtMs : 0;
+		const double minPeriodMs = impl.limiterEnabled && impl.baseFrameRateLimit > 0.0 ?
+			1000.0 / impl.baseFrameRateLimit : 0.0;
+		impl.timingEstimate = impl.timing.Submit(impl.sourceSample,
+			std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(), impl.extraWaitMs, minPeriodMs);
+		if (impl.compatibility.Patched() && (impl.timingEstimate.reset || constants.resetHistory)) {
+			impl.compatibility.Reset();
+		}
+		constants.resetHistory |= impl.timingEstimate.reset ? 1u : 0u;
+		constants.frameRenderTime = static_cast<float>(impl.timingEstimate.fedMs);
 		if (impl.compatibility.Patched()) {
-			impl.sourceQueueMs = impl.sourceReceivedAtMs > 0 ?
-				std::chrono::duration<double, std::milli>(now.time_since_epoch()).count() - impl.sourceReceivedAtMs : 0;
-			const double minPeriodMs = impl.limiterEnabled && impl.baseFrameRateLimit > 0.0 ?
-				1000.0 / impl.baseFrameRateLimit : 0.0;
-			impl.timingEstimate = impl.timing.Submit(impl.sourceSample,
-				std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(), impl.extraWaitMs, minPeriodMs);
-			if (impl.timingEstimate.reset || constants.resetHistory) impl.compatibility.Reset();
-			constants.resetHistory |= impl.timingEstimate.reset ? 1u : 0u;
-			constants.frameRenderTime = static_cast<float>(impl.timingEstimate.fedMs);
 			XeSSFGCompatibility::Pacing::sourcePeriodNs.store(
 				static_cast<int64_t>(impl.timingEstimate.fedMs * 1000000),
 				std::memory_order_relaxed);

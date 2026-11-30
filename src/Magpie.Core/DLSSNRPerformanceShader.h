@@ -82,37 +82,46 @@ float3 HistoryGuideColor(float2 uv, bool sourceGuide) {
     return PerfGuide(sourceGuide ? HistorySourceColor.SampleLevel(LinearClamp,uv,0).rgb :
                          HistoryColor.SampleLevel(LinearClamp,uv,0).rgb);
 }
-float HistoryWeight(uint2 p, out float2 historyUV, out bool supported) {
+float HistoryWeight(uint2 p, float3 current, out float2 historyUV, out bool supported,
+                    out float3 historyDelta, out float3 previousColor) {
     historyUV=(p+.5)/float2(Extent);
     supported=false;
+    historyDelta=0;
+    previousColor=0;
     if (!HasHistory) return 0;
     if (Age==0) {
-        supported=all(isfinite(HistoryDelta.Load(int3(p,0)).rgb));
+        historyDelta=HistoryDelta.Load(int3(p,0)).rgb;
+        supported=all(isfinite(historyDelta));
+        if (!supported) historyDelta=0;
         return supported ? 1 : 0;
     }
     float motionConfidence, trust;
     historyUV=Displace(historyUV,motionConfidence,trust,supported);
     if (!supported) return 0;
     supported=false;
-    if (!all(isfinite(HistoryDelta.SampleLevel(LinearClamp,historyUV,0).rgb))) return 0;
-    float3 current=CurrentColor.Load(int3(p,0)).rgb;
-    float3 previous=HistoryColor.SampleLevel(LinearClamp,historyUV,0).rgb;
-    if (!all(isfinite(current)) || !all(isfinite(previous))) return 0;
+    historyDelta=HistoryDelta.SampleLevel(LinearClamp,historyUV,0).rgb;
+    if (!all(isfinite(historyDelta))) { historyDelta=0; return 0; }
+    previousColor=HistoryColor.SampleLevel(LinearClamp,historyUV,0).rgb;
+    if (!all(isfinite(current)) || !all(isfinite(previousColor))) { historyDelta=0; return 0; }
     supported=true;
-    float error=LocalHistoryColorError(PerfGuide(current),PerfGuide(previous));
+    float error=LocalHistoryColorError(PerfGuide(current),PerfGuide(previousColor));
     // Image-only confidence is deliberately conservative: no surface/depth claim.
     return trust*(1-smoothstep(.035,.12,error));
 }
 float HistoryWeight(uint2 p, out float2 historyUV) {
     bool supported;
-    return HistoryWeight(p,historyUV,supported);
+    float3 historyDelta, previousColor;
+    float3 current=(HasHistory && Age>0) ? CurrentColor.Load(int3(p,0)).rgb : 0;
+    return HistoryWeight(p,current,historyUV,supported,historyDelta,previousColor);
 }
 
-bool StationaryGuideMatch(uint2 pixel, float3 current, bool sourceGuide) {
+bool StationaryGuideMatch(uint2 pixel, float3 current, bool sourceGuide, out float3 stationaryDelta) {
+    stationaryDelta=0;
     if (any(pixel==0) || any(pixel+1>=Extent)) return false;
     const float2 uv=(pixel+.5)/float2(Extent);
+    float3 delta=HistoryDelta.Load(int3(pixel,0)).rgb;
     if (LocalHistoryColorError(current,HistoryGuideColor(uv,sourceGuide))>LocalHistoryExactError ||
-        !all(isfinite(HistoryDelta.Load(int3(pixel,0)).rgb))) return false;
+        !all(isfinite(delta))) return false;
     // Match the complete neighborhood so a same-colored center on a moving
     // edge cannot recover the old surface's enhancement.
     [unroll] for (int y=-1;y<=1;++y) {
@@ -124,18 +133,18 @@ bool StationaryGuideMatch(uint2 pixel, float3 current, bool sourceGuide) {
                                        HistoryGuideColor(previous,sourceGuide))>LocalHistoryExactError) return false;
         }
     }
-    return all(isfinite(current));
+    if (!all(isfinite(current))) return false;
+    stationaryDelta=delta;
+    return true;
 }
 
-float3 ContinuousResidual(uint2 p, float2 historyUV, float3 history, float weight, bool supported) {
+float3 ContinuousResidual(float2 historyUV, float3 current, float3 previous, float3 history, float weight, bool supported) {
     if (!supported) return 0;
-    if (Age==0 || weight>=1) return history;
+    if (Age==0 || weight>=0.995) return history;
     // This is an actual binomial low-pass of the immutable source residual.
     // Weak evidence retains only bounded slow correction; full-frequency detail
     // returns with pixel trust. Neither this output nor its low-pass is a new NR
     // observation, so the host's original source-age/epoch limit remains active.
-    float3 current=CurrentColor.Load(int3(p,0)).rgb;
-    float3 previous=HistoryColor.SampleLevel(LinearClamp,historyUV,0).rgb;
     float3 guidedCurrent=PerfGuide(current);
     float3 difference=abs(guidedCurrent-PerfGuide(previous));
     float support=1-smoothstep(.12,.25,max(difference.r,max(difference.g,difference.b)));
@@ -183,17 +192,21 @@ void ComposePixel(uint2 pixel, uint2 group, uint lane, bool allowRecovery) {
     bool sourceGuide=allowRecovery && UseSourceGuide;
     bool supported=false;
     float2 historyUV=0;
-    float weight=active ? HistoryWeight(pixel,historyUV,supported) : 0;
     float3 current=active ? CurrentColor.Load(int3(pixel,0)).rgb : 0;
+    float3 history=0;
+    float3 previousColor=0;
+    float weight=active ? HistoryWeight(pixel,current,historyUV,supported,history,previousColor) : 0;
     if (allowRecovery && HasHistory && Reproject && Age>0) {
         float2 offset;
         float patchError;
         float3 guide=active ? (sourceGuide ? CurrentGuideColor(pixel,true) : PerfGuide(current)) : 0;
         const bool needsPatch=weight<.75;
-        if (active && needsPatch && StationaryGuideMatch(pixel,guide,sourceGuide)) {
+        float3 stationaryDelta=0;
+        if (active && needsPatch && StationaryGuideMatch(pixel,guide,sourceGuide,stationaryDelta)) {
             historyUV=(pixel+.5)/float2(Extent);
             weight=1;
             supported=true;
+            history=stationaryDelta;
         }
         // Every lane participates in the tile search. Each output pixel still
         // needs its own color match before accepting the recovered alignment.
@@ -211,19 +224,23 @@ void ComposePixel(uint2 pixel, uint2 group, uint lane, bool allowRecovery) {
                 float2 uv=(previous+.5)/float2(Extent);
                 float pixelError=LocalHistoryColorError(guide,HistoryGuideColor(uv,sourceGuide));
                 float recovered=LocalHistoryTrust(max(patchError,pixelError));
-                if (recovered>weight && all(isfinite(HistoryDelta.SampleLevel(LinearClamp,uv,0).rgb))) {
-                    historyUV=uv;
-                    weight=recovered;
-                    supported=true;
+                if (recovered>weight) {
+                    float3 recoveredDelta=HistoryDelta.SampleLevel(LinearClamp,uv,0).rgb;
+                    if (all(isfinite(recoveredDelta))) {
+                        historyUV=uv;
+                        weight=recovered;
+                        supported=true;
+                        history=recoveredDelta;
+                        if (weight<0.995) previousColor=HistoryColor.SampleLevel(LinearClamp,uv,0).rgb;
+                    }
                 }
             }
         }
     }
     if (!active) return;
     bool continuous=ProcessingMode==1 || ProcessingMode==2;
-    float3 history=weight>0 || (continuous && supported) ? HistoryDelta.SampleLevel(LinearClamp,historyUV,0).rgb : 0;
     if (!all(isfinite(history))) { history=0; weight=0; }
-    float3 residual=continuous ? ContinuousResidual(pixel,historyUV,history,weight,supported) : history*weight;
+    float3 residual=continuous ? ContinuousResidual(historyUV,current,previousColor,history,weight,supported) : history*weight;
     Output[pixel]=float4(current+residual,1);
     Validity[pixel]=weight;
 }
