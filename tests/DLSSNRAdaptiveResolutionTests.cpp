@@ -683,6 +683,15 @@ static void CheckSuccessfulDescentAndRecovery() {
 }
 
 static void CheckParameterRules() {
+	std::map<std::wstring, float> seeded;
+	ApplyDLSSNRDefaultParameters(seeded);
+	assert(seeded.at(L"opticalFlowMethod") == 1.f);
+	assert(seeded.at(L"amdOpticalFlowMode") == 1.f);
+	assert(seeded.at(L"antiFlicker") == 2.f);
+	assert(!seeded.contains(L"nvidiaOpticalFlowQuality"));
+	NormalizeDLSSNRDetailParameters(seeded);
+	assert(seeded.at(L"opticalFlowMethod") == 1.f && seeded.at(L"amdOpticalFlowMode") == 1.f);
+	assert(!seeded.contains(L"nvidiaOpticalFlowQuality"));
 	std::map<std::wstring, float> old{{L"inputResolutionPercent", 65.f}};
 	assert(NormalizeDLSSNRDetailParameters(old));
 	assert(old.at(L"resolutionControl") == 1.f && old.at(L"inputResolutionPercent") == 65.f);

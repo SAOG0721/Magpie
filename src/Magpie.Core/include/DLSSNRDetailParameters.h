@@ -32,9 +32,8 @@ void ApplyDLSSNRDefaultParameters(Map& values) {
 	values[L"inputResolutionPercent"] = 100.0f;
 	values[L"processingMode"] = 0.0f;
 	values[L"sparseUpdateInterval"] = 2.0f;
-	values[L"opticalFlowMethod"] = 2.0f;
+	values[L"opticalFlowMethod"] = 1.0f;
 	values[L"amdOpticalFlowMode"] = 1.0f;
-	values[L"nvidiaOpticalFlowQuality"] = 3.0f;
 	values[L"antiFlicker"] = 2.0f;
 	values[L"useAutoMask"] = 1.0f;
 	values[L"uiCorrection"] = 1.0f;
