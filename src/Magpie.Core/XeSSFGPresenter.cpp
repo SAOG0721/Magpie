@@ -119,7 +119,7 @@ struct XeSSFGPresenter::Impl {
 	uint32_t activeSlot = 0;
 	winrt::com_ptr<ID3D12Resource> zeroMotion12;
 	winrt::com_ptr<ID3D12Resource> flatDepth12;
-	winrt::com_ptr<ID3D12DescriptorHeap> clearHeap12;
+	D3D12UavClearHeaps clearHeaps12;
 
 	winrt::com_ptr<ID3D11Fence> fence11;
 	winrt::com_ptr<ID3D12Fence> fence12;
@@ -314,8 +314,7 @@ static bool CreateFlatResource(
 	XeSSFGPresenter::Impl& impl,
 	DXGI_FORMAT format,
 	winrt::com_ptr<ID3D12Resource>& resource,
-	D3D12_CPU_DESCRIPTOR_HANDLE cpu,
-	D3D12_GPU_DESCRIPTOR_HANDLE gpu,
+	UINT slotIndex,
 	const float clearValue[4],
 	D3D12_RESOURCE_BARRIER& barrier
 ) noexcept {
@@ -340,12 +339,11 @@ static bool CreateFlatResource(
 		return false;
 	}
 
-	D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
-	uav.Format = format;
-	uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-	impl.device12->CreateUnorderedAccessView(resource.get(), nullptr, &uav, cpu);
-	impl.commandList12->ClearUnorderedAccessViewFloat(
-		gpu, cpu, resource.get(), clearValue, 0, nullptr);
+	if (!impl.clearHeaps12.ClearTexture2DFloat(
+		impl.device12.get(), impl.commandList12.get(), slotIndex,
+		resource.get(), format, clearValue)) {
+		return false;
+	}
 
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 	barrier.Transition = {
@@ -369,12 +367,7 @@ static bool CreateSizeDependentResources(XeSSFGPresenter::Impl& impl) noexcept {
 		}
 	}
 
-	D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-	heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-	heapDesc.NumDescriptors = 2;
-	heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-	HRESULT hr = impl.device12->CreateDescriptorHeap(
-		&heapDesc, IID_PPV_ARGS(impl.clearHeap12.put()));
+	HRESULT hr = impl.clearHeaps12.Initialize(impl.device12.get(), 2);
 	if (FAILED(hr)) {
 		return false;
 	}
@@ -389,25 +382,18 @@ static bool CreateSizeDependentResources(XeSSFGPresenter::Impl& impl) noexcept {
 	if (FAILED(hr)) {
 		return false;
 	}
-	ID3D12DescriptorHeap* heaps[]{ impl.clearHeap12.get() };
-	impl.commandList12->SetDescriptorHeaps(1, heaps);
-	const UINT stride = impl.device12->GetDescriptorHandleIncrementSize(
-		D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-	D3D12_CPU_DESCRIPTOR_HANDLE cpu =
-		impl.clearHeap12->GetCPUDescriptorHandleForHeapStart();
-	D3D12_GPU_DESCRIPTOR_HANDLE gpu =
-		impl.clearHeap12->GetGPUDescriptorHandleForHeapStart();
+	if (!impl.clearHeaps12.Bind(impl.commandList12.get())) {
+		return false;
+	}
 	D3D12_RESOURCE_BARRIER barriers[2]{};
 	static constexpr float ZERO[4]{};
 	static constexpr float FLAT_DEPTH[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
 	if (!CreateFlatResource(impl, DXGI_FORMAT_R16G16_FLOAT,
-		impl.zeroMotion12, cpu, gpu, ZERO, barriers[0])) {
+		impl.zeroMotion12, 0, ZERO, barriers[0])) {
 		return false;
 	}
-	cpu.ptr += stride;
-	gpu.ptr += stride;
 	if (!CreateFlatResource(impl, DXGI_FORMAT_R32_FLOAT,
-		impl.flatDepth12, cpu, gpu, FLAT_DEPTH, barriers[1])) {
+		impl.flatDepth12, 1, FLAT_DEPTH, barriers[1])) {
 		return false;
 	}
 	impl.commandList12->ResourceBarrier(2, barriers);
@@ -432,7 +418,7 @@ static void ReleaseSizeDependentResources(XeSSFGPresenter::Impl& impl) noexcept 
 	impl.activeSlot = 0;
 	impl.zeroMotion12 = nullptr;
 	impl.flatDepth12 = nullptr;
-	impl.clearHeap12 = nullptr;
+	impl.clearHeaps12.Reset();
 	impl.overlayCachedTex = nullptr;
 	impl.overlayCachedRtv = nullptr;
 }

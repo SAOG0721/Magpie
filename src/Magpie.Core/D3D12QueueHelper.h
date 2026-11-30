@@ -1,4 +1,5 @@
 #pragma once
+#include "D3D12UavClearHeaps.h"
 #include "Logger.h"
 #include "Win32Helper.h"
 #include <array>

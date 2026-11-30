@@ -127,6 +127,9 @@
     <ClInclude Include="D3D12QueueHelper.h">
       <Filter>Helpers</Filter>
     </ClInclude>
+    <ClInclude Include="D3D12UavClearHeaps.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
     <ClInclude Include="EffectDrawer.h">
       <Filter>Render</Filter>
     </ClInclude>

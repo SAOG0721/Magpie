@@ -44,7 +44,7 @@ struct DLSSFrameGenerator::Impl {
 	std::array<winrt::com_ptr<ID3D12Resource>, 4> interpolationDisableReadback12;
 	std::array<const uint8_t*, 4> interpolationDisableMapped{};
 	std::unique_ptr<FrameGuidanceD3D12Interop> guidanceInterop;
-	winrt::com_ptr<ID3D12DescriptorHeap> descriptorHeap12;
+	D3D12UavClearHeaps clearHeaps12;
 	winrt::com_ptr<ID3D11Fence> fence11;
 	winrt::com_ptr<ID3D12Fence> fence12;
 	wil::unique_event_nothrow fenceEvent;
@@ -289,8 +289,7 @@ static bool CreateZeroTexture(
 	DLSSFrameGenerator::Impl& impl,
 	DXGI_FORMAT format,
 	winrt::com_ptr<ID3D12Resource>& resource,
-	D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle,
-	D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle,
+	UINT slotIndex,
 	D3D12_RESOURCE_BARRIER& barrier
 ) noexcept {
 	D3D12_RESOURCE_DESC desc{};
@@ -319,13 +318,12 @@ static bool CreateZeroTexture(
 		return false;
 	}
 
-	D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
-	uav.Format = format;
-	uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-	impl.device12->CreateUnorderedAccessView(resource.get(), nullptr, &uav, cpuHandle);
 	static constexpr float ZERO[4]{};
-	impl.commandLists12[0]->ClearUnorderedAccessViewFloat(
-		gpuHandle, cpuHandle, resource.get(), ZERO, 0, nullptr);
+	if (!impl.clearHeaps12.ClearTexture2DFloat(
+		impl.device12.get(), impl.commandLists12[0].get(), slotIndex,
+		resource.get(), format, ZERO)) {
+		return false;
+	}
 
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 	barrier.Transition = {
@@ -530,32 +528,20 @@ bool DLSSFrameGenerator::Initialize(
 		}
 	}
 
-	D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-	heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-	heapDesc.NumDescriptors = 2;
-	heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-	hr = impl->device12->CreateDescriptorHeap(
-		&heapDesc, IID_PPV_ARGS(impl->descriptorHeap12.put()));
+	hr = impl->clearHeaps12.Initialize(impl->device12.get(), 2);
 	if (FAILED(hr)) {
 		return false;
 	}
-	ID3D12DescriptorHeap* heaps[]{ impl->descriptorHeap12.get() };
-	impl->commandLists12[0]->SetDescriptorHeaps(1, heaps);
-	const UINT stride = impl->device12->GetDescriptorHandleIncrementSize(
-		D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-	D3D12_CPU_DESCRIPTOR_HANDLE cpu =
-		impl->descriptorHeap12->GetCPUDescriptorHandleForHeapStart();
-	D3D12_GPU_DESCRIPTOR_HANDLE gpu =
-		impl->descriptorHeap12->GetGPUDescriptorHandleForHeapStart();
-	D3D12_RESOURCE_BARRIER auxBarriers[2]{};
-	if (!CreateZeroTexture(*impl, DXGI_FORMAT_R16G16_FLOAT,
-		impl->zeroMotion12, cpu, gpu, auxBarriers[0])) {
+	if (!impl->clearHeaps12.Bind(impl->commandLists12[0].get())) {
 		return false;
 	}
-	cpu.ptr += stride;
-	gpu.ptr += stride;
+	D3D12_RESOURCE_BARRIER auxBarriers[2]{};
+	if (!CreateZeroTexture(*impl, DXGI_FORMAT_R16G16_FLOAT,
+		impl->zeroMotion12, 0, auxBarriers[0])) {
+		return false;
+	}
 	if (!CreateZeroTexture(*impl, DXGI_FORMAT_R32_FLOAT,
-		impl->zeroDepth12, cpu, gpu, auxBarriers[1])) {
+		impl->zeroDepth12, 1, auxBarriers[1])) {
 		return false;
 	}
 	impl->commandLists12[0]->ResourceBarrier(2, auxBarriers);

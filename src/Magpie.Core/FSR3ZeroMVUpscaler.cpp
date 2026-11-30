@@ -35,7 +35,7 @@ struct FSR3ZeroMVUpscaler::Impl {
 	winrt::com_ptr<ID3D12Resource> exposure12;
 	winrt::com_ptr<ID3D12Resource> reactive12;
 	winrt::com_ptr<ID3D12Resource> transparency12;
-	winrt::com_ptr<ID3D12DescriptorHeap> descriptorHeap12;
+	D3D12UavClearHeaps clearHeaps12;
 	winrt::com_ptr<ID3D11Fence> fence11;
 	winrt::com_ptr<ID3D12Fence> fence12;
 	wil::unique_event_nothrow fenceEvent;
@@ -235,8 +235,7 @@ static bool CreateAuxTexture(
 	uint32_t width,
 	uint32_t height,
 	winrt::com_ptr<ID3D12Resource>& resource,
-	D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle,
-	D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle,
+	UINT slotIndex,
 	const float clearValue[4],
 	D3D12_RESOURCE_BARRIER& barrier
 ) noexcept {
@@ -258,12 +257,11 @@ static bool CreateAuxTexture(
 		Logger::Get().ComError("Create FSR3 virtual input texture failed", hr);
 		return false;
 	}
-	D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
-	uav.Format = format;
-	uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-	impl.device12->CreateUnorderedAccessView(resource.get(), nullptr, &uav, cpuHandle);
-	impl.commandList12->ClearUnorderedAccessViewFloat(
-		gpuHandle, cpuHandle, resource.get(), clearValue, 0, nullptr);
+	if (!impl.clearHeaps12.ClearTexture2DFloat(
+		impl.device12.get(), impl.commandList12.get(), slotIndex,
+		resource.get(), format, clearValue)) {
+		return false;
+	}
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 	barrier.Transition.pResource = resource.get();
 	barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -353,17 +351,9 @@ bool FSR3ZeroMVUpscaler::Initialize(
 		if (!CreateSharedTexture(*impl, motionDesc, impl->sharedMotion11, impl->sharedMotion12)) return false;
 	}
 
-	D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-	heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-	heapDesc.NumDescriptors = 5;
-	heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-	hr = impl->device12->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(impl->descriptorHeap12.put()));
+	hr = impl->clearHeaps12.Initialize(impl->device12.get(), 5);
 	if (FAILED(hr)) return false;
-	ID3D12DescriptorHeap* heaps[]{ impl->descriptorHeap12.get() };
-	impl->commandList12->SetDescriptorHeaps(1, heaps);
-	const UINT stride = impl->device12->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-	D3D12_CPU_DESCRIPTOR_HANDLE cpu = impl->descriptorHeap12->GetCPUDescriptorHandleForHeapStart();
-	D3D12_GPU_DESCRIPTOR_HANDLE gpu = impl->descriptorHeap12->GetGPUDescriptorHandleForHeapStart();
+	if (!impl->clearHeaps12.Bind(impl->commandList12.get())) return false;
 	D3D12_RESOURCE_BARRIER auxBarriers[5]{};
 	UINT auxCount = 0;
 	const float zero[4]{};
@@ -374,11 +364,9 @@ bool FSR3ZeroMVUpscaler::Initialize(
 	const float reactiveFsr4ZeroMv[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
 	auto addAux = [&](DXGI_FORMAT format, uint32_t width, uint32_t height,
 		winrt::com_ptr<ID3D12Resource>& texture, const float value[4]) -> bool {
-		if (!CreateAuxTexture(*impl, format, width, height, texture, cpu, gpu, value,
+		if (!CreateAuxTexture(*impl, format, width, height, texture, auxCount, value,
 			auxBarriers[auxCount])) return false;
 		++auxCount;
-		cpu.ptr += stride;
-		gpu.ptr += stride;
 		return true;
 	};
 	if (!addAux(DXGI_FORMAT_R32_FLOAT, inputDesc.Width, inputDesc.Height, impl->flatDepth12, zero) ||

@@ -33,7 +33,7 @@ struct XeSSZeroMVUpscaler::Impl {
 	winrt::com_ptr<ID3D12Resource> zeroMotion12;
 	winrt::com_ptr<ID3D12Resource> flatDepth12;
 	winrt::com_ptr<ID3D12Resource> responsiveMask12;
-	winrt::com_ptr<ID3D12DescriptorHeap> descriptorHeap12;
+	D3D12UavClearHeaps clearHeaps12;
 	winrt::com_ptr<ID3D11Fence> fence11;
 	winrt::com_ptr<ID3D12Fence> fence12;
 	wil::unique_event_nothrow fenceEvent;
@@ -256,11 +256,7 @@ bool XeSSZeroMVUpscaler::Initialize(
 		}
 	}
 
-	D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-	heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-	heapDesc.NumDescriptors = 3;
-	heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-	hr = impl->device12->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(impl->descriptorHeap12.put()));
+	hr = impl->clearHeaps12.Initialize(impl->device12.get(), 3);
 	if (FAILED(hr)) {
 		Logger::Get().ComError("Create XeSS descriptor heap failed", hr);
 		return false;
@@ -334,31 +330,21 @@ bool XeSSZeroMVUpscaler::Initialize(
 		return false;
 	}
 
-	const UINT descriptorSize = impl->device12->GetDescriptorHandleIncrementSize(
-		D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-	const D3D12_CPU_DESCRIPTOR_HANDLE depthCpu = impl->descriptorHeap12->GetCPUDescriptorHandleForHeapStart();
-	const D3D12_GPU_DESCRIPTOR_HANDLE depthGpu = impl->descriptorHeap12->GetGPUDescriptorHandleForHeapStart();
-	D3D12_UNORDERED_ACCESS_VIEW_DESC depthUavDesc{};
-	depthUavDesc.Format = DXGI_FORMAT_R32_FLOAT;
-	depthUavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-	impl->device12->CreateUnorderedAccessView(impl->flatDepth12.get(), nullptr, &depthUavDesc, depthCpu);
-	ID3D12DescriptorHeap* heaps[] = { impl->descriptorHeap12.get() };
-	impl->commandList12->SetDescriptorHeaps(1, heaps);
+	if (!impl->clearHeaps12.Bind(impl->commandList12.get())) {
+		return false;
+	}
 	const float flatDepthValue[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-	impl->commandList12->ClearUnorderedAccessViewFloat(
-		depthGpu, depthCpu, impl->flatDepth12.get(), flatDepthValue, 0, nullptr);
-	D3D12_CPU_DESCRIPTOR_HANDLE responsiveCpu = depthCpu;
-	responsiveCpu.ptr += descriptorSize;
-	D3D12_GPU_DESCRIPTOR_HANDLE responsiveGpu = depthGpu;
-	responsiveGpu.ptr += descriptorSize;
-	D3D12_UNORDERED_ACCESS_VIEW_DESC responsiveUavDesc{};
-	responsiveUavDesc.Format = DXGI_FORMAT_R8_UNORM;
-	responsiveUavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-	impl->device12->CreateUnorderedAccessView(
-		impl->responsiveMask12.get(), nullptr, &responsiveUavDesc, responsiveCpu);
+	if (!impl->clearHeaps12.ClearTexture2DFloat(
+		impl->device12.get(), impl->commandList12.get(), 0,
+		impl->flatDepth12.get(), DXGI_FORMAT_R32_FLOAT, flatDepthValue)) {
+		return false;
+	}
 	const float responsiveValue[4]{ 0.5f, 0.5f, 0.5f, 0.5f };
-	impl->commandList12->ClearUnorderedAccessViewFloat(
-		responsiveGpu, responsiveCpu, impl->responsiveMask12.get(), responsiveValue, 0, nullptr);
+	if (!impl->clearHeaps12.ClearTexture2DFloat(
+		impl->device12.get(), impl->commandList12.get(), 1,
+		impl->responsiveMask12.get(), DXGI_FORMAT_R8_UNORM, responsiveValue)) {
+		return false;
+	}
 
 	D3D12_RESOURCE_BARRIER auxiliaryBarriers[3]{};
 	auxiliaryBarriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -370,18 +356,12 @@ bool XeSSZeroMVUpscaler::Initialize(
 	auxiliaryBarriers[1].Transition.pResource = impl->responsiveMask12.get();
 	UINT auxiliaryBarrierCount = 2;
 	if (!impl->enableOpticalFlow) {
-		D3D12_CPU_DESCRIPTOR_HANDLE motionCpu = depthCpu;
-		motionCpu.ptr += descriptorSize * 2;
-		D3D12_GPU_DESCRIPTOR_HANDLE motionGpu = depthGpu;
-		motionGpu.ptr += descriptorSize * 2;
-		D3D12_UNORDERED_ACCESS_VIEW_DESC motionUavDesc{};
-		motionUavDesc.Format = DXGI_FORMAT_R16G16_FLOAT;
-		motionUavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-		impl->device12->CreateUnorderedAccessView(
-			impl->zeroMotion12.get(), nullptr, &motionUavDesc, motionCpu);
 		const float zeroMotionValue[4]{};
-		impl->commandList12->ClearUnorderedAccessViewFloat(
-			motionGpu, motionCpu, impl->zeroMotion12.get(), zeroMotionValue, 0, nullptr);
+		if (!impl->clearHeaps12.ClearTexture2DFloat(
+			impl->device12.get(), impl->commandList12.get(), 2,
+			impl->zeroMotion12.get(), DXGI_FORMAT_R16G16_FLOAT, zeroMotionValue)) {
+			return false;
+		}
 		auxiliaryBarriers[2] = auxiliaryBarriers[0];
 		auxiliaryBarriers[2].Transition.pResource = impl->zeroMotion12.get();
 		auxiliaryBarrierCount = 3;
