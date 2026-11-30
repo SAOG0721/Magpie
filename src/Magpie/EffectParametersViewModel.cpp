@@ -379,11 +379,11 @@ void EffectParametersViewModel::_RebuildDLSSNRGroups() {
 	};
 
 	if (_dlssnrTab == 0) {
-		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_1",
+		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR____Pass_1",
 			{ "style", "intensity", "localToneStrength", "localStructureStrength", "skinStructureStrength", "useAutoMask" });
-		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_2",
+		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR____Pass_2",
 			{ "pass2_style", "pass2_intensity", "pass2_localToneStrength", "pass2_localStructureStrength", "pass2_skinStructureStrength", "pass2_useAutoMask" });
-		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_3",
+		addCard(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR____Pass_3",
 			{ "pass3_style", "pass3_intensity", "pass3_localToneStrength", "pass3_localStructureStrength", "pass3_skinStructureStrength", "pass3_useAutoMask" });
 	} else if (_dlssnrTab == 1) {
 		addCard(L"EffectParam_DLSSNR_Section_DetailStrength",

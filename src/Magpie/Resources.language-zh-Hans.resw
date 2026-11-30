@@ -3555,7 +3555,7 @@
     <value>默认推荐 Graphics Capture；如遇黑屏或画面异常可尝试其他方式</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>通过 RTSS 将目标程序帧率上限同步为上方的内容帧率，便于与插帧配合并为 Magpie 预留 GPU 余量</value>
+    <value>通过 RTSS 将目标程序帧率同步为上方内容帧率（跟随源下不生效）</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>缩放光标时的采样方式：最近邻边缘锐利，双线性更平滑</value>

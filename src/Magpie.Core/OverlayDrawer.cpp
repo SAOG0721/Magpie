@@ -3464,9 +3464,24 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 				const int passCount = DLSSNRPassCount(getNr);
 				nrPass = std::clamp(nrPass, 0, passCount - 1);
 				static constexpr std::array<const wchar_t*, 3> kPassHeadingKeys{
-					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_1",
-					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_2",
-					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR_Pass_3"
+					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR____Pass_1",
+					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR____Pass_2",
+					L"EffectParam_DLSSNR_DLSSNR_AI_Filter_Group_DLSSNR____Pass_3"
+				};
+				auto passHeading = [&](int pIdx) -> std::string {
+					std::string text = _GetResourceString(kPassHeadingKeys[pIdx]);
+					if (text.empty()) {
+						text = "Pass " + std::to_string(pIdx + 1);
+					}
+					return text;
+				};
+				auto passPillLabel = [&](int pIdx) -> std::string {
+					std::string text = passHeading(pIdx);
+					constexpr std::string_view kPrefix = "DLSSNR \xC2\xB7 ";
+					if (text.starts_with(kPrefix) && text.size() > kPrefix.size()) {
+						text.erase(0, kPrefix.size());
+					}
+					return text;
 				};
 				auto passParamNames = [](int pIdx) -> std::array<std::string, 7> {
 					const std::string pfx = pIdx == 0 ? "" : ("pass" + std::to_string(pIdx + 1) + "_");
@@ -3503,7 +3518,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 						for (int p = 0; p < passCount; ++p) {
 							ImGui::TableSetColumnIndex(p);
 							ImGui::PushID(p);
-							ParameterHeading(_GetResourceString(kPassHeadingKeys[p]).c_str());
+							ParameterHeading(passHeading(p).c_str());
 							for (const auto& nm : passParamNames(p)) {
 								if (auto idx = findParamIdx(nm)) {
 									renderParameter(*idx, false, false);
@@ -3516,10 +3531,17 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					layout.End();
 				} else {
 					layout.Group("nrPassPills");
+					float pillBarX = 0.0f;
 					for (int p = 0; p < passCount; ++p) {
-						if (p > 0) ImGui::SameLine();
-						std::string pLabel = _GetResourceString(kPassHeadingKeys[p]);
+						std::string pLabel = passPillLabel(p);
 						if (passModified(p)) pLabel += " \xE2\x97\x8F";
+						const float btnW = ImGui::CalcTextSize(pLabel.c_str()).x + style.FramePadding.x * 2.0f;
+						if (p > 0 && pillBarX + style.ItemSpacing.x + btnW <= ImGui::GetContentRegionAvail().x) {
+							ImGui::SameLine();
+							pillBarX += style.ItemSpacing.x + btnW;
+						} else {
+							pillBarX = btnW;
+						}
 						const bool sel = nrPass == p;
 						if (sel) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.47f, 0.83f, 0.86f));
 						if (ImGui::Button((pLabel + "##nrPass_" + std::to_string(p)).c_str())) {

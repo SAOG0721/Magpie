@@ -3494,7 +3494,7 @@
     <value>預設推薦 Graphics Capture；若遇黑畫面或畫面異常可嘗試其他方式</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>透過 RTSS 將目標程式影格率上限同步為上方的內容影格率，便於與補幀搭配並為 Magpie 預留 GPU 餘量</value>
+    <value>透過 RTSS 將目標程式影格率同步為上方內容影格率（跟隨來源下不生效）</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>縮放游標時的取樣方式：最近鄰邊緣銳利，雙線性更平滑</value>

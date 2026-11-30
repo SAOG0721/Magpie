@@ -3555,7 +3555,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Graphics Capture is recommended by default; try another method if you see a black screen or capture glitches</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>Sync the target app's frame rate limit via RTSS with the content frame rate above, pairing cleanly with frame generation and leaving GPU headroom for Magpie</value>
+    <value>Sync the target app's frame rate with the content frame rate above via RTSS (inactive when following source)</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>Sampling filter when scaling the cursor: nearest-neighbor keeps sharp edges, bilinear looks smoother</value>
