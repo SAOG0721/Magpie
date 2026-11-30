@@ -20,11 +20,12 @@ assert [n.get(x+"Uid") for n in sections] == ["FrameRefresh_Content", "Rtss_Targ
 assert "Visibility" not in sections[1].attrib and "Visibility" not in sections[2].attrib
 for section in sections:
     assert any(n.tag.endswith(".HeaderIcon") and len(n) == 1 for n in section), "group icon missing"
-for mode, number in (("FrameRefresh_Content_Input", "FrameRefresh_ContentRate_Input"),
-                     ("Rtss_Mode_Input", "Rtss_CustomRate_Input")):
+for mode, number in (("FrameRefresh_Content_Input", "FrameRefresh_ContentRate_Input"),):
     pair = next(n for n in group.iter() if uids[mode] in list(n))
     assert pair.tag.endswith("Grid") and uids[number] in list(pair.iter()), "mode and rate share one responsive editor"
     assert pair.get("Loaded") == "PairEditor_Loaded" and pair.get("SizeChanged") == "PairEditor_SizeChanged"
+assert uids["Rtss_Mode_Input"].tag.endswith("ComboBox") and len(uids["Rtss_Mode_Input"]) == 2
+assert "Rtss_CustomRate_Input" not in uids
 assert "FrameRefresh_Idle" not in uids and "FrameRefresh_CursorStrategy" not in uids
 assert uids["FrameRefresh_ResetButton"] in list(group.iter()), "reset belongs to frame refresh section"
 assert "Visibility" not in uids["FrameRefresh_ResetButton"].attrib, "reset is always available in unified mode"
@@ -32,8 +33,7 @@ assert "FrameRefresh_Mode_Input" not in uids and "FrameRefresh_Mode" not in uids
 assert [c.get(x+"Uid") for c in uids["FrameRefresh_Content_Input"]] == ["FrameRefresh_Source", "FrameRefresh_Custom"]
 for uid, prop in {"FrameRefresh_Pacing":"ShowContentPacing"}.items():
     assert uids[uid].get("Visibility") == f"{{x:Bind ViewModel.{prop}, Mode=OneWay}}"
-for uid, prop in {"FrameRefresh_ContentRate_Input":"ShowContentFrameRate",
-                  "Rtss_CustomRate_Input":"ShowRtssCustomRate"}.items():
+for uid, prop in {"FrameRefresh_ContentRate_Input":"ShowContentFrameRate"}.items():
     parent = next(n for n in group.iter() if uids[uid] in list(n))
     assert parent.get("Visibility") == f"{{x:Bind ViewModel.{prop}, Mode=OneWay}}"
 assert all(n.get("IsWrapEnabled") == "True" for n in group.iter(local+"SettingsCard"))
@@ -45,7 +45,7 @@ page_uids = {n.get(x+"Uid"): n for n in profile.iter() if n.get(x+"Uid")}
 number_style = next(n for n in profile.iter() if n.get(x+"Key") == "ProfileNumberBoxStyle")
 assert any(n.get("Property") == "SpinButtonPlacementMode" and n.get("Value") == "Hidden" for n in number_style)
 numbers = list(profile.iter("{using:Microsoft.UI.Xaml.Controls}NumberBox"))
-assert len(numbers) == 8
+assert len(numbers) == 7
 assert all(n.get("Loaded") == "NumberBox_Loaded" and n.get("Style") == "{StaticResource ProfileNumberBoxStyle}" for n in numbers)
 for direction in ("Left", "Right", "Top", "Bottom"):
     n = page_uids[f"Profile_Crop{direction}_Input"]
@@ -108,8 +108,8 @@ service = read("src/Magpie/ScalingService.cpp")
 assert "ApplyFrameRefreshSettings(_options, frameRefresh, _options.isSimpleFrameRefresh)" in window
 assert "ApplyFrameRefreshSettings(options, profile.frameRefresh, false)" in service
 settings = read("src/Magpie/AppSettings.cpp")
-assert "_LoadProfile(scaleProfilesArray[0].GetObj(), _defaultProfile, true, legacyDefaults);" in settings
-assert "_LoadProfile(scaleProfilesArray[i].GetObj(), rule, false, legacyDefaults)" in settings
+assert "_LoadProfile(defaultProfileObj, _defaultProfile, true, legacyDefaults);" in settings
+assert "_LoadProfile(profileObj, rule, false, legacyDefaults)" in settings
 assert "MergeFrameRefreshSettings(mergedFrameRefresh, request.previousFrameRefresh, request.frameRefresh)" in service
 assert "FindProfileByIdentity" in service and "scalingRunId" in service
 overlay = read("src/Magpie.Core/OverlayDrawer.cpp")
@@ -117,5 +117,5 @@ assert "FrameRefresh_Mode" not in overlay, "Toolbar must not expose the global m
 assert "FrameRefresh_Cursor/Header" not in overlay and "FrameRefresh_Idle/Header" not in overlay
 assert 'L"FrameRefresh_Source/Content", L"FrameRefresh_Custom/Content"' in overlay
 assert "_parameterSessionSnapshot.refreshPolicyChanged" in overlay
-assert "_StartScale(request.hwndSource, *frameSyncProfile, sessionOptions.IsWindowedMode(), true);" in service
+assert "_StartScale(request.hwndSource, effectiveProfile, sessionOptions.IsWindowedMode(), true," in service
 print("Unified refresh UI/model/localization/frontend contracts passed (not native UI/GPU acceptance).")

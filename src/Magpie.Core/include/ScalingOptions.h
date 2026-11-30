@@ -216,11 +216,13 @@ struct EffectParameterSessionState {
 		bool applyFailed = false;
 		bool simpleFrameRefresh = false;
 		bool refreshPolicyChanged = false;
+		bool rtssContentSync = false;
 	};
 
 	explicit EffectParameterSessionState(const std::vector<EffectOption>& effects,
-		FrameRefreshSettings frameRefresh = {}, bool simpleFrameRefresh = false)
-		: _snapshot{ effects, effects, frameRefresh, 1, false, false, simpleFrameRefresh } {
+		FrameRefreshSettings frameRefresh = {}, bool simpleFrameRefresh = false,
+		bool rtssContentSync = false)
+		: _snapshot{ effects, effects, frameRefresh, 1, false, false, simpleFrameRefresh, false, rtssContentSync } {
 		for (auto& effect : _snapshot.applied) NormalizeFrameGenerationParameters(effect);
 		_snapshot.desired = _snapshot.applied;
 	}
@@ -262,11 +264,15 @@ struct EffectParameterSessionState {
 		NormalizeFrameGenerationParameters(_snapshot.desired[effect]);
 		++_snapshot.revision;
 	}
-	void DesiredFrameRefresh(FrameRefreshSettings value, std::optional<bool> simpleMode = std::nullopt, bool policyChanged = false) {
+	void DesiredFrameRefresh(FrameRefreshSettings value, std::optional<bool> simpleMode = std::nullopt,
+		bool policyChanged = false, std::optional<bool> rtssContentSync = std::nullopt) {
 		std::scoped_lock lock(_mutex);
-		if (!policyChanged && _snapshot.frameRefresh == value && (!simpleMode || *simpleMode == _snapshot.simpleFrameRefresh)) return;
+		if (!policyChanged && _snapshot.frameRefresh == value &&
+			(!simpleMode || *simpleMode == _snapshot.simpleFrameRefresh) &&
+			(!rtssContentSync || *rtssContentSync == _snapshot.rtssContentSync)) return;
 		_snapshot.frameRefresh = value;
 		if (simpleMode) _snapshot.simpleFrameRefresh = *simpleMode;
+		if (rtssContentSync) _snapshot.rtssContentSync = *rtssContentSync;
 		_snapshot.refreshPolicyChanged |= policyChanged;
 		++_snapshot.revision;
 	}
@@ -298,6 +304,8 @@ struct EffectParametersRequest {
 	std::vector<EffectOption> previousEffects;
 	FrameRefreshSettings frameRefresh;
 	FrameRefreshSettings previousFrameRefresh;
+	bool rtssContentSync = false;
+	bool previousRtssContentSync = false;
 	std::shared_ptr<EffectParametersSaveState> saveState;
 	uint64_t revision = 0;
 	HWND hwndSource = nullptr;
@@ -555,6 +563,7 @@ struct ScalingOptions {
 	FrameRefreshSettings frameRefresh;
 	// Immutable for this running session; settings-page changes apply on restart.
 	bool isSimpleFrameRefresh = true;
+	bool rtssContentSync = false;
 	// Stable, weak identity of the profile used to start this session.
 	std::weak_ptr<const uint8_t> frameSyncProfileIdentity;
 	bool isFrontEdgeSyncEnabled = true;

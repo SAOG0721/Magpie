@@ -214,14 +214,15 @@ void ScalingRuntime::UpdateMainUI(SessionWindowIdentity identity) {
 	});
 }
 
-void ScalingRuntime::UpdateFrameRefreshSettings(FrameRefreshSettings settings, std::optional<bool> simpleMode, bool policyChanged) {
+void ScalingRuntime::UpdateFrameRefreshSettings(FrameRefreshSettings settings, std::optional<bool> simpleMode,
+	bool policyChanged, std::optional<bool> rtssContentSync) {
 	if (State() == ScalingState::Idle || State() == ScalingState::Stopping) return;
 	const uint64_t generation = _commandGeneration.load(std::memory_order_acquire);
-	_Dispatcher().TryEnqueue([this, generation, settings, simpleMode, policyChanged]() {
+	_Dispatcher().TryEnqueue([this, generation, settings, simpleMode, policyChanged, rtssContentSync]() {
 		if (_commandGeneration.load(std::memory_order_acquire) != generation) return;
 		auto& window = ScalingWindow::Get();
 		if (auto session = window.Options().parameterSession) {
-			session->DesiredFrameRefresh(settings, simpleMode, policyChanged);
+			session->DesiredFrameRefresh(settings, simpleMode, policyChanged, rtssContentSync);
 			if (window) window.RenderOverlay();
 		}
 	});

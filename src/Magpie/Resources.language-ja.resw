@@ -1112,7 +1112,6 @@
   <data name="Rtss_Recheck.ToolTipService.ToolTip" xml:space="preserve"><value>Recheck RTSS and retry the current request</value></data>
   <data name="Rtss_GlobalNotice.Text" xml:space="preserve"><value>Applications using the global profile share this limit.</value></data>
   <data name="Rtss_RateMode.Header" xml:space="preserve"><value>Frame rate setting</value></data>
-  <data name="Rtss_Rate_Custom.Content" xml:space="preserve"><value>Custom frame rate</value></data>
   <data name="Rtss_Rate_Sync.Content" xml:space="preserve"><value>Sync content frame rate</value></data>
   <data name="Rtss_CustomRate.Header" xml:space="preserve"><value>Frame rate limit</value></data>
   <data name="Rtss_ExitPolicy.Header" xml:space="preserve"><value>When scaling stops</value></data>
@@ -1158,7 +1157,6 @@
   <data name="Rtss_Failure_Restore" xml:space="preserve"><value>Could not restore the profile.</value></data>
   <data name="Rtss_Scope_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS profile management</value></data>
   <data name="Rtss_RateMode_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS frame rate setting</value></data>
-  <data name="Rtss_CustomRate_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS integer frame rate limit</value></data>
   <data name="Rtss_ExitPolicy_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS stop policy</value></data>
   <data name="Rtss_Failure_Interface" xml:space="preserve"><value>The RTSS interface faulted. Restart Magpie.</value></data>
   <data name="Rtss_Failure_StartTimeout" xml:space="preserve"><value>Tool launch timed out.</value></data>

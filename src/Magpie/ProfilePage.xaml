@@ -503,43 +503,13 @@
 						<FontIcon Glyph="&#xE71B;"/>
 					</local:SettingsExpander.HeaderIcon>
 					<local:SettingsExpander.Content>
-						<Grid Loaded="PairEditor_Loaded" SizeChanged="PairEditor_SizeChanged">
-							<Grid.RowDefinitions>
-								<RowDefinition Height="Auto"/>
-								<RowDefinition Height="Auto"/>
-							</Grid.RowDefinitions>
-							<Grid.ColumnDefinitions>
-								<ColumnDefinition Width="*"/>
-								<ColumnDefinition Width="0"/>
-								<ColumnDefinition Width="Auto"/>
-							</Grid.ColumnDefinitions>
-							<ComboBox x:Uid="Rtss_Mode_Input"
-								Style="{StaticResource ProfileComboBoxStyle}"
-								DropDownOpened="ComboBox_DropDownOpened"
-								SelectedIndex="{x:Bind ViewModel.RtssModeIndex, Mode=TwoWay}">
-								<ComboBoxItem x:Uid="Rtss_Scope_None" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
-								<ComboBoxItem x:Uid="Rtss_Rate_Sync" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
-								<ComboBoxItem x:Uid="Rtss_Rate_Custom" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
-							</ComboBox>
-							<Grid Grid.Column="2"
-								Visibility="{x:Bind ViewModel.ShowRtssCustomRate, Mode=OneWay}"
-								ColumnSpacing="{StaticResource ProfileControlGap}">
-								<Grid.ColumnDefinitions>
-									<ColumnDefinition Width="*"/>
-									<ColumnDefinition Width="{StaticResource ProfileUnitColumnWidth}"/>
-								</Grid.ColumnDefinitions>
-								<muxc:NumberBox x:Uid="Rtss_CustomRate_Input"
-									Style="{StaticResource ProfileNumberBoxStyle}"
-									Minimum="15"
-									Maximum="360"
-									SmallChange="1"
-									LargeChange="10"
-									Loaded="NumberBox_Loaded"
-									NumberFormatter="{x:Bind local:App.IntegerFormatter, Mode=OneTime}"
-									Value="{x:Bind ViewModel.RtssCustomRate, Mode=TwoWay}"/>
-								<TextBlock Grid.Column="1" Text="FPS" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-							</Grid>
-						</Grid>
+						<ComboBox x:Uid="Rtss_Mode_Input"
+							Style="{StaticResource ProfileComboBoxStyle}"
+							DropDownOpened="ComboBox_DropDownOpened"
+							SelectedIndex="{x:Bind ViewModel.RtssModeIndex, Mode=TwoWay}">
+							<ComboBoxItem x:Uid="Rtss_Scope_None" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
+							<ComboBoxItem x:Uid="Rtss_Rate_Sync" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
+						</ComboBox>
 					</local:SettingsExpander.Content>
 					<local:SettingsExpander.Items>
 						<local:SettingsCard Style="{StaticResource DefaultSettingsExpanderItemStyle}"

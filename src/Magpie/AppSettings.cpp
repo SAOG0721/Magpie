@@ -1145,7 +1145,13 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 	legacyDefaults.migrateLegacyRefresh = refreshVersion < 1;
 	if (legacyDefaults.migrateLegacyRefresh) _isConfigMigrationNeeded = true;
 	_defaultProfile.frameRefresh = ReadProfileFrameRefresh(root, legacyDefaults.frameSync, legacyDefaults.idle, legacyDefaults.migrateLegacyRefresh);
-	_defaultProfile.rtss = ReadProfileRtss(root);
+	{
+		bool rtssMigrated = false;
+		_defaultProfile.rtss = ReadProfileRtss(root, &rtssMigrated);
+		if (rtssMigrated) {
+			_isConfigMigrationNeeded = true;
+		}
+	}
 	uint32_t profileFrameSyncVersion = 0;
 	JsonHelper::ReadUInt(root, "experimentalProfileFrameSyncVersion", profileFrameSyncVersion);
 	if (profileFrameSyncVersion < 1 || root.HasMember("frontEdgeSync") ||
@@ -1225,9 +1231,12 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 
 		const rapidjson::SizeType size = scaleProfilesArray.Size();
 		if (size > 0) {
+			bool anyRtssMigrated = false;
 			if (scaleProfilesArray[0].IsObject()) {
+				const auto defaultProfileObj = scaleProfilesArray[0].GetObj();
 				// 解析默认缩放配置不会失败
-				_LoadProfile(scaleProfilesArray[0].GetObj(), _defaultProfile, true, legacyDefaults);
+				_LoadProfile(defaultProfileObj, _defaultProfile, true, legacyDefaults);
+				(void)ReadProfileRtss(defaultProfileObj, &anyRtssMigrated);
 			}
 
 			if (size > 1) {
@@ -1237,12 +1246,18 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 						continue;
 					}
 
+					const auto profileObj = scaleProfilesArray[i].GetObj();
 					Profile& rule = _profiles.emplace_back();
-					if (!_LoadProfile(scaleProfilesArray[i].GetObj(), rule, false, legacyDefaults)) {
+					if (!_LoadProfile(profileObj, rule, false, legacyDefaults)) {
 						_profiles.pop_back();
 						continue;
 					}
+					(void)ReadProfileRtss(profileObj, &anyRtssMigrated);
 				}
+			}
+
+			if (anyRtssMigrated) {
+				_isConfigMigrationNeeded = true;
 			}
 		}
 	}

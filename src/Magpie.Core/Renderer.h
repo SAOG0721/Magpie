@@ -291,6 +291,7 @@ private:
 		bool paced = false;
 		bool idleRedraw = false;
 		bool overlayDrawn = false;
+		bool directContent = false;
 		uint64_t overlayRevision = 0;
 		uint64_t contentKey = 0;
 		uint32_t sharedTextureSlot = 0;

@@ -2100,7 +2100,6 @@
   <data name="Rtss_Recheck.ToolTipService.ToolTip" xml:space="preserve"><value>重新检测 RTSS 并重试当前请求</value></data>
   <data name="Rtss_GlobalNotice.Text" xml:space="preserve"><value>使用全局配置的应用共用此上限。</value></data>
   <data name="Rtss_RateMode.Header" xml:space="preserve"><value>帧率设置</value></data>
-  <data name="Rtss_Rate_Custom.Content" xml:space="preserve"><value>指定帧率</value></data>
   <data name="Rtss_Rate_Sync.Content" xml:space="preserve"><value>同步内容帧率</value></data>
   <data name="Rtss_CustomRate.Header" xml:space="preserve"><value>限制帧率</value></data>
   <data name="Rtss_ExitPolicy.Header" xml:space="preserve"><value>停止缩放后的处理</value></data>
@@ -2144,7 +2143,6 @@
   <data name="Rtss_Failure_Restore" xml:space="preserve"><value>恢复配置失败。</value></data>
   <data name="Rtss_Scope_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS 配置管理</value></data>
   <data name="Rtss_RateMode_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS 帧率设置</value></data>
-  <data name="Rtss_CustomRate_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS 整数帧率上限</value></data>
   <data name="Rtss_ExitPolicy_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS 停止策略</value></data>
   <data name="Rtss_Failure_Interface" xml:space="preserve"><value>RTSS 接口异常，请重启 Magpie。</value></data>
   <data name="Rtss_Failure_StartTimeout" xml:space="preserve"><value>工具启动超时。</value></data>
@@ -3129,8 +3127,8 @@
   <data name="EffectParam_CRT_GTU_v050_signalResolution_Description" xml:space="preserve"><value>设置亮度信号的带宽，控制水平方向可保留的细节。</value></data>
   <data name="EffectParam_OKLabImageAdjustment_contrast_Description" xml:space="preserve"><value>围绕对比度中心拉伸或压缩明度。设为 1 保留原有对比度。</value></data>
   <data name="EffectParam_OKLabImageAdjustment_tint_Description" xml:space="preserve"><value>调整白平衡在绿色与洋红之间的偏移。</value></data>
-  <data name="Rtss_Failure_ProtectedLaunch" xml:space="preserve"><value>请从安装目录手动启动 RTSS 或 MSI Afterburner，再重新检测。</value></data>
-  <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>无法验证 RTSS 或 MSI Afterburner 的安装来源。</value></data>
+  <data name="Rtss_Failure_ProtectedLaunch" xml:space="preserve"><value>未能自动启动（例如 UAC 授权未通过或安装目录不受系统保护）。请手动启动 RTSS 或 MSI Afterburner 后重试。</value></data>
+  <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>无法通过官方 MSI 或 Unwinder（Alexey Nicolaychuk）数字签名验证 RTSS 或 MSI Afterburner 的安装来源。</value></data>
   <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>所选的捕获源显示器或输出显示器已断开
 1. 检查显示器连线并确认屏幕均处于开启状态；
 2. 在主页“选择捕获源 → 显示器”中重新选取可用显示器。</value></data>
@@ -3151,6 +3149,7 @@
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>空闲 {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部为默认设置</value></data>
   <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 已设为同步内容帧率，但当前内容帧率为“跟随源窗口”，请在上方改用固定目标帧率</value></data>
+  <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>当前效果组包含高 GPU 负载的 AI / 插帧效果。在 Windows 硬件加速 GPU 计划（HAGS）下，不锁帧的游戏可能抢占 GPU 资源导致掉帧或抖动；建议在游戏内设置帧率上限，或使用显卡驱动、外部工具 RTSS 限制游戏帧率（或适当降低游戏画质），为 Magpie 预留足够的 GPU 余量。</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>秒</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>正在停止...</value></data>
   <data name="Home_CaptureSource_StoppingDesc" xml:space="preserve"><value>正在停用当前效果组，请稍候。</value></data>
@@ -3556,7 +3555,7 @@
     <value>默认推荐 Graphics Capture；如遇黑屏或画面异常可尝试其他方式</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>通过 RTSS 限制目标程序自身帧率，便于与内容帧率或插帧配合</value>
+    <value>通过 RTSS 将目标程序帧率上限同步为上方的内容帧率，便于与插帧配合并为 Magpie 预留 GPU 余量</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>缩放光标时的采样方式：最近邻边缘锐利，双线性更平滑</value>
@@ -3791,6 +3790,12 @@
   </data>
   <data name="Overlay_Profiler_FGGeneratedShort" xml:space="preserve">
     <value>补帧 {}</value>
+  </data>
+  <data name="Overlay_Profiler_GpuHeadroomHint" xml:space="preserve">
+    <value>GPU 负载较高：建议在游戏内设置帧率上限，或使用显卡驱动、外部工具 RTSS 限制游戏帧率（或适当降低画质），为 Magpie 预留足够的 GPU 余量。</value>
+  </data>
+  <data name="Overlay_FrameRefresh_RtssSync" xml:space="preserve">
+    <value>RTSS 同步内容帧率</value>
   </data>
   <data name="ScalingModes_EffectHdrUnsupportedBadge.Text" xml:space="preserve">
     <value>该效果器不支持 HDR，需要增加 HDR 兼容效果器</value>

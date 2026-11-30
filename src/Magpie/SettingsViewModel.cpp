@@ -329,9 +329,17 @@ void SettingsViewModel::_NotifyRtssChanged() {
 
 hstring SettingsViewModel::RtssProgramStatus() const {
 	const auto loader = ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID);
-	const auto s = RtssService::Get().InventoryStatus();
-	return loader.GetString(RtssService::Get().IsRechecking() || s.state == RtssState::Checking ? L"Rtss_Inventory_Checking" :
+	const auto& service = RtssService::Get();
+	const auto s = service.InventoryStatus();
+	const bool checking = service.IsRechecking() || s.state == RtssState::Checking;
+	std::wstring text;
+	text += loader.GetString(checking ? L"Rtss_Inventory_Checking" :
 		s.rtss.executable.empty() ? L"Rtss_Inventory_Missing" : s.rtss.running ? L"Rtss_Inventory_Running" : L"Rtss_Inventory_Stopped");
+	if (!checking && !s.rtss.executable.empty() && !s.failureStage.empty()) {
+		text += L" · ";
+		text += loader.GetString(s.failureStage);
+	}
+	return hstring(text);
 }
 
 hstring SettingsViewModel::RtssSelfStatus() const {

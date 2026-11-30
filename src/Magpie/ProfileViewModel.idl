@@ -68,10 +68,8 @@ namespace Magpie {
 		Double ContentFrameRate;
 		Int32 RtssModeIndex;
 		Int32 RtssTargetScopeIndex;
-		Double RtssCustomRate;
 		Int32 RtssExitPolicyIndex;
 		Boolean ShowRtssOptions { get; };
-		Boolean ShowRtssCustomRate { get; };
 		Boolean IsRtssManaged { get; };
 		Boolean IsRtssSyncAvailable { get; };
 		Boolean ShowContentPacing { get; };

@@ -7,7 +7,19 @@
 #include <memory>
 #include <tlhelp32.h>
 #include <shellapi.h>
+#pragma push_macro("ShellExecute")
+#undef ShellExecute
 #include <ShlObj.h>
+#ifdef BASIC_FACTORY
+#include <ExDisp.h>
+#include <ShlDisp.h>
+#endif
+#pragma pop_macro("ShellExecute")
+#ifdef BASIC_FACTORY
+#include "Logger.h"
+#include "StrHelper.h"
+#include <thread>
+#endif
 #include <Aclapi.h>
 #include <Softpub.h>
 #include <WinTrust.h>
@@ -109,7 +121,19 @@ bool IsMachineTrustedSigner(CRYPT_PROVIDER_SGNR* signer, const char* usage, LPCS
 	return CertVerifyCertificateChainPolicy(policy, chain, &policyParameters, &result) && result.dwError == ERROR_SUCCESS;
 }
 
-bool IsMsiSignedToolFile(const std::filesystem::path& path, HANDLE file) {
+std::wstring ReadCertNameAttr(PCCERT_CONTEXT cert, const char* oid) {
+	if (!cert) return {};
+	char* attr = const_cast<char*>(oid);
+	const DWORD count = CertGetNameStringW(cert, CERT_NAME_ATTR_TYPE, 0, attr, nullptr, 0);
+	if (count <= 1 || count > 512) return {};
+	std::wstring value(count, L'\0');
+	const DWORD written = CertGetNameStringW(cert, CERT_NAME_ATTR_TYPE, 0, attr, value.data(), count);
+	if (written <= 1 || written > count) return {};
+	value.resize(written - 1);
+	return value;
+}
+
+bool IsTrustedToolFile(const std::filesystem::path& path, HANDLE file, bool allowStandaloneRtss) {
 	WINTRUST_FILE_INFO info{ .cbStruct = sizeof(info), .pcwszFilePath = path.c_str(), .hFile = file };
 	WINTRUST_DATA trust{};
 	trust.cbStruct = sizeof(trust);
@@ -122,28 +146,43 @@ bool IsMsiSignedToolFile(const std::filesystem::path& path, HANDLE file) {
 	GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
 	const LONG status = WinVerifyTrust(nullptr, &action, &trust);
 	bool expectedPublisher = false;
+	std::wstring commonName, organization, country;
+	bool publisherMatched = false;
 	if (status == ERROR_SUCCESS) {
 		const auto provider = WTHelperProvDataFromStateData(trust.hWVTStateData);
 		const auto signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
 		const auto certificate = signer ? WTHelperGetProvCertFromChain(signer, 0) : nullptr;
-		wchar_t publisher[128]{};
-		char organization[] = szOID_ORGANIZATION_NAME;
-		if (certificate && certificate->pCert &&
-			CertGetNameStringW(certificate->pCert, CERT_NAME_ATTR_TYPE, 0,
-				organization, publisher, ARRAYSIZE(publisher)) > 1 &&
-			_wcsicmp(publisher, L"MICRO-STAR INTERNATIONAL CO., LTD.") == 0) {
-			// Authenticode verifies the file bytes and timestamp binding. Build
-			// both chains with machine trust, at the verified signing times.
-			expectedPublisher = IsMachineTrustedSigner(signer, szOID_PKIX_KP_CODE_SIGNING, CERT_CHAIN_POLICY_AUTHENTICODE);
-			for (DWORD i = 0; expectedPublisher && i < signer->csCounterSigners; ++i) {
-				const auto timestamp = WTHelperGetProvSignerFromChain(provider, 0, TRUE, i);
-				expectedPublisher = IsMachineTrustedSigner(timestamp, szOID_PKIX_KP_TIMESTAMP_SIGNING,
-					CERT_CHAIN_POLICY_AUTHENTICODE_TS);
+		if (certificate && certificate->pCert) {
+			commonName = ReadCertNameAttr(certificate->pCert, szOID_COMMON_NAME);
+			organization = ReadCertNameAttr(certificate->pCert, szOID_ORGANIZATION_NAME);
+			country = ReadCertNameAttr(certificate->pCert, szOID_COUNTRY_NAME);
+			publisherMatched = RtssProfileAccess::IsTrustedPublisher(
+				commonName, organization, country, allowStandaloneRtss);
+			if (publisherMatched) {
+				// Authenticode verifies the file bytes and timestamp binding. Build
+				// both chains with machine trust, at the verified signing times.
+				expectedPublisher = IsMachineTrustedSigner(signer, szOID_PKIX_KP_CODE_SIGNING, CERT_CHAIN_POLICY_AUTHENTICODE);
+				for (DWORD i = 0; expectedPublisher && i < signer->csCounterSigners; ++i) {
+					const auto timestamp = WTHelperGetProvSignerFromChain(provider, 0, TRUE, i);
+					expectedPublisher = IsMachineTrustedSigner(timestamp, szOID_PKIX_KP_TIMESTAMP_SIGNING,
+						CERT_CHAIN_POLICY_AUTHENTICODE_TS);
+				}
 			}
 		}
 	}
 	trust.dwStateAction = WTD_STATEACTION_CLOSE;
 	WinVerifyTrust(nullptr, &action, &trust);
+#ifdef BASIC_FACTORY
+	if (!expectedPublisher) {
+		Logger::Get().Warn(fmt::format(
+			"RTSS Authenticode verification failed: path={} allowStandaloneRtss={} winVerifyTrust=0x{:08X} "
+			"publisherMatched={} CN=\"{}\" O=\"{}\" C=\"{}\"",
+			StrHelper::UTF16ToUTF8(path.native()), allowStandaloneRtss,
+			static_cast<uint32_t>(status), publisherMatched,
+			StrHelper::UTF16ToUTF8(commonName), StrHelper::UTF16ToUTF8(organization),
+			StrHelper::UTF16ToUTF8(country)));
+	}
+#endif
 	return expectedPublisher;
 }
 
@@ -160,14 +199,14 @@ std::filesystem::path LocalToolPath(HANDLE file) {
 	return drive == DRIVE_FIXED || drive == DRIVE_REMOVABLE ? path : std::filesystem::path{};
 }
 
-VerifiedToolFile VerifyToolFile(const std::filesystem::path& path, const wchar_t* expectedName) {
+VerifiedToolFile VerifyToolFile(const std::filesystem::path& path, const wchar_t* expectedName, bool allowStandaloneRtss) {
 	if (!IsLocalExecutablePath(path) || _wcsicmp(path.filename().c_str(), expectedName) != 0) return {};
 	const HANDLE raw = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
 		nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (raw == INVALID_HANDLE_VALUE) return {};
 	VerifiedToolFile result{ LocalToolPath(raw), {raw, CloseHandle} };
 	if (result.path.empty() || _wcsicmp(result.path.filename().c_str(), expectedName) != 0 ||
-		!IsMsiSignedToolFile(result.path, raw)) return {};
+		!IsTrustedToolFile(result.path, raw, allowStandaloneRtss)) return {};
 	return result; // Deny replacement while the caller loads or launches the verified file.
 }
 
@@ -259,6 +298,105 @@ bool IsProtectedToolLaunchDirectory(const std::filesystem::path& directory) {
 	return !enumerationError;
 }
 
+bool LaunchViaNonElevatedShell(const std::filesystem::path& executable,
+	const std::filesystem::path& folder, std::wstring& error) {
+	// Always dispatch on a dedicated STA thread so the MTA worker thread never
+	// touches STA Explorer shell automation objects, and never fall back to an
+	// elevated direct launch.
+	HRESULT resultHr = E_FAIL;
+	try {
+		std::thread([&] {
+			const HRESULT initHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+			if (FAILED(initHr)) {
+				resultHr = initHr;
+				return;
+			}
+			auto uninit = wil::scope_exit([] { CoUninitialize(); });
+			winrt::com_ptr<IShellWindows> shellWindows;
+			HRESULT hr = CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER,
+				IID_PPV_ARGS(shellWindows.put()));
+			if (FAILED(hr) || !shellWindows) {
+				resultHr = FAILED(hr) ? hr : E_FAIL;
+				return;
+			}
+			Win32Helper::Variant empty;
+			long hwnd = 0;
+			winrt::com_ptr<IDispatch> disp;
+			hr = shellWindows->FindWindowSW(&empty, &empty, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, disp.put());
+			if (FAILED(hr) || !disp) {
+				resultHr = FAILED(hr) ? hr : E_FAIL;
+				return;
+			}
+			winrt::com_ptr<IServiceProvider> serviceProvider = disp.try_as<IServiceProvider>();
+			if (!serviceProvider) {
+				resultHr = E_NOINTERFACE;
+				return;
+			}
+			winrt::com_ptr<IShellBrowser> browser;
+			hr = serviceProvider->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(browser.put()));
+			if (FAILED(hr) || !browser) {
+				resultHr = FAILED(hr) ? hr : E_FAIL;
+				return;
+			}
+			winrt::com_ptr<IShellView> view;
+			hr = browser->QueryActiveShellView(view.put());
+			if (FAILED(hr) || !view) {
+				resultHr = FAILED(hr) ? hr : E_FAIL;
+				return;
+			}
+			winrt::com_ptr<IDispatch> bgDisp;
+			hr = view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(bgDisp.put()));
+			if (FAILED(hr) || !bgDisp) {
+				resultHr = FAILED(hr) ? hr : E_FAIL;
+				return;
+			}
+			winrt::com_ptr<IShellFolderViewDual> folderView = bgDisp.try_as<IShellFolderViewDual>();
+			if (!folderView) {
+				resultHr = E_NOINTERFACE;
+				return;
+			}
+			winrt::com_ptr<IDispatch> appDisp;
+			hr = folderView->get_Application(appDisp.put());
+			if (FAILED(hr) || !appDisp) {
+				resultHr = FAILED(hr) ? hr : E_FAIL;
+				return;
+			}
+			winrt::com_ptr<IShellDispatch2> shellDispatch = appDisp.try_as<IShellDispatch2>();
+			if (!shellDispatch) {
+				resultHr = E_NOINTERFACE;
+				return;
+			}
+			wil::unique_bstr file = wil::make_bstr_nothrow(executable.c_str());
+			if (!file) {
+				resultHr = E_OUTOFMEMORY;
+				return;
+			}
+			Win32Helper::Variant args(L"");
+			Win32Helper::Variant dir(folder.native());
+			Win32Helper::Variant verb(L"open");
+			Win32Helper::Variant show(SW_SHOWMINNOACTIVE);
+			if ((args.vt == VT_BSTR && !args.bstrVal) ||
+				(dir.vt == VT_BSTR && !dir.bstrVal) ||
+				(verb.vt == VT_BSTR && !verb.bstrVal)) {
+				resultHr = E_OUTOFMEMORY;
+				return;
+			}
+#pragma push_macro("ShellExecute")
+#undef ShellExecute
+			resultHr = shellDispatch->ShellExecute(file.get(), args, dir, verb, show);
+#pragma pop_macro("ShellExecute")
+		}).join();
+	} catch (...) {
+		resultHr = E_FAIL;
+	}
+	if (SUCCEEDED(resultHr)) return true;
+	Logger::Get().ComWarn(fmt::format(
+		"RTSS non-elevated shell launch failed: path={}",
+		StrHelper::UTF16ToUTF8(executable.native())), resultHr);
+	error = L"UntrustedLaunchDirectory";
+	return false;
+}
+
 std::wstring ReadToolVersion(const std::filesystem::path& path) {
 	DWORD ignored = 0;
 	const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &ignored);
@@ -345,13 +483,15 @@ RtssToolInfo RtssProfileAccess::DetectTool(bool afterburner) {
 
 bool RtssProfileAccess::LaunchTool(const RtssToolInfo& tool, std::wstring& error) {
 	if (tool.executable.empty()) { error = L"ToolNotInstalled"; return false; }
-	const auto name = _wcsicmp(tool.executable.filename().c_str(), L"MSIAfterburner.exe") == 0
-		? L"MSIAfterburner.exe" : L"RTSS.exe";
-	const auto verified = VerifyToolFile(tool.executable, name);
+	const bool isAfterburner = _wcsicmp(tool.executable.filename().c_str(), L"MSIAfterburner.exe") == 0;
+	const auto name = isAfterburner ? L"MSIAfterburner.exe" : L"RTSS.exe";
+	const auto verified = VerifyToolFile(tool.executable, name, !isAfterburner);
 	if (!verified.file) { error = L"UntrustedInstallation"; return false; }
 	if (IsRunning(verified.path)) return true;
 	const auto folder = verified.path.parent_path();
-	if (!IsProtectedToolLaunchDirectory(folder)) { error = L"UntrustedLaunchDirectory"; return false; }
+	if (!IsProtectedToolLaunchDirectory(folder)) {
+		return LaunchViaNonElevatedShell(verified.path, folder, error);
+	}
 	SHELLEXECUTEINFOW info{ .cbSize = sizeof(info), .fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
 		.lpVerb = L"open", .lpFile = verified.path.c_str(), .lpDirectory = folder.c_str(), .nShow = SW_SHOWMINNOACTIVE };
 	if (!ShellExecuteExW(&info)) { error = std::to_wstring(GetLastError()); return false; }
@@ -383,7 +523,7 @@ bool RtssProfileAccess::Initialize(const RtssToolInfo& tool, std::wstring& error
 	error = L"UnsupportedArchitecture";
 	return false;
 #else
-	const auto executable = VerifyToolFile(tool.executable, L"RTSS.exe");
+	const auto executable = VerifyToolFile(tool.executable, L"RTSS.exe", true);
 	if (!executable.file) { error = L"UntrustedInstallation"; return false; }
 	const auto directory = executable.path.parent_path();
 #if defined(_WIN64)
@@ -398,7 +538,7 @@ bool RtssProfileAccess::Initialize(const RtssToolInfo& tool, std::wstring& error
 			(code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) ? L"LibraryMissing" : L"LoadFailed: " + std::to_wstring(code);
 		_Unload(); return false;
 	}
-	const auto verified = VerifyToolFile(dll, dllName);
+	const auto verified = VerifyToolFile(dll, dllName, true);
 	if (!verified.file || _wcsicmp(verified.path.parent_path().c_str(), directory.c_str()) != 0) {
 		error = L"UntrustedInstallation";
 		return false;

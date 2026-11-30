@@ -1905,6 +1905,8 @@ void OverlayDrawer::_InitEffectParameterValues() noexcept {
 	_startupEffectOptions = options.effects;
 	_startupFrameRefresh = options.frameRefresh;
 	_draftFrameRefresh = _submittedFrameRefresh = _startupFrameRefresh;
+	_startupRtssContentSync = options.rtssContentSync;
+	_draftRtssContentSync = _submittedRtssContentSync = _startupRtssContentSync;
 	_effectParametersInitialized = true;
 }
 
@@ -1931,6 +1933,7 @@ void OverlayDrawer::_SyncEffectParameterValues() noexcept {
 	sync(_draftFrameRefresh.legacySourceTarget, _submittedFrameRefresh.legacySourceTarget, refresh.legacySourceTarget);
 	sync(_draftFrameRefresh.legacyLimiterOnly, _submittedFrameRefresh.legacyLimiterOnly, refresh.legacyLimiterOnly);
 	sync(_draftFrameRefresh.legacyResponsiveMinimum, _submittedFrameRefresh.legacyResponsiveMinimum, refresh.legacyResponsiveMinimum);
+	sync(_draftRtssContentSync, _submittedRtssContentSync, _parameterSessionSnapshot.rtssContentSync);
 	const auto& descriptions = ScalingWindow::Get().Renderer().ActiveEffectDescs();
 	for (size_t i = 0; i < _draftEffectParameterValues.size(); ++i) {
 		if (i >= _parameterSessionSnapshot.applied.size() ||
@@ -2019,6 +2022,8 @@ bool OverlayDrawer::_RequestEffectParameters(EffectParametersRequestKind kind, b
 			.previousEffects = _submittedEffectOptions,
 			.frameRefresh = _draftFrameRefresh,
 			.previousFrameRefresh = _submittedFrameRefresh,
+			.rtssContentSync = _draftRtssContentSync,
+			.previousRtssContentSync = _submittedRtssContentSync,
 			.saveState = _effectParametersSaveState,
 			.revision = revision,
 			.hwndSource = ScalingWindow::Get().SrcTracker().Handle(),
@@ -2028,8 +2033,11 @@ bool OverlayDrawer::_RequestEffectParameters(EffectParametersRequestKind kind, b
 		if (options.requestEffectParameters &&
 			options.requestEffectParameters(options, std::move(request))) {
 			options.parameterSession->Desired(effects);
-			options.parameterSession->DesiredFrameRefresh(_draftFrameRefresh);
+			options.parameterSession->DesiredFrameRefresh(
+				_draftFrameRefresh, std::nullopt,
+				_draftRtssContentSync != _submittedRtssContentSync, _draftRtssContentSync);
 			_submittedFrameRefresh = _draftFrameRefresh;
+			_submittedRtssContentSync = _draftRtssContentSync;
 			_submittedEffectOptions = std::move(effects);
 			_submittedEffectParameterValues = _draftEffectParameterValues;
 			return true;
@@ -2116,6 +2124,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	auto frameSyncChangeCount = [&]() noexcept -> uint32_t {
 		const auto& options = ScalingWindow::Get().Options();
 		return uint32_t(_draftFrameRefresh != options.frameRefresh ||
+			_draftRtssContentSync != _startupRtssContentSync ||
 			_parameterSessionSnapshot.refreshPolicyChanged);
 	};
 	auto countRestartChanges = [&]() noexcept -> uint32_t {
@@ -2405,7 +2414,8 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					}
 					if (clicked && opt.valid && !isSelected && !_scalingModeSwitchPending) {
 						if (_draftEffectParameterValues != _submittedEffectParameterValues ||
-							_draftFrameRefresh != _submittedFrameRefresh) {
+							_draftFrameRefresh != _submittedFrameRefresh ||
+							_draftRtssContentSync != _submittedRtssContentSync) {
 							_RequestEffectParameters(EffectParametersRequestKind::AutoSave, false);
 						}
 						OverlaySessionState state = CaptureSessionState();
@@ -2620,6 +2630,16 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		if (_draftFrameRefresh.contentMode == ContentFrameRateMode::Custom &&
 			rate("##contentRate", L"FrameRefresh_ContentRate/Header", _draftFrameRefresh.contentRate))
 			_draftFrameRefresh.ContentEdited();
+		if (!ScalingWindow::Get().IsMonitorCapture()) {
+			layout.Item("rtssSync");
+			if (ParameterCheckbox(_GetResourceString(L"Overlay_FrameRefresh_RtssSync").c_str(), &_draftRtssContentSync))
+				parameterEdited = needRedraw = true;
+			if (_draftRtssContentSync && _draftFrameRefresh.contentMode == ContentFrameRateMode::Source) {
+				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+				ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_RtssWaitingContentNotice").c_str());
+				ImGui::PopStyleColor();
+			}
+		}
 		layout.Item("vrr");
 		if (ParameterCheckbox(_GetResourceString(L"FrameRefresh_VRR/Header").c_str(), &_draftFrameRefresh.vrrEnabled))
 			parameterEdited = needRedraw = true;
@@ -2630,6 +2650,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			fmt::runtime(_GetResourceString(L"FrameRefresh_LegacyCapNotice")), _draftFrameRefresh.legacyContentLimit).c_str());
 		if (ParameterButton(_GetResourceString(L"FrameRefresh_ResetButton/Content").c_str(), ImGui::GetContentRegionAvail().x)) {
 			_draftFrameRefresh = {};
+			_draftRtssContentSync = false;
 			parameterEdited = needRedraw = true;
 		}
 		layout.End();
@@ -3764,6 +3785,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			_draftEffectParameterValues = _startupEffectParameterValues;
 			restoreStartupSizing = true;
 			_draftFrameRefresh = _startupFrameRefresh;
+			_draftRtssContentSync = _startupRtssContentSync;
 			for (auto& [idx, ok] : _oklabEditors) {
 				ok.picking = false;
 				ok.pickArmed = false;
@@ -4207,6 +4229,14 @@ bool OverlayDrawer::_DrawProfilerGraphs(const EffectsProfilerSnapshot& profile) 
 	return toggled;
 }
 
+static bool IsHeavyAiOrFrameGenEffect(std::string_view name) noexcept {
+	return ClassifyFrameGenerationEffect(name) != FrameGenerationEffectKind::None ||
+		name == "DLSSNR\\DLSSNR_AI_Filter" ||
+		name == NVIDIA_VFX_VSR_ID ||
+		name == NVIDIA_VFX_UPSCALE_ID ||
+		name == NVIDIA_VFX_TRUE_HDR_ID;
+}
+
 bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32_t fps, int& itemId) noexcept {
 	_lastProfilerDrawTime = steady_clock::now();
 	const auto& effectTimings = profile.passTimings;
@@ -4225,6 +4255,9 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		_lastOpticalFlowMethod = OpticalFlowMethod::None;
 		_profilerGraphMax = {};
 		_profilerOutputProfile = {};
+		_highGpuUsageSince.reset();
+		_normalGpuUsageSince.reset();
+		_highGpuHeadroomHintActive = false;
 	}
 	const ScalingOptions& options = ScalingWindow::Get().Options();
 	const Renderer& renderer = ScalingWindow::Get().Renderer();
@@ -4748,6 +4781,40 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			powerStr, powerRatio, powerCol, powerTip);
 
 		ImGui::EndTable();
+	}
+	{
+		const bool heavyEffects = std::ranges::any_of(effectDescs, [](const EffectDesc* desc) {
+			return desc && IsHeavyAiOrFrameGenEffect(desc->name);
+		});
+		const bool wasHintActive = _highGpuHeadroomHintActive;
+		if (heavyEffects && gpuTel.valid && gpuTel.usagePercent) {
+			const auto now = _lastProfilerDrawTime;
+			if (*gpuTel.usagePercent >= 92.0f) {
+				if (!_highGpuUsageSince) _highGpuUsageSince = now;
+				_normalGpuUsageSince.reset();
+				if (now - *_highGpuUsageSince >= 3s) _highGpuHeadroomHintActive = true;
+			} else if (*gpuTel.usagePercent <= 82.0f) {
+				if (!_normalGpuUsageSince) _normalGpuUsageSince = now;
+				_highGpuUsageSince.reset();
+				if (now - *_normalGpuUsageSince >= 2s) _highGpuHeadroomHintActive = false;
+			} else {
+				_highGpuUsageSince.reset();
+				_normalGpuUsageSince.reset();
+			}
+		} else {
+			_highGpuUsageSince.reset();
+			_normalGpuUsageSince.reset();
+			_highGpuHeadroomHintActive = false;
+		}
+		if (_highGpuHeadroomHintActive != wasHintActive) {
+			needRedraw = true;
+		}
+		if (_highGpuHeadroomHintActive) {
+			ImGui::Spacing();
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.74f, 0.28f, 1.0f));
+			ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_Profiler_GpuHeadroomHint").c_str());
+			ImGui::PopStyleColor();
+		}
 	}
 	ImGui::EndChild();
 	ImGui::PopStyleColor();

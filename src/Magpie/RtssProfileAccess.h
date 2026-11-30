@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Magpie {
@@ -52,6 +53,24 @@ public:
 	static RtssToolInfo DetectTool(bool afterburner);
 	static std::string ProfileName(const std::wstring& name);
 	static bool LaunchTool(const RtssToolInfo& tool, std::wstring& error);
+	static bool IsTrustedPublisher(std::wstring_view commonName, std::wstring_view organization,
+		std::wstring_view country, bool allowStandaloneRtss) noexcept {
+		auto equalsIgnoreCase = [](std::wstring_view a, std::wstring_view b) noexcept {
+			if (a.size() != b.size()) return false;
+			for (size_t i = 0; i < a.size(); ++i) {
+				const wchar_t ca = (a[i] >= L'A' && a[i] <= L'Z') ? wchar_t(a[i] + (L'a' - L'A')) : a[i];
+				const wchar_t cb = (b[i] >= L'A' && b[i] <= L'Z') ? wchar_t(b[i] + (L'a' - L'A')) : b[i];
+				if (ca != cb) return false;
+			}
+			return true;
+		};
+		if (equalsIgnoreCase(organization, L"MICRO-STAR INTERNATIONAL CO., LTD.")) return true;
+		if (allowStandaloneRtss &&
+			equalsIgnoreCase(commonName, L"Alexey Nicolaychuk") &&
+			equalsIgnoreCase(organization, L"Alexey Nicolaychuk") &&
+			equalsIgnoreCase(country, L"RU")) return true;
+		return false;
+	}
 	bool Initialize(const RtssToolInfo& tool, std::wstring& error);
 	bool Read(const std::string& profile, RtssProfileSnapshot& snapshot, std::wstring& error);
 	bool Apply(const std::string& profile, uint32_t rate, const RtssProfileSnapshot& before,

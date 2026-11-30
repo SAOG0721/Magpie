@@ -74,6 +74,8 @@ ProfileViewModel::ProfileViewModel(int profileIdx, bool initializePageData)
 		RaisePropertyChanged(L"SelectedScalingModeName");
 		RaisePropertyChanged(L"ScalingModeDescription");
 		RaisePropertyChanged(L"OpenScalingModeTooltip");
+		RaisePropertyChanged(L"FrameRefreshNotice");
+		RaisePropertyChanged(L"ShowFrameRefreshNotice");
 	});
 	_BuildMonitorOptions();
 	_BuildGraphicsCards();
@@ -424,6 +426,8 @@ void ProfileViewModel::ScalingMode(int value) {
 	RaisePropertyChanged(L"SelectedScalingModeName");
 	RaisePropertyChanged(L"ScalingModeDescription");
 	RaisePropertyChanged(L"OpenScalingModeTooltip");
+	RaisePropertyChanged(L"FrameRefreshNotice");
+	RaisePropertyChanged(L"ShowFrameRefreshNotice");
 }
 
 hstring ProfileViewModel::SelectedScalingModeName() const noexcept {
@@ -896,7 +900,7 @@ void ProfileViewModel::IsVRREnabled(bool value) {
 void ProfileViewModel::_NotifyRtssChanged() {
 	for (const auto property : { L"RtssStatusTitle", L"RtssStatusDescription", L"RtssStatusGlyph", L"IsRtssBusy",
 		L"RtssModeIndex", L"RtssTargetScopeIndex", L"ShowRtssOptions", L"ShowContentPacing", L"ShowRtssDownload", L"CanRetryRtss",
-		L"RtssCustomRate", L"RtssExitPolicyIndex", L"IsRtssManaged", L"ShowRtssCustomRate", L"IsRtssSyncAvailable",
+		L"RtssExitPolicyIndex", L"IsRtssManaged", L"IsRtssSyncAvailable",
 		L"FrameRefreshNotice", L"ShowFrameRefreshNotice" })
 		RaisePropertyChanged(property);
 }
@@ -969,14 +973,14 @@ bool ProfileViewModel::_CanRecheckRtss() const noexcept {
 }
 
 int32_t ProfileViewModel::RtssModeIndex() const noexcept {
-	return _data->rtss.scope == RtssScope::None ? 0 : _data->rtss.rateMode == RtssRateMode::ContentSync ? 1 : 2;
+	return _data->rtss.scope == RtssScope::None ? 0 : 1;
 }
 void ProfileViewModel::RtssModeIndex(int32_t value) {
-	if (value < 0 || value > 2 || value == RtssModeIndex()) return;
+	if (value < 0 || value > 1 || value == RtssModeIndex()) return;
 	if (!value) _data->rtss.scope = RtssScope::None;
 	else {
 		if (_data->rtss.scope == RtssScope::None) _data->rtss.scope = RtssScope::Target;
-		_data->rtss.rateMode = value == 1 ? RtssRateMode::ContentSync : RtssRateMode::Custom;
+		_data->rtss.rateMode = RtssRateMode::ContentSync;
 	}
 	_SaveRtss();
 }
@@ -1000,29 +1004,42 @@ bool ProfileViewModel::CanRetryRtss() const noexcept {
 void ProfileViewModel::RetryRtss() { if (CanRetryRtss()) RtssService::Get().Retry(_data->runtimeIdentity); }
 void ProfileViewModel::OpenSettingsRtss() const noexcept { App::Get().RootPage()->NavigateToSettingsPage(); }
 
-double ProfileViewModel::RtssCustomRate() const noexcept { return _data->rtss.customRate; }
-void ProfileViewModel::RtssCustomRate(double value) {
-	// A hidden editor's delayed binding callback must not change the manual preference.
-	if (!IsRtssManaged() || !ShowRtssCustomRate()) return;
-	const auto rate = RtssSettings::EditedRate(value);
-	if (!rate) { RaisePropertyChanged(L"RtssCustomRate"); return; }
-	if (*rate == _data->rtss.customRate) {
-		if (value != *rate) RaisePropertyChanged(L"RtssCustomRate");
-		return;
-	}
-	_data->rtss.customRate = *rate; _SaveRtss();
-}
 int32_t ProfileViewModel::RtssExitPolicyIndex() const noexcept { return int32_t(_data->rtss.exitPolicy); }
 void ProfileViewModel::RtssExitPolicyIndex(int32_t value) {
 	if (value < 0 || value > 1 || RtssExitPolicyIndex() == value) return;
 	_data->rtss.exitPolicy = RtssExitPolicy(value); _SaveRtss();
 }
 bool ProfileViewModel::IsRtssManaged() const noexcept { return EffectiveRtssSettings(_data->rtss, false).scope != RtssScope::None; }
-bool ProfileViewModel::ShowRtssCustomRate() const noexcept { return ShowRtssOptions() && _data->rtss.rateMode == RtssRateMode::Custom; }
 bool ProfileViewModel::_ShowRtssSyncedRate() const noexcept { return IsRtssManaged() && EffectiveRtssSettings(_data->rtss, false).rateMode == RtssRateMode::ContentSync; }
 bool ProfileViewModel::IsRtssSyncAvailable() const noexcept { return _data->frameRefresh.contentMode != ContentFrameRateMode::Source; }
 
 namespace {
+constexpr std::wstring_view HEAVY_GPU_EFFECTS[] = {
+	L"DLSSFG\\DLSS_FrameGeneration",
+	L"FSR3FG\\FSR3_FrameGeneration",
+	L"XeSSFG\\XeSS_FrameGeneration",
+	L"NvidiaVFX\\VFG",
+	L"DLSSNR\\DLSSNR_AI_Filter",
+	L"DLSS\\DLSS_SR",
+	L"FSR2\\FSR2_SR",
+	L"FSR3\\FSR3_SR",
+	L"FSR4\\FSR4_SR",
+	L"XeSS\\XeSS_SR",
+	L"NvidiaVFX\\Upscale",
+	L"RTXVideo\\RTXVideo_VSR",
+	L"RTXVideo\\RTXVideo_Denoise",
+	L"RTXVideo\\RTXVideo_HDR"
+};
+
+bool HasHeavyGpuEffects(const ::Magpie::ScalingMode& mode) noexcept {
+	for (const ::Magpie::EffectItem& effect : mode.effects) {
+		if (std::ranges::find(HEAVY_GPU_EFFECTS, std::wstring_view(effect.name)) != std::end(HEAVY_GPU_EFFECTS)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool RtssFailed(RtssState state) {
 	return state == RtssState::Failed || state == RtssState::ToolStartFailed || state == RtssState::Incompatible ||
 		state == RtssState::NotRunning || state == RtssState::Conflict || state == RtssState::RestoreFailed;
@@ -1212,6 +1229,17 @@ hstring ProfileViewModel::FrameRefreshNotice() const noexcept {
 	if (_ShowRtssSyncedRate() && !IsRtssSyncAvailable()) {
 		if (!text.empty()) text += L"\n";
 		text += loader.GetString(L"FrameRefresh_RtssWaitingContentNotice");
+	}
+	if (_data && !IsRtssManaged()) {
+		const auto& modes = AppSettings::Get().ScalingModes();
+		if (_data->scalingMode >= 0 && static_cast<size_t>(_data->scalingMode) < modes.size() &&
+			HasHeavyGpuEffects(modes[_data->scalingMode])) {
+			const hstring headroomNotice = loader.GetString(L"FrameRefresh_GpuHeadroomNotice");
+			if (!headroomNotice.empty()) {
+				if (!text.empty()) text += L"\n";
+				text += headroomNotice;
+			}
+		}
 	}
 	return hstring(text);
 }

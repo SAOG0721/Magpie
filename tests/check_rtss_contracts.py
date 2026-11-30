@@ -27,11 +27,10 @@ settings_uids = {n.get(x + "Uid"): n for n in settings_nodes if n.get(x + "Uid")
 group = next(n for n in nodes if n.get(x+"Name") == "FrameRefreshGroup")
 rtss = uids["Rtss_TargetLimit"]
 rtss_console = settings_uids["Rtss_Takeover"]
-check([n.get(x+"Uid") for n in uids["Rtss_Mode_Input"]] == ["Rtss_Scope_None", "Rtss_Rate_Sync", "Rtss_Rate_Custom"], "combined management/rate selector")
+check([n.get(x+"Uid") for n in uids["Rtss_Mode_Input"]] == ["Rtss_Scope_None", "Rtss_Rate_Sync"], "simplified management/sync selector")
 check([n.get(x+"Uid") for n in uids["Rtss_Scope_Input"]] == ["Rtss_Scope_Global", "Rtss_Scope_Target"], "scope only contains actual scopes")
 check([n.get(x+"Uid") for n in uids["Rtss_ExitPolicy_Input"]] == ["Rtss_Exit_Keep", "Rtss_Exit_Restore"], "exit semantics preserved")
-rate_grid = next(n for n in nodes if uids["Rtss_CustomRate_Input"] in list(n))
-check(rate_grid.get("Visibility") == "{x:Bind ViewModel.ShowRtssCustomRate, Mode=OneWay}", "custom number and unit dependency")
+check("Rtss_CustomRate_Input" not in uids, "deprecated custom RTSS rate input removed")
 check("FrameRefresh_Mode" not in uids and "Rtss_Advanced" not in uids, "no nested split-brain advanced group")
 for uid in ("Rtss_Scope_Input", "Rtss_ExitPolicy_Input"):
     row = next(n for n in nodes if uids[uid] in list(n))
@@ -60,8 +59,8 @@ settings_vm = read("src/Magpie/SettingsViewModel.cpp")
 settings_idl = read("src/Magpie/SettingsViewModel.idl")
 settings_header = read("src/Magpie/SettingsViewModel.h")
 check("RtssSyncedRate" not in idl, "sync rate property simplified out in Beta 2")
-manual_setter = vm.split("void ProfileViewModel::RtssCustomRate(double value) {", 1)[1].split("\n}", 1)[0]
-check("if (!IsRtssManaged() || !ShowRtssCustomRate()) return;" in manual_setter, "ignore hidden or disabled editor callbacks")
+check("ShowRtssCustomRate" not in idl and "RtssCustomRate" not in idl and "ProfileViewModel::RtssCustomRate(" not in vm,
+      "deprecated custom RTSS rate bindings removed")
 notify = vm.split("void ProfileViewModel::_NotifyRtssChanged() {", 1)[1].split("\n}", 1)[0]
 check('L"RtssStatusTitle"' in notify and 'L"RtssStatusDescription"' in notify, "display changes notify bindings")
 check('Boolean CanInitializeMagpie { get; };' in settings_idl and 'bool CanInitializeMagpie() const;' in settings_header, "initialization availability binding is declared on SettingsViewModel")
@@ -92,7 +91,15 @@ for lang in ("en-US", "zh-Hans", "zh-Hant"):
     resources = {n.get("name"): n.findtext("value") for n in data}
     check(len(resources) == len(data), "duplicate resources in " + path.name)
     rtss_resources = {key: value for key, value in resources.items() if key.startswith("Rtss_")}
-    check(len(rtss_resources) >= 59 and all(rtss_resources.values()), "RTSS resources in " + path.name)
+    check(len(rtss_resources) >= 57 and all(rtss_resources.values()), "RTSS resources in " + path.name)
+    for required_key in (
+        "Rtss_TargetLimit.Header",
+        "Rtss_TargetLimit.Description",
+        "Overlay_FrameRefresh_RtssSync",
+        "FrameRefresh_GpuHeadroomNotice",
+        "Overlay_Profiler_GpuHeadroomHint",
+    ):
+        check(bool(resources.get(required_key)), f"required resource {required_key} in {path.name}")
     check(not any(k in resources for k in ("Rtss_Advanced.Header", "Rtss_ExitPolicy.Description", "Rtss_ContentConstrained")),
           "obsolete RTSS resources removed: " + path.name)
     resource_maps.append(rtss_resources)
@@ -121,6 +128,22 @@ settings = read("src/Magpie/AppSettings.cpp")
 profile = read("src/Magpie/Profile.h")
 service = read("src/Magpie/RtssService.cpp")
 access = read("src/Magpie/RtssProfileAccess.cpp")
+access_header = read("src/Magpie/RtssProfileAccess.h")
+trusted_publisher = access_header.split("static bool IsTrustedPublisher(", 1)[1].split("\n\t}", 1)[0]
+check('L"MICRO-STAR INTERNATIONAL CO., LTD."' in trusted_publisher and
+      'L"Alexey Nicolaychuk"' in trusted_publisher and
+      'L"RU"' in trusted_publisher and
+      'allowStandaloneRtss' in trusted_publisher,
+      "dual-signer publisher check allows MSI and standalone RTSS (RU)")
+launch_tool = access.split("bool RtssProfileAccess::LaunchTool(", 1)[1].split("\n}", 1)[0]
+check('const bool isAfterburner = _wcsicmp(tool.executable.filename().c_str(), L"MSIAfterburner.exe") == 0;' in launch_tool and
+      'VerifyToolFile(tool.executable, name, !isAfterburner)' in launch_tool,
+      "MSIAfterburner.exe disables standalone RTSS signer")
+check('bool LaunchViaNonElevatedShell(' in access and
+      'LaunchViaNonElevatedShell(verified.path, folder, error)' in launch_tool and
+      'Win32Helper::ShellOpen' not in launch_tool and
+      'Win32Helper::ShellOpen' not in access,
+      "non-protected tool launch uses non-elevated shell with no ShellOpen fallback")
 initialization = access.split("bool RtssProfileAccess::InitializeUnlimited(", 1)[1].split("\n}", 1)[0]
 check('_stricmp(profile.c_str(), _selfProfile.c_str())' in initialization, "initialization binds trusted process filename")
 check('before.exists && before.rateKnown[0] && before.rateKnown[2]' in initialization and initialization.index('alreadyUnlimited = true') < initialization.index('_CheckWriteAccess'), "already unlimited requires no write permission or setters")
@@ -144,7 +167,7 @@ update_auto_start = settings.split("void AppSettings::UpdateAdminAutoStart() noe
 check('if (!Win32Helper::CanElevateAsCurrentUser()) return;' in update_auto_start, "standard users skip admin auto-start migration")
 scaling = read("src/Magpie/ScalingService.cpp")
 renderer = read("src/Magpie.Core/Renderer.cpp")
-check(settings.count("ReadProfileRtss(") == 2, "default and application load")
+check("_defaultProfile.rtss = ReadProfileRtss(" in settings and "profile.rtss = ReadProfileRtss(" in settings, "default and application load")
 check("WriteProfileRtss(writer, profile.rtss)" in settings, "save preferences")
 check("rtss = other.rtss" in profile, "copy preferences")
 check("ContentTargetChanged(rtssSession, source, fixed, baseRate, constrained)" in scaling, "generation-tagged content target")

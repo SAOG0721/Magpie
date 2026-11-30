@@ -6,46 +6,44 @@
 namespace Magpie {
 
 enum class RtssScope : uint32_t { None, Global, Target };
-enum class RtssRateMode : uint32_t { Custom, ContentSync };
+// Custom (0) is retained solely as a legacy serialized enum value for config migration.
+enum class RtssRateMode : uint32_t { Custom = 0, ContentSync = 1 };
 enum class RtssExitPolicy : uint32_t { KeepChanges, RestoreOriginal };
 
 // Preferences only. External snapshots and process identities belong to a session.
 struct RtssSettings {
 	RtssScope scope = RtssScope::None;
-	RtssRateMode rateMode = RtssRateMode::Custom;
-	uint32_t customRate = 60;
+	RtssRateMode rateMode = RtssRateMode::ContentSync;
 	RtssExitPolicy exitPolicy = RtssExitPolicy::RestoreOriginal;
 	// Independent simple-mode intent; advanced preferences remain untouched.
 	bool simpleContentSync = false;
-	static constexpr uint32_t MinimumRate = 15;
-	static constexpr uint32_t MaximumRate = 360;
 	bool operator==(const RtssSettings&) const = default;
 	bool IsValid() const noexcept {
 		return uint32_t(scope) <= uint32_t(RtssScope::Target) &&
-			uint32_t(rateMode) <= uint32_t(RtssRateMode::ContentSync) &&
-			uint32_t(exitPolicy) <= uint32_t(RtssExitPolicy::RestoreOriginal) &&
-			(rateMode == RtssRateMode::ContentSync || (customRate >= MinimumRate && customRate <= MaximumRate));
+			rateMode == RtssRateMode::ContentSync &&
+			uint32_t(exitPolicy) <= uint32_t(RtssExitPolicy::RestoreOriginal);
 	}
-	static std::optional<uint32_t> EditedRate(double value) noexcept {
-		if (!std::isfinite(value) || value < MinimumRate || value > MaximumRate) return std::nullopt;
-		return uint32_t(std::round(value));
+	uint32_t ResolveRate(uint32_t contentRate) const noexcept {
+		return (IsValid() && scope != RtssScope::None && rateMode == RtssRateMode::ContentSync && contentRate > 0) ? contentRate : 0;
 	}
 	std::optional<uint32_t> ResolveRate(bool fixedContent, double effectiveBaseRate) const noexcept {
-		if (!IsValid() || scope == RtssScope::None) return std::nullopt;
-		if (rateMode == RtssRateMode::Custom) return customRate;
+		if (!IsValid() || scope == RtssScope::None || rateMode != RtssRateMode::ContentSync) return std::nullopt;
 		if (!fixedContent || !std::isfinite(effectiveBaseRate) || effectiveBaseRate < 1 || effectiveBaseRate > 1000)
 			return std::nullopt;
 		return uint32_t(std::round(effectiveBaseRate));
 	}
 };
 
-inline RtssSettings EffectiveRtssSettings(RtssSettings settings, bool simple) noexcept {
-	if (simple) {
-		settings.scope = settings.simpleContentSync ? RtssScope::Target : RtssScope::None;
-		settings.rateMode = RtssRateMode::ContentSync;
-		settings.exitPolicy = RtssExitPolicy::RestoreOriginal;
+inline RtssSettings EffectiveRtssSettings(const RtssSettings& settings, bool /*simpleFrameRefresh*/) noexcept {
+	RtssSettings result = settings;
+	if (!result.IsValid() || result.scope == RtssScope::None) {
+		result.scope = RtssScope::None;
 	}
-	return settings;
+	if (uint32_t(result.exitPolicy) > uint32_t(RtssExitPolicy::RestoreOriginal)) {
+		result.exitPolicy = RtssExitPolicy::RestoreOriginal;
+	}
+	result.rateMode = RtssRateMode::ContentSync;
+	return result;
 }
 
 }

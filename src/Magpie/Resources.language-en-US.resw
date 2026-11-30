@@ -2100,7 +2100,6 @@ Saved to: {}</value>
   <data name="Rtss_Recheck.ToolTipService.ToolTip" xml:space="preserve"><value>Recheck RTSS and retry the current request</value></data>
   <data name="Rtss_GlobalNotice.Text" xml:space="preserve"><value>Applications using the global profile share this limit.</value></data>
   <data name="Rtss_RateMode.Header" xml:space="preserve"><value>Frame rate setting</value></data>
-  <data name="Rtss_Rate_Custom.Content" xml:space="preserve"><value>Custom frame rate</value></data>
   <data name="Rtss_Rate_Sync.Content" xml:space="preserve"><value>Sync content frame rate</value></data>
   <data name="Rtss_CustomRate.Header" xml:space="preserve"><value>Frame rate limit</value></data>
   <data name="Rtss_ExitPolicy.Header" xml:space="preserve"><value>When scaling stops</value></data>
@@ -2144,7 +2143,6 @@ Saved to: {}</value>
   <data name="Rtss_Failure_Restore" xml:space="preserve"><value>Could not restore the profile.</value></data>
   <data name="Rtss_Scope_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS profile management</value></data>
   <data name="Rtss_RateMode_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS frame rate setting</value></data>
-  <data name="Rtss_CustomRate_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS integer frame rate limit</value></data>
   <data name="Rtss_ExitPolicy_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>RTSS stop policy</value></data>
   <data name="Rtss_Failure_Interface" xml:space="preserve"><value>The RTSS interface faulted. Restart Magpie.</value></data>
   <data name="Rtss_Failure_StartTimeout" xml:space="preserve"><value>Tool launch timed out.</value></data>
@@ -3129,8 +3127,8 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_CRT_GTU_v050_signalResolution_Description" xml:space="preserve"><value>Set the bandwidth of the luminance signal and its horizontal detail.</value></data>
   <data name="EffectParam_OKLabImageAdjustment_contrast_Description" xml:space="preserve"><value>Expand or compress lightness around the pivot. A value of 1 keeps the original contrast.</value></data>
   <data name="EffectParam_OKLabImageAdjustment_tint_Description" xml:space="preserve"><value>Shift the white balance toward green or magenta.</value></data>
-  <data name="Rtss_Failure_ProtectedLaunch" xml:space="preserve"><value>Start RTSS or MSI Afterburner manually from its installation directory, then recheck.</value></data>
-  <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>The RTSS or MSI Afterburner installation could not be verified.</value></data>
+  <data name="Rtss_Failure_ProtectedLaunch" xml:space="preserve"><value>Automatic launch did not complete (for example, UAC was declined or the installation is outside a protected directory). Start RTSS or MSI Afterburner manually, then retry.</value></data>
+  <data name="Rtss_Failure_UntrustedInstallation" xml:space="preserve"><value>The RTSS or MSI Afterburner installation could not be verified with an official MSI or Unwinder (Alexey Nicolaychuk) digital signature.</value></data>
   <data name="Message_DisplayCaptureTargetUnavailable" xml:space="preserve"><value>The selected capture or output display is no longer available
 1. Reconnect the display or ensure it is turned on.
 2. Pick a valid display in Home → Choose capture source.</value></data>
@@ -3151,6 +3149,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>Idle {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>All defaults</value></data>
   <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS is set to sync with the content frame rate, which currently follows the source window. Choose a fixed content frame rate above.</value></data>
+  <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>This scaling mode uses GPU-intensive AI or frame generation effects. Under Windows Hardware-Accelerated GPU Scheduling (HAGS), an uncapped game may starve Magpie and cause stutter; consider capping the game's frame rate in-game, via your GPU driver, or with an external tool such as RTSS (or lowering in-game graphics settings) to leave sufficient GPU headroom for Magpie.</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>s</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>Stopping...</value></data>
   <data name="Home_CaptureSource_StoppingDesc" xml:space="preserve"><value>Stopping the active effect group...</value></data>
@@ -3556,7 +3555,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Graphics Capture is recommended by default; try another method if you see a black screen or capture glitches</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>Limit the target app's frame rate through RTSS to pair cleanly with content rate or frame generation</value>
+    <value>Sync the target app's frame rate limit via RTSS with the content frame rate above, pairing cleanly with frame generation and leaving GPU headroom for Magpie</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>Sampling filter when scaling the cursor: nearest-neighbor keeps sharp edges, bilinear looks smoother</value>
@@ -3791,6 +3790,12 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="Overlay_Profiler_FGGeneratedShort" xml:space="preserve">
     <value>Generated {}</value>
+  </data>
+  <data name="Overlay_Profiler_GpuHeadroomHint" xml:space="preserve">
+    <value>High GPU load: cap the game's frame rate in-game, via your GPU driver, or with RTSS (or lower game settings) to leave sufficient GPU headroom for Magpie.</value>
+  </data>
+  <data name="Overlay_FrameRefresh_RtssSync" xml:space="preserve">
+    <value>Sync content frame rate with RTSS</value>
   </data>
   <data name="ScalingModes_EffectHdrUnsupportedBadge.Text" xml:space="preserve">
     <value>Not HDR-native — add HDR compatibility converters</value>

@@ -84,8 +84,13 @@ bool Incompatible(const std::wstring& error) {
 	return error == L"UnsupportedInterface" || error == L"UnsupportedArchitecture";
 }
 
-void LogFailure(const char* stage, const std::wstring& error) {
-	Logger::Get().Warn(fmt::format("RTSS {}: {}", stage, StrHelper::UTF16ToUTF8(error)));
+void LogFailure(const char* stage, const std::wstring& error, const std::filesystem::path& path = {}) {
+	if (path.empty()) {
+		Logger::Get().Warn(fmt::format("RTSS {}: {}", stage, StrHelper::UTF16ToUTF8(error)));
+	} else {
+		Logger::Get().Warn(fmt::format("RTSS {}: {} path={}", stage,
+			StrHelper::UTF16ToUTF8(error), StrHelper::UTF16ToUTF8(path.native())));
+	}
 }
 
 const wchar_t* ProfileFailureText(const RtssProfileFailure& failure, const std::wstring& error, bool restoring) {
@@ -263,7 +268,7 @@ bool RtssService::_Prepare(RtssStatus& status) {
 			L"Rtss_Failure_LibraryMissing" : error == L"AccessDenied" ? L"Rtss_Failure_Permission" :
 			error == L"UntrustedInstallation" ? L"Rtss_Failure_UntrustedInstallation" :
 			error == L"UnsupportedArchitecture" ? L"Rtss_Failure_Architecture" : L"Rtss_Failure_Access";
-		LogProfileFailure("check", error, _access.Failure()); return false;
+		LogProfileFailure("check", status.rtss.executable.empty() ? error : error + L" path=" + status.rtss.executable.native(), _access.Failure()); return false;
 	}
 	SetAccessStatus(_access, status);
 	status.state = status.readReady ? (status.rtss.running ? RtssState::WaitingTarget : RtssState::NotRunning) : RtssState::Incompatible;
@@ -280,7 +285,6 @@ uint64_t RtssService::Begin(HWND target, std::weak_ptr<const uint8_t> identity, 
 	session->initialTarget = ResolveTarget(target);
 	session->target = session->initialTarget;
 	if (settings.scope == RtssScope::Target && session->initialTarget) session->profile = session->initialTarget->profile;
-	if (settings.rateMode == RtssRateMode::Custom) session->desiredRate = settings.customRate;
 	_uiSession = session;
 	_StartSessionWatch(session);
 	_Queue([this, session] { _workerSession = session; _TryApply(session); });
@@ -607,7 +611,7 @@ bool RtssService::_PrepareSession(const std::shared_ptr<Session>& session, RtssS
 			status.state = RtssState::ToolStartFailed;
 			status.failureStage = error == L"UntrustedLaunchDirectory" ? L"Rtss_Failure_ProtectedLaunch" :
 				error == L"UntrustedInstallation" ? L"Rtss_Failure_UntrustedInstallation" : L"Rtss_Failure_Launch";
-			LogFailure("automatic launch", error); return fail();
+			LogFailure("automatic launch", status.rtss.executable.empty() ? error : error + L" path=" + status.rtss.executable.native()); return fail();
 		}
 		// Bounded readiness check on the worker. Stop/new-session cancellation is
 		// checked every 250 ms; the rendering and UI threads continue independently.
@@ -671,7 +675,7 @@ void RtssService::Launch(bool afterburner) {
 		const auto tool = RtssProfileAccess::DetectTool(afterburner);
 		const bool success = RtssProfileAccess::LaunchTool(tool, error);
 		if (!success) {
-			LogFailure("launch", error);
+			LogFailure("launch", error, tool.executable);
 			status.state = RtssState::ToolStartFailed;
 			status.failureStage = error == L"UntrustedLaunchDirectory" ? L"Rtss_Failure_ProtectedLaunch" :
 				error == L"UntrustedInstallation" ? L"Rtss_Failure_UntrustedInstallation" : L"Rtss_Failure_Launch";

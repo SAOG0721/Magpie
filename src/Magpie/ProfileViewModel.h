@@ -149,12 +149,9 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	void RtssModeIndex(int32_t value);
 	int32_t RtssTargetScopeIndex() const noexcept;
 	void RtssTargetScopeIndex(int32_t value);
-	double RtssCustomRate() const noexcept;
-	void RtssCustomRate(double value);
 	int32_t RtssExitPolicyIndex() const noexcept;
 	void RtssExitPolicyIndex(int32_t value);
 	bool ShowRtssOptions() const noexcept;
-	bool ShowRtssCustomRate() const noexcept;
 	bool IsRtssManaged() const noexcept;
 	bool IsRtssSyncAvailable() const noexcept;
 	bool ShowContentPacing() const noexcept;

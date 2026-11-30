@@ -260,6 +260,9 @@ private:
 	FrameRefreshSettings _startupFrameRefresh;
 	FrameRefreshSettings _draftFrameRefresh;
 	FrameRefreshSettings _submittedFrameRefresh;
+	bool _startupRtssContentSync = false;
+	bool _draftRtssContentSync = false;
+	bool _submittedRtssContentSync = false;
 	std::shared_ptr<EffectParametersSaveState> _effectParametersSaveState;
 	uint64_t _effectParametersRevision = 0;
 	uint64_t _lastEffectParametersSaveResult = 0;
@@ -271,6 +274,9 @@ private:
 	GpuTelemetryMonitor* _sharedGpuTelemetry = nullptr;
 	std::function<void()> _onGpuTelemetryActiveChanged;
 	std::optional<bool> _lastSyncedTelemetryNeeded;
+	std::optional<std::chrono::steady_clock::time_point> _highGpuUsageSince;
+	std::optional<std::chrono::steady_clock::time_point> _normalGpuUsageSince;
+	bool _highGpuHeadroomHintActive = false;
 
 	ImGuiImpl _imguiImpl;
 	bool _isHdrOverlay = false;

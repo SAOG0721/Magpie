@@ -34,7 +34,8 @@ public:
 	void Stop();
 	// Main-thread system-key notification; cancels pending fullscreen restarts too.
 	bool StopForTaskSwitch();
-	void UpdateFrameRefreshSettings(FrameRefreshSettings settings, std::optional<bool> simpleMode = std::nullopt, bool policyChanged = false);
+	void UpdateFrameRefreshSettings(FrameRefreshSettings settings, std::optional<bool> simpleMode = std::nullopt,
+		bool policyChanged = false, std::optional<bool> rtssContentSync = std::nullopt);
 	void UpdateToolbarShortcutLabels(ToolbarShortcutLabels labels);
 	void UpdateScreenshotContent(ScreenshotContent content);
 	void UpdateMainUI(SessionWindowIdentity identity);

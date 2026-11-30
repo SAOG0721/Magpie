@@ -1453,11 +1453,19 @@ bool Renderer::_FrontendRender(
 			return false;
 		}
 	}
+	const bool uiInIndependentLayer = _presenter->HasIndependentOverlay();
+	ID3D11Texture2D* passThroughScene = nullptr;
+	if (_isPassThroughActive && !uiInIndependentLayer) {
+		passThroughScene = _passThroughFrames.FrontendTexture(stableBaseOnly);
+		if (!passThroughScene && stableBaseOnly) {
+			passThroughScene = _passThroughFrames.FrontendTexture(false);
+		}
+	}
 	ID3D11Texture2D* baseTexture = (useDirectContent || directPinnedStable)
 		? nullptr
 		: ((stableBaseOnly || _frontendBaseIsPresented) ?
 			_frontendPresentedBaseTexture.get() : _frontendBaseTexture.get());
-	if (!useDirectContent && !directPinnedStable &&
+	if (!useDirectContent && !directPinnedStable && !passThroughScene &&
 		((stableBaseOnly ? !_frontendPresentedBaseValid : !_frontendBaseValid) || !baseTexture)) {
 		return false;
 	}
@@ -1536,7 +1544,6 @@ bool Renderer::_FrontendRender(
 	}
 
 	ID3D11DeviceContext4* d3dDC = _frontendResources.GetD3DDC();
-	const bool uiInIndependentLayer = _presenter->HasIndependentOverlay();
 	const uint64_t overlayActionRevision = _overlayActionRevision;
 	const bool drawOverlay = !uiInIndependentLayer && windowOverlay &&
 		(_HasPendingOverlayAction() || _effectsProfiler.IsProfiling() || !_overlayDrawer.CanBypassDraw());
@@ -1585,10 +1592,13 @@ bool Renderer::_FrontendRender(
 		_frontendCaptureFrameId = _sharedTextureFrameIds[sharedTextureSlot].load(std::memory_order_acquire);
 		_frontendFrameMetadata = _sharedFrameMetadata[sharedTextureSlot];
 		_frontendMotionAvailability = _sharedMotionAvailability[sharedTextureSlot];
-		_frontendBaseValid = true;
+		_frontendBaseValid = false;
 		_frontendBaseNeedsPresent = true;
-		_frontendBaseIsPresented = true;
+		_frontendBaseIsPresented = false;
 		_discardedFrontendKeys[sharedTextureSlot] = 0;
+		if (directNonFgCandidate) {
+			_frontendPinnedSlot.store(sharedTextureSlot, std::memory_order_release);
+		}
 		const HRESULT releaseResult = ReleasePresentationTextures(mutexes, releaseKey);
 		if (FAILED(releaseResult)) {
 			Logger::Get().ComError("Release frontend direct shared texture failed", releaseResult);
@@ -1600,7 +1610,6 @@ bool Renderer::_FrontendRender(
 			_frontendPresentedFrameMetadata = _frontendFrameMetadata;
 			_frontendPresentedFrameMetadata.stage = HdrFrameStage::PresentedOutput;
 			_frontendPresentedBaseValid = true;
-			_frontendPinnedSlot.store(sharedTextureSlot, std::memory_order_release);
 		}
 		if (_presenter->HasFatalError()) {
 			_ReportPresenterFailure();
@@ -1629,16 +1638,7 @@ bool Renderer::_FrontendRender(
 		}
 	} else {
 		// XeSS must keep receiving the processed stream, even behind the overlay.
-		ID3D11Texture2D* scene = baseTexture;
-		if (_isPassThroughActive && !uiInIndependentLayer) {
-			if (auto reference = _passThroughFrames.FrontendTexture(stableBaseOnly)) {
-				scene = reference;
-			} else if (stableBaseOnly) {
-				if (auto fallbackReference = _passThroughFrames.FrontendTexture(false)) {
-					scene = fallbackReference;
-				}
-			}
-		}
+		ID3D11Texture2D* scene = passThroughScene ? passThroughScene : baseTexture;
 		{
 			FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
 			_CopySceneToTarget(scene, frameTex.get(), frameRtv.get(), drawOffset);
@@ -1685,7 +1685,7 @@ bool Renderer::_FrontendRender(
 		.stableBaseOnly = stableBaseOnly, .contentFrame = contentFrame,
 		.generatedFrame = generatedFrame, .independentOverlay = uiInIndependentLayer,
 		.waitForGpu = waitForGpu, .paced = paced, .idleRedraw = idleRedraw,
-		.overlayDrawn = overlayDrawn,
+		.overlayDrawn = overlayDrawn, .directContent = useDirectContent,
 		.overlayRevision = overlayActionRevision,
 		.contentKey = _lastAccessMutexKeys[sharedTextureSlot],
 		.sharedTextureSlot = sharedTextureSlot, .diagnosticReasons = diagnosticReasons,
@@ -1747,7 +1747,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	}
 	_frontendPacingDeadline.reset();
 	const auto [stableBaseOnly, contentFrame, generatedFrame, uiInIndependentLayer,
-		waitForGpu, paced, idleRedraw, overlayDrawn, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
+		waitForGpu, paced, idleRedraw, overlayDrawn, directContent, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
 	const auto& traceSource = stableBaseOnly ? _frontendPresentedFrameMetadata : _frontendFrameMetadata;
 	FrameTrace::SetFrame(traceSource.frameId);
 	const bool submitted = _presenter->EndFrame(waitForGpu);
@@ -1838,7 +1838,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		_presentationRate.RecordIntervals(_presenter->TakePresentationIntervals());
 	if (submitted) {
 		_overlayContentionUntil.reset();
-		if (!stableBaseOnly && _frontendPresentedBaseTexture) {
+		if (!stableBaseOnly && !directContent && _frontendPresentedBaseTexture) {
 			const bool hdrOutput = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled();
 			overlayColorChanged = uiInIndependentLayer &&
 				ResolveOverlayWhiteScale(hdrOutput, DXGI_FORMAT_R16G16B16A16_FLOAT,
@@ -1854,6 +1854,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 			_frontendPresentedBaseValid = true;
 			_frontendPresentedFrameMetadata = _frontendFrameMetadata;
 			_frontendPresentedFrameMetadata.stage = HdrFrameStage::PresentedOutput;
+			_frontendPinnedSlot.store(std::numeric_limits<uint32_t>::max(), std::memory_order_release);
 			_passThroughFrames.OnPresented();
 			_TryCompleteSceneScreenshot();
 		}
@@ -1870,9 +1871,14 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 			_overlayPresentationClock.Presented(std::chrono::steady_clock::now());
 			_presentedOverlayActionRevision = overlayActionRevision;
 		}
-	} else if (windowOverlay && !uiInIndependentLayer) {
-		if (overlayDrawn) _overlayDrawer.OnPresentFailed();
-		if (hasCursorDrawer) _cursorDrawer.OnPresent(false);
+	} else {
+		if (directContent && !stableBaseOnly) {
+			_frontendBaseNeedsPresent = false;
+		}
+		if (windowOverlay && !uiInIndependentLayer) {
+			if (overlayDrawn) _overlayDrawer.OnPresentFailed();
+			if (hasCursorDrawer) _cursorDrawer.OnPresent(false);
+		}
 	}
 	if (submitted && !stableBaseOnly && _frameSyncEnabled && _frameSyncUsesSharedSlot) {
 		_frameSyncAcknowledgedKey.store(contentKey, std::memory_order_release);
@@ -6678,8 +6684,17 @@ winrt::IAsyncOperation<bool> Renderer::_TakeScreenshotImpl(
 	// 效果输出保存为 png，中间结果保存为 dds
 	const wchar_t* imgFormat;
 
+	uint32_t pinnedSlot = std::numeric_limits<uint32_t>::max();
 	if (displayed) {
-		sourceTex = _frontendPresentedBaseValid ? _frontendPresentedBaseTexture.get() : nullptr;
+		if (_UsesNonFgDoubleBuffer() && !_isPassThroughActive) {
+			const uint32_t pinned = _frontendPinnedSlot.load(std::memory_order_acquire);
+			if (pinned < _sharedTextureSlotCount && _frontendSharedTextures[pinned] != nullptr) {
+				pinnedSlot = pinned;
+			}
+		}
+		sourceTex = pinnedSlot < _sharedTextureSlotCount
+			? _frontendSharedTextures[pinnedSlot].get()
+			: (_frontendPresentedBaseValid ? _frontendPresentedBaseTexture.get() : nullptr);
 		if (!sourceTex) {
 			fail(ScalingError::ScreenshotReadbackFailed, "No presented scene available");
 			co_return false;
@@ -6768,7 +6783,31 @@ winrt::IAsyncOperation<bool> Renderer::_TakeScreenshotImpl(
 		co_return false;
 	}
 
-	d3dDC->CopyResource(stagingTex.get(), sourceTex);
+	if (pinnedSlot < _sharedTextureSlotCount) {
+		HRESULT copyHr = S_OK;
+		{
+			std::lock_guard accessLock(_sharedTextureAccessMutexes[pinnedSlot]);
+			const uint64_t pinnedKey = _sharedTextureMutexKeys[pinnedSlot].load(std::memory_order_acquire);
+			std::array<IDXGIKeyedMutex*, 2> mutexes{
+				_frontendSharedTextureMutexes[pinnedSlot].get(), nullptr
+			};
+			size_t failedIndex = mutexes.size();
+			copyHr = AcquirePresentationTextures(mutexes, pinnedKey, 50, &failedIndex);
+			if (SUCCEEDED(copyHr)) {
+				d3dDC->CopyResource(stagingTex.get(), _frontendSharedTextures[pinnedSlot].get());
+				copyHr = ReleasePresentationTextures(mutexes, pinnedKey);
+				if (FAILED(copyHr)) {
+					Logger::Get().ComError("Release frontend pinned shared texture failed", copyHr);
+				}
+			}
+		}
+		if (FAILED(copyHr)) {
+			fail(ScalingError::ScreenshotReadbackFailed, "Acquire/release pinned scene texture", static_cast<uint32_t>(copyHr));
+			co_return false;
+		}
+	} else {
+		d3dDC->CopyResource(stagingTex.get(), sourceTex);
+	}
 
 	// 如果要导出的纹理不会被覆盖则转到后台等待 GPU 以防止卡顿
 	if (!isOverwritten) {

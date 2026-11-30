@@ -24,13 +24,11 @@ def extract(path, signatures):
 
 
 vm = extract("src/Magpie/ProfileViewModel.cpp", [
-    "double ProfileViewModel::RtssCustomRate() const noexcept",
-    "void ProfileViewModel::RtssCustomRate(double value)",
-    "double ProfileViewModel::RtssSyncedRate() const noexcept",
+    "int32_t ProfileViewModel::RtssModeIndex() const noexcept",
+    "void ProfileViewModel::RtssModeIndex(int32_t value)",
     "bool ProfileViewModel::IsRtssManaged() const noexcept",
     "bool ProfileViewModel::ShowRtssOptions() const noexcept",
-    "bool ProfileViewModel::ShowRtssCustomRate() const noexcept",
-    "bool ProfileViewModel::ShowRtssSyncedRate() const noexcept",
+    "bool ProfileViewModel::_ShowRtssSyncedRate() const noexcept",
     "bool ProfileViewModel::IsRtssSyncAvailable() const noexcept",
 ])
 service = extract("src/Magpie/RtssService.cpp", [
@@ -41,4 +39,4 @@ service = extract("src/Magpie/RtssService.cpp", [
 ])
 args.output.mkdir(parents=True, exist_ok=True)
 (args.output / "RtssRateCode.g.h").write_text(service + "\n" + vm, encoding="utf-8")
-print("Extracted 7 production rate getters/setters and 4 session methods.")
+print("Extracted 6 production rate getters/setters and 4 session methods.")
