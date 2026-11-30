@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "AdminStartupSettings.h"
 
 unsigned checks = 0;
 void Require(bool value, const char* message) { ++checks; if (!value) throw std::runtime_error(message); }
@@ -63,12 +64,15 @@ void Tests() {
 namespace Startup {
 #undef ShellExecuteEx
 #define ShellExecuteEx MockShellExecuteEx
-bool elevated = false, launchSuccess = true, alwaysAdmin = true;
+using Magpie::ADMIN_STARTUP_DEFAULTS_VERSION;
+using Magpie::ShouldElevateOnStartup;
+bool elevated = false, canElevateSameUser = true, portable = false, launchSuccess = true, alwaysAdmin = true;
 unsigned launches = 0;
 std::vector<std::string> events;
 std::wstring verb, parameters;
 namespace Win32Helper {
 	bool IsProcessElevated() { return elevated; }
+	bool CanElevateAsCurrentUser() { return canElevateSameUser; }
 	const std::filesystem::path& GetExePath() { static const std::filesystem::path path = L"C:\\isolated\\Magpie.exe"; return path; }
 }
 struct ShortcutService {
@@ -80,6 +84,7 @@ namespace fmt {
 }
 struct Logger {
 	static Logger& Get() { static Logger instance; return instance; }
+	void Info(const std::string&) { events.push_back("info"); }
 	void Warn(const std::string&) { events.push_back("failure"); }
 	void Flush() { events.push_back("flush"); }
 };
@@ -90,7 +95,10 @@ BOOL ShellExecuteEx(SHELLEXECUTEINFO* info) {
 	if (!launchSuccess) SetLastError(ERROR_CANCELLED);
 	return launchSuccess;
 }
-struct Settings { bool IsAlwaysRunAsAdmin() const { return alwaysAdmin; } } settings;
+struct Settings {
+	bool IsAlwaysRunAsAdmin() const { return alwaysAdmin; }
+	bool IsPortableMode() const { return portable; }
+} settings;
 struct App {
 	void Quit() { events.push_back("quit"); }
 	void _ReleaseMutexes() { events.push_back("mutex"); }
@@ -100,7 +108,6 @@ struct App {
 };
 #include "RtssRestart.g.h"
 #include "RtssStartupGate.g.h"
-constexpr uint32_t ADMIN_STARTUP_DEFAULTS_VERSION = 1;
 struct AutoStartHelper {
 	static inline bool enabled = false, success = true, lastElevated = false;
 	static inline unsigned updates = 0;
@@ -118,30 +125,38 @@ struct AppSettings {
 void Tests() {
 	App app;
 	for (bool authorized : { false, true }) {
-		elevated = false; launchSuccess = authorized; launches = 0; events.clear();
+		elevated = false; canElevateSameUser = true; portable = false; alwaysAdmin = true; launchSuccess = authorized; launches = 0; events.clear();
 		Require(!app.StartupGate(L"-t -m") && launches == 1 && verb == L"runas" && parameters == L"-t -m", "Ordinary startup requests elevation exactly once and retains CLI");
 		Require(events[0] == "hotkeys" && events[1] == "quit" && events[2] == "mutex" && events[3] == "launch" && events.back() == "shutdown", "Old instance releases hotkeys and mutex before replacement");
 		if (!authorized) Require(std::find(events.begin(), events.end(), "failure") != events.end(), "UAC cancellation is logged before exiting");
 	}
-	elevated = true; launches = 0;
+	elevated = true; canElevateSameUser = true; portable = false; alwaysAdmin = true; launches = 0;
 	Require(app.StartupGate(L"-t") && !launches, "Elevated startup does not request UAC again");
-	elevated = false; alwaysAdmin = false;
+	elevated = false; canElevateSameUser = true; portable = false; alwaysAdmin = false; launches = 0;
 	Require(app.StartupGate(L"-t") && !launches, "Later user opt-out remains effective");
+	elevated = false; canElevateSameUser = false; portable = false; alwaysAdmin = true; launches = 0; events.clear();
+	Require(app.StartupGate(L"-t") && !launches && std::find(events.begin(), events.end(), "info") != events.end(), "Standard non-portable user skips cross-account UAC restart");
+	elevated = false; canElevateSameUser = false; portable = true; alwaysAdmin = true; launchSuccess = true; launches = 0; events.clear();
+	Require(!app.StartupGate(L"-t") && launches == 1 && verb == L"runas", "Standard portable user with explicit alwaysRunAsAdmin still elevates");
 	AppSettings data;
-	elevated = true; AutoStartHelper::enabled = false;
+	elevated = true; canElevateSameUser = true; portable = false; AutoStartHelper::enabled = false;
 	data.UpdateAdminAutoStart();
 	Require(data._adminAutoStartDefaultsVersion == 1 && data.saves == 1 && AutoStartHelper::updates == 0, "First settings do not enable disabled auto-start");
-	data = {}; elevated = false; AutoStartHelper::enabled = true;
+	data = {}; elevated = false; canElevateSameUser = true; AutoStartHelper::enabled = true;
 	data.UpdateAdminAutoStart();
 	Require(data._adminAutoStartDefaultsVersion == 0 && data.saves == 0 && AutoStartHelper::updates == 0, "Old task migration waits for elevated instance");
-	elevated = true; AutoStartHelper::success = false;
+	elevated = true; canElevateSameUser = true; AutoStartHelper::success = false;
 	data.UpdateAdminAutoStart();
 	Require(data._adminAutoStartDefaultsVersion == 0 && data.saves == 0 && AutoStartHelper::updates == 1, "Failed task registration does not claim migration");
 	AutoStartHelper::success = true; data.UpdateAdminAutoStart();
 	Require(data._adminAutoStartDefaultsVersion == 1 && data.saves == 1 && AutoStartHelper::lastElevated, "Existing task migrated to administrator startup");
 	data.UpdateAdminAutoStart();
 	Require(data.saves == 1 && AutoStartHelper::updates == 2, "Migration marker prevents repeated task updates");
-	data = {}; data._isAlwaysRunAsAdmin = false; elevated = false;
+	data = {}; data._isAlwaysRunAsAdmin = false; elevated = false; canElevateSameUser = false; AutoStartHelper::enabled = true;
+	const unsigned updatesBeforeStandard = AutoStartHelper::updates;
+	data.UpdateAdminAutoStart();
+	Require(data._adminAutoStartDefaultsVersion == 0 && data.saves == 0 && AutoStartHelper::updates == updatesBeforeStandard, "Standard user skips admin auto-start migration");
+	data = {}; data._isAlwaysRunAsAdmin = false; elevated = false; canElevateSameUser = true;
 	data.UpdateAdminAutoStart();
 	Require(data._adminAutoStartDefaultsVersion == 1 && data.saves == 1 && !AutoStartHelper::lastElevated, "Auto-start respects later opt-out without elevation");
 }

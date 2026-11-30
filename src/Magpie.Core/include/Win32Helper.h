@@ -139,6 +139,10 @@ struct Win32Helper {
 
 	static bool IsProcessElevated() noexcept;
 
+	// 当前进程已提权，或持有可在同一用户上下文内提权的 UAC 拆分令牌（TokenElevationTypeLimited）时返回 true；
+	// 标准非管理员账户（runas 会切换到另一管理员账户的用户目录）返回 false。
+	static bool CanElevateAsCurrentUser() noexcept;
+
 	static bool EnableIncreaseBasePriorityPrivilege() noexcept;
 
 	static bool GetProcessIntegrityLevel(HANDLE hQueryToken, DWORD& integrityLevel) noexcept;

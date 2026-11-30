@@ -105,6 +105,36 @@ void InitializationTests(const std::filesystem::path& output) {
 		bool enabled = !choice; uint32_t version = 0;
 		Require(!ReadAdminStartupSettings(root, enabled, version) && enabled == choice && version == 1, "Later deliberate preference preserved");
 	}
+	for (const char* json : { "{}", "{\"alwaysRunAsAdmin\":false}", "{\"alwaysRunAsElevated\":false}",
+		"{\"adminStartupDefaultsVersion\":0,\"alwaysRunAsAdmin\":false}" }) {
+		rapidjson::Document root; root.Parse(json); bool enabled = true; uint32_t version = 99;
+		Require(!ReadAdminStartupSettings(static_cast<const rapidjson::Document&>(root).GetObj(), enabled, version, false) && !enabled && version == 0,
+			"Standard user does not migrate default admin startup");
+	}
+	{
+		rapidjson::Document root; root.Parse("{\"adminStartupDefaultsVersion\":1,\"alwaysRunAsAdmin\":false}");
+		bool enabled = true; uint32_t version = 0;
+		Require(!ReadAdminStartupSettings(root, enabled, version, false) && !enabled && version == 1,
+			"Standard user preserves opted-out config and version marker");
+	}
+	{
+		rapidjson::Document root; root.Parse("{\"alwaysRunAsAdmin\":true}");
+		bool enabled = false; uint32_t version = 99;
+		Require(!ReadAdminStartupSettings(root, enabled, version, false) && enabled && version == 0,
+			"Standard user preserves explicit alwaysRunAsAdmin without advancing migration version");
+	}
+	{
+		rapidjson::Document root; root.Parse("{\"adminStartupDefaultsVersion\":1,\"alwaysRunAsAdmin\":true}");
+		bool enabled = false; uint32_t version = 0;
+		Require(!ReadAdminStartupSettings(root, enabled, version, false) && enabled && version == 1,
+			"Standard user preserves versioned alwaysRunAsAdmin");
+	}
+	Require(ShouldElevateOnStartup(true, false, true, false), "Split-token admin elevates in non-portable mode");
+	Require(ShouldElevateOnStartup(true, false, true, true), "Split-token admin elevates in portable mode");
+	Require(!ShouldElevateOnStartup(true, true, true, false), "Already elevated process does not re-elevate");
+	Require(!ShouldElevateOnStartup(false, false, true, false), "Opted-out admin does not elevate");
+	Require(!ShouldElevateOnStartup(true, false, false, false), "Standard user in non-portable mode never cross-account elevates");
+	Require(ShouldElevateOnStartup(true, false, false, true), "Standard user in portable mode respects explicit alwaysRunAsAdmin");
 }
 
 void NativeInitializationTests(const std::filesystem::path& directory) {

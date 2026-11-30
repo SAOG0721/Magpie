@@ -18,7 +18,7 @@ app = (repo / 'src/Magpie/App.cpp').read_text(encoding='utf-8-sig')
 start = app.index('void App::Restart(bool asElevated,')
 end = app.index('\n}', start) + 2
 (out / 'RtssRestart.g.h').write_text(app[start:end], encoding='utf-8')
-start = app.index('\tif (settings.IsAlwaysRunAsAdmin() && !Win32Helper::IsProcessElevated())')
+start = app.index('\tif (ShouldElevateOnStartup(')
 end = app.index('\n\tsettings.UpdateAdminAutoStart();', start)
 gate = app[start:end]
 (out / 'RtssStartupGate.g.h').write_text('bool App::StartupGate(const wchar_t* arguments) {\n' + gate + '\nreturn true;\n}', encoding='utf-8')

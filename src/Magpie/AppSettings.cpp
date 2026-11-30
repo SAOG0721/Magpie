@@ -291,9 +291,13 @@ bool AppSettings::Initialize() noexcept {
 
 	if (existingConfigPath.empty()) {
 		logger.Info("不存在配置文件");
+		if (!Win32Helper::CanElevateAsCurrentUser()) {
+			_isAlwaysRunAsAdmin = false;
+			_adminStartupDefaultsVersion = 0;
+		}
 		_SetDefaultScalingModes();
 		_SetDefaultShortcuts();
-		if (!_isAlwaysRunAsAdmin || Win32Helper::IsProcessElevated()) SaveAsync();
+		if (!ShouldElevateOnStartup()) SaveAsync();
 		return true;
 	}
 
@@ -386,7 +390,7 @@ bool AppSettings::Initialize() noexcept {
 		// Load the startup preference before requesting elevation, but defer all
 		// migration writes to the elevated replacement. This also covers portable
 		// configurations in directories the ordinary token cannot write.
-		if (_isAlwaysRunAsAdmin && !Win32Helper::IsProcessElevated()) return true;
+		if (ShouldElevateOnStartup()) return true;
 		if (recovered && !ConfigRecovery::Preserve(existingConfigPath, configText, files))
 			return failRecovery(L"AppSettings_BackupFailed", files.original, GetLastError());
 		// Existing versioned migrations also preserve the input before their first write.
@@ -605,8 +609,19 @@ void AppSettings::IsAlwaysRunAsAdmin(bool value) noexcept {
 	}
 }
 
+bool AppSettings::ShouldElevateOnStartup() const noexcept {
+	// Explicitly qualify ::Magpie::ShouldElevateOnStartup to avoid recursive self-call.
+	return ::Magpie::ShouldElevateOnStartup(
+		_isAlwaysRunAsAdmin,
+		Win32Helper::IsProcessElevated(),
+		Win32Helper::CanElevateAsCurrentUser(),
+		_isPortableMode
+	);
+}
+
 void AppSettings::UpdateAdminAutoStart() noexcept {
 	if (_adminAutoStartDefaultsVersion >= ADMIN_STARTUP_DEFAULTS_VERSION) return;
+	if (!Win32Helper::CanElevateAsCurrentUser()) return;
 	if (_isAlwaysRunAsAdmin && !Win32Helper::IsProcessElevated()) return;
 	if (AutoStartHelper::IsAutoStartEnabled() && !AutoStartHelper::EnableAutoStart(_isAlwaysRunAsAdmin)) {
 		Logger::Get().Warn("Could not migrate the administrator auto-start task"); return;
@@ -1071,7 +1086,8 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 	LegacyProfileDefaults legacyDefaults;
 	JsonHelper::ReadBool(root, "allowScalingMaximized", legacyDefaults.allowScalingMaximized);
 	JsonHelper::ReadBool(root, "simulateExclusiveFullscreen", legacyDefaults.simulateExclusiveFullscreen);
-	_isConfigMigrationNeeded |= ReadAdminStartupSettings(root, _isAlwaysRunAsAdmin, _adminStartupDefaultsVersion);
+	_isConfigMigrationNeeded |= ReadAdminStartupSettings(
+		root, _isAlwaysRunAsAdmin, _adminStartupDefaultsVersion, Win32Helper::CanElevateAsCurrentUser());
 	_adminAutoStartDefaultsVersion = 0;
 	JsonHelper::ReadUInt(root, "adminAutoStartDefaultsVersion", _adminAutoStartDefaultsVersion, true);
 	if (!JsonHelper::ReadBool(root, "showNotifyIcon", _isShowNotifyIcon, true)) {

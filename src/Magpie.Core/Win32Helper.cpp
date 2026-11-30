@@ -993,6 +993,37 @@ bool Win32Helper::IsProcessElevated() noexcept {
 	return result;
 }
 
+bool Win32Helper::CanElevateAsCurrentUser() noexcept {
+	static const bool result = []() noexcept {
+		if (IsProcessElevated()) {
+			return true;
+		}
+
+		wil::unique_handle token;
+		if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put())) {
+			Logger::Get().Win32Error("OpenProcessToken(TokenElevationType) 失败");
+			return false;
+		}
+
+		TOKEN_ELEVATION_TYPE elevationType = TokenElevationTypeDefault;
+		DWORD returnLength = 0;
+		if (!GetTokenInformation(
+			token.get(),
+			TokenElevationType,
+			&elevationType,
+			sizeof(elevationType),
+			&returnLength
+		)) {
+			Logger::Get().Win32Error("GetTokenInformation(TokenElevationType) 失败");
+			return false;
+		}
+
+		return elevationType == TokenElevationTypeLimited;
+	}();
+
+	return result;
+}
+
 bool Win32Helper::EnableIncreaseBasePriorityPrivilege() noexcept {
 	static const bool enabled = []() noexcept {
 		wil::unique_handle token;

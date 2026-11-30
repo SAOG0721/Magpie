@@ -20,6 +20,7 @@
 #include "App.g.cpp"
 #endif
 #include "AdaptersService.h"
+#include "AdminStartupSettings.h"
 #include "AutoStartHelper.h"
 #include "CommonSharedConstants.h"
 #include "ControlSizeTrigger.h"
@@ -160,10 +161,18 @@ bool App::Initialize(const wchar_t* arguments) {
 		return false;
 	}
 
-	if (settings.IsAlwaysRunAsAdmin() && !Win32Helper::IsProcessElevated()) {
+	if (ShouldElevateOnStartup(
+		settings.IsAlwaysRunAsAdmin(),
+		Win32Helper::IsProcessElevated(),
+		Win32Helper::CanElevateAsCurrentUser(),
+		settings.IsPortableMode()
+	)) {
 		Restart(true, arguments);
 		_Uninitialize();
 		return false;
+	}
+	if (settings.IsAlwaysRunAsAdmin() && !Win32Helper::IsProcessElevated()) {
+		Logger::Get().Info("当前为非管理员标准账户且非便携模式，跳过跨账户管理员重启以保留当前用户配置");
 	}
 	settings.UpdateAdminAutoStart();
 	AutoStartHelper::MigrateLegacyAutoStartTask();

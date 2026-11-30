@@ -106,7 +106,10 @@ bool SettingsViewModel::IsRunAtStartup() const noexcept {
 
 void SettingsViewModel::IsRunAtStartup(bool value) {
 	if (value) {
-		AutoStartHelper::EnableAutoStart(AppSettings::Get().IsAlwaysRunAsAdmin(), AutoStartHelper::Scope::CurrentUser);
+		AutoStartHelper::EnableAutoStart(
+			AppSettings::Get().IsAlwaysRunAsAdmin() && Win32Helper::CanElevateAsCurrentUser(),
+			AutoStartHelper::Scope::CurrentUser
+		);
 	} else {
 		AutoStartHelper::DisableAutoStart();
 	}

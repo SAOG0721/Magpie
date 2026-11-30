@@ -245,6 +245,7 @@ public:
 	}
 
 	void IsAlwaysRunAsAdmin(bool value) noexcept;
+	bool ShouldElevateOnStartup() const noexcept;
 	void UpdateAdminAutoStart() noexcept;
 
 	bool IsShowNotifyIcon() const noexcept {
