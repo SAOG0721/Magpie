@@ -189,6 +189,7 @@ void OverlayDrawer::Draw(
 	}
 	if (!AnyVisibleWindow()) {
 		_lastComparisonStatusAlpha = 0.0f;
+		_lastDrawHadGeometry = false;
 		return;
 	}
 
@@ -312,6 +313,7 @@ void OverlayDrawer::Draw(
 	_imguiImpl.AllowFocusFreeTextInput(_isEffectParametersVisible && !IsEditingParameters());
 	_imguiImpl.SetOKLabPicking(IsOKLabColorPicking());
 	_imguiImpl.Draw(drawOffset, hdrWhiteScale);
+	_lastDrawHadGeometry = _imguiImpl.HasRenderedGeometry();
 	_wantNumericKeyInput.store(
 		_isEffectParametersVisible && !IsEditingParameters() && ImGui::GetIO().WantTextInput,
 		std::memory_order_release);
@@ -350,6 +352,55 @@ void OverlayDrawer::ClearStates() noexcept {
 	_isCursorOnCaptionArea = false;
 	_isToolbarItemActive = false;
 	_overlayDirty = true;
+	_lastDrawHadGeometry = false;
+}
+
+bool OverlayDrawer::CanBackoffPoll() const noexcept {
+	if (_isProfilerVisible || _isEffectParametersVisible ||
+		_parameterPanelState != ParameterPanelState::Closed ||
+		_is3DInteractiveOverlay || _overlayDirty ||
+		_imguiImpl.HasPendingInput() || _imguiImpl.HasOwnedMouseButtons() ||
+		_imguiImpl.HasOpenPopup() || _pendingPassThroughToggle ||
+		_effectParametersWindowLayoutDirty || _profilerWindowLayoutDirty || _profilerSettingsDirty ||
+		_lastComparisonStatusAlpha > 0.0f || _CalcComparisonStatusAlpha() > 0.0f) {
+		return false;
+	}
+#ifdef _DEBUG
+	if (_isDemoWindowVisible) return false;
+#endif
+	if (!_isToolbarVisible) return true;
+	if (_isToolbarPinned || _toolbarPlacement.IsDragging() ||
+		_isToolbarItemActive || _isToolbarDragHovered ||
+		_lastToolbarAlpha != 0.0f) {
+		return false;
+	}
+	if (_CalcToolbarAlpha() > 0.0f) return false;
+	POINT cursorPos{};
+	if (const CursorManager* cm = ScalingWindow::Get().TryGetCursorManager()) {
+		cursorPos = cm->CursorPos();
+		if (cm->IsCursorOnOverlay() || cm->IsCursorCapturedOnOverlay()) return false;
+	} else {
+		GetCursorPos(&cursorPos);
+	}
+	if (IsInToolbarRevealZone(cursorPos)) return false;
+	return true;
+}
+
+bool OverlayDrawer::CanBypassDraw() const noexcept {
+	if (_isFirstFrame) return false;
+	if (!CanBackoffPoll()) return false;
+	const auto& window = ScalingWindow::Get();
+	const float dpiScale = GetDpiForWindow(window.Handle()) / float(USER_DEFAULT_SCREEN_DPI);
+	if (dpiScale > 0 && dpiScale != _dpiScale) return false;
+	const SIZE destSize = Win32Helper::GetSizeOfRect(window.Renderer().DestRect());
+	if (!ImGui::GetCurrentContext()) return false;
+	const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+	if (displaySize.x != float(destSize.cx) || displaySize.y != float(destSize.cy)) return false;
+	if (ImGui::IsAnyMouseDown() || ImGui::IsAnyItemActive()) return false;
+	if (_isToolbarVisible) {
+		if (!_imguiImpl.GetWindowRect(TOOLBAR_WINDOW_ID).has_value()) return false;
+	}
+	return true;
 }
 
 void OverlayDrawer::OnPresentSucceeded() noexcept {
@@ -1193,6 +1244,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 	ImGui::SetNextWindowPos({ rect.x, rect.y });
 
 	_lastToolbarAlpha = _CalcToolbarAlpha();
+	_SyncGpuTelemetryActive();
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, _lastToolbarAlpha);
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.110f, 0.114f, 0.125f, _isHdrOverlay ? 1.0f : 0.90f));
 	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, _isHdrOverlay ? 0.06f : 0.12f));
@@ -1516,7 +1568,7 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 		// Center Telemetry Pill: FPS + Color-Coded GPU Usage % (strictly geometrically centered)
 		ImGui::NewLine();
 		const std::string fpsText = _FormatFrameRate(fps);
-		const GpuTelemetrySnapshot gpuTel = _GpuTelemetry().Snapshot();
+		const GpuTelemetrySnapshot gpuTel = _lastToolbarAlpha > 0.01f ? _GpuTelemetry().Snapshot() : GpuTelemetrySnapshot{};
 		const int gpuPct = (gpuTel.valid && gpuTel.usagePercent) ? int(std::lround(*gpuTel.usagePercent)) : -1;
 		_lastToolbarGpuUsage = gpuPct;
 		const std::string sepText = " \xC2\xB7 ";
@@ -1694,21 +1746,6 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 	ImGui::PopStyleVar(5);
 	if (_toolbarPlacement.IsDragging()) {
 		_DrawToolbarDockHints(geometry);
-	} else if (!_isToolbarPinned && _lastToolbarAlpha <= 0.05f && !options.Is3DGameMode()) {
-		const float peekW = std::clamp(rect.width * 0.16f, 44.0f * toolbarScale, 76.0f * toolbarScale);
-		const float peekH = std::max(3.5f, 4.0f * toolbarScale);
-		const float edgeInset = 3.0f * toolbarScale;
-		const float peekX = rect.x + (rect.width - peekW) * 0.5f;
-		const float peekY = bottom ? (viewport.y - peekH - edgeInset) : edgeInset;
-		const float radius = peekH * 0.5f;
-		auto* bgDraw = ImGui::GetBackgroundDrawList();
-		bgDraw->AddRectFilled(
-			{ peekX - 0.75f * toolbarScale, peekY - 0.75f * toolbarScale },
-			{ peekX + peekW + 0.75f * toolbarScale, peekY + peekH + 0.75f * toolbarScale },
-			IM_COL32(0, 0, 0, 20), radius + 0.75f * toolbarScale, ImDrawFlags_RoundCornersAll);
-		bgDraw->AddRectFilled(
-			{ peekX, peekY }, { peekX + peekW, peekY + peekH },
-			IM_COL32(236, 240, 248, 30), radius, ImDrawFlags_RoundCornersAll);
 	}
 
 	return needRedraw;
@@ -5156,17 +5193,29 @@ void OverlayDrawer::SetGpuTelemetryMonitor(
 ) noexcept {
 	_sharedGpuTelemetry = monitor;
 	_onGpuTelemetryActiveChanged = std::move(onActiveChanged);
+	_lastSyncedTelemetryNeeded.reset();
 	if (_sharedGpuTelemetry) {
 		_gpuTelemetry.SetActive(false);
 	}
 	_SyncGpuTelemetryActive();
 }
 
+bool OverlayDrawer::NeedsGpuTelemetry() const noexcept {
+	if (_isProfilerVisible) return true;
+	if (!_isToolbarVisible) return false;
+	return _isToolbarPinned || _lastToolbarAlpha > 0.01f;
+}
+
 void OverlayDrawer::_SyncGpuTelemetryActive() noexcept {
+	const bool needed = NeedsGpuTelemetry();
+	if (_lastSyncedTelemetryNeeded && *_lastSyncedTelemetryNeeded == needed) {
+		return;
+	}
+	_lastSyncedTelemetryNeeded = needed;
 	if (_onGpuTelemetryActiveChanged) {
 		_onGpuTelemetryActiveChanged();
 	} else {
-		_GpuTelemetry().SetActive(_isProfilerVisible || _isToolbarVisible);
+		_GpuTelemetry().SetActive(needed);
 	}
 }
 

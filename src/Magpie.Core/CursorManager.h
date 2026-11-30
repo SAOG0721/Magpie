@@ -1,8 +1,12 @@
 #pragma once
 #include "FrameTrace.h"
 #include "ScalingSessionLifetime.h"
+#include <array>
+#include <chrono>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace Magpie {
 
@@ -32,6 +36,12 @@ public:
 	void OnEndResizeMove() noexcept;
 
 	void OnSrcRectChanged() noexcept;
+
+	void OnDisplayChanged() noexcept;
+
+	bool IsCursorStationary(
+		std::chrono::milliseconds threshold = std::chrono::milliseconds(100)
+	) const noexcept;
 
 	// 光标不在缩放窗口上或隐藏时为 NULL
 	HCURSOR CursorHandle() const noexcept {
@@ -106,6 +116,42 @@ private:
 	void _RestoreClipCursor() noexcept;
 
 	void _SetScalingWindowTransparent(HWND hwndScaling, DWORD style, bool transparent) noexcept;
+
+	struct WindowFromPointCacheEntry {
+		HWND hwndScaling = nullptr;
+		RECT rendererRect{};
+		POINT pt{};
+		HWND hwndFore = nullptr;
+		HWND hwndSrc = nullptr;
+		RECT srcRect{};
+		DWORD scalingExStyle = 0;
+		HWND result = nullptr;
+		std::chrono::steady_clock::time_point timestamp{};
+		bool valid = false;
+	};
+	HWND _CachedWindowFromPoint(
+		HWND hwndScaling,
+		const RECT& rendererRect,
+		POINT pt,
+		bool clickThroughHost,
+		HWND hwndFore,
+		HWND hwndSrc,
+		const RECT& srcRect,
+		DWORD style
+	) noexcept;
+	const std::vector<RECT>& _ObtainMonitorRectsCached() noexcept;
+	void _InvalidateOcclusionCache() noexcept {
+		_windowFromPointCache[0].valid = false;
+		_windowFromPointCache[1].valid = false;
+	}
+	void _RecordObservedCursor() noexcept;
+
+	std::array<WindowFromPointCacheEntry, 2> _windowFromPointCache{};
+	std::vector<RECT> _cachedMonitorRects;
+	std::chrono::steady_clock::time_point _monitorRectsCachedAt{};
+	POINT _lastObservedCursorPos{ std::numeric_limits<LONG>::max(), std::numeric_limits<LONG>::max() };
+	HCURSOR _lastObservedCursorHandle = nullptr;
+	std::chrono::steady_clock::time_point _lastCursorMoveTime{};
 
 	HCURSOR _hCursor = NULL;
 	POINT _cursorPos{ std::numeric_limits<LONG>::max() };

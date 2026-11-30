@@ -33,6 +33,8 @@ public:
 	) noexcept;
 
 	void Draw(POINT drawOffset, float hdrWhiteScale = 0) noexcept;
+	bool HasRenderedGeometry() const noexcept { return _lastDrawHadGeometry; }
+	bool HasOpenPopup() const noexcept { return _presentedHasOpenPopup || _stagedHasOpenPopup; }
 
 	void ClearStates() noexcept;
 	void ParameterEditing(bool value) noexcept;
@@ -139,6 +141,7 @@ private:
 	std::optional<ImVec4> _stagedParameterRect, _presentedParameterRect;
 	bool _stagedHasOpenPopup = false;
 	bool _presentedHasOpenPopup = false;
+	bool _lastDrawHadGeometry = false;
 	PendingInputBuffer _pendingInput;
 	uint32_t _ownedMouseButtons = 0;
 	ImVec2 _leftPressPosition{};

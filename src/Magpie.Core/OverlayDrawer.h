@@ -25,7 +25,7 @@ public:
 
 	bool Initialize(DeviceResources& deviceResources, OverlayOptions& overlayOptions) noexcept;
 	void SetGpuTelemetryMonitor(GpuTelemetryMonitor* monitor, std::function<void()> onActiveChanged = nullptr) noexcept;
-	bool NeedsGpuTelemetry() const noexcept { return _isProfilerVisible || _isToolbarVisible; }
+	bool NeedsGpuTelemetry() const noexcept;
 
 	void Draw(
 		uint32_t fps,
@@ -48,6 +48,9 @@ public:
 	void RestoreSessionState(const OverlaySessionState& state) noexcept;
 
 	bool AnyVisibleWindow() const noexcept;
+	bool CanBackoffPoll() const noexcept;
+	bool CanBypassDraw() const noexcept;
+	bool HasRenderedGeometry() const noexcept { return _lastDrawHadGeometry; }
 	bool IsEffectParametersVisible() const noexcept { return _isEffectParametersVisible; }
 	bool IsEditingParameters() const noexcept { return _parameterFocusSwitchingEnabled && _parameterPanelState == ParameterPanelState::Edit; }
 	bool IsParameterPreviewAt(POINT point) const noexcept {
@@ -267,9 +270,11 @@ private:
 	GpuTelemetryMonitor _gpuTelemetry;
 	GpuTelemetryMonitor* _sharedGpuTelemetry = nullptr;
 	std::function<void()> _onGpuTelemetryActiveChanged;
+	std::optional<bool> _lastSyncedTelemetryNeeded;
 
 	ImGuiImpl _imguiImpl;
 	bool _isHdrOverlay = false;
+	bool _lastDrawHadGeometry = false;
 
 	uint32_t _lastFPS = std::numeric_limits<uint32_t>::max();
 	std::string _lastFrameRateText;

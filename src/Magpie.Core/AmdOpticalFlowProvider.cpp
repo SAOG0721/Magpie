@@ -74,6 +74,51 @@ void Densify(uint3 tid : SV_DispatchThreadID) {
 }
 )";
 
+constexpr char DENSIFY_TILED_HLSL[] = R"(
+Texture2D<int2> SparseFlow : register(t0);
+RWTexture2D<float2> DenseMotion : register(u0);
+cbuffer Params : register(b0) {
+    uint2 SourceExtent;
+    uint2 OpticalFlowExtent;
+    uint2 SparseExtent;
+    float2 VectorScale;
+};
+groupshared int2 sFlow[4][4];
+int2 LoadFlow(int2 p) {
+    p = clamp(p, int2(0, 0), int2(SparseExtent) - 1);
+    return SparseFlow.Load(int3(p, 0));
+}
+[numthreads(8, 8, 1)]
+void Densify(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
+    float2 ratio = float2(OpticalFlowExtent) / float2(SourceExtent);
+    int2 base = int2(floor(((float2(gid.xy * 8u) + 0.5) * ratio) / 8.0 - 0.5));
+    if (gtid.x < 4u && gtid.y < 4u) {
+        sFlow[gtid.y][gtid.x] = LoadFlow(base + int2(gtid.x, gtid.y));
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (any(tid.xy >= SourceExtent)) return;
+    float2 opticalPixel = (float2(tid.xy) + 0.5) * ratio;
+    float2 sparsePos = opticalPixel / 8.0 - 0.5;
+    int2 p0 = int2(floor(sparsePos));
+    float2 f = frac(sparsePos);
+    int2 rel = p0 - base;
+    float2 a, b, c, d;
+    if (rel.x >= 0 && rel.y >= 0 && rel.x <= 2 && rel.y <= 2) {
+        a = float2(sFlow[rel.y][rel.x]);
+        b = float2(sFlow[rel.y][rel.x + 1]);
+        c = float2(sFlow[rel.y + 1][rel.x]);
+        d = float2(sFlow[rel.y + 1][rel.x + 1]);
+    } else {
+        a = float2(LoadFlow(p0));
+        b = float2(LoadFlow(p0 + int2(1, 0)));
+        c = float2(LoadFlow(p0 + int2(0, 1)));
+        d = float2(LoadFlow(p0 + int2(1, 1)));
+    }
+    DenseMotion[tid.xy] = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y) *
+        VectorScale;
+}
+)";
+
 FrameGuidanceMetadata MakeMetadata(
 	const FrameGuidanceFrame& frame,
 	FrameGuidanceResetReason reason,
@@ -285,7 +330,7 @@ struct AmdOpticalFlowProvider::Impl {
 		}
 		blob = nullptr;
 		if (!DirectXHelper::CompileComputeShader(
-			DENSIFY_HLSL, "Densify", blob.put(),
+			DENSIFY_TILED_HLSL, "Densify", blob.put(),
 			"FrameGuidance/AMD_OF_Densify.hlsl")) return false;
 		hr = device11->CreateComputeShader(blob->GetBufferPointer(),
 			blob->GetBufferSize(), nullptr, densifyShader.put());
@@ -328,8 +373,9 @@ struct AmdOpticalFlowProvider::Impl {
 		device11 = resources.GetD3DDevice();
 		context11 = resources.GetD3DDC();
 		extent = sourceExtent;
-		Logger::Get().Info(fmt::format("Initialize AMD OF: mode={} source={}x{}",
-			static_cast<uint32_t>(mode), extent.width, extent.height));
+		activeRingSize = RING_SIZE;
+		Logger::Get().Info(fmt::format("Initialize AMD OF: mode={} source={}x{} ringSlots={}",
+			static_cast<uint32_t>(mode), extent.width, extent.height, activeRingSize));
 		opticalFlowExtent = mode == AmdOpticalFlowMode::Performance ?
 			FrameGuidanceExtent{ (extent.width + 1) / 2, (extent.height + 1) / 2 } :
 			extent;
@@ -483,12 +529,12 @@ struct AmdOpticalFlowProvider::Impl {
 		historyValid = false;
 		Logger::Get().Info(fmt::format(
 			"Frame Guidance AMD OF initialized: mode={} input={}x{} source={}x{} "
-			"sparse={}x{} block=8x8 stages=7 vendorIndependent=true "
+			"sparse={}x{} block=8x8 stages=7 ringSlots={} vendorIndependent=true "
 			"convention=current-to-previous/source-pixels",
 			refinement ? "HigherQuality-PyramidAffine" :
 				mode == AmdOpticalFlowMode::Performance ? "Performance-50%" : "Quality-100%",
 			opticalFlowExtent.width, opticalFlowExtent.height,
-			extent.width, extent.height, sparseExtent.width, sparseExtent.height));
+			extent.width, extent.height, sparseExtent.width, sparseExtent.height, activeRingSize));
 		initializationError = OpticalFlowInitializationError::None;
 		return true;
 	}
@@ -808,6 +854,7 @@ struct AmdOpticalFlowProvider::Impl {
 	uint64_t lastSubmittedValue = 0;
 	std::array<uint64_t, RING_SIZE> slotFence{};
 	uint32_t ringSlot = 0;
+	uint32_t activeRingSize = RING_SIZE;
 	uint64_t executeCount = 0;
 	winrt::com_ptr<ID3D12QueryHeap> timestampHeap12;
 	winrt::com_ptr<ID3D12Resource> timestampReadback12;
@@ -945,7 +992,7 @@ bool AmdOpticalFlowProvider::BeginFrame(
 	const uint64_t outputReady = ++impl.fenceValue;
 	impl.lastSubmittedValue = outputReady;
 	impl.slotFence[slot] = outputReady;
-	impl.ringSlot = (slot + 1) % Impl::RING_SIZE;
+	impl.ringSlot = (slot + 1) % impl.activeRingSize;
 	if (d3d12TsSlot < Impl::D3D12_TS_SLOTS) {
 		impl.slotD3d12Fence[d3d12TsSlot] = outputReady;
 		impl.slotD3d12Generation[d3d12TsSlot] = impl.timingGeneration;

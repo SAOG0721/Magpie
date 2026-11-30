@@ -17,9 +17,11 @@ public:
 
 	bool Initialize(HWND hwndAttach, const DeviceResources& deviceResources) noexcept;
 	void OutputEnvironmentChanged(bool topologyChanged = false) noexcept {
+		_vrrEnvironmentDirty = true;
 		_vrrNextProbe = {};
 		if (topologyChanged) _vrrOutputProbe.Invalidate();
 	}
+	void PollVRREnvironment() noexcept;
 	// Reserve DXGI capacity before shared-texture GPU work. Other presenters
 	// keep their existing BeginFrame admission path.
 	virtual bool PrepareFrame() noexcept { return true; }
@@ -96,6 +98,7 @@ public:
 		POINT&
 	) noexcept { return false; }
 	virtual bool EndOverlayFrame() noexcept { return false; }
+	virtual void SetOverlayContentVisible(bool /*visible*/) noexcept {}
 
 	// A presenter with a frame-latency waitable object already provides queue
 	// capacity pacing in BeginFrame. DLSSFG must not add a DWM wait on top of it.
@@ -137,6 +140,7 @@ private:
 	HMONITOR _vrrMonitor = NULL;
 	HMONITOR _lastLoggedVRRMonitor = NULL;
 	std::chrono::steady_clock::time_point _vrrNextProbe{};
+	bool _vrrEnvironmentDirty = true;
 	std::optional<VRRPresentationPolicy> _lastLoggedVRR;
 	bool _vrrInitializationComplete = false, _lastLoggedVRRInitializationComplete = false;
 	bool _firstPresentComplete = false;

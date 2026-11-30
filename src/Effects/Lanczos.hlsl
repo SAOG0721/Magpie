@@ -1,9 +1,11 @@
-// Lanczos6 插值算法
+// Lanczos6 插值算法（分离双通道 FP16 优化）
 // 移植自 https://github.com/libretro/common-shaders/blob/master/windowed/shaders/lanczos6.cg
 
 //!MAGPIE EFFECT
 //!VERSION 4
+//!CAPABILITY FP16
 
+#include "StubDefs.hlsli"
 
 //!PARAMETER
 //!LABEL Anti-ringing Strength
@@ -17,6 +19,12 @@ float ARStrength;
 Texture2D INPUT;
 
 //!TEXTURE
+//!WIDTH OUTPUT_WIDTH
+//!HEIGHT INPUT_HEIGHT
+//!FORMAT R16G16B16A16_FLOAT
+Texture2D tempTex;
+
+//!TEXTURE
 Texture2D OUTPUT;
 
 //!SAMPLER
@@ -27,75 +35,86 @@ SamplerState sam;
 //!PASS 1
 //!STYLE PS
 //!IN INPUT
+//!OUT tempTex
+
+#define FIX(c) max(abs(c), 1e-5)
+#define PI 3.14159265359
+
+float3 weight3(float x) {
+	const float rcpRadius = 1.0f / 3.0f;
+	float3 s = FIX(2.0f * PI * float3(x - 1.5f, x - 0.5f, x + 0.5f));
+	return sin(s) * sin(s * rcpRadius) * rcp(s * s);
+}
+
+MF4 Pass1(float2 pos) {
+	const float2 inputSize = GetInputSize();
+	const float2 inputPt = GetInputPt();
+
+	const float px = pos.x * inputSize.x;
+	const float fx = frac(px + 0.5f);
+	float3 taps1 = weight3(0.5f - fx * 0.5f);
+	float3 taps2 = weight3(1.0f - fx * 0.5f);
+	const float sum = dot(taps1, float3(1, 1, 1)) + dot(taps2, float3(1, 1, 1));
+	const MF3 w1 = MF3(taps1 / sum);
+	const MF3 w2 = MF3(taps2 / sum);
+
+	const float baseX = px - fx - 2.0f;
+	const MF3 s0 = MF3(INPUT.SampleLevel(sam, float2((baseX + 0.0f) * inputPt.x, pos.y), 0).rgb);
+	const MF3 s1 = MF3(INPUT.SampleLevel(sam, float2((baseX + 1.0f) * inputPt.x, pos.y), 0).rgb);
+	const MF3 s2 = MF3(INPUT.SampleLevel(sam, float2((baseX + 2.0f) * inputPt.x, pos.y), 0).rgb);
+	const MF3 s3 = MF3(INPUT.SampleLevel(sam, float2((baseX + 3.0f) * inputPt.x, pos.y), 0).rgb);
+	const MF3 s4 = MF3(INPUT.SampleLevel(sam, float2((baseX + 4.0f) * inputPt.x, pos.y), 0).rgb);
+	const MF3 s5 = MF3(INPUT.SampleLevel(sam, float2((baseX + 5.0f) * inputPt.x, pos.y), 0).rgb);
+
+	MF3 color = s0 * w1.x + s1 * w2.x + s2 * w1.y + s3 * w2.y + s4 * w1.z + s5 * w2.z;
+
+	const MF3 minS = min(s2, s3);
+	const MF3 maxS = max(s2, s3);
+	color = lerp(color, clamp(color, minS, maxS), MF(ARStrength));
+
+	return MF4(color, 1.0h);
+}
+
+
+//!PASS 2
+//!STYLE PS
+//!IN tempTex
 //!OUT OUTPUT
 
 #define FIX(c) max(abs(c), 1e-5)
 #define PI 3.14159265359
-#define min4(a, b, c, d) min(min(a, b), min(c, d))
-#define max4(a, b, c, d) max(max(a, b), max(c, d))
 
 float3 weight3(float x) {
 	const float rcpRadius = 1.0f / 3.0f;
-	float3 s = FIX(2.0 * PI * float3(x - 1.5, x - 0.5, x + 0.5));
-	// Lanczos3. Note: we normalize outside this function, so no point in multiplying by radius.
-	return /*radius **/ sin(s) * sin(s * rcpRadius) * rcp(s * s);
+	float3 s = FIX(2.0f * PI * float3(x - 1.5f, x - 0.5f, x + 0.5f));
+	return sin(s) * sin(s * rcpRadius) * rcp(s * s);
 }
 
-float4 Pass1(float2 pos) {
-	pos *= GetInputSize();
-	float2 inputPt = GetInputPt();
+MF4 Pass2(float2 pos) {
+	const float2 inputSize = GetInputSize();
+	const float2 inputPt = GetInputPt();
 
-	uint i, j;
+	const float py = pos.y * inputSize.y;
+	const float fy = frac(py + 0.5f);
+	float3 taps1 = weight3(0.5f - fy * 0.5f);
+	float3 taps2 = weight3(1.0f - fy * 0.5f);
+	const float sum = dot(taps1, float3(1, 1, 1)) + dot(taps2, float3(1, 1, 1));
+	const MF3 w1 = MF3(taps1 / sum);
+	const MF3 w2 = MF3(taps2 / sum);
 
-	float2 f = frac(pos.xy + 0.5f);
-	float3 linetaps1 = weight3(0.5f - f.x * 0.5f);
-	float3 linetaps2 = weight3(1.0f - f.x * 0.5f);
-	float3 columntaps1 = weight3(0.5f - f.y * 0.5f);
-	float3 columntaps2 = weight3(1.0f - f.y * 0.5f);
+	const float baseY = py - fy - 2.0f;
+	const MF3 s0 = MF3(tempTex.SampleLevel(sam, float2(pos.x, (baseY + 0.0f) * inputPt.y), 0).rgb);
+	const MF3 s1 = MF3(tempTex.SampleLevel(sam, float2(pos.x, (baseY + 1.0f) * inputPt.y), 0).rgb);
+	const MF3 s2 = MF3(tempTex.SampleLevel(sam, float2(pos.x, (baseY + 2.0f) * inputPt.y), 0).rgb);
+	const MF3 s3 = MF3(tempTex.SampleLevel(sam, float2(pos.x, (baseY + 3.0f) * inputPt.y), 0).rgb);
+	const MF3 s4 = MF3(tempTex.SampleLevel(sam, float2(pos.x, (baseY + 4.0f) * inputPt.y), 0).rgb);
+	const MF3 s5 = MF3(tempTex.SampleLevel(sam, float2(pos.x, (baseY + 5.0f) * inputPt.y), 0).rgb);
 
-	// make sure all taps added together is exactly 1.0, otherwise some
-	// (very small) distortion can occur
-	float suml = dot(linetaps1, float3(1, 1, 1)) + dot(linetaps2, float3(1, 1, 1));
-	float sumc = dot(columntaps1, float3(1, 1, 1)) + dot(columntaps2, float3(1, 1, 1));
-	linetaps1 /= suml;
-	linetaps2 /= suml;
-	columntaps1 /= sumc;
-	columntaps2 /= sumc;
+	MF3 color = s0 * w1.x + s1 * w2.x + s2 * w1.y + s3 * w2.y + s4 * w1.z + s5 * w2.z;
 
-	pos -= f + 1.5f;
+	const MF3 minS = min(s2, s3);
+	const MF3 maxS = max(s2, s3);
+	color = lerp(color, clamp(color, minS, maxS), MF(ARStrength));
 
-	float3 src[6][6];
-
-	[unroll]
-	for (i = 0; i <= 4; i += 2) {
-		[unroll]
-		for (j = 0; j <= 4; j += 2) {
-			float2 tpos = (pos + uint2(i, j)) * inputPt;
-			const float4 sr = INPUT.GatherRed(sam, tpos);
-			const float4 sg = INPUT.GatherGreen(sam, tpos);
-			const float4 sb = INPUT.GatherBlue(sam, tpos);
-
-			// w z
-			// x y
-			src[i][j] = float3(sr.w, sg.w, sb.w);
-			src[i][j + 1] = float3(sr.x, sg.x, sb.x);
-			src[i + 1][j] = float3(sr.z, sg.z, sb.z);
-			src[i + 1][j + 1] = float3(sr.y, sg.y, sb.y);
-		}
-	}
-
-	// final sum and weight normalization
-
-	float3 color = float3(0, 0, 0);
-	[unroll]
-	for (i = 0; i <= 4; i += 2) {
-		color += (mul(linetaps1, float3x3(src[0][i], src[2][i], src[4][i])) + mul(linetaps2, float3x3(src[1][i], src[3][i], src[5][i]))) * columntaps1[i / 2] + (mul(linetaps1, float3x3(src[0][i + 1], src[2][i + 1], src[4][i + 1])) + mul(linetaps2, float3x3(src[1][i + 1], src[3][i + 1], src[5][i + 1]))) * columntaps2[i / 2];
-	}
-
-	// 抗振铃
-	float3 min_sample = min4(src[2][2], src[3][2], src[2][3], src[3][3]);
-	float3 max_sample = max4(src[2][2], src[3][2], src[2][3], src[3][3]);
-	color = lerp(color, clamp(color, min_sample, max_sample), ARStrength);
-
-	return float4(color, 1);
+	return MF4(color, 1.0h);
 }

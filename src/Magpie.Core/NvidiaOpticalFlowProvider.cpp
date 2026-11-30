@@ -47,6 +47,55 @@ void Densify(uint3 tid : SV_DispatchThreadID) {
 }
 )";
 
+constexpr char DENSIFY_FLOW_TILED_HLSL[] = R"(
+Texture2D<int2> ForwardFlow : register(t0);
+RWTexture2D<float2> DenseMotion : register(u0);
+
+cbuffer Params : register(b0) {
+    uint2 SourceExtent;
+    uint2 FlowExtent;
+    uint GridSize;
+    uint3 Padding;
+};
+
+groupshared float2 sFlow[4][4];
+
+float2 LoadFlow(int2 p) {
+    p = clamp(p, int2(0, 0), int2(FlowExtent) - 1);
+    return float2(ForwardFlow.Load(int3(p, 0))) / 32.0;
+}
+
+[numthreads(8, 8, 1)]
+void Densify(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
+    float invGrid = 1.0 / float(GridSize);
+    int2 base = int2(floor((float2(gid.xy * 8u) + 0.5) * invGrid - 0.5));
+    if (gtid.x < 4u && gtid.y < 4u) {
+        sFlow[gtid.y][gtid.x] = LoadFlow(base + int2(gtid.x, gtid.y));
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (any(tid.xy >= SourceExtent)) return;
+
+    float2 p = float2(tid.xy) + 0.5;
+    float2 gridPos = p * invGrid - 0.5;
+    int2 p0 = int2(floor(gridPos));
+    float2 f = frac(gridPos);
+    int2 rel = p0 - base;
+    float2 a, b, c, d;
+    if (rel.x >= 0 && rel.y >= 0 && rel.x <= 2 && rel.y <= 2) {
+        a = sFlow[rel.y][rel.x];
+        b = sFlow[rel.y][rel.x + 1];
+        c = sFlow[rel.y + 1][rel.x];
+        d = sFlow[rel.y + 1][rel.x + 1];
+    } else {
+        a = LoadFlow(p0);
+        b = LoadFlow(p0 + int2(1, 0));
+        c = LoadFlow(p0 + int2(0, 1));
+        d = LoadFlow(p0 + int2(1, 1));
+    }
+    DenseMotion[tid.xy] = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+)";
+
 constexpr char HDR_TO_NVOF_HLSL[] = R"(
 Texture2D<float4> Source : register(t0);
 RWTexture2D<float4> Target : register(u0);
@@ -646,7 +695,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 				hdrBlob->GetBufferSize(), nullptr, hdrToNvofShader.put()))) return false;
 		winrt::com_ptr<ID3DBlob> shaderBlob;
 		if (!DirectXHelper::CompileComputeShader(
-			DENSIFY_FLOW_HLSL, "Densify", shaderBlob.put(),
+			DENSIFY_FLOW_TILED_HLSL, "Densify", shaderBlob.put(),
 			"FrameGuidance/NVOF_Densify.hlsl")) {
 			return false;
 		}

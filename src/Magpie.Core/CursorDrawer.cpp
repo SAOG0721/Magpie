@@ -89,6 +89,7 @@ bool CursorDrawer::Initialize(DeviceResources& deviceResources) noexcept {
 
 void CursorDrawer::Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 	ID3D11Texture2D* sceneTexture) noexcept {
+	_lastDrawRenderedCursor = false;
 	if (!_refreshPolicy.IsEnabled() || !_deviceResources) {
 		_drawSucceeded = false;
 		_isBackgroundDependent = false;
@@ -100,6 +101,7 @@ void CursorDrawer::Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 	ID3D11Texture2D* sceneTexture) noexcept {
 	_isBackgroundDependent = false;
+	_lastDrawRenderedCursor = false;
 	const ScalingWindow& scalingWindow = ScalingWindow::Get();
 	const auto state = _refreshPolicy.Prepare(_SampleCursorState(), std::chrono::steady_clock::now());
 	const HCURSOR cursorHandle = reinterpret_cast<HCURSOR>(state.handle);
@@ -358,6 +360,7 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 		}
 	}
 
+	_lastDrawRenderedCursor = true;
 	d3dDC->Draw(4, 0);
 	return true;
 }

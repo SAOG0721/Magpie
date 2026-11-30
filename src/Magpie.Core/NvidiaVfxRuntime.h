@@ -78,6 +78,7 @@ public:
 	NvidiaVfxRuntimeMeasurements TakeMeasurements() noexcept;
 	bool Import(ID3D11Texture2D* texture, NvCVImage& gpuImage) noexcept;
 	bool Export(NvCVImage& gpuImage, ID3D11Texture2D* texture) noexcept;
+	bool ExecuteD3D11(ID3D11Texture2D* inputTex, ID3D11Texture2D* outputTex, std::string_view operation) noexcept;
 #ifdef MP_ENABLE_NVIDIA_VFX
 	// Copy packed HDR10 bits through a CUDA-compatible RGBA8 byte carrier.
 	bool ExportPackedHdr10(NvCVImage& gpuImage, ID3D11Texture2D* byteTexture) noexcept;
@@ -90,13 +91,14 @@ private:
 	void _BeginCall(const char* operation, bool lifecycle) noexcept;
 	void _EndCall(int status) noexcept;
 	std::shared_ptr<NvidiaVfxDiagnosticState> _diagnostics;
+	bool _PrepareD3D(ID3D11Texture2D* texture, NvCVImage& gpuImage, bool importing, bool& outConvert) noexcept;
 	bool _Transfer(ID3D11Texture2D* texture, NvCVImage& gpuImage, bool importing) noexcept;
 	NvidiaVfxCudaContext _context;
 	std::unique_ptr<NvidiaVfxCudaTimings> _timings;
 	NvidiaVfxRuntimeMeasurements _measurements;
 	void* _readyEvent = nullptr;
-	void* _inFlightEvents[2]{};
-	bool _inFlightRecorded[2]{};
+	void* _inFlightEvents[3]{};
+	bool _inFlightRecorded[3]{};
 	uint32_t _inFlightSlot = 0;
 	NvCVImage _inputD3D, _outputD3D, _temporary;
 	// Persistent linear buffers for explicit RGBA/BGRA edge conversions.

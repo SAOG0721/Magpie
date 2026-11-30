@@ -135,6 +135,9 @@ struct XeSSFGPresenter::Impl {
 	ID3D11Texture2D* overlayCachedTex = nullptr;
 	winrt::com_ptr<ID3D11RenderTargetView> overlayCachedRtv;
 	bool overlayDrawActive = false;
+	bool overlayLazyDetachEnabled = false;
+	bool overlaySurfaceAttached = false;
+	bool overlayPendingVisible = true;
 
 	xell_context_handle_t xell = nullptr;
 	xefg_swapchain_handle_t xefg = nullptr;
@@ -457,7 +460,14 @@ bool XeSSFGPresenter::_ResizeOverlaySurface() noexcept {
 			impl.width, impl.height, OverlayFormat(impl.hdrEnabled),
 			DXGI_ALPHA_MODE_PREMULTIPLIED, impl.overlayDCompSurface.put());
 		if (SUCCEEDED(hr)) {
-			hr = impl.overlayDCompVisual->SetContent(impl.overlayDCompSurface.get());
+			if (impl.overlayLazyDetachEnabled) {
+				impl.overlaySurfaceAttached = false;
+			} else {
+				hr = impl.overlayDCompVisual->SetContent(impl.overlayDCompSurface.get());
+				if (SUCCEEDED(hr)) {
+					impl.overlaySurfaceAttached = true;
+				}
+			}
 		}
 	}
 	if (SUCCEEDED(hr)) {
@@ -507,6 +517,7 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	impl->height = static_cast<uint32_t>(size.cy);
 	impl->externalMotionEnabled = _useExternalMotion;
 	impl->hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled();
+	impl->overlayLazyDetachEnabled = true;
 
 	HRESULT hr = D3D12CreateDevice(
 		_deviceResources->GetGraphicsAdapter(), D3D_FEATURE_LEVEL_11_0,
@@ -751,9 +762,10 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	}
 	Logger::Get().Info(fmt::format(
 		"XeSSFG initialized: {}x{}, multiplier={}x, motion={}, flat depth, "
-		"XeLL enabled, independent UI layer",
+		"XeLL enabled, independent UI layer, overlayLazyDetach={}",
 		_impl->width, _impl->height, _impl->multiplier,
-		_impl->externalMotionEnabled ? "external optical flow" : "Zero-MV"));
+		_impl->externalMotionEnabled ? "external optical flow" : "Zero-MV",
+		_impl->overlayLazyDetachEnabled));
 	return true;
 }
 
@@ -876,6 +888,7 @@ static bool CheckFrameCapacity(XeSSFGPresenter::Impl& impl) noexcept {
 	const DWORD capacity = impl.frameLatencyGate.TryAcquire(impl.frameLatencyWaitableObject.get());
 	if (capacity == WAIT_TIMEOUT) {
 		impl.capacityBusy = true;
+		FrameTrace::Mark(FrameTrace::Event::CapacityBusy);
 		const auto now = std::chrono::steady_clock::now();
 		if (impl.capacityWaitStarted == std::chrono::steady_clock::time_point{}) impl.capacityWaitStarted = now;
 		if (now - impl.capacityWaitStarted >= std::chrono::seconds(3)) return impl.Fail("XeSSFG frame capacity stalled for 3 seconds");
@@ -1035,6 +1048,12 @@ bool XeSSFGPresenter::BeginOverlayFrame(
 	return true;
 }
 
+void XeSSFGPresenter::SetOverlayContentVisible(bool visible) noexcept {
+	if (_impl) {
+		_impl->overlayPendingVisible = visible;
+	}
+}
+
 bool XeSSFGPresenter::EndOverlayFrame() noexcept {
 	if (!_impl || !_impl->overlayDrawActive) {
 		return false;
@@ -1042,8 +1061,18 @@ bool XeSSFGPresenter::EndOverlayFrame() noexcept {
 	Impl& impl = *_impl;
 	impl.overlayDrawActive = false;
 	HRESULT hr = impl.overlayDCompSurface->EndDraw();
+	const bool desiredAttached = !impl.overlayLazyDetachEnabled || impl.overlayPendingVisible;
+	const bool attachmentChanged = impl.overlayLazyDetachEnabled &&
+		desiredAttached != impl.overlaySurfaceAttached;
+	if (SUCCEEDED(hr) && attachmentChanged) {
+		hr = impl.overlayDCompVisual->SetContent(
+			desiredAttached ? impl.overlayDCompSurface.get() : nullptr);
+	}
 	if (SUCCEEDED(hr)) {
 		hr = impl.overlayDCompDevice->Commit();
+		if (SUCCEEDED(hr) && attachmentChanged) {
+			impl.overlaySurfaceAttached = desiredAttached;
+		}
 	}
 	if (FAILED(hr)) {
 		Logger::Get().ComError("Commit XeSSFG independent UI frame failed", hr);
@@ -1426,6 +1455,7 @@ bool XeSSFGPresenter::BeginOverlayFrame(
 	winrt::com_ptr<ID3D11RenderTargetView>&,
 	POINT&) noexcept { return false; }
 bool XeSSFGPresenter::EndOverlayFrame() noexcept { return false; }
+void XeSSFGPresenter::SetOverlayContentVisible(bool) noexcept {}
 bool XeSSFGPresenter::OnResize() noexcept { return false; }
 bool XeSSFGPresenter::_ResizeOverlaySurface() noexcept { return false; }
 

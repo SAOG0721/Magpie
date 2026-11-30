@@ -80,9 +80,7 @@ public:
 	bool HasPendingOverlayAction() const noexcept;
 	bool HasPendingPassThrough() const noexcept;
 	bool HasPendingContent() const noexcept;
-	std::chrono::nanoseconds FrontendPollInterval() const noexcept {
-		return std::min(_overlayPresentationClock.PollInterval(), _cursorDrawer.PollInterval());
-	}
+	std::chrono::nanoseconds FrontendPollInterval() const noexcept;
 	std::optional<std::chrono::nanoseconds> TimeUntilIdleRedraw() const noexcept;
 
 	// Sleep in the outer message pump, never inside a prepared frame.
@@ -92,6 +90,8 @@ public:
 	void OnEndResize() noexcept;
 
 	void OnMove() noexcept;
+	void PollVRREnvironment() noexcept { if (_presenter) _presenter->PollVRREnvironment(); }
+	void OnOutputEnvironmentChanged() noexcept { if (_presenter) _presenter->OutputEnvironmentChanged(); }
 
 	void SwitchToolbarState() noexcept;
 	void InvokeOverlayAction(OverlayAction action) noexcept;
@@ -230,6 +230,7 @@ private:
 	bool _UsesProxyFgDoubleBuffer() const noexcept {
 		return !_frameSyncEnabled && _HasProxyFrameGenerator();
 	}
+	bool _UsesNonFgDoubleBuffer() const noexcept;
 	uint32_t _FrontendContentSlot() const noexcept {
 		return _UsesProxyFgDoubleBuffer()
 			? (_nextFrontendFifoSlot % _sharedTextureSlotCount)
@@ -289,6 +290,7 @@ private:
 		bool waitForGpu = false;
 		bool paced = false;
 		bool idleRedraw = false;
+		bool overlayDrawn = false;
 		uint64_t overlayRevision = 0;
 		uint64_t contentKey = 0;
 		uint32_t sharedTextureSlot = 0;
@@ -298,8 +300,14 @@ private:
 	std::optional<PendingFrontendFrame> _pendingFrontendFrame;
 	bool _SubmitFrontendFrame() noexcept;
 	bool _TryIdleRedraw() noexcept;
+	bool _UsesFrontEdgeVrrCaptureRefresh() const noexcept;
+	bool _UsesFollowSourceVrrCaptureBridge() const noexcept;
 	bool _UsesVrrCaptureRefresh() const noexcept;
+	static constexpr std::chrono::nanoseconds _vrrCaptureBridgeInterval{ std::chrono::milliseconds(5) };
+	bool _gpuOrderedPureHlsl = false;
+	std::atomic<uint32_t> _frontendPinnedSlot = std::numeric_limits<uint32_t>::max();
 	std::chrono::steady_clock::time_point _lastFreshContentSubmission{};
+	std::chrono::steady_clock::time_point _lastVrrBridgeSubmission{};
 	std::chrono::steady_clock::time_point _vrrCaptureRefreshRetry{};
 	IdlePresentationClock _idlePresentationClock;
 	std::atomic<double> _idleRedrawRate = 0;

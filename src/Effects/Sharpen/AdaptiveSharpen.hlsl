@@ -1,12 +1,15 @@
-// 自适应锐化算法
+// 自适应锐化算法（groupshared 分块 + O(n) 极值 + FP16 优化）
 // 移植自 https://github.com/libretro/slang-shaders/blob/master/sharpen/shaders/adaptive-sharpen.slang
-// 
+//
 // Adaptive sharpen - version 2015-05-15 - (requires ps >= 3.0)
 // Tuned for use post resize, EXPECTS FULL RANGE GAMMA LIGHT
 
 
 //!MAGPIE EFFECT
 //!VERSION 4
+//!CAPABILITY FP16
+
+#include "../StubDefs.hlsli"
 
 
 //!PARAMETER
@@ -36,206 +39,206 @@ SamplerState sam;
 //!PASS 1
 //!IN INPUT
 //!OUT OUTPUT
-//!BLOCK_SIZE 16
+//!BLOCK_SIZE 8
 //!NUM_THREADS 64
 
-// Defined values under this row are "optimal" DO NOT CHANGE IF YOU DO NOT KNOW WHAT YOU ARE DOING!
+// Defined values under this row are "optimal" DO NOT CHANGE IF YOU ARE NOT SURE!
 
 #define curveslope      (curveHeight*1.5f)   // Sharpening curve slope, edge region
 #define D_overshoot     0.016f                // Max dark overshoot before max compression
 #define D_comp_ratio    0.250f                // Max compression ratio, dark overshoot (1/0.25=4x)
 #define L_overshoot     0.004f                // Max light overshoot before max compression
 #define L_comp_ratio    0.167f                // Max compression ratio, light overshoot (1/0.167=6x)
-#define max_scale_lim   10.0f                 // Abs change before max compression (1/10=±10%)
+#define max_scale_lim   10.0f                 // Abs change before max compression (1/10=+-10%)
 
 // Colour to greyscale, fast approx gamma
-float CtG(float3 RGB) { return  sqrt((1.0f / 3.0f) * ((RGB * RGB).r + (RGB * RGB).g + (RGB * RGB).b)); }
+MF CtG(MF3 RGB) { return sqrt(MF(1.0f / 3.0f) * dot(RGB, RGB)); }
 
 #ifdef MP_HDR_COMPATIBILITY
 float3 AsHdrToWork(float3 c) {
 	float3 a = abs(c);
-	return sign(c) * sqrt(a / (1.0 + a));
+	return sign(c) * sqrt(a / (1.0f + a));
 }
 
 float3 AsWorkToHdr(float3 y) {
-	float3 clamped = clamp(y, -0.9995, 0.9995);
+	float3 clamped = clamp(y, -0.9995f, 0.9995f);
 	float3 u = clamped * clamped;
-	return sign(clamped) * (u / max(1.0 - u, 1e-4));
+	return sign(clamped) * (u / max(1.0f - u, 1e-4f));
 }
 #endif
 
+groupshared MF4 sTile[14][14];
+
+void UpdateExtrema(MF v, inout MF min1, inout MF min2, inout MF max1, inout MF max2) {
+	if (v < min1) {
+		min2 = min1;
+		min1 = v;
+	} else if (v < min2) {
+		min2 = v;
+	}
+	if (v > max1) {
+		max2 = max1;
+		max1 = v;
+	} else if (v > max2) {
+		max2 = v;
+	}
+}
 
 void Pass1(uint2 blockStart, uint3 threadId) {
-	uint2 gxy = (Rmp8x8(threadId.x) << 1) + blockStart;
+	const float2 inputPt = GetInputPt();
+	const int2 tileOrigin = int2(blockStart) - 3;
 
+	// Cooperatively load 14x14 = 196 pixels across 64 threads (<= 4 samples/thread)
+	[unroll]
+	for (uint idx = threadId.x; idx < 196u; idx += 64u) {
+		const uint ty = idx / 14u;
+		const uint tx = idx - ty * 14u;
+		const float2 uv = (float2(tileOrigin + int2(tx, ty)) + 0.5f) * inputPt;
+		float3 rgb = INPUT.SampleLevel(sam, uv, 0).rgb;
+#ifdef MP_HDR_COMPATIBILITY
+		rgb = AsHdrToWork(rgb);
+#endif
+		const MF3 mrgb = MF3(rgb);
+		sTile[ty][tx] = MF4(mrgb, CtG(mrgb));
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	const uint lx = threadId.x & 7u;
+	const uint ly = threadId.x >> 3u;
+	const uint2 destPos = blockStart + uint2(lx, ly);
 	const uint2 outputSize = GetOutputSize();
-	if (gxy.x >= outputSize.x || gxy.y >= outputSize.y) {
+	if (destPos.x >= outputSize.x || destPos.y >= outputSize.y) {
 		return;
 	}
 
-	float2 inputPt = GetInputPt();
-	int i, j;
+	const uint cx = lx + 3u;
+	const uint cy = ly + 3u;
 
-	float4 src[8][8];
-	[unroll]
-	for (i = 0; i <= 6; i += 2) {
-		[unroll]
-		for (j = 0; j <= 6; j += 2) {
-			// 四角共 16 个纹素无需采样
-			if ((i == 0 && j == 0) || (i == 6 && j == 0) || (i == 0 && j == 6) || (i == 6 && j == 6)) {
-				continue;
-			}
+	const MF4 c0 = sTile[cy][cx];
+	const MF4 c1 = sTile[cy - 1][cx - 1];
+	const MF4 c2 = sTile[cy - 1][cx];
+	const MF4 c3 = sTile[cy - 1][cx + 1];
+	const MF4 c4 = sTile[cy][cx - 1];
+	const MF4 c5 = sTile[cy][cx + 1];
+	const MF4 c6 = sTile[cy + 1][cx - 1];
+	const MF4 c7 = sTile[cy + 1][cx];
+	const MF4 c8 = sTile[cy + 1][cx + 1];
 
-			float2 tpos = ((int2)gxy + int2(i, j) - 2) * inputPt;
-			const float4 sr = INPUT.GatherRed(sam, tpos);
-			const float4 sg = INPUT.GatherGreen(sam, tpos);
-			const float4 sb = INPUT.GatherBlue(sam, tpos);
+	const MF4 c9  = sTile[cy - 2][cx];
+	const MF4 c10 = sTile[cy][cx - 2];
+	const MF4 c11 = sTile[cy][cx + 2];
+	const MF4 c12 = sTile[cy + 2][cx];
 
-			// w z
-			// x y
-#ifdef MP_HDR_COMPATIBILITY
-			src[i][j].rgb = AsHdrToWork(float3(sr.w, sg.w, sb.w));
-			src[i][j].w = CtG(src[i][j].rgb);
-			src[i][j + 1].rgb = AsHdrToWork(float3(sr.x, sg.x, sb.x));
-			src[i][j + 1].w = CtG(src[i][j + 1].rgb);
-			src[i + 1][j].rgb = AsHdrToWork(float3(sr.z, sg.z, sb.z));
-			src[i + 1][j].w = CtG(src[i + 1][j].rgb);
-			src[i + 1][j + 1].rgb = AsHdrToWork(float3(sr.y, sg.y, sb.y));
-			src[i + 1][j + 1].w = CtG(src[i + 1][j + 1].rgb);
-#else
-			src[i][j].rgb = float3(sr.w, sg.w, sb.w);
-			src[i][j].w = CtG(src[i][j].rgb);
-			src[i][j + 1].rgb = float3(sr.x, sg.x, sb.x);
-			src[i][j + 1].w = CtG(src[i][j + 1].rgb);
-			src[i + 1][j].rgb = float3(sr.z, sg.z, sb.z);
-			src[i + 1][j].w = CtG(src[i + 1][j].rgb);
-			src[i + 1][j + 1].rgb = float3(sr.y, sg.y, sb.y);
-			src[i + 1][j + 1].w = CtG(src[i + 1][j + 1].rgb);
-#endif
-		}
-	}
+	const MF k13 = sTile[cy + 3][cx].w;
+	const MF k14 = sTile[cy + 2][cx + 1].w;
+	const MF k15 = sTile[cy + 2][cx - 1].w;
+	const MF k16 = sTile[cy][cx + 3].w;
+	const MF k17 = sTile[cy + 1][cx + 2].w;
+	const MF k18 = sTile[cy - 1][cx + 2].w;
+	const MF k19 = sTile[cy][cx - 3].w;
+	const MF k20 = sTile[cy + 1][cx - 2].w;
+	const MF k21 = sTile[cy - 1][cx - 2].w;
+	const MF k22 = sTile[cy - 3][cx].w;
+	const MF k23 = sTile[cy - 2][cx + 1].w;
+	const MF k24 = sTile[cy - 2][cx - 1].w;
 
-	[unroll]
-	for (i = 0; i <= 1; ++i) {
-		[unroll]
-		for (j = 0; j <= 1; ++j) {
-			const uint2 destPos = gxy + uint2(i, j);
+	// Blur, gauss 3x3
+	const MF3 blur = (MF(2.0f) * (c2.rgb + c4.rgb + c5.rgb + c7.rgb) +
+		(c1.rgb + c3.rgb + c6.rgb + c8.rgb) + MF(4.0f) * c0.rgb) * MF(1.0f / 16.0f);
+	const float blur_Y = float(blur.r + blur.g + blur.b) * (1.0f / 3.0f);
 
-			float2 pos = (destPos + 0.5f) * inputPt;
+	// Edge detection
+	const MF3 diffSum = abs(blur - c0.rgb) + abs(blur - c1.rgb) + abs(blur - c2.rgb) + abs(blur - c3.rgb) +
+		abs(blur - c4.rgb) + abs(blur - c5.rgb) + abs(blur - c6.rgb) + abs(blur - c7.rgb) + abs(blur - c8.rgb) +
+		MF(0.25f) * (abs(blur - c9.rgb) + abs(blur - c10.rgb) + abs(blur - c11.rgb) + abs(blur - c12.rgb));
+	float edge = length(float3(diffSum)) * (1.0f / 3.0f);
+	edge *= min(0.8f + 2.7f * exp2(-7.4f * blur_Y), 3.2f);
 
-			// Get points and saturate out of range values (BTB & WTW)
-			// [                c22               ]
-			// [           c24, c9,  c23          ]
-			// [      c21, c1,  c2,  c3, c18      ]
-			// [ c19, c10, c4,  c0,  c5, c11, c16 ]
-			// [      c20, c6,  c7,  c8, c17      ]
-			// [           c15, c12, c14          ]
-			// [                c13               ]
+	const MF c0_Y = c0.w;
 
-			// Blur, gauss 3x3
-			float3	blur = (2 * (src[i + 3][j + 2].rgb + src[i + 2][j + 3].rgb + src[i + 4][j + 3].rgb + src[i + 3][j + 4].rgb) + (src[i + 2][j + 2].rgb + src[i + 4][j + 2].rgb + src[i + 2][j + 4].rgb + src[i + 4][j + 4].rgb) + 4 * src[i + 3][j + 3].rgb) / 16;
-			float	blur_Y = (blur.r * (1.0 / 3.0) + blur.g * (1.0 / 3.0) + blur.b * (1.0 / 3.0));
+	// Partial laplacian outer pixel weighting scheme
+	const float mdiff_c0 = 0.03f + 4.0f * float(
+		abs(c0_Y - c2.w) + abs(c0_Y - c4.w) + abs(c0_Y - c5.w) + abs(c0_Y - c7.w) +
+		MF(0.25f) * (abs(c0_Y - c1.w) + abs(c0_Y - c3.w) + abs(c0_Y - c6.w) + abs(c0_Y - c8.w)));
 
-			// Edge detection
-			// Matrix, relative weights
-			// [           1          ]
-			// [       4,  4,  4      ]
-			// [   1,  4,  4,  4,  1  ]
-			// [       4,  4,  4      ]
-			// [           1          ]
-			float	edge = length(abs(blur - src[i + 3][j + 3].rgb) + abs(blur - src[i + 2][j + 2].rgb) + abs(blur - src[i + 3][j + 2].rgb) + abs(blur - src[i + 4][j + 2].rgb)
-				+ abs(blur - src[i + 2][j + 3].rgb) + abs(blur - src[i + 4][j + 3].rgb) + abs(blur - src[i + 2][j + 4].rgb) + abs(blur - src[i + 3][j + 4].rgb) + abs(blur - src[i + 4][j + 4].rgb)
-				+ 0.25 * (abs(blur - src[i + 3][j + 1].rgb) + abs(blur - src[i + 1][j + 3].rgb) + abs(blur - src[i + 5][j + 3].rgb) + abs(blur - src[i + 3][j + 5].rgb))) * (1.0 / 3.0);
+	const float mdiff_c9 = float(
+		abs(c9.w - c2.w) + abs(c9.w - k24) + abs(c9.w - k23) + abs(c9.w - k22) +
+		MF(0.5f) * (abs(c9.w - c1.w) + abs(c9.w - c3.w)));
 
-			// Edge detect contrast compression, center = 0.5
-			edge *= min((0.8 + 2.7 * pow(2, (-7.4 * blur_Y))), 3.2);
+	const float mdiff_c10 = float(
+		abs(c10.w - k20) + abs(c10.w - k19) + abs(c10.w - k21) + abs(c10.w - c4.w) +
+		MF(0.5f) * (abs(c10.w - c1.w) + abs(c10.w - c6.w)));
 
-			// RGB to greyscale
-			float	c0_Y = src[i + 3][j + 3].w;
+	const float mdiff_c11 = float(
+		abs(c11.w - k17) + abs(c11.w - c5.w) + abs(c11.w - k18) + abs(c11.w - k16) +
+		MF(0.5f) * (abs(c11.w - c3.w) + abs(c11.w - c8.w)));
 
-			float	kernel[25] = { c0_Y,  src[i + 2][j + 2].w, src[i + 3][j + 2].w, src[i + 4][j + 2].w,src[i + 2][j + 3].w, src[i + 4][j + 3].w, src[i + 2][j + 4].w, src[i + 3][j + 4].w, src[i + 4][j + 4].w,
-									src[i + 3][j + 1].w, src[i + 1][j + 3].w, src[i + 5][j + 3].w, src[i + 3][j + 5].w, src[i + 3][j + 6].w, src[i + 4][j + 5].w, src[i + 2][j + 5].w, src[i + 6][j + 3].w,
-									src[i + 5][j + 4].w, src[i + 5][j + 2].w, src[i][j + 3].w, src[i + 1][j + 4].w, src[i + 1][j + 2].w, src[i + 3][j].w, src[i + 4][j + 1].w, src[i + 2][j + 1].w };
+	const float mdiff_c12 = float(
+		abs(c12.w - k13) + abs(c12.w - k15) + abs(c12.w - c7.w) + abs(c12.w - k14) +
+		MF(0.5f) * (abs(c12.w - c6.w) + abs(c12.w - c8.w)));
 
-			// Partial laplacian outer pixel weighting scheme
-			float	mdiff_c0 = 0.03 + 4 * (abs(kernel[0] - kernel[2]) + abs(kernel[0] - kernel[4])
-				+ abs(kernel[0] - kernel[5]) + abs(kernel[0] - kernel[7])
-				+ 0.25 * (abs(kernel[0] - kernel[1]) + abs(kernel[0] - kernel[3])
-					+ abs(kernel[0] - kernel[6]) + abs(kernel[0] - kernel[8])));
+	const float4 weights = float4(
+		min(mdiff_c0 / mdiff_c9, 2.0f),
+		min(mdiff_c0 / mdiff_c10, 2.0f),
+		min(mdiff_c0 / mdiff_c11, 2.0f),
+		min(mdiff_c0 / mdiff_c12, 2.0f));
 
-			float	mdiff_c9 = (abs(kernel[9] - kernel[2]) + abs(kernel[9] - kernel[24])
-				+ abs(kernel[9] - kernel[23]) + abs(kernel[9] - kernel[22])
-				+ 0.5 * (abs(kernel[9] - kernel[1]) + abs(kernel[9] - kernel[3])));
+	const float neg_laplace = (
+		0.25f * float(c2.w + c4.w + c5.w + c7.w) +
+		float(c1.w + c3.w + c6.w + c8.w) +
+		float(c9.w) * weights.x + float(c10.w) * weights.y +
+		float(c11.w) * weights.z + float(c12.w) * weights.w)
+		/ (5.0f + weights.x + weights.y + weights.z + weights.w);
 
-			float	mdiff_c10 = (abs(kernel[10] - kernel[20]) + abs(kernel[10] - kernel[19])
-				+ abs(kernel[10] - kernel[21]) + abs(kernel[10] - kernel[4])
-				+ 0.5 * (abs(kernel[10] - kernel[1]) + abs(kernel[10] - kernel[6])));
+	const float sharpen_val = 0.01f + (curveHeight / (curveslope * pow(edge, 3.5f) + 0.5f))
+		- (curveHeight / (8192.0f * pow(edge * 2.2f, 4.5f) + 0.5f));
 
-			float	mdiff_c11 = (abs(kernel[11] - kernel[17]) + abs(kernel[11] - kernel[5])
-				+ abs(kernel[11] - kernel[18]) + abs(kernel[11] - kernel[16])
-				+ 0.5 * (abs(kernel[11] - kernel[3]) + abs(kernel[11] - kernel[8])));
+	float sharpdiff = (float(c0_Y) - neg_laplace) * (sharpen_val * 0.8f);
 
-			float	mdiff_c12 = (abs(kernel[12] - kernel[13]) + abs(kernel[12] - kernel[15])
-				+ abs(kernel[12] - kernel[7]) + abs(kernel[12] - kernel[14])
-				+ 0.5 * (abs(kernel[12] - kernel[6]) + abs(kernel[12] - kernel[8])));
+	// Exact top-2 / bottom-2 across all 25 kernel luma values (mathematically identical to partial cocktail sort)
+	MF min1 = min(c0_Y, c1.w);
+	MF min2 = max(c0_Y, c1.w);
+	MF max1 = min2;
+	MF max2 = min1;
+	UpdateExtrema(c2.w,  min1, min2, max1, max2);
+	UpdateExtrema(c3.w,  min1, min2, max1, max2);
+	UpdateExtrema(c4.w,  min1, min2, max1, max2);
+	UpdateExtrema(c5.w,  min1, min2, max1, max2);
+	UpdateExtrema(c6.w,  min1, min2, max1, max2);
+	UpdateExtrema(c7.w,  min1, min2, max1, max2);
+	UpdateExtrema(c8.w,  min1, min2, max1, max2);
+	UpdateExtrema(c9.w,  min1, min2, max1, max2);
+	UpdateExtrema(c10.w, min1, min2, max1, max2);
+	UpdateExtrema(c11.w, min1, min2, max1, max2);
+	UpdateExtrema(c12.w, min1, min2, max1, max2);
+	UpdateExtrema(k13,   min1, min2, max1, max2);
+	UpdateExtrema(k14,   min1, min2, max1, max2);
+	UpdateExtrema(k15,   min1, min2, max1, max2);
+	UpdateExtrema(k16,   min1, min2, max1, max2);
+	UpdateExtrema(k17,   min1, min2, max1, max2);
+	UpdateExtrema(k18,   min1, min2, max1, max2);
+	UpdateExtrema(k19,   min1, min2, max1, max2);
+	UpdateExtrema(k20,   min1, min2, max1, max2);
+	UpdateExtrema(k21,   min1, min2, max1, max2);
+	UpdateExtrema(k22,   min1, min2, max1, max2);
+	UpdateExtrema(k23,   min1, min2, max1, max2);
+	UpdateExtrema(k24,   min1, min2, max1, max2);
 
-			float4	weights = float4((min((mdiff_c0 / mdiff_c9), 2.0)), (min((mdiff_c0 / mdiff_c10), 2.0)),
-				(min((mdiff_c0 / mdiff_c11), 2.0)), (min((mdiff_c0 / mdiff_c12), 2.0)));
+	const float nmax = max(float(max1 + max2) * 0.5f, float(c0_Y));
+	const float nmin = min(float(min1 + min2) * 0.5f, float(c0_Y));
 
-			// Negative laplace matrix
-			 // Matrix, relative weights, *Varying 0<->8
-			 // [          8*         ]
-			 // [      4,  1,  4      ]
-			 // [  8*, 1,      1,  8* ]
-			 // [      4,  1,  4      ]
-			 // [          8*         ]
-			float	neg_laplace = (0.25 * (kernel[2] + kernel[4] + kernel[5] + kernel[7])
-				+ (kernel[1] + kernel[3] + kernel[6] + kernel[8])
-				+ ((kernel[9] * weights.x) + (kernel[10] * weights.y)
-					+ (kernel[11] * weights.z) + (kernel[12] * weights.w)))
-				/ (5 + weights.x + weights.y + weights.z + weights.w);
+	const float nmax_scale = max(1.0f / ((nmax - float(c0_Y)) + L_overshoot), max_scale_lim);
+	const float nmin_scale = max(1.0f / ((float(c0_Y) - nmin) + D_overshoot), max_scale_lim);
 
-			// Compute sharpening magnitude function, x = edge mag, y = laplace operator mag
-			float	sharpen_val = 0.01 + (curveHeight / (curveslope * pow(edge, 3.5) + 0.5))
-				- (curveHeight / (8192 * pow((edge * 2.2), 4.5) + 0.5));
-
-			// Calculate sharpening diff and scale
-			float	sharpdiff = (c0_Y - neg_laplace) * (sharpen_val * 0.8);
-
-			// Calculate local near min & max, partial cocktail sort (No branching!)
-			[unroll]
-			for (int k = 0; k < 2; ++k) {
-				[unroll]
-				for (int i1 = 1 + k; i1 < 25 - k; ++i1) {
-					float temp = kernel[i1 - 1];
-					kernel[i1 - 1] = min(kernel[i1 - 1], kernel[i1]);
-					kernel[i1] = max(temp, kernel[i1]);
-				}
-
-				[unroll]
-				for (int i2 = 23 - k; i2 > k; --i2) {
-					float temp = kernel[i2 - 1];
-					kernel[i2 - 1] = min(kernel[i2 - 1], kernel[i2]);
-					kernel[i2] = max(temp, kernel[i2]);
-				}
-			}
-
-			float	nmax = max(((kernel[23] + kernel[24]) / 2), c0_Y);
-			float	nmin = min(((kernel[0] + kernel[1]) / 2), c0_Y);
-
-			// Calculate tanh scale factor, pos/neg
-			float	nmax_scale = max((1 / ((nmax - c0_Y) + L_overshoot)), max_scale_lim);
-			float	nmin_scale = max((1 / ((c0_Y - nmin) + D_overshoot)), max_scale_lim);
-
-			// Soft limit sharpening with tanh, mix to control maximum compression
-			sharpdiff = lerp((tanh((max(sharpdiff, 0.0)) * nmax_scale) / nmax_scale), (max(sharpdiff, 0.0)), L_comp_ratio)
-				+ lerp((tanh((min(sharpdiff, 0.0)) * nmin_scale) / nmin_scale), (min(sharpdiff, 0.0)), D_comp_ratio);
+	const float posDiff = max(sharpdiff, 0.0f);
+	const float negDiff = min(sharpdiff, 0.0f);
+	sharpdiff = lerp(tanh(posDiff * nmax_scale) / nmax_scale, posDiff, L_comp_ratio)
+		+ lerp(tanh(negDiff * nmin_scale) / nmin_scale, negDiff, D_comp_ratio);
 
 #ifdef MP_HDR_COMPATIBILITY
-			OUTPUT[destPos] = float4(AsWorkToHdr(src[i + 3][j + 3].rgb + sharpdiff), 1);
+	OUTPUT[destPos] = float4(AsWorkToHdr(float3(c0.rgb) + sharpdiff), 1.0f);
 #else
-			OUTPUT[destPos] = float4(src[i + 3][j + 3].rgb + sharpdiff, 1);
+	OUTPUT[destPos] = float4(float3(c0.rgb) + sharpdiff, 1.0f);
 #endif
-		}
-	}
 }

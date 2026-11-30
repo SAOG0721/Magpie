@@ -73,11 +73,19 @@ VRRUnavailableReason PresenterBase::_QualifyVRROutput(const VRROutputProbeKey& k
 	return _vrrEnumeratedOutput = VRRUnavailableReason::CrossAdapter;
 }
 
-void PresenterBase::_RefreshVRREnvironment(bool force) noexcept {
+void PresenterBase::PollVRREnvironment() noexcept {
 	if (!_vrr.Requested() || !_vrr.TearingSupported()) return;
 	const auto now = std::chrono::steady_clock::now();
-	if (!force && now < _vrrNextProbe) return;
-	_vrrNextProbe = now + std::chrono::milliseconds(500);
+	if (!_vrrEnvironmentDirty && now < _vrrNextProbe) return;
+	_vrrEnvironmentDirty = true;
+	_RefreshVRREnvironment(false);
+}
+
+void PresenterBase::_RefreshVRREnvironment(bool force) noexcept {
+	if (!_vrr.Requested() || !_vrr.TearingSupported()) return;
+	if (!force && !_vrrEnvironmentDirty) return;
+	_vrrEnvironmentDirty = false;
+	_vrrNextProbe = std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
 	VRROutputProbeKey key;
 	key.remote = GetSystemMetrics(SM_REMOTESESSION) != 0;
 	key.topologyCurrent = _deviceResources->GetDXGIFactory()->IsCurrent() != FALSE;

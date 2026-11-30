@@ -1026,6 +1026,7 @@ void ScalingWindow::PollSourceState() noexcept {
 		_EnsureMonitorCaptureTopmost(now);
 		if (Handle() && !HasPendingSourceTransition() && (_monitorLayoutDirty || now >= _nextSourceStateCheck)) {
 			_nextSourceStateCheck = now + 250ms;
+			if (_renderer) _renderer->PollVRREnvironment();
 			_CheckMonitorLayout();
 		}
 		return;
@@ -1040,6 +1041,7 @@ void ScalingWindow::PollSourceState() noexcept {
 		return;
 	}
 	if (!Handle() || !_renderer || !_cursorManager || HasPendingSourceTransition()) return;
+	_renderer->PollVRREnvironment();
 	bool repositioning = false, focusedChanged = false;
 	if (!_UpdateSrcState(repositioning, focusedChanged)) {
 		// Retire visually even if a held parameter key delays resource cleanup.
@@ -1496,6 +1498,9 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 		case WM_DISPLAYCHANGE:
 			_monitorDisplayChanged = true;
 			_monitorLayoutDirty = true;
+			if (_cursorManager && !_isDestroying) {
+				_cursorManager->OnDisplayChanged();
+			}
 			if (_renderer && !_isDestroying) {
 				_renderer->MessageHandler(msg, wParam, lParam);
 			}
@@ -1506,7 +1511,12 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 			}
 			return base_type::_MessageHandler(msg, wParam, lParam);
 		case WM_DEVICECHANGE:
-			if (wParam == DBT_DEVNODES_CHANGED) _monitorLayoutDirty = true;
+			if (wParam == DBT_DEVNODES_CHANGED) {
+				_monitorLayoutDirty = true;
+				if (_cursorManager && !_isDestroying) {
+					_cursorManager->OnDisplayChanged();
+				}
+			}
 			return TRUE;
 		case WM_CLOSE:
 			_HideOutputForSourceTransition();
@@ -3419,6 +3429,9 @@ void ScalingWindow::_UpdateRendererRect() noexcept {
 			_rendererRect.bottom - _rendererRect.top,
 			SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOZORDER | (resized ? 0 : SWP_NOSIZE)
 		);
+		if (!resized && _renderer) {
+			_renderer->OnOutputEnvironmentChanged();
+		}
 	}
 }
 

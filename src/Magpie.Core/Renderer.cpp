@@ -753,8 +753,10 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		pacingOptions.isFrontEdgeSyncEnabled, static_cast<int>(pacingOptions.frameSyncMode),
 		static_cast<int>(ActiveFrameSyncBackend()), pacingOptions.frontEdgeSyncFrameRate,
 		_frameSyncCaptureAheadEnabled));
-	Logger::Get().Info(fmt::format("WGC VRR stable refresh: enabled={} cadence=phase-corrected gapPeriods=2 idleTimeoutMs=250",
-		_UsesVrrCaptureRefresh()));
+	Logger::Get().Info(fmt::format(
+		"WGC VRR stable refresh: enabled={} frontEdge={} followSourceBridge={} bridgeMs={:.1f} cadence=phase-corrected gapPeriods=2 idleTimeoutMs=250",
+		_UsesVrrCaptureRefresh(), _UsesFrontEdgeVrrCaptureRefresh(), _UsesFollowSourceVrrCaptureBridge(),
+		std::chrono::duration<double, std::milli>(_vrrCaptureBridgeInterval).count()));
 	if (!_backendTexturesReadyEvent.try_create(wil::EventOptions::ManualReset, nullptr)) {
 		_backendHandshakeFailure.Record("Create backend texture readiness event", GetLastError());
 		Logger::Get().Win32Error("Create backend texture readiness event failed");
@@ -1022,10 +1024,12 @@ bool Renderer::_OpenFrontendSharedTextures() noexcept {
 	_frontendBaseIsPresented = false;
 	_idlePresentationClock.Reset();
 	_lastFreshContentSubmission = {};
+	_lastVrrBridgeSubmission = {};
 	_vrrCaptureRefreshRetry = {};
 	_frontendFrameMetadata = {};
 	_frontendPresentedFrameMetadata = {};
 	_frontendBaseNeedsPresent = false;
+	_frontendPinnedSlot.store(std::numeric_limits<uint32_t>::max(), std::memory_order_release);
 	for (uint32_t i = 0; i < MAX_SHARED_TEXTURE_SLOTS; ++i) {
 		_frontendSharedTextureMutexes[i] = nullptr;
 		_frontendSharedTextures[i] = nullptr;
@@ -1317,6 +1321,10 @@ void Renderer::_CopySceneToTarget(ID3D11Texture2D* scene, ID3D11Texture2D* targe
 	}
 }
 
+bool Renderer::_UsesNonFgDoubleBuffer() const noexcept {
+	return !_hasFrameGeneration && !_frameSyncEnabled;
+}
+
 bool Renderer::_FrontendRender(
 	bool waitForGpu,
 	uint32_t sharedTextureSlot,
@@ -1403,18 +1411,64 @@ bool Renderer::_FrontendRender(
 		return false;
 	}
 	auto cancelReflexRender = wil::scope_exit([this] { _presenter->CancelReflexRender(); });
-	if (!stableBaseOnly) {
+	const bool directNonFgCandidate = _UsesNonFgDoubleBuffer() &&
+		!stableBaseOnly && !idleRedraw && !_isPassThroughActive &&
+		!_sceneScreenshotRequest && !_passThroughDemand.load(std::memory_order_acquire);
+	const uint32_t pinnedStableSlot = (_UsesNonFgDoubleBuffer() && stableBaseOnly &&
+		!_isPassThroughActive && !_sceneScreenshotRequest)
+		? _frontendPinnedSlot.load(std::memory_order_acquire)
+		: std::numeric_limits<uint32_t>::max();
+	const bool directPinnedStable = pinnedStableSlot < _sharedTextureSlotCount &&
+		_frontendSharedTextures[pinnedStableSlot] != nullptr;
+
+	bool useDirectContent = false;
+	HdrFrameMetadata directMetadata{};
+	FrameGuidanceAvailability directMotionAvail = FrameGuidanceAvailability::Unavailable;
+	std::pair<uint64_t, uint64_t> directReflexIds{};
+	uint64_t directCaptureFrameId = 0;
+
+	if (directNonFgCandidate) {
+		std::lock_guard accessLock(_sharedTextureAccessMutexes[sharedTextureSlot]);
+		const uint64_t currentKey = _sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
+		const uint64_t slotSequence = _sharedTextureCaptureSequences[sharedTextureSlot].load(std::memory_order_acquire);
+		const uint64_t activeSequence = _activeCaptureSequence.load(std::memory_order_acquire);
+		const uint64_t slotGeneration = _sharedTextureResourceGenerations[sharedTextureSlot].load(std::memory_order_acquire);
+		const uint64_t activeGeneration = _activeResourceGeneration.load(std::memory_order_acquire);
+		const bool stale = (slotSequence != 0 && activeSequence != 0 && slotSequence != activeSequence) ||
+			(slotGeneration != 0 && activeGeneration != 0 && slotGeneration != activeGeneration);
+		if (_frontendSharedTextures[sharedTextureSlot] &&
+			currentKey != _lastAccessMutexKeys[sharedTextureSlot] && !stale) {
+			useDirectContent = true;
+			directMetadata = _sharedFrameMetadata[sharedTextureSlot];
+			directMotionAvail = _sharedMotionAvailability[sharedTextureSlot];
+			directReflexIds = _sharedReflexIds[sharedTextureSlot];
+			directCaptureFrameId = _sharedTextureFrameIds[sharedTextureSlot].load(std::memory_order_acquire);
+		}
+	}
+
+	if (!stableBaseOnly && !useDirectContent) {
 		const FrontendBaseResult result = _UpdateFrontendBase(sharedTextureSlot);
 		if (result != FrontendBaseResult::Ready) {
 			if (droppedFrame) *droppedFrame = result == FrontendBaseResult::Dropped;
 			return false;
 		}
 	}
-	ID3D11Texture2D* baseTexture = (stableBaseOnly || _frontendBaseIsPresented) ?
-		_frontendPresentedBaseTexture.get() : _frontendBaseTexture.get();
-	if ((stableBaseOnly ? !_frontendPresentedBaseValid : !_frontendBaseValid) ||
-		!baseTexture) {
+	ID3D11Texture2D* baseTexture = (useDirectContent || directPinnedStable)
+		? nullptr
+		: ((stableBaseOnly || _frontendBaseIsPresented) ?
+			_frontendPresentedBaseTexture.get() : _frontendBaseTexture.get());
+	if (!useDirectContent && !directPinnedStable &&
+		((stableBaseOnly ? !_frontendPresentedBaseValid : !_frontendBaseValid) || !baseTexture)) {
 		return false;
+	}
+	if (useDirectContent) {
+		_frontendReflexIds = directReflexIds;
+		_presenter->SetReflexFrame(_frontendReflexIds.first, _frontendReflexIds.second,
+			directMetadata.generated);
+		_presenter->BeginReflexRender();
+		_frontendMotionAvailability = directMotionAvail;
+		_frontendCaptureFrameId = directCaptureFrameId;
+		_frontendFrameMetadata = directMetadata;
 	}
 
 	winrt::com_ptr<ID3D11Texture2D> frameTex;
@@ -1427,7 +1481,8 @@ bool Renderer::_FrontendRender(
 		_destRect.right - rendererRect.left,
 		_destRect.bottom - rendererRect.top
 	};
-	const auto& sourceMetadata = stableBaseOnly ? _frontendPresentedFrameMetadata : _frontendFrameMetadata;
+	const auto& sourceMetadata = stableBaseOnly ? _frontendPresentedFrameMetadata :
+		(useDirectContent ? directMetadata : _frontendFrameMetadata);
 	FrameTrace::SetFrame(sourceMetadata.frameId);
 	// A live parameter edit can publish new color for the same captured frame.
 	// FSR3 rejects duplicate capture IDs so route it through BeginIdleFrame;
@@ -1444,11 +1499,12 @@ bool Renderer::_FrontendRender(
 		_presenter->SetFrameGuidanceAvailability(_frontendMotionAvailability);
 	}
 	FrameTrace::Scope traceBegin(FrameTrace::Event::BeginFrame);
-	const bool reflexContent = !stableBaseOnly && !idleRedraw && _frontendBaseNeedsPresent &&
+	const bool reflexContent = !stableBaseOnly && !idleRedraw &&
+		(useDirectContent || _frontendBaseNeedsPresent) &&
 		IsContentUpdate(sourceMetadata.updateReason);
 	const uint32_t diagnosticReasons = reflexContent ? 0 : _FrontendDiagnosticReasons();
 	_presenter->SetReflexFrame(reflexContent ? _frontendReflexIds.first : 0,
-		reflexContent ? _frontendReflexIds.second : 0, _frontendFrameMetadata.generated);
+		reflexContent ? _frontendReflexIds.second : 0, sourceMetadata.generated);
 	const bool traceBegan = idleRedraw ? _presenter->BeginIdleFrame(frameTex, frameRtv, drawOffset) :
 		_presenter->BeginFrame(frameTex, frameRtv, drawOffset);
 	traceBegin.Data(traceBegan);
@@ -1461,7 +1517,7 @@ bool Renderer::_FrontendRender(
 		}
 		return false;
 	}
-	if (shouldSubmitTiming) {
+	if (shouldSubmitTiming && !useDirectContent) {
 		_presenter->SetFrameGuidance(
 			_frontendMotionValid ? _frontendMotionTexture.get() : nullptr,
 			_frontendMotionFrameId,
@@ -1480,35 +1536,129 @@ bool Renderer::_FrontendRender(
 	}
 
 	ID3D11DeviceContext4* d3dDC = _frontendResources.GetD3DDC();
-	d3dDC->ClearState();
-	d3dDC->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-
 	const bool uiInIndependentLayer = _presenter->HasIndependentOverlay();
 	const uint64_t overlayActionRevision = _overlayActionRevision;
-	// XeSS must keep receiving the processed stream, even behind the overlay.
-	ID3D11Texture2D* scene = baseTexture;
-	if (_isPassThroughActive && !uiInIndependentLayer) {
-		if (auto reference = _passThroughFrames.FrontendTexture(stableBaseOnly)) {
-			scene = reference;
-		} else if (stableBaseOnly) {
-			if (auto fallbackReference = _passThroughFrames.FrontendTexture(false)) {
-				scene = fallbackReference;
+	const bool drawOverlay = !uiInIndependentLayer && windowOverlay &&
+		(_HasPendingOverlayAction() || _effectsProfiler.IsProfiling() || !_overlayDrawer.CanBypassDraw());
+	const bool drawCursor = !uiInIndependentLayer && windowOverlay && hasCursorDrawer;
+	if (drawOverlay || drawCursor) {
+		d3dDC->ClearState();
+		d3dDC->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+	}
+
+	if (useDirectContent) {
+		std::lock_guard accessLock(_sharedTextureAccessMutexes[sharedTextureSlot]);
+		const uint64_t currentKey = _sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
+		const uint64_t releaseKey = currentKey + 1;
+		std::array<IDXGIKeyedMutex*, 2> mutexes{
+			_frontendSharedTextureMutexes[sharedTextureSlot].get(),
+			_frontendSharedMotionTextureMutexes[sharedTextureSlot].get()
+		};
+		size_t failedIndex = mutexes.size();
+		FrameTrace::Scope traceAcquire(FrameTrace::Event::FrontendAcquire);
+		traceAcquire.FrameId(sourceMetadata.frameId);
+		const HRESULT hr = AcquirePresentationTextures(mutexes, currentKey, 50, &failedIndex);
+		traceAcquire.Data(hr, static_cast<int64_t>(failedIndex));
+		traceAcquire.End();
+		if (FAILED(hr)) {
+			FrameTrace::Mark(FrameTrace::Event::FrontendAcquireBusy, 1, hr);
+			return false;
+		}
+		{
+			FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
+			_CopySceneToTarget(_frontendSharedTextures[sharedTextureSlot].get(),
+				frameTex.get(), frameRtv.get(), drawOffset);
+		}
+		if (shouldSubmitTiming) {
+			const bool mValid = _sharedMotionValid[sharedTextureSlot].load(std::memory_order_acquire);
+			const FrameGuidanceFrameId mFrameId = _sharedMotionFrameIds[sharedTextureSlot].load(std::memory_order_acquire);
+			const bool mReset = _sharedMotionReset[sharedTextureSlot].load(std::memory_order_acquire);
+			_frontendMotionValid = mValid;
+			_frontendMotionFrameId = mFrameId;
+			_frontendMotionReset = mReset;
+			_presenter->SetFrameGuidance(
+				mValid ? _frontendSharedMotionTextures[sharedTextureSlot].get() : nullptr,
+				mFrameId,
+				mReset || !mValid || sourceMetadata.contentRedraw,
+				guidanceDestination);
+		}
+		_frontendCaptureFrameId = _sharedTextureFrameIds[sharedTextureSlot].load(std::memory_order_acquire);
+		_frontendFrameMetadata = _sharedFrameMetadata[sharedTextureSlot];
+		_frontendMotionAvailability = _sharedMotionAvailability[sharedTextureSlot];
+		_frontendBaseValid = true;
+		_frontendBaseNeedsPresent = true;
+		_frontendBaseIsPresented = true;
+		_discardedFrontendKeys[sharedTextureSlot] = 0;
+		const HRESULT releaseResult = ReleasePresentationTextures(mutexes, releaseKey);
+		if (FAILED(releaseResult)) {
+			Logger::Get().ComError("Release frontend direct shared texture failed", releaseResult);
+			return false;
+		}
+		_sharedTextureMutexKeys[sharedTextureSlot].store(releaseKey, std::memory_order_release);
+		_lastAccessMutexKeys[sharedTextureSlot] = releaseKey;
+		if (directNonFgCandidate) {
+			_frontendPresentedFrameMetadata = _frontendFrameMetadata;
+			_frontendPresentedFrameMetadata.stage = HdrFrameStage::PresentedOutput;
+			_frontendPresentedBaseValid = true;
+			_frontendPinnedSlot.store(sharedTextureSlot, std::memory_order_release);
+		}
+		if (_presenter->HasFatalError()) {
+			_ReportPresenterFailure();
+			return false;
+		}
+	} else if (directPinnedStable) {
+		std::lock_guard accessLock(_sharedTextureAccessMutexes[pinnedStableSlot]);
+		const uint64_t pinnedKey = _sharedTextureMutexKeys[pinnedStableSlot].load(std::memory_order_acquire);
+		std::array<IDXGIKeyedMutex*, 2> mutexes{
+			_frontendSharedTextureMutexes[pinnedStableSlot].get(), nullptr
+		};
+		size_t failedIndex = mutexes.size();
+		const HRESULT hr = AcquirePresentationTextures(mutexes, pinnedKey, 50, &failedIndex);
+		if (FAILED(hr)) {
+			return false;
+		}
+		{
+			FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
+			_CopySceneToTarget(_frontendSharedTextures[pinnedStableSlot].get(),
+				frameTex.get(), frameRtv.get(), drawOffset);
+		}
+		const HRESULT releaseResult = ReleasePresentationTextures(mutexes, pinnedKey);
+		if (FAILED(releaseResult)) {
+			Logger::Get().ComError("Release frontend pinned shared texture failed", releaseResult);
+			return false;
+		}
+	} else {
+		// XeSS must keep receiving the processed stream, even behind the overlay.
+		ID3D11Texture2D* scene = baseTexture;
+		if (_isPassThroughActive && !uiInIndependentLayer) {
+			if (auto reference = _passThroughFrames.FrontendTexture(stableBaseOnly)) {
+				scene = reference;
+			} else if (stableBaseOnly) {
+				if (auto fallbackReference = _passThroughFrames.FrontendTexture(false)) {
+					scene = fallbackReference;
+				}
 			}
 		}
+		{
+			FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
+			_CopySceneToTarget(scene, frameTex.get(), frameRtv.get(), drawOffset);
+		}
 	}
-	{
-		FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
-		_CopySceneToTarget(scene, frameTex.get(), frameRtv.get(), drawOffset);
-	}
+	bool overlayDrawn = false;
 	if (windowOverlay && !uiInIndependentLayer) {
-		ID3D11RenderTargetView* target = frameRtv.get();
-		d3dDC->OMSetRenderTargets(1, &target, nullptr);
-		// Input is injected inside Draw immediately before ImGui::NewFrame. All
-		// capacity and base-texture waits have already completed at this point.
-		// Drain samples only when drawing the overlay. Front Edge Sync retries
-		// above must leave them available for the frame that actually draws it.
-		_DrawOverlay(frameTex.get(), sourceMetadata, drawOffset);
-		VRRPerformance::Record(VRRPerformance::Event::OverlayDraw);
+		if (drawOverlay || hasCursorDrawer) {
+			ID3D11RenderTargetView* target = frameRtv.get();
+			d3dDC->OMSetRenderTargets(1, &target, nullptr);
+		}
+		if (drawOverlay) {
+			// Input is injected inside Draw immediately before ImGui::NewFrame. All
+			// capacity and base-texture waits have already completed at this point.
+			// Drain samples only when drawing the overlay. Front Edge Sync retries
+			// above must leave them available for the frame that actually draws it.
+			_DrawOverlay(frameTex.get(), sourceMetadata, drawOffset);
+			VRRPerformance::Record(VRRPerformance::Event::OverlayDraw);
+			overlayDrawn = true;
+		}
 		if (hasCursorDrawer) {
 			if (reflexContent) {
 				_cursorDrawer.ObserveContent({ sourceMetadata.frameId, sourceMetadata.captureSequence,
@@ -1535,6 +1685,7 @@ bool Renderer::_FrontendRender(
 		.stableBaseOnly = stableBaseOnly, .contentFrame = contentFrame,
 		.generatedFrame = generatedFrame, .independentOverlay = uiInIndependentLayer,
 		.waitForGpu = waitForGpu, .paced = paced, .idleRedraw = idleRedraw,
+		.overlayDrawn = overlayDrawn,
 		.overlayRevision = overlayActionRevision,
 		.contentKey = _lastAccessMutexKeys[sharedTextureSlot],
 		.sharedTextureSlot = sharedTextureSlot, .diagnosticReasons = diagnosticReasons,
@@ -1567,14 +1718,19 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	const auto frame = *_pendingFrontendFrame;
 	const bool hasCursorDrawer = !ScalingWindow::Get().IsMonitorCapture();
 	const bool windowOverlay = true;
+	const uint32_t contentSlot = _FrontendContentSlot();
+	const bool sharedContentPending = _frontendBaseNeedsPresent ||
+		_lastAccessMutexKeys[contentSlot] !=
+			_sharedTextureMutexKeys[contentSlot].load(std::memory_order_acquire);
 	if (frame.stableBaseOnly && frame.idleRedraw && _UsesVrrCaptureRefresh() &&
-		(_IsFrameSyncPublicationPending() || _backendContentInFlight.load(std::memory_order_acquire))) {
+		(_IsFrameSyncPublicationPending() || sharedContentPending ||
+			_backendContentInFlight.load(std::memory_order_acquire))) {
 		// Content arriving during the stable copy owns this acquired capacity
 		// token. Keep it for the next BeginFrame, without submitting old pixels.
 		_pendingFrontendFrame.reset();
 		_frontendPacingDeadline.reset();
 		if (windowOverlay) {
-			_overlayDrawer.OnPresentFailed();
+			if (frame.overlayDrawn) _overlayDrawer.OnPresentFailed();
 			if (hasCursorDrawer) _cursorDrawer.OnPresent(false);
 		}
 		return false;
@@ -1591,7 +1747,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	}
 	_frontendPacingDeadline.reset();
 	const auto [stableBaseOnly, contentFrame, generatedFrame, uiInIndependentLayer,
-		waitForGpu, paced, idleRedraw, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
+		waitForGpu, paced, idleRedraw, overlayDrawn, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
 	const auto& traceSource = stableBaseOnly ? _frontendPresentedFrameMetadata : _frontendFrameMetadata;
 	FrameTrace::SetFrame(traceSource.frameId);
 	const bool submitted = _presenter->EndFrame(waitForGpu);
@@ -1600,6 +1756,9 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	_pendingFrontendFrame.reset();
 	if (submitted) {
 		_vrrCaptureRefreshRetry = {};
+		if (stableBaseOnly && _UsesFollowSourceVrrCaptureBridge()) {
+			_lastVrrBridgeSubmission = std::chrono::steady_clock::now();
+		}
 		if constexpr (NativeBackendTiming::Enabled) {
 			if (_nvidiaVfxFrameGenerator && contentFrame &&
 				(!_presenter->LastPresentedFrameCount() || *_presenter->LastPresentedFrameCount() > 0)) {
@@ -1637,8 +1796,10 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 			_presenter->LastSubmissionTime());
 	}
 	if (submitted && contentFrame && updateReason == FrameUpdateReason::NewCapture &&
-		_presenter->LastPresentedFrameCount() == 1u)
+		_presenter->LastPresentedFrameCount() == 1u) {
 		_lastFreshContentSubmission = std::chrono::steady_clock::now();
+		_lastVrrBridgeSubmission = {};
+	}
 	if (submitted) {
 		const auto now = std::chrono::steady_clock::now();
 		_outputRefreshClock.Presented(now, now, _overlayPresentationClock.Interval());
@@ -1657,7 +1818,8 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		}
 	}
 	if (submitted) FrameTrace::Mark(contentFrame ? FrameTrace::Event::ContentSubmit :
-		FrameTrace::Event::OverlaySubmit, generatedFrame,
+		FrameTrace::Event::OverlaySubmit,
+		contentFrame ? static_cast<int64_t>(generatedFrame) : (idleRedraw ? 2 : 0),
 		_presenter->LastPresentedFrameCount() ? int64_t(*_presenter->LastPresentedFrameCount()) : -1);
 	if (submitted && _hasFrameGeneration) {
 		_idlePresentationClock.Presented(std::chrono::steady_clock::now(), contentFrame);
@@ -1702,14 +1864,14 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		if (!stableBaseOnly) _frontendBaseNeedsPresent = false;
 		if (!uiInIndependentLayer) {
 			if (windowOverlay) {
-				_overlayDrawer.OnPresentSucceeded();
+				if (overlayDrawn) _overlayDrawer.OnPresentSucceeded();
 				if (hasCursorDrawer) _cursorDrawer.OnPresent(true);
 			}
 			_overlayPresentationClock.Presented(std::chrono::steady_clock::now());
 			_presentedOverlayActionRevision = overlayActionRevision;
 		}
 	} else if (windowOverlay && !uiInIndependentLayer) {
-		_overlayDrawer.OnPresentFailed();
+		if (overlayDrawn) _overlayDrawer.OnPresentFailed();
 		if (hasCursorDrawer) _cursorDrawer.OnPresent(false);
 	}
 	if (submitted && !stableBaseOnly && _frameSyncEnabled && _frameSyncUsesSharedSlot) {
@@ -1843,6 +2005,10 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 		_cursorDrawer.Draw(frameTex.get(), drawOffset, cursorBackground);
 		VRRPerformance::Record(VRRPerformance::Event::CursorDraw);
 	}
+	const bool overlayHasContent = _isPassThroughActive ||
+		_overlayDrawer.HasRenderedGeometry() ||
+		(hasCursorDrawer && _cursorDrawer.HasRenderedCursor());
+	_presenter->SetOverlayContentVisible(overlayHasContent);
 	const bool submitted = _presenter->EndOverlayFrame();
 	VRRPerformance::Record(submitted ? VRRPerformance::Event::IndependentOverlaySubmit : VRRPerformance::Event::FailedSubmit);
 	if (submitted) VRRPerformance::AuxiliaryReasons(diagnosticReasons);
@@ -1982,11 +2148,37 @@ bool Renderer::_TryIdleRedraw() noexcept {
 	return submitted;
 }
 
-bool Renderer::_UsesVrrCaptureRefresh() const noexcept {
+bool Renderer::_UsesFrontEdgeVrrCaptureRefresh() const noexcept {
 	return _frameSyncCaptureAheadEnabled && !_hasFrameGeneration && _presenter &&
 		ActiveFrameSyncBackend() == FrameSyncBackend::FrontEdge && _presenter->IsVRREligible() &&
 		_presenter->SupportsDeferredPresent() &&
 		ScalingWindow::Get().Options().captureMethod == CaptureMethod::GraphicsCapture;
+}
+
+bool Renderer::_UsesFollowSourceVrrCaptureBridge() const noexcept {
+	return !_hasFrameGeneration && _presenter &&
+		ActiveFrameSyncBackend() == FrameSyncBackend::None &&
+		_presenter->IsVRREligible() && _presenter->SupportsDeferredPresent() &&
+		!ScalingWindow::Get().Options().IsBenchmarkMode() &&
+		ScalingWindow::Get().Options().captureMethod == CaptureMethod::GraphicsCapture;
+}
+
+bool Renderer::_UsesVrrCaptureRefresh() const noexcept {
+	return _UsesFrontEdgeVrrCaptureRefresh() || _UsesFollowSourceVrrCaptureBridge();
+}
+
+std::chrono::nanoseconds Renderer::FrontendPollInterval() const noexcept {
+	const auto base = std::min(_overlayPresentationClock.PollInterval(), _cursorDrawer.PollInterval());
+	const auto& window = ScalingWindow::Get();
+	const CursorManager* cm = window.TryGetCursorManager();
+	const bool canBackoff = !window.IsResizingOrMoving() &&
+		(window.IsMonitorCapture() || !window.SrcTracker().IsMoving()) &&
+		!_HasPendingOverlayAction() &&
+		!_overlayDrawer.HasPendingInput() &&
+		!_effectsProfiler.IsProfiling() &&
+		_overlayDrawer.CanBackoffPoll() &&
+		(!cm || (cm->IsCursorStationary() && !cm->IsCursorOnOverlay() && !cm->IsCursorCapturedOnOverlay()));
+	return canBackoff ? std::max(base, std::chrono::nanoseconds(std::chrono::milliseconds(16))) : base;
 }
 
 bool Renderer::HasIndependentOverlay() const noexcept {
@@ -2203,7 +2395,9 @@ double Renderer::_FrameSyncFrameRate() const noexcept {
 }
 
 std::optional<std::chrono::nanoseconds> Renderer::TimeUntilIdleRedraw() const noexcept {
-	const bool vrrCaptureRefresh = _UsesVrrCaptureRefresh();
+	const bool frontEdgeVrrRefresh = _UsesFrontEdgeVrrCaptureRefresh();
+	const bool followSourceVrrBridge = _UsesFollowSourceVrrCaptureBridge();
+	const bool vrrCaptureRefresh = frontEdgeVrrRefresh || followSourceVrrBridge;
 	if ((!_hasFrameGeneration && !vrrCaptureRefresh) || !_presenter || !_frontendPresentedBaseValid || HasPendingContent() ||
 		_backendContentInFlight.load(std::memory_order_acquire) || !_captureAllowsIdle.load(std::memory_order_acquire) ||
 		_sessionLifetime->IsStopping() || ScalingWindow::Get().IsResizingOrMoving() || _presenter->HasFatalError())
@@ -2214,12 +2408,18 @@ std::optional<std::chrono::nanoseconds> Renderer::TimeUntilIdleRedraw() const no
 		// or a stopped capture into continuous full-rate presentation.
 		if (_lastFreshContentSubmission == std::chrono::steady_clock::time_point{} ||
 			now - _lastFreshContentSubmission >= std::chrono::milliseconds(250)) return std::nullopt;
-		const auto minimumCaptureGap = std::chrono::duration_cast<std::chrono::nanoseconds>(
-			std::chrono::duration<double>(2.0 / _FrameSyncFrameRate()));
+		if (frontEdgeVrrRefresh) {
+			const auto minimumCaptureGap = std::chrono::duration_cast<std::chrono::nanoseconds>(
+				std::chrono::duration<double>(2.0 / _FrameSyncFrameRate()));
+			return std::max(std::chrono::nanoseconds::zero(),
+				std::chrono::duration_cast<std::chrono::nanoseconds>(
+					std::max(std::max(_frontEdgeClock.Due(now), _vrrCaptureRefreshRetry),
+						_lastFreshContentSubmission + minimumCaptureGap) - now));
+		}
+		const auto anchor = std::max(_lastFreshContentSubmission, _lastVrrBridgeSubmission);
 		return std::max(std::chrono::nanoseconds::zero(),
 			std::chrono::duration_cast<std::chrono::nanoseconds>(
-				std::max(std::max(_frontEdgeClock.Due(now), _vrrCaptureRefreshRetry),
-					_lastFreshContentSubmission + minimumCaptureGap) - now));
+				std::max(anchor + _vrrCaptureBridgeInterval, _vrrCaptureRefreshRetry) - now));
 	}
 	const auto remaining = _idlePresentationClock.Remaining(std::chrono::steady_clock::now());
 	return remaining ? std::optional(std::chrono::duration_cast<std::chrono::nanoseconds>(*remaining)) : std::nullopt;
@@ -2227,7 +2427,9 @@ std::optional<std::chrono::nanoseconds> Renderer::TimeUntilIdleRedraw() const no
 
 void Renderer::WaitForFrontendWork(std::chrono::nanoseconds maximumWait) noexcept {
 	FrameTrace::Scope traceWait(FrameTrace::Event::FrontendWait);
-	if (const auto idleWait = TimeUntilIdleRedraw(); idleWait && !HasPendingContent()) {
+	if (const auto idleWait = TimeUntilIdleRedraw();
+		idleWait && !HasPendingContent() &&
+		(!_hasFrameGeneration || *idleWait <= maximumWait)) {
 		traceWait.Data(static_cast<int64_t>(FrameTrace::FrontendWaitReason::IdleReplay));
 		WaitForFramePacing(std::min(maximumWait, *idleWait), _frontendPacingTimer);
 		return;
@@ -2448,6 +2650,7 @@ bool Renderer::OnResize() noexcept {
 	_frontEdgeClock.Reset();
 	_outputRefreshClock.Reset();
 	_lastFreshContentSubmission = {};
+	_lastVrrBridgeSubmission = {};
 	_vrrCaptureRefreshRetry = {};
 	_UpdateOverlayRefreshRate();
 	_synchronousFramePresentationEnabled.store(false, std::memory_order_release);
@@ -4037,7 +4240,7 @@ bool Renderer::_ProxyFgFollowSourceGpuBusy() const noexcept {
 	return !_frameSyncEnabled &&
 		!ScalingWindow::Get().Options().IsBenchmarkMode() &&
 		_publicationUsesGpuOrdering &&
-		_HasProxyFrameGenerator() &&
+		(_HasProxyFrameGenerator() || _gpuOrderedPureHlsl) &&
 		_d3dFence && _fenceEvent &&
 		_prevPublishedContentFence > 0 &&
 		_d3dFence->GetCompletedValue() < _prevPublishedContentFence;
@@ -4102,7 +4305,13 @@ bool Renderer::_DrainNgxConsumers() noexcept {
 bool Renderer::_ReleaseNgxConsumers() noexcept {
 	const bool hasConsumers = _dlssFrameGenerator || _nvidiaVfxFrameGenerator ||
 		std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); });
-	if (!hasConsumers) { _nativeEffectBackends.clear(); return true; }
+	if (!hasConsumers) {
+		if (_publicationUsesGpuOrdering) {
+			_DrainBackendPublication();
+		}
+		_nativeEffectBackends.clear();
+		return true;
+	}
 	Logger::Get().Info(fmt::format("Native consumer drain enter: run={} thread={}", ScalingWindow::RunId(), GetCurrentThreadId()));
 	const auto started = GetTickCount64();
 	const bool drained = _DrainNgxConsumers();
@@ -4212,8 +4421,10 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 	}
 	_sharedTextureSlotCount = _HasSoftwareFrameGenerator() ?
 		std::clamp(_SoftwareFrameMultiplier() + 2u, 4u, MAX_SHARED_TEXTURE_SLOTS) :
-		(_UsesProxyFgDoubleBuffer() ? 2u : 1u);
+		(_UsesProxyFgDoubleBuffer() ? std::min<uint32_t>(3u, MAX_SHARED_TEXTURE_SLOTS) :
+			(_UsesNonFgDoubleBuffer() ? 2u : 1u));
 	_sharedTextureGeneration.fetch_add(1, std::memory_order_release);
+	_frontendPinnedSlot.store(std::numeric_limits<uint32_t>::max(), std::memory_order_release);
 	_nativeOutputIdleClock.Reset();
 	std::ranges::fill(_refreshedNativeOutputVersions, 0);
 	_pendingDLSSFGFrontendFrames.store(0, std::memory_order_release);
@@ -4366,10 +4577,12 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		const auto it = effect.parameters.find("processingMode");
 		return it != effect.parameters.end() && (it->second == 4.f || it->second == 6.f);
 	})) _passThroughFrames.EnableCaptureHistory(8);
+	bool hasAnyNative = false;
 	bool hasAuditedNative = false;
 	bool onlyAuditedNative = true;
 	for (size_t i = 0; i < _nativeEffectBackends.size(); ++i) {
 		if (!_nativeEffectBackends[i]) continue;
+		hasAnyNative = true;
 		if (i >= _runtimeEffectOptions.size()) {
 			onlyAuditedNative = false;
 			break;
@@ -4392,7 +4605,10 @@ HANDLE Renderer::_CreateSharedTexture(ID3D11Texture2D* effectsOutput) noexcept {
 		options.captureMethod == CaptureMethod::GraphicsCapture;
 	const bool auditedFg = (_isXeSSFrameGenerationActive || _dlssFrameGenerator) &&
 		onlyAuditedNative && !_nvidiaVfxFrameGenerator;
-	_publicationUsesGpuOrdering = auditedWgcNative || auditedFg;
+	_gpuOrderedPureHlsl = !hasAnyNative &&
+		!_nvidiaVfxFrameGenerator && !_dlssFrameGenerator && !_HasProxyFrameGenerator() &&
+		options.captureMethod == CaptureMethod::GraphicsCapture;
+	_publicationUsesGpuOrdering = auditedWgcNative || auditedFg || _gpuOrderedPureHlsl;
 	_lastPublishedContentFence = 0;
 	_prevPublishedContentFence = 0;
 	_armedFollowSourceFence = 0;
@@ -4919,7 +5135,8 @@ void Renderer::_UpdateFrameRateLimits() noexcept {
 	// FG idle replay belongs to presentation, not capture/effects. Keep a lightweight
 	// automatic 30 FPS frontend replay after 500ms idle when FG is active; non-FG stays
 	// truly idle (0 FPS) unless benchmark mode is enabled.
-	_idleRedrawRate.store(useFrameGeneration ? std::min(30.0,
+	const double targetIdleRate = options.minFrameRate > 0.0f ? double(options.minFrameRate) : 30.0;
+	_idleRedrawRate.store(useFrameGeneration ? std::min(targetIdleRate,
 		_presentationRefreshRate.load(std::memory_order_acquire)) : 0.0, std::memory_order_release);
 	_stepTimer.Initialize(useFrameGeneration ? 0.0f : benchmarkMinRate, consumerPacing ? std::nullopt : fallbackLimit,
 		_appliedFrameSyncBackend == FrameSyncBackend::Async || _appliedFrameSyncBackend == FrameSyncBackend::Reflex);
@@ -5983,8 +6200,14 @@ bool Renderer::_PublishBackendTexture(
 	}
 	const bool queuedPresentation = synchronous &&
 		_synchronousFramePresentationEnabled.load(std::memory_order_acquire);
-	const uint32_t sharedTextureSlot =
+	uint32_t sharedTextureSlot =
 		_nextBackendSharedTextureSlot % _sharedTextureSlotCount;
+	if (_UsesNonFgDoubleBuffer()) {
+		const uint32_t pinned = _frontendPinnedSlot.load(std::memory_order_acquire);
+		if (pinned < _sharedTextureSlotCount && sharedTextureSlot == pinned) {
+			sharedTextureSlot = (pinned + 1) % _sharedTextureSlotCount;
+		}
+	}
 	if (ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() &&
 		_capturedFrameId <= 2) {
 		_LogHdrTextureStats(publicationTexture, fmt::format(

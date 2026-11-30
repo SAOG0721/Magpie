@@ -17,6 +17,7 @@ public:
 		_refreshPolicy.Disable();
 		_isBackgroundDependent = false;
 		_drawSucceeded = false;
+		_lastDrawRenderedCursor = false;
 	}
 	bool IsEnabled() const noexcept { return _refreshPolicy.IsEnabled(); }
 	void SetDisplayRate(double value) noexcept { _refreshPolicy.SetDisplayRate(value); }
@@ -39,6 +40,7 @@ public:
 		ID3D11Texture2D* sceneTexture = nullptr) noexcept;
 
 	bool IsBackgroundDependent() const noexcept { return _isBackgroundDependent; }
+	bool HasRenderedCursor() const noexcept { return _lastDrawRenderedCursor; }
 
 	void IsCursorVisible(bool value) noexcept {
 		_isCursorVisible = value;
@@ -55,6 +57,7 @@ private:
 	bool _Draw(ID3D11Texture2D* backBuffer, POINT drawOffset, ID3D11Texture2D* sceneTexture) noexcept;
 	CursorRefreshPolicy _refreshPolicy;
 	bool _drawSucceeded = false;
+	bool _lastDrawRenderedCursor = false;
 
 	enum class _CursorType {
 		// 彩色光标：RGB 已预乘 A，A 为标准覆盖率（0 透明，1 不透明），支持双线性插值。

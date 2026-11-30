@@ -364,9 +364,11 @@ void ImGuiImpl::Draw(POINT drawOffset, float hdrWhiteScale) noexcept {
 
 	ImDrawData* drawData = ImGui::GetDrawData();
 	if (!drawData || !drawData->Valid) {
+		_lastDrawHadGeometry = false;
 		return;
 	}
 
+	_lastDrawHadGeometry = drawData->TotalVtxCount > 0 && drawData->TotalIdxCount > 0;
 	// DisplayPos already contains the image-to-surface translation.
 	_backend.RenderDrawData(*drawData, drawOffset, hdrWhiteScale);
 }
@@ -648,6 +650,7 @@ void ImGuiImpl::ClearStates() noexcept {
 	_presentedWindowRects.clear();
 	_stagedHasOpenPopup = false;
 	_presentedHasOpenPopup = false;
+	_lastDrawHadGeometry = false;
 
 	if (ImGui::GetCurrentContext()) {
 		ImGuiIO& io = ImGui::GetIO();

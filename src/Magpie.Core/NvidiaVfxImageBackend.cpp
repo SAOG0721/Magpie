@@ -217,7 +217,11 @@ bool NvidiaVfxImageBackend::Draw(const NativeEffectDrawContext& context) noexcep
 	if (!_impl || !_impl->usable) return false;
 	_impl->hasCudaOutput = false;
 	NvidiaVfxContextScope scope(_impl->session.Context());
-	if (!scope || !_impl->session.Import(context.input, _impl->session.input) ||
+	if (!scope) return false;
+	if (_kind != NvidiaVfxImageKind::TrueHdr && !_impl->nativeUpscale) {
+		return _impl->session.ExecuteD3D11(context.input, context.output, "Run image effect");
+	}
+	if (!_impl->session.Import(context.input, _impl->session.input) ||
 		!_impl->session.Run("Run image effect")) return false;
 	if (_kind != NvidiaVfxImageKind::TrueHdr) {
 		if (!_impl->nativeUpscale) return _impl->session.Export(_impl->session.output, context.output);

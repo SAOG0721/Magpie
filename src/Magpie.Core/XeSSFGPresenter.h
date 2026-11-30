@@ -58,6 +58,7 @@ public:
 		POINT& drawOffset
 	) noexcept override;
 	bool EndOverlayFrame() noexcept override;
+	void SetOverlayContentVisible(bool visible) noexcept override;
 
 	bool UsesFrameLatencyWaitableObject() const noexcept override {
 		return true;

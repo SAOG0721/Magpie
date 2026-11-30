@@ -115,15 +115,104 @@ bool GraphicsCaptureFrameSource::_Initialize() noexcept {
 		return false;
 	}
 
-	_output = DirectXHelper::CreateTexture2D(
-		d3dDevice,
-		ScalingWindow::Get().Options().IsHdrCaptureEnabled()
-			? DXGI_FORMAT_R16G16B16A16_FLOAT
-			: DXGI_FORMAT_B8G8R8A8_UNORM,
-		_frameBox.right - _frameBox.left,
-		_frameBox.bottom - _frameBox.top,
-		D3D11_BIND_SHADER_RESOURCE
-	);
+	bool preferRgba8 = false;
+	if (!scaling.Options().IsHdrCaptureEnabled()) {
+		bool hasRgbaConsumer = false;
+		bool hasNvofConsumer = false;
+		for (const auto& effect : scaling.Options().effects) {
+			if (effect.name == "DLSSNR\\DLSSNR_AI_Filter" ||
+				effect.name == "RTXVideo\\RTXVideo_VSR" ||
+				effect.name == "RTXVideo\\RTXVideo_HDR" ||
+				effect.name.starts_with("NvidiaVFX\\") ||
+				effect.name.starts_with("XeSS\\")) {
+				hasRgbaConsumer = true;
+			}
+			if (effect.name == "XeSSFG\\XeSS_FrameGeneration" ||
+				effect.name == "DLSSNR\\DLSSNR_AI_Filter") {
+				const auto it = effect.parameters.find("opticalFlowMethod");
+				if (it != effect.parameters.end()) {
+					if (it->second == 0.0f) {
+						hasNvofConsumer = true;
+					} else if (it->second == 1.0f) {
+						hasRgbaConsumer = true;
+					}
+				}
+			}
+		}
+		preferRgba8 = hasRgbaConsumer && !hasNvofConsumer;
+	}
+
+	const UINT outW = _frameBox.right - _frameBox.left;
+	const UINT outH = _frameBox.bottom - _frameBox.top;
+	_useRgbaSwizzle = false;
+	_outputUav = nullptr;
+	_swizzleShader = nullptr;
+	_swizzleParams = nullptr;
+	_wgcSrvCache = {};
+	_wgcSrvCacheNext = 0;
+
+	if (preferRgba8) {
+		static constexpr char WGC_SWIZZLE_HLSL[] = R"(
+Texture2D<float4> Src : register(t0);
+RWTexture2D<unorm float4> Dst : register(u0);
+cbuffer Params : register(b0) {
+    uint2 Origin;
+    uint2 Extent;
+};
+[numthreads(16, 16, 1)]
+void Main(uint3 tid : SV_DispatchThreadID) {
+    if (tid.x >= Extent.x || tid.y >= Extent.y) return;
+    Dst[tid.xy] = Src.Load(int3(tid.xy + Origin, 0));
+}
+)";
+		winrt::com_ptr<ID3DBlob> blob;
+		if (DirectXHelper::CompileComputeShader(
+			WGC_SWIZZLE_HLSL, "Main", blob.put(), "Capture/WgcRgbaSwizzle.hlsl")) {
+			if (SUCCEEDED(d3dDevice->CreateComputeShader(
+				blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, _swizzleShader.put()))) {
+				const uint32_t paramsData[4]{ _frameBox.left, _frameBox.top, outW, outH };
+				const D3D11_BUFFER_DESC cbDesc{
+					.ByteWidth = sizeof(paramsData),
+					.Usage = D3D11_USAGE_IMMUTABLE,
+					.BindFlags = D3D11_BIND_CONSTANT_BUFFER
+				};
+				const D3D11_SUBRESOURCE_DATA initData{ .pSysMem = paramsData };
+				if (SUCCEEDED(d3dDevice->CreateBuffer(&cbDesc, &initData, _swizzleParams.put()))) {
+					_output = DirectXHelper::CreateTexture2D(
+						d3dDevice,
+						DXGI_FORMAT_R8G8B8A8_UNORM,
+						outW,
+						outH,
+						D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
+					);
+					if (_output && SUCCEEDED(d3dDevice->CreateUnorderedAccessView(
+						_output.get(), nullptr, _outputUav.put()))) {
+						_useRgbaSwizzle = true;
+						Logger::Get().Info("WGC output format: R8G8B8A8_UNORM (capture-stage BGRA->RGBA swizzle)");
+					} else {
+						_output = nullptr;
+						_outputUav = nullptr;
+					}
+				}
+			}
+		}
+		if (!_useRgbaSwizzle) {
+			_swizzleShader = nullptr;
+			_swizzleParams = nullptr;
+		}
+	}
+
+	if (!_output) {
+		_output = DirectXHelper::CreateTexture2D(
+			d3dDevice,
+			ScalingWindow::Get().Options().IsHdrCaptureEnabled()
+				? DXGI_FORMAT_R16G16B16A16_FLOAT
+				: DXGI_FORMAT_B8G8R8A8_UNORM,
+			outW,
+			outH,
+			D3D11_BIND_SHADER_RESOURCE
+		);
+	}
 	if (!_output) {
 		Logger::Get().Error("创建纹理失败");
 		return false;
@@ -260,8 +349,48 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 					_InterruptCapture("capture long-pause discontinuity");
 				}
 				_BeginCaptureRender();
-				_deviceResources->GetD3DDC()->CopySubresourceRegion(
-					_output.get(), 0, 0, 0, 0, texture.get(), 0, &_frameBox);
+				bool swizzled = false;
+				if (_useRgbaSwizzle && (desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) &&
+					_swizzleShader && _outputUav && _swizzleParams) {
+					ID3D11ShaderResourceView* srv = nullptr;
+					for (const auto& entry : _wgcSrvCache) {
+						if (entry.first == texture.get() && entry.second) {
+							srv = entry.second.get();
+							break;
+						}
+					}
+					if (!srv) {
+						winrt::com_ptr<ID3D11ShaderResourceView> newSrv;
+						if (SUCCEEDED(_deviceResources->GetD3DDevice()->CreateShaderResourceView(
+							texture.get(), nullptr, newSrv.put()))) {
+							const size_t idx = _wgcSrvCacheNext++ % _wgcSrvCache.size();
+							_wgcSrvCache[idx] = { texture.get(), newSrv };
+							srv = newSrv.get();
+						}
+					}
+					if (srv) {
+						ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
+						ID3D11UnorderedAccessView* uav = _outputUav.get();
+						ID3D11Buffer* cb = _swizzleParams.get();
+						d3dDC->CSSetShader(_swizzleShader.get(), nullptr, 0);
+						d3dDC->CSSetShaderResources(0, 1, &srv);
+						d3dDC->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+						d3dDC->CSSetConstantBuffers(0, 1, &cb);
+						const UINT outW = _frameBox.right - _frameBox.left;
+						const UINT outH = _frameBox.bottom - _frameBox.top;
+						d3dDC->Dispatch((outW + 15) / 16, (outH + 15) / 16, 1);
+						ID3D11ShaderResourceView* nullSrv = nullptr;
+						ID3D11UnorderedAccessView* nullUav = nullptr;
+						d3dDC->CSSetShaderResources(0, 1, &nullSrv);
+						d3dDC->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
+						d3dDC->CSSetShader(nullptr, nullptr, 0);
+						swizzled = true;
+					}
+				}
+				if (!swizzled) {
+					_deviceResources->GetD3DDC()->CopySubresourceRegion(
+						_output.get(), 0, 0, 0, 0, texture.get(), 0, &_frameBox);
+				}
 				frame.Close();
 				// Queue evidence requires an earlier distinct source timestamp.
 				_captureQueued = oldestQueuedTimestamp > 0 && oldestQueuedTimestamp < timestamp;
@@ -733,6 +862,8 @@ bool GraphicsCaptureFrameSource::_StopCapture() noexcept {
 	if (_frameReady) _frameReady->DrainNotifications(_captureSessionGeneration, true);
 #endif
 	_frameReady.reset();
+	_wgcSrvCache = {};
+	_wgcSrvCacheNext = 0;
 	return success;
 }
 

@@ -113,6 +113,7 @@ void CursorManager::Update() noexcept {
 }
 
 void CursorManager::OnScalingPosChanged() noexcept {
+	_InvalidateOcclusionCache();
 	if (_isUnderCapture && !ScalingWindow::Get().SrcTracker().IsMoving()) {
 		// 确保光标的缩放后位置不变
 		_ReliableSetCursorPos(ScalingToSrc(_cursorPos));
@@ -124,6 +125,7 @@ void CursorManager::OnScalingPosChanged() noexcept {
 }
 
 void CursorManager::OnSrcStartMove() noexcept {
+	_InvalidateOcclusionCache();
 	if (!_isUnderCapture) {
 		return;
 	}
@@ -141,6 +143,7 @@ void CursorManager::OnSrcStartMove() noexcept {
 }
 
 void CursorManager::OnSrcEndMove() noexcept {
+	_InvalidateOcclusionCache();
 	if (!_isUnderCapture) {
 		return;
 	}
@@ -151,6 +154,7 @@ void CursorManager::OnSrcEndMove() noexcept {
 }
 
 void CursorManager::OnStartMove() noexcept {
+	_InvalidateOcclusionCache();
 	if (_isUnderCapture) {
 		return;
 	}
@@ -161,11 +165,33 @@ void CursorManager::OnStartMove() noexcept {
 }
 
 void CursorManager::OnEndResizeMove() noexcept {
+	_InvalidateOcclusionCache();
 	_localCursorPosOnMoving.x = std::numeric_limits<LONG>::max();
 }
 
 void CursorManager::OnSrcRectChanged() noexcept {
+	_InvalidateOcclusionCache();
 	_ClearHitTestResult();
+}
+
+void CursorManager::OnDisplayChanged() noexcept {
+	_monitorRectsCachedAt = {};
+	_InvalidateOcclusionCache();
+}
+
+bool CursorManager::IsCursorStationary(std::chrono::milliseconds threshold) const noexcept {
+	return _lastCursorMoveTime != std::chrono::steady_clock::time_point{} &&
+		!_cursorReposition &&
+		_sizeCursorStartTime == std::chrono::steady_clock::time_point{} &&
+		(std::chrono::steady_clock::now() - _lastCursorMoveTime) >= threshold;
+}
+
+void CursorManager::_RecordObservedCursor() noexcept {
+	if (_cursorPos != _lastObservedCursorPos || _hCursor != _lastObservedCursorHandle) {
+		_lastObservedCursorPos = _cursorPos;
+		_lastObservedCursorHandle = _hCursor;
+		_lastCursorMoveTime = std::chrono::steady_clock::now();
+	}
 }
 
 void CursorManager::IsCursorOnOverlay(bool value) noexcept {
@@ -173,7 +199,8 @@ void CursorManager::IsCursorOnOverlay(bool value) noexcept {
 		return;
 	}
 	_isOnOverlay = value;
-	
+	_InvalidateOcclusionCache();
+
 	_UpdateCursorState();
 	_UpdateCursorPos();
 }
@@ -183,6 +210,7 @@ void CursorManager::IsCursorCapturedOnOverlay(bool value) noexcept {
 		return;
 	}
 	_isCapturedOnOverlay = value;
+	_InvalidateOcclusionCache();
 
 	_UpdateCursorState();
 	_UpdateCursorPos();
@@ -864,6 +892,7 @@ void CursorManager::_UpdateCursorState() noexcept {
 	const bool skipLetterboxing = isSrcFocused && !renderer.IsEffectParametersVisible();
 	
 	const DWORD style = GetWindowExStyle(hwndScaling);
+	const HWND hwndFore = Win32Helper::GetRealForegroundWindow();
 
 	POINT cursorPos;
 	if (!GetCursorPos(&cursorPos)) {
@@ -889,7 +918,9 @@ void CursorManager::_UpdateCursorState() noexcept {
 		// 
 		///////////////////////////////////////////////////////////
 
-		HWND hwndCur = WindowFromPoint(hwndScaling, rendererRect, SrcToScaling(cursorPos, skipLetterboxing), false);
+		HWND hwndCur = _CachedWindowFromPoint(
+			hwndScaling, rendererRect, SrcToScaling(cursorPos, skipLetterboxing),
+			false, hwndFore, hwndSrc, srcRect, style);
 		_shouldDrawCursor = hwndCur == hwndScaling;
 
 		if (_shouldDrawCursor) {
@@ -898,7 +929,9 @@ void CursorManager::_UpdateCursorState() noexcept {
 
 			if (!stopCapture) {
 				// 检查源窗口是否被遮挡
-				hwndCur = WindowFromPoint(hwndScaling, rendererRect, cursorPos, true);
+				hwndCur = _CachedWindowFromPoint(
+					hwndScaling, rendererRect, cursorPos,
+					true, hwndFore, hwndSrc, srcRect, style);
 
 				stopCapture = hwndCur != hwndSrc &&
 					(!IsChild(hwndSrc, hwndCur) || !(GetWindowStyle(hwndCur) & WS_CHILD));
@@ -948,7 +981,9 @@ void CursorManager::_UpdateCursorState() noexcept {
 		// 
 		/////////////////////////////////////////////////////////
 
-		HWND hwndCur = WindowFromPoint(hwndScaling, rendererRect, cursorPos, false);
+		HWND hwndCur = _CachedWindowFromPoint(
+			hwndScaling, rendererRect, cursorPos,
+			false, hwndFore, hwndSrc, srcRect, style);
 		_shouldDrawCursor = hwndCur == hwndScaling;
 
 		if (_shouldDrawCursor) {
@@ -960,7 +995,9 @@ void CursorManager::_UpdateCursorState() noexcept {
 
 				if (startCapture) {
 					// 检查源窗口是否被遮挡
-					hwndCur = WindowFromPoint(hwndScaling, rendererRect, newCursorPos, true);
+					hwndCur = _CachedWindowFromPoint(
+						hwndScaling, rendererRect, newCursorPos,
+						true, hwndFore, hwndSrc, srcRect, style);
 
 					startCapture = hwndCur == hwndSrc ||
 						(IsChild(hwndSrc, hwndCur) && (GetWindowStyle(hwndCur) & WS_CHILD));
@@ -1015,7 +1052,9 @@ void CursorManager::_UpdateCursorState() noexcept {
 						std::clamp(cursorPos.y, destRect.top, destRect.bottom - 1)
 					};
 
-					if (WindowFromPoint(hwndScaling, rendererRect, clampedPos, false) == hwndScaling) {
+					if (_CachedWindowFromPoint(
+						hwndScaling, rendererRect, clampedPos,
+						false, hwndFore, hwndSrc, srcRect, style) == hwndScaling) {
 						_SetScalingWindowTransparent(hwndScaling, style, true);
 
 						_StartCapture(cursorPos);
@@ -1055,8 +1094,52 @@ void CursorManager::_UpdateCursorState() noexcept {
 	_UpdateCursorPos();
 }
 
+HWND CursorManager::_CachedWindowFromPoint(
+	HWND hwndScaling,
+	const RECT& rendererRect,
+	POINT pt,
+	bool clickThroughHost,
+	HWND hwndFore,
+	HWND hwndSrc,
+	const RECT& srcRect,
+	DWORD style
+) noexcept {
+	const auto now = std::chrono::steady_clock::now();
+	WindowFromPointCacheEntry& entry = _windowFromPointCache[clickThroughHost ? 1u : 0u];
+	if (entry.valid &&
+		(now - entry.timestamp) < std::chrono::milliseconds(100) &&
+		entry.hwndScaling == hwndScaling &&
+		entry.rendererRect == rendererRect &&
+		entry.pt == pt &&
+		entry.hwndFore == hwndFore &&
+		entry.hwndSrc == hwndSrc &&
+		entry.srcRect == srcRect &&
+		entry.scalingExStyle == style) {
+		return entry.result;
+	}
+	const HWND res = WindowFromPoint(hwndScaling, rendererRect, pt, clickThroughHost);
+	entry = WindowFromPointCacheEntry{
+		.hwndScaling = hwndScaling,
+		.rendererRect = rendererRect,
+		.pt = pt,
+		.hwndFore = hwndFore,
+		.hwndSrc = hwndSrc,
+		.srcRect = srcRect,
+		.scalingExStyle = style,
+		.result = res,
+		.timestamp = now,
+		.valid = true
+	};
+	return res;
+}
+
 static BOOL CALLBACK EnumMonitorProc(HMONITOR, HDC, LPRECT monitorRect, LPARAM data) {
 	((SmallVectorImpl<RECT>*)data)->push_back(*monitorRect);
+	return TRUE;
+}
+
+static BOOL CALLBACK EnumMonitorProcVec(HMONITOR, HDC, LPRECT monitorRect, LPARAM data) {
+	((std::vector<RECT>*)data)->push_back(*monitorRect);
 	return TRUE;
 }
 
@@ -1068,7 +1151,22 @@ static SmallVector<RECT, 0> ObtainMonitorRects() noexcept {
 	return monitorRects;
 }
 
-static bool AnyIntersectedMonitor(const SmallVectorImpl<RECT>& monitorRects, const RECT& testRect) noexcept {
+const std::vector<RECT>& CursorManager::_ObtainMonitorRectsCached() noexcept {
+	const auto now = std::chrono::steady_clock::now();
+	if (!_cachedMonitorRects.empty() &&
+		_monitorRectsCachedAt != std::chrono::steady_clock::time_point{} &&
+		(now - _monitorRectsCachedAt) < std::chrono::milliseconds(500)) {
+		return _cachedMonitorRects;
+	}
+	_cachedMonitorRects.clear();
+	if (!EnumDisplayMonitors(NULL, NULL, EnumMonitorProcVec, (LPARAM)&_cachedMonitorRects)) {
+		Logger::Get().Win32Error("EnumDisplayMonitors 失败");
+	}
+	_monitorRectsCachedAt = now;
+	return _cachedMonitorRects;
+}
+
+static bool AnyIntersectedMonitor(std::span<const RECT> monitorRects, const RECT& testRect) noexcept {
 	for (const RECT& monitorRect : monitorRects) {
 		if (Win32Helper::IsRectOverlap(monitorRect, testRect)) {
 			return true;
@@ -1096,7 +1194,7 @@ void CursorManager::_ClipCursorForMonitors(POINT cursorPos) noexcept {
 
 	RECT clips{ LONG_MIN, LONG_MIN, LONG_MAX, LONG_MAX };
 
-	const SmallVector<RECT, 0> monitorRects = ObtainMonitorRects();
+	const std::vector<RECT>& monitorRects = _ObtainMonitorRectsCached();
 	if (!monitorRects.empty()) {
 		RECT rect{ LONG_MIN, scaledPos.y, rendererRect.left, scaledPos.y + 1 };
 
@@ -1304,6 +1402,7 @@ void CursorManager::_ClipCursorOnSrcMoving() noexcept {
 void CursorManager::Set3DInteractiveSuspended(bool suspended) noexcept {
 	if (_is3DInteractiveSuspended == suspended) return;
 	_is3DInteractiveSuspended = suspended;
+	_InvalidateOcclusionCache();
 	if (suspended) {
 		_RestoreClipCursor();
 		_ShowSystemCursor(false);
@@ -1320,6 +1419,7 @@ void CursorManager::_UpdateCursorPos() noexcept {
 		GetCursorPos(&_cursorPos);
 		// The host uses the native cursor. Do not also draw a scaled copy.
 		_hCursor = nullptr;
+		_RecordObservedCursor();
 		return;
 	}
 	if (const auto virtualPos = renderer.VirtualCursorPos()) {
@@ -1330,6 +1430,7 @@ void CursorManager::_UpdateCursorPos() noexcept {
 			: renderer.IsToolbarMoveCursor()
 				? LoadCursor(NULL, IDC_SIZEALL)
 				: LoadCursor(NULL, IDC_ARROW);
+		_RecordObservedCursor();
 		return;
 	}
 	const bool forceOverlayCursor = _isOnOverlay || _isCapturedOnOverlay || renderer.IsOKLabColorPicking();
@@ -1409,12 +1510,14 @@ void CursorManager::_UpdateCursorPos() noexcept {
 	} else if (_isUnderCapture) {
 		_cursorPos = SrcToScaling(_cursorPos, false);
 	}
+	_RecordObservedCursor();
 }
 
 void CursorManager::_StartCapture(POINT& cursorPos) noexcept {
 	if (_isUnderCapture) {
 		return;
 	}
+	_InvalidateOcclusionCache();
 
 	const Renderer& renderer = ScalingWindow::Get().Renderer();
 	const RECT& destRect = renderer.DestRect();
@@ -1463,6 +1566,7 @@ bool CursorManager::_StopCapture(POINT& cursorPos, bool onDestroy) noexcept {
 		cursorPos = newCursorPos;
 		_RestoreCursorSpeed();
 		_isUnderCapture = false;
+		_InvalidateOcclusionCache();
 		return true;
 	} else {
 		// 目标位置不存在屏幕，则将光标限制在源窗口内
@@ -1526,10 +1630,12 @@ void CursorManager::_SetScalingWindowTransparent(HWND hwndScaling, DWORD style, 
 	if (transparent) {
 		if (!(style & WS_EX_TRANSPARENT)) {
 			SetWindowLong(hwndScaling, GWL_EXSTYLE, style | WS_EX_TRANSPARENT);
+			_InvalidateOcclusionCache();
 		}
 		if (_avoidChromiumOcclusion && _layeredAlpha != 255) {
 			if (SetLayeredWindowAttributes(hwndScaling, 0, 255, LWA_ALPHA)) {
 				_layeredAlpha = 255;
+				_InvalidateOcclusionCache();
 			} else {
 				Logger::Get().Win32Error("SetLayeredWindowAttributes 失败");
 			}
@@ -1538,12 +1644,14 @@ void CursorManager::_SetScalingWindowTransparent(HWND hwndScaling, DWORD style, 
 		if (_avoidChromiumOcclusion && _layeredAlpha != 254) {
 			if (SetLayeredWindowAttributes(hwndScaling, 0, 254, LWA_ALPHA)) {
 				_layeredAlpha = 254;
+				_InvalidateOcclusionCache();
 			} else {
 				Logger::Get().Win32Error("SetLayeredWindowAttributes 失败");
 			}
 		}
 		if (style & WS_EX_TRANSPARENT) {
 			SetWindowLong(hwndScaling, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT);
+			_InvalidateOcclusionCache();
 		}
 	}
 }

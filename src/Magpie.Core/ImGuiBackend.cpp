@@ -84,6 +84,9 @@ void ImGuiBackend::_SetupRenderState(const ImDrawData& drawData, POINT viewportO
 }
 
 void ImGuiBackend::RenderDrawData(const ImDrawData& drawData, POINT viewportOffset, float hdrWhiteScale) noexcept {
+	if (drawData.TotalVtxCount == 0 || drawData.TotalIdxCount == 0) {
+		return;
+	}
 	ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
 	ID3D11Device5* d3dDevice = _deviceResources->GetD3DDevice();
 

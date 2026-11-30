@@ -331,8 +331,7 @@ NvidiaVfxSession::~NvidiaVfxSession() {
 			ev = nullptr;
 		}
 	}
-	_inFlightRecorded[0] = false;
-	_inFlightRecorded[1] = false;
+	for (bool& rec : _inFlightRecorded) rec = false;
 	_inFlightSlot = 0;
 	if (effect) { Call("DestroyEffect", [&] { NvVFX_DestroyEffect(effect); }, true); effect = nullptr; }
 	const std::pair<const char*, NvCVImage*> images[] = {
@@ -347,8 +346,7 @@ bool NvidiaVfxSession::Synchronize() noexcept {
 	const auto started = NativeBackendTiming::Now();
 	const bool success = _synchronize && NvidiaVfxSucceeded(Call("CudaStreamSynchronize", [&] { return _synchronize(stream); }), "CudaStreamSynchronize");
 	if (success) {
-		_inFlightRecorded[0] = false;
-		_inFlightRecorded[1] = false;
+		for (bool& rec : _inFlightRecorded) rec = false;
 	}
 	if constexpr (NativeBackendTiming::Enabled) {
 		++_measurements.synchronizeCalls;
@@ -358,6 +356,7 @@ bool NvidiaVfxSession::Synchronize() noexcept {
 	return success;
 }
 bool NvidiaVfxSession::Run(std::string_view operation) noexcept {
+	constexpr uint32_t inFlightDepth = 3u;
 	if constexpr (VfxAsyncEnabled) {
 		const auto& procs = GetCudaHotProcs();
 		if (_readyEvent && procs.eventQuery) {
@@ -392,7 +391,7 @@ bool NvidiaVfxSession::Run(std::string_view operation) noexcept {
 				Logger::Get().Error("Nvidia VFX asynchronous in-flight event failed"); success = false;
 			} else {
 				_inFlightRecorded[_inFlightSlot] = true;
-				_inFlightSlot = (_inFlightSlot + 1) % 2;
+				_inFlightSlot = (_inFlightSlot + 1) % inFlightDepth;
 			}
 		}
 	}
@@ -421,6 +420,118 @@ NvidiaVfxRuntimeMeasurements NvidiaVfxSession::TakeMeasurements() noexcept {
 	if (scope && _timings) _timings->Poll();
 	return std::exchange(_measurements, {});
 }
+bool NvidiaVfxSession::_PrepareD3D(ID3D11Texture2D* texture, NvCVImage& image, bool importing, bool& outConvert) noexcept {
+	if (!texture) return false;
+	auto& wrapper = importing ? _inputD3D : _outputD3D;
+	auto& retained = importing ? _inputTexture : _outputTexture;
+	auto& cachedDesc = importing ? _inputDesc : _outputDesc;
+	D3D11_TEXTURE2D_DESC desc{};
+	if (retained.get() == texture) {
+		desc = cachedDesc;
+	} else {
+		texture->GetDesc(&desc);
+	}
+	const auto encoding = desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM ? NVCV_RGBA :
+		desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? NVCV_BGRA : NVCV_FORMAT_UNKNOWN;
+	const auto component = NVCV_U8;
+	const bool linearSdr = image.pixelFormat == NVCV_RGBA || image.pixelFormat == NVCV_BGRA;
+	const bool textureSdr = encoding == NVCV_RGBA || encoding == NVCV_BGRA;
+	const bool convert = image.pixelFormat != encoding;
+	outConvert = convert;
+	if (encoding == NVCV_FORMAT_UNKNOWN || desc.SampleDesc.Count != 1 || desc.MipLevels != 1 || desc.ArraySize != 1 ||
+		image.width != desc.Width || image.height != desc.Height || image.componentType != component ||
+		image.planar != NVCV_INTERLEAVED || image.gpuMem != NVCV_GPU || !image.pixels ||
+		image.pixelBytes != 4 || image.pitch < int(uint64_t(desc.Width) * 4) ||
+		(convert && !(linearSdr && textureSdr))) {
+		Logger::Get().Error(fmt::format("Nvidia VFX {} image contract mismatch: DXGI={} {}x{} NvCV={}/{} layout={} pitch={} {}x{}",
+			importing ? "import" : "export", uint32_t(desc.Format), desc.Width, desc.Height,
+			int(image.pixelFormat), int(image.componentType), uint32_t(image.planar), image.pitch, image.width, image.height));
+		return false;
+	}
+	if (retained.get() != texture) {
+		if (!Synchronize()) return false;
+		Call("UnregisterReboundD3D", [&] { NvCVImage_Dealloc(&wrapper); }, true);
+		retained = nullptr;
+		cachedDesc = {};
+		Logger::Get().Info(fmt::format("Nvidia VFX interop binding: {} DXGI={} {}x{} texture={:#x}",
+			importing ? "input" : "output", uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture)));
+		if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&wrapper, texture); }, true), "InitFromD3D11Texture")) return false;
+		retained.copy_from(texture);
+		cachedDesc = desc;
+	}
+	const bool valid = wrapper.width == desc.Width && wrapper.height == desc.Height && wrapper.pixelFormat == encoding &&
+		wrapper.componentType == component && wrapper.planar == NVCV_INTERLEAVED &&
+		wrapper.gpuMem == NVCV_CUDA_ARRAY && wrapper.pixelBytes == 4;
+	if (!valid) {
+		Logger::Get().Error("Nvidia VFX D3D wrapper does not match the texture encoding");
+		return false;
+	}
+	auto& bridge = importing ? _inputBridge : _outputBridge;
+	if (convert && (bridge.width != desc.Width || bridge.height != desc.Height || bridge.pixelFormat != encoding)) {
+		if (!Synchronize()) return false;
+		NvCVImage_Dealloc(&bridge);
+		if (!NvidiaVfxSucceeded(NvCVImage_Alloc(&bridge, desc.Width, desc.Height, encoding, NVCV_U8,
+			NVCV_INTERLEAVED, NVCV_GPU, 32), "Alloc color bridge")) return false;
+	}
+	return true;
+}
+
+bool NvidiaVfxSession::ExecuteD3D11(ID3D11Texture2D* inputTex, ID3D11Texture2D* outputTex, std::string_view operation) noexcept {
+	bool convertIn = false;
+	bool convertOut = false;
+	if (!_PrepareD3D(inputTex, input, true, convertIn) ||
+		!_PrepareD3D(outputTex, output, false, convertOut)) {
+		return false;
+	}
+	bool inputMapped = false;
+	bool outputMapped = false;
+	bool unmapOk = true;
+	auto unmapGuard = wil::scope_exit([&] {
+		if (outputMapped) {
+			unmapOk &= NvidiaVfxSucceeded(Call("UnmapOutput", [&] { return NvCVImage_UnmapResource(&_outputD3D, stream); }), "UnmapResource");
+		}
+		if (inputMapped) {
+			unmapOk &= NvidiaVfxSucceeded(Call("UnmapInput", [&] { return NvCVImage_UnmapResource(&_inputD3D, stream); }), "UnmapResource");
+		}
+	});
+	if (!NvidiaVfxSucceeded(Call("MapInput", [&] { return NvCVImage_MapResource(&_inputD3D, stream); }), "MapResource")) {
+		return false;
+	}
+	inputMapped = true;
+	if (!NvidiaVfxSucceeded(Call("MapOutput", [&] { return NvCVImage_MapResource(&_outputD3D, stream); }), "MapResource")) {
+		return false;
+	}
+	outputMapped = true;
+
+	auto& inTransfer = convertIn ? _inputBridge : input;
+	if (!NvidiaVfxSucceeded(Call("TransferInput", [&] {
+		return NvCVImage_Transfer(&_inputD3D, &inTransfer, 1.f, stream, &_temporary);
+	}), "Transfer")) {
+		return false;
+	}
+	if (convertIn && !NvidiaVfxSucceeded(Call("ConvertImportEncoding", [&] {
+		return NvCVImage_Transfer(&_inputBridge, &input, 1.f, stream, &_temporary);
+	}), "Convert import encoding")) {
+		return false;
+	}
+	if (!Run(operation)) {
+		return false;
+	}
+	if (convertOut && !NvidiaVfxSucceeded(Call("ConvertExportEncoding", [&] {
+		return NvCVImage_Transfer(&output, &_outputBridge, 1.f, stream, &_temporary);
+	}), "Convert export encoding")) {
+		return false;
+	}
+	auto& outTransfer = convertOut ? _outputBridge : output;
+	if (!NvidiaVfxSucceeded(Call("TransferOutput", [&] {
+		return NvCVImage_Transfer(&outTransfer, &_outputD3D, 1.f, stream, &_temporary);
+	}), "Transfer")) {
+		return false;
+	}
+	unmapGuard.reset();
+	return unmapOk && (VfxAsyncEnabled || Synchronize());
+}
+
 bool NvidiaVfxSession::_Transfer(ID3D11Texture2D* texture, NvCVImage& image, bool importing) noexcept {
 	if (!texture) return false;
 	auto& wrapper = importing ? _inputD3D : _outputD3D;
