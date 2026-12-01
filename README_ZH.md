@@ -4,7 +4,7 @@
 
 # Magpie Experimental
 
-### 面向 Windows 的实时窗口缩放、AI 画面增强与帧生成工具
+### 面向 Windows 的实时窗口与屏幕缩放、AI 画面增强与帧生成工具
 
 **超分辨率 · DLSSNR · OKLab 调色 · RTX Video · 多后端补帧 · 帧同步**
 
@@ -41,17 +41,17 @@
 
 ---
 
-**Magpie Experimental** 是 [Blinue/Magpie](https://github.com/Blinue/Magpie) 的非官方实验分支。它在 Magpie 的窗口捕获与效果管线基础上，为游戏、视频播放器及其他窗口应用带来实验性的 **DLSS、XeSS、FSR、RTX Video、DLSSNR、OKLab 调色、多后端补帧与帧同步控制**——目标应用无需原生集成任何接口。
+**Magpie Experimental** 是 [Blinue/Magpie](https://github.com/Blinue/Magpie) 的非官方实验分支。它在 Magpie 的窗口与屏幕捕获及效果管线基础上，为游戏、视频播放器及其他桌面画面带来实验性的 **DLSS、XeSS、FSR、RTX Video、DLSSNR、OKLab 调色、多后端补帧与帧同步控制**——目标应用无需原生集成任何接口。
 
 > [!NOTE]
 > 本项目**不代表** Magpie 官方发布。实验分支相关的使用问题与兼容性反馈请提交到[本仓库 Issues](https://github.com/SAOG0721/Magpie/issues)。
 
 ## 最新更新 · v0.7.0
 
-- **捕获工作流、界面重构与用户引导**：主页新增「选择捕获源」中心（支持指定窗口与整块显示器捕获、原屏覆盖与前置可用性预检）；重组主页 / 配置页 / 设置页职责；新增 9 组带显卡标注的场景化默认预设、新版效果器选择器、真实阶段加载叠层与三段式报错引导。
-- **缩放内工具栏、实时调参与性能分析器**：全新 Win11 Fluent 悬浮工具栏（含 GPU 占用胶囊与 3D 游戏模式快捷键唤出支持）；支持运行期无缝切换效果组与浮窗透明度调节；重构 DLSS NR 与 OKLab 实时面板；新版性能分析器加入 GPU 使用率 / 功耗 / 温度、帧预算条、光流耗时色段、精简 HUD 与鼠标穿透锁定。
-- **效果器、光流与原生 HDR 管线升级**：新增 **AMD 光流「高质量」**档位（移植适配自 Veyra 方案）；**DLSS NR 全功能原生 HDR** 与 20+ 款原生 HDR 滤镜上线，支持一键「自动包裹 HDR 兼容层」与 HDR 转换实时调参；TrueHDR 峰值亮度扩展至 4000 尼特；修复 XeSS FG 帧节奏抖动。
-- **全链路性能与关键修复**：打通 GPU 有序发布与分级队列优先级、大幅优化 NVIDIA VFX / DLSS NR / 光流 / HLSL 着色器与自动隐藏空闲开销；修复 VRR 下 DX12 黑屏与 WGC 捕获饥饿、Alt+Tab 冻结、GTX 1080 Ti D3D12 崩溃（[#69](https://github.com/SAOG0721/Magpie/issues/69)）及非管理员标准账户 UAC 循环（[#84](https://github.com/SAOG0721/Magpie/issues/84)）。
+- **界面与捕获体验**：主页新增「选择捕获源」，可直接选取**窗口**或**整块显示器**开启缩放（支持同屏覆盖与预览）；设置与配置页职责更清晰，内置 **9 组开箱即用预设**、新版效果选择器、加载进度与分步报错引导。
+- **工具栏、实时调参与性能面板**：新版悬浮工具栏实时显示 GPU 占用率，**3D 游戏模式**现支持快捷键唤出工具栏；缩放期间可在参数面板顶部**直接切换效果组**；新版性能分析器加入显卡使用率 / 功耗 / 温度、效果耗时占比、精简模式与鼠标穿透锁定。
+- **效果器、光流与 HDR**：新增 **AMD 光流「高质量」**档位；**DLSS NR 全套参数**与 20 余款常用滤镜、`FSR3 FG` 全面支持原生 HDR，提供一键「自动包裹 HDR 兼容层」与实时 HDR 调参，TrueHDR 上限提升至 4000 尼特；修复 XeSS FG 插帧节奏不稳。
+- **性能优化与问题修复**：显著降低 NVIDIA VFX / DLSS NR / 光流及常用滤镜开销，工具栏隐藏时后台零空转；修复 VRR 下部分 DX12 游戏黑屏与掉帧、Alt+Tab 切屏冻结、GTX 1080 Ti 崩溃（[#69](https://github.com/SAOG0721/Magpie/issues/69)）及非管理员账户 UAC 循环（[#84](https://github.com/SAOG0721/Magpie/issues/84)）。
 
 👉 [查看 v0.7.0 完整更新说明（中／英）](docs/RELEASE_NOTES_v0.7.0-experimental.md)
 
@@ -81,7 +81,7 @@
 
 ```mermaid
 flowchart LR
-    A["目标窗口"] --> B["窗口捕获 (WGC / DWM)"]
+    A["目标窗口 / 显示器"] --> B["画面捕获 (WGC / DWM / DDA)"]
     B --> C["帧率与帧同步 (Front Edge / Async / Reflex)"]
     C --> D["效果组 (超分 / DLSSNR / OKLab / HDR)"]
     D --> E["可选末端补帧 (DLSSFG / XeSSFG / FSR3FG / VFG)"]
@@ -97,7 +97,7 @@ flowchart LR
 
 1. 前往 [GitHub Releases](https://github.com/SAOG0721/Magpie/releases) 选择最新版本，阅读更新说明并下载 **`Magpie-Experimental-x64.zip`**。
 2. 从系统托盘**完全退出**正在运行的 Magpie，将完整压缩包解压到一个**新目录**。
-3. 运行其中的 `Magpie.exe`，选择效果组和目标窗口，按主页提示的快捷键启用效果。
+3. 运行其中的 `Magpie.exe`，在主页选择效果组与捕获源（窗口或显示器）直接启用，或切回目标窗口按快捷键启用。
 
 ### Release 附件说明
 
@@ -111,13 +111,13 @@ flowchart LR
 ## 使用与兼容性说明
 
 - **运行环境**：发布主包面向 Windows x64，最低要求支持 DirectX 11 的显卡；各 AI 效果与补帧后端有更高的显卡和驱动要求。
-- **不同于游戏原生集成**：Magpie 基于捕获的完整窗口画面处理，无法获取游戏引擎原生的运动矢量、深度缓冲、曝光及独立 UI 信息。估算光流可辅助部分效果，但不能等同于游戏原生 DLSS／FSR／XeSS。
+- **不同于游戏原生集成**：Magpie 基于捕获的窗口或屏幕画面处理，无法获取游戏引擎原生的运动矢量、深度缓冲、曝光及独立 UI 信息。估算光流可辅助部分效果，但不能等同于游戏原生 DLSS／FSR／XeSS。
 - **UI 与时序伪影**：画面处理会同时作用于文字与 HUD，时序效果可能产生拖影或闪烁，建议使用工具栏的**对比**功能判断是否适合当前内容。
 - **补帧限制**：同一效果组只使用一种帧生成效果，避免与其他补帧系统叠加；生成帧率不等于游戏真实渲染帧率，也不代表输入延迟同比降低。
 
 ## 问题反馈
 
-遇到问题时，建议先查看主页**“最近一次问题”**的三段式分步指引、展开技术细节或使用**“重启 Magpie”**／日志目录排查。向 [Issues](https://github.com/SAOG0721/Magpie/issues) 反馈时，请附上：
+遇到问题时，建议先查看主页**“最近一次问题”**的分步排查建议、展开技术细节或使用**“重启 Magpie”**／日志目录排查。向 [Issues](https://github.com/SAOG0721/Magpie/issues) 反馈时，请附上：
 
 - 程序版本、显卡型号与驱动版本
 - 使用的效果组及关键参数／刷新设置
@@ -155,8 +155,8 @@ DLSSNR 异常排查见 [DLSSNR 状态与恢复](docs/DLSSNR-TROUBLESHOOTING.md)�
 - [konodiodaaaaa1](https://github.com/konodiodaaaaa1)：[HDR 支持与兼容性适配](https://github.com/SAOG0721/Magpie/pull/24)。
 - [Len-huan](https://github.com/Len-huan)：在 [issue #73](https://github.com/SAOG0721/Magpie/issues/73) 中提出 DLSSNR 权重预设建议并提供分析。
 - [yejincheng420](https://github.com/yejincheng420)：在其 [Magpie 分支](https://github.com/yejincheng420/Magpie/tree/turing-ampere) 中分享隔帧处理的基础思路。
-- [elefterian](https://github.com/elefterian)：在 [Veyra issue #391](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680) 中开源分享 AMD 光流相位相关金字塔与仿射平面细化方案，为本项目「AMD 光流 · 高质量」档位提供实现基础。
-- **汝家池塘多佩奇**：提交 XeSS FG 输入周期与多倍率插帧节奏修复方案。
+- [elefterian](https://github.com/elefterian)：在 [Veyra issue #391](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680) 中开源分享 AMD 光流运动细化方案，为本项目「AMD 光流 · 高质量」档位提供实现基础。
+- **汝家池塘多佩奇**：提交 XeSS FG 帧节奏修复方案。
 
 欢迎通过 Issues 和 Pull Requests 参与贡献，完整记录见 [Contributors](https://github.com/SAOG0721/Magpie/graphs/contributors)。
 

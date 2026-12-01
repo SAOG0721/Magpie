@@ -4,7 +4,7 @@
 
 # Magpie Experimental
 
-### Real-time Windows Window Scaling, AI Enhancement & Frame Generation
+### Real-time Windows Window & Display Scaling, AI Enhancement & Frame Generation
 
 **Super Resolution · DLSSNR · OKLab Color Grading · RTX Video · Frame Generation · Frame Sync**
 
@@ -41,17 +41,17 @@
 
 ---
 
-**Magpie Experimental** is an unofficial fork of [Blinue/Magpie](https://github.com/Blinue/Magpie) for Windows. Built on Magpie's window-capture and effect pipeline, it brings experimental **DLSS, XeSS, FSR, RTX Video, DLSSNR, OKLab color grading, frame generation, and frame-pacing controls** to games, video players, and other windowed apps—without requiring native integration from the source application.
+**Magpie Experimental** is an unofficial fork of [Blinue/Magpie](https://github.com/Blinue/Magpie) for Windows. Built on Magpie's window- and display-capture and effect pipeline, it brings experimental **DLSS, XeSS, FSR, RTX Video, DLSSNR, OKLab color grading, frame generation, and frame-pacing controls** to games, video players, and desktop screens—without requiring native integration from the source application.
 
 > [!NOTE]
 > This is **not** an official Magpie release. Please report experimental-fork issues and discussions in [this repository](https://github.com/SAOG0721/Magpie/issues).
 
 ## Latest Update · v0.7.0
 
-- **Capture workflow, UI redesign & user guidance**: Added Home's **Capture source** picker (supporting specific windows, full-display capture, same-display overlay, and upfront preflight checks); reorganized Home / Profile / Settings scopes; added 9 hardware-labeled default presets, redesigned Effect Picker, real-stage loading overlay, and 3-part error guidance.
-- **In-scaling toolbar, live overlay & profiler**: Redesigned Win11 Fluent floating toolbar with GPU usage pill and 3D Game Mode hotkey summon; added live effect-group switching and overlay opacity control; overhauled live DLSS NR and OKLab editors; upgraded Profiler with GPU usage/power/temperature, frame-budget bar, optical-flow timing segments, Compact HUD, and click-through lock.
-- **Effects, optical flow & native HDR upgrades**: Added **AMD Optical Flow "Higher Quality"** tier (adapted from Veyra); expanded **full native HDR DLSS NR** and 20+ native HDR shaders with one-click **Auto-wrap with HDR compatibility layers** and live HDR converter tuning; expanded TrueHDR peak brightness to 4000 nits; fixed XeSS FG frame-pacing jitter.
-- **End-to-end performance & key fixes**: Added GPU-ordered fence publication, role-based GPU queue priority, NVIDIA VFX / DLSS NR / optical-flow / HLSL optimizations, and idle auto-hide bypass; fixed VRR DX12 black screens and WGC capture starvation, Alt+Tab freezes, GTX 1080 Ti D3D12 crashes ([#69](https://github.com/SAOG0721/Magpie/issues/69)), and standard-user UAC elevation loops ([#84](https://github.com/SAOG0721/Magpie/issues/84)).
+- **Interface & capture workflow**: Added Home's **Capture source** picker to start scaling any **window** or **entire display** directly (with same-display overlay and live preview); cleaner Settings vs. Profile layout, **9 ready-to-use presets**, improved Effect Picker, loading progress, and step-by-step error guidance.
+- **Toolbar, live tuning & profiler**: Refreshed floating toolbar showing live GPU usage, with shortcut toolbar support in **3D Game Mode**; **switch effect groups live** from the parameter overlay header; upgraded Profiler with GPU usage/power/temperature, effect timing bars, Compact mode, and click-through lock.
+- **Effects, optical flow & HDR**: Added **AMD Optical Flow "Higher Quality"** tier; expanded native HDR to all **DLSS NR** controls, 20+ common built-in filters, and `FSR3 FG`, with one-click **Auto-wrap with HDR compatibility layers**, live HDR converter tuning, and TrueHDR up to 4000 nits; fixed XeSS FG frame-pacing stutter.
+- **Performance & bug fixes**: Lowered GPU overhead across NVIDIA VFX / DLSS NR / optical flow and common shaders with zero idle cost while auto-hidden; fixed DX12 VRR black screens and capture drops, Alt+Tab freezes, GTX 1080 Ti crashes ([#69](https://github.com/SAOG0721/Magpie/issues/69)), and standard-user UAC loops ([#84](https://github.com/SAOG0721/Magpie/issues/84)).
 
 👉 [Read the full v0.7.0 release notes (EN / 中文)](docs/RELEASE_NOTES_v0.7.0-experimental.md)
 
@@ -81,7 +81,7 @@ Availability depends on GPU architecture, driver version, bundled runtimes, and 
 
 ```mermaid
 flowchart LR
-    A["Target Window"] --> B["Window Capture (WGC / DWM)"]
+    A["Target Window / Display"] --> B["Screen & Window Capture (WGC / DWM / DDA)"]
     B --> C["Frame Rate & Sync (Front Edge / Async / Reflex)"]
     C --> D["Effect Group (Upscaling / DLSSNR / OKLab / HDR)"]
     D --> E["Optional Frame Generation (DLSSFG / XeSSFG / FSR3FG / VFG)"]
@@ -97,7 +97,7 @@ flowchart LR
 
 1. Open [GitHub Releases](https://github.com/SAOG0721/Magpie/releases), check the notes for the latest build, and download **`Magpie-Experimental-x64.zip`**.
 2. Fully exit any running Magpie instance from the system tray and extract the complete package into a **new folder**.
-3. Run `Magpie.exe`, choose an effect group and target window, and trigger scaling using the shortcut shown on Home.
+3. Run `Magpie.exe`, choose an effect group, and start scaling directly from Home's **Capture Source** picker (window or display) or via the scaling shortcut.
 
 ### Release Assets
 
@@ -111,13 +111,13 @@ flowchart LR
 ## Usage Notes & Compatibility
 
 - **System requirements**: Windows x64 and a DirectX 11-capable GPU; individual AI and frame-generation backends have higher GPU/driver requirements.
-- **Not native in-game integration**: Magpie processes captured window images without access to a game engine's native motion vectors, depth buffer, exposure, or separated UI. Estimated optical flow assists some effects, but results are not equivalent to native in-game DLSS/FSR/XeSS.
+- **Not native in-game integration**: Magpie processes captured window or display images without access to a game engine's native motion vectors, depth buffer, exposure, or separated UI. Estimated optical flow assists some effects, but results are not equivalent to native in-game DLSS/FSR/XeSS.
 - **UI & temporal artifacts**: Image processing can affect text and HUD elements along with the scene, and temporal effects may introduce ghosting or trails. Use **Comparison** to evaluate each effect on your content.
 - **Frame generation limits**: Use only one frame-generation effect per group and avoid stacking it with other frame generators. Generated FPS is not the game's real rendering rate and does not proportionally reduce input latency.
 
 ## Reporting Issues
 
-Start with the 3-part recovery steps, technical details, or **Restart Magpie** action in Home's **recent-issue card**, or open the log directory. When filing an [issue](https://github.com/SAOG0721/Magpie/issues), please include:
+Start with the step-by-step recovery guidance, technical details, or **Restart Magpie** action in Home's **recent-issue card**, or open the log directory. When filing an [issue](https://github.com/SAOG0721/Magpie/issues), please include:
 
 - Application version, GPU model, and driver version
 - Effect group and key parameter / refresh settings
@@ -155,8 +155,8 @@ Built on [Blinue/Magpie](https://github.com/Blinue/Magpie) and its contributors'
 - [konodiodaaaaa1](https://github.com/konodiodaaaaa1): [HDR support and compatibility work](https://github.com/SAOG0721/Magpie/pull/24).
 - [Len-huan](https://github.com/Len-huan): DLSSNR weight-preset suggestions and analysis in [issue #73](https://github.com/SAOG0721/Magpie/issues/73).
 - [yejincheng420](https://github.com/yejincheng420): Foundational alternating-frame processing idea shared in their [Magpie fork](https://github.com/yejincheng420/Magpie/tree/turing-ampere).
-- [elefterian](https://github.com/elefterian): Open-source AMD optical-flow phase-correlation pyramid and affine motion-plane refinement patch in [Veyra issue #391](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680), which powers Magpie's AMD Optical Flow **Higher Quality** tier.
-- **汝家池塘多佩奇**: Contributed the XeSS FG input-period and multi-frame pacing fix.
+- [elefterian](https://github.com/elefterian): Open-source AMD optical-flow motion refinement patch in [Veyra issue #391](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680), which powers Magpie's AMD Optical Flow **Higher Quality** tier.
+- **汝家池塘多佩奇**: Contributed the XeSS FG frame-pacing fix.
 
 Contributions via Issues and Pull Requests are welcome. See [Contributors](https://github.com/SAOG0721/Magpie/graphs/contributors) for the full contribution history.
 
