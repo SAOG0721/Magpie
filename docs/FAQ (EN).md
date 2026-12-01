@@ -17,7 +17,7 @@ Magpie is designed to be non-intrusive, so it is unlikely to be detected as a ch
 
 ## What is "3D game mode"?
 
-Enabling this option can change the behavior of the cursor and in-game overlay to optimize for 3D games. It is recommended to turn on this option when scaling 3D games.
+Enabling this option adjusts cursor and overlay behavior for 3D games and is recommended when scaling 3D games. Windowed scaling and edge-hover toolbar reveal are disabled, while you can still summon and dismiss the overlay toolbar via shortcut.
 
 ## What is "Disable DirectFlip"?
 
@@ -33,7 +33,7 @@ A lot of software checks whether there are games running under dedicated fullscr
 
 ## What is the frame rate displayed in Magpie?
 
-The frame rate displayed by Magpie is that of its own rather than that of the game. Due to the non-intrusive nature, Magpie has no way to detect the frame rates of games themselves. We recommend you to use tools like RTSS to display the games' frame rates. Their add-on layers can usually be captured by Magpie as well.
+Magpie displays its own captured content and output frame rates rather than the game engine's internal render rate; when frame generation is active, the Profiler separates real-content FPS from generated output FPS. Use tools like RTSS if you want to monitor the game's internal FPS directly.
 
 ## Does Magpie support touch input?
 

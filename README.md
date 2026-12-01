@@ -21,7 +21,7 @@
 
 <br>
 
-**Current release: [⬇ Download v0.6.14](https://github.com/SAOG0721/Magpie/releases/tag/v0.6.14-experimental)**
+**Current release: [⬇ Download v0.7.0](https://github.com/SAOG0721/Magpie/releases/tag/v0.7.0-experimental)**
 &nbsp;·&nbsp;
 [**🇨🇳 简体中文**](./README_ZH.md)
 &nbsp;·&nbsp;
@@ -46,12 +46,14 @@
 > [!NOTE]
 > This is **not** an official Magpie release. Please report experimental-fork issues and discussions in [this repository](https://github.com/SAOG0721/Magpie/issues).
 
-## Latest Update · v0.6.14
+## Latest Update · v0.7.0
 
-- **UI, parameter slider & browser occlusion fixes (for v0.6.13).** Fixes XAML slider initialization coercion resets for Frame Generation multipliers (DLSS FG / XeSS FG / NVIDIA VFX VFG) and other `MIN > 0` / `MAX < 0` sliders, fixes stuck slider drags and windowed parameter flyouts failing to dismiss after dragging outside their bounds, fixes fullscreen Edge / Chrome video freezing when clicking overlay toolbar controls, and hardens frontend async callbacks.
-- **Includes all v0.6.13 updates**: DLSSNR adaptive resolution and SDR NVOF alternating frames improvements, FSR/XeSS GPU sync and recovery, inline effect parameter fix, sidebar profile reordering, and Traditional Chinese effect catalog.
+- **Capture workflow, UI redesign & user guidance**: Added Home's **Capture source** picker (supporting specific windows, full-display capture, same-display overlay, and upfront preflight checks); reorganized Home / Profile / Settings scopes; added 9 hardware-labeled default presets, redesigned Effect Picker, real-stage loading overlay, and 3-part error guidance.
+- **In-scaling toolbar, live overlay & profiler**: Redesigned Win11 Fluent floating toolbar with GPU usage pill and 3D Game Mode hotkey summon; added live effect-group switching and overlay opacity control; overhauled live DLSS NR and OKLab editors; upgraded Profiler with GPU usage/power/temperature, frame-budget bar, optical-flow timing segments, Compact HUD, and click-through lock.
+- **Effects, optical flow & native HDR upgrades**: Added **AMD Optical Flow "Higher Quality"** tier (adapted from Veyra); expanded **full native HDR DLSS NR** and 20+ native HDR shaders with one-click **Auto-wrap with HDR compatibility layers** and live HDR converter tuning; expanded TrueHDR peak brightness to 4000 nits; fixed XeSS FG frame-pacing jitter.
+- **End-to-end performance & key fixes**: Added GPU-ordered fence publication, role-based GPU queue priority, NVIDIA VFX / DLSS NR / optical-flow / HLSL optimizations, and idle auto-hide bypass; fixed VRR DX12 black screens and WGC capture starvation, Alt+Tab freezes, GTX 1080 Ti D3D12 crashes ([#69](https://github.com/SAOG0721/Magpie/issues/69)), and standard-user UAC elevation loops ([#84](https://github.com/SAOG0721/Magpie/issues/84)).
 
-👉 [Read the full v0.6.14 release notes (EN / 中文)](docs/RELEASE_NOTES_v0.6.14-experimental.md)
+👉 [Read the full v0.7.0 release notes (EN / 中文)](docs/RELEASE_NOTES_v0.7.0-experimental.md)
 
 ## Main Features
 
@@ -62,18 +64,18 @@
 | Spatial upscaling & sharpening | Lanczos, FSR, CAS, and MagpieFX shaders | Enlarge window content and adjust clarity and detail | Any DirectX 11 GPU |
 | Color grading | **OKLab Image Adjustment** (curves, wheels, 8-color mixer, `.cube` LUT, local contrast, dehaze, masks) | Same-resolution color grading with live editing and presets | Any DirectX 11 GPU |
 | Temporal super resolution *(experimental)* | DLSS SR, FSR 2/3/4, XeSS SR | Reconstruct higher-resolution frames using captured images and estimated motion | Depends on backend (DLSS requires NVIDIA RTX) |
-| AI image enhancement | **DLSSNR** (model presets, adaptive/manual scale, every/alternating frames, multi-pass) | AI tone, structure, shadow, reflection, glow, and residual/detail control | NVIDIA RTX (RTX 20/30/40 bundled; RTX 50 DLL option available) |
-| Video enhancement | **RTX Video** (VSR, Denoise, Deblur, TrueHDR) | Video super resolution, denoising, and SDR-to-HDR conversion | NVIDIA RTX (TrueHDR requires Windows HDR) |
+| AI image enhancement | **DLSSNR** (model presets, adaptive/manual scale, every/alternating frames, multi-pass, native HDR) | AI tone, structure, shadow, reflection, glow, and residual/detail control | NVIDIA RTX (bundles 310.9.16 compatibility runtime for RTX 20–50 series) |
+| Video enhancement | **RTX Video** (VSR, Denoise, Deblur, TrueHDR) | Video super resolution, denoising, and SDR-to-HDR conversion (up to 4000 nits) | NVIDIA RTX (TrueHDR requires Windows HDR) |
 | Frame generation | **DLSSFG, XeSSFG, FSR3FG, NVIDIA VFG** | Generate intermediate frames between real frames for smoother motion | Depends on backend & GPU (VFG requires Ada/Blackwell) |
 
 Availability depends on GPU architecture, driver version, bundled runtimes, and effect combinations. See the [Built-in Effects Guide](docs/Built-in%20effects.md#current-branch-setup) and each build's [Release Notes](https://github.com/SAOG0721/Magpie/releases) for detailed requirements.
 
 ### Workflow, Live Tuning & Frame Sync
 
-- **Effect Groups**: Chain multiple effects in order with per-app profiles, saved parameters, and scaling settings.
-- **Live Parameter Overlay**: Adjust parameters while viewing the output with automatic saving, clear **Live / Restart** badges, double-click slider reset, and **Ctrl + Mouse Wheel** zoom (50%–200%).
-- **Comparison & Performance Profiler**: Toggle original/processed comparison, take screenshots, and inspect per-pass GPU timings alongside separate real-content and generated frame rates.
-- **Frame Rate & Refresh**: Unified **Simple / Advanced** pacing controls supporting **Front Edge, Async, and NVIDIA Reflex**, idle static-picture redraw, cursor refresh policies, optional **RTSS** frame-cap integration, and experimental **VRR**. See the [Frame Sync Guide](docs/FRAME_SYNC_GUIDE.md).
+- **Capture Sources & Effect Groups**: Pick, preview, and scale specific **windows** or **entire displays** (including same-display overlay) right from Home; includes 9 ready-to-use presets and one-click **Auto-wrap with HDR compatibility layers** when Windows HDR is active.
+- **Live Parameter Overlay & Group Switching**: Tune parameters while viewing output with automatic saving, **switch effect groups live** from the overlay header, adjust opacity, and zoom via **Ctrl + Mouse Wheel** (50%–200%); 3D Game Mode supports summoning and dismissing the toolbar by shortcut.
+- **Comparison & Performance Profiler**: Win11 Fluent toolbar with original/processed comparison, screenshots, and live GPU usage pill; redesigned Profiler shows GPU usage/power/temperature, frame-budget usage, per-pass + optical-flow timings, Compact HUD, click-through lock, and separate real-content vs. generated FPS.
+- **Frame Rate & Refresh**: Supports **Front Edge, Async, and NVIDIA Reflex** pacing, static-picture redraw, cursor refresh policies, global **RTSS** management with per-profile rate sync, and experimental **VRR**. See the [Frame Sync Guide](docs/FRAME_SYNC_GUIDE.md).
 
 ## Processing Pipeline
 
@@ -101,8 +103,7 @@ flowchart LR
 
 | Asset | Purpose |
 | --- | --- |
-| `Magpie-Experimental-x64.zip` | Complete standalone package (bundles community compatibility DLSSNR 310.9.16 for RTX 20/30/40). |
-| `DLSSNR-DLL-Options.zip` | Optional `nvngx_dlssnr.dll` choices (NVIDIA original for RTX 50 and community build for RTX 20/30/40). Exit Magpie and back up the existing DLL before replacing. |
+| `Magpie-Experimental-x64.zip` | Complete standalone package (bundles 310.9.16 compatibility DLSSNR for RTX 20–50 series). |
 | `NGX_OTA_Switch.bat` | Optional NVIDIA NGX OTA update toggle (requires Administrator privileges). Not needed for normal installation. |
 
 **Upgrading & rollback:** Back up any settings and screenshots you want to keep outside the program directory before upgrading, and keep your previous folder if you may need to roll back.
@@ -116,7 +117,7 @@ flowchart LR
 
 ## Reporting Issues
 
-Start with the suggestions in Home's **recent-issue card** or open the log directory. When filing an [issue](https://github.com/SAOG0721/Magpie/issues), please include:
+Start with the 3-part recovery steps, technical details, or **Restart Magpie** action in Home's **recent-issue card**, or open the log directory. When filing an [issue](https://github.com/SAOG0721/Magpie/issues), please include:
 
 - Application version, GPU model, and driver version
 - Effect group and key parameter / refresh settings
@@ -154,6 +155,8 @@ Built on [Blinue/Magpie](https://github.com/Blinue/Magpie) and its contributors'
 - [konodiodaaaaa1](https://github.com/konodiodaaaaa1): [HDR support and compatibility work](https://github.com/SAOG0721/Magpie/pull/24).
 - [Len-huan](https://github.com/Len-huan): DLSSNR weight-preset suggestions and analysis in [issue #73](https://github.com/SAOG0721/Magpie/issues/73).
 - [yejincheng420](https://github.com/yejincheng420): Foundational alternating-frame processing idea shared in their [Magpie fork](https://github.com/yejincheng420/Magpie/tree/turing-ampere).
+- [elefterian](https://github.com/elefterian): Open-source AMD optical-flow phase-correlation pyramid and affine motion-plane refinement patch in [Veyra issue #391](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680), which powers Magpie's AMD Optical Flow **Higher Quality** tier.
+- **汝家池塘多佩奇**: Contributed the XeSS FG input-period and multi-frame pacing fix.
 
 Contributions via Issues and Pull Requests are welcome. See [Contributors](https://github.com/SAOG0721/Magpie/graphs/contributors) for the full contribution history.
 

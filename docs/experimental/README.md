@@ -1,14 +1,14 @@
 # Magpie 实验分支文档索引
 
-## 0.6.13 已公开版本 / Published release
+## 0.7.0 当前公开版本 / Published release
 
-- [GitHub 下载](https://github.com/SAOG0721/Magpie/releases/tag/v0.6.13-experimental)与[完整中英更新说明](../RELEASE_NOTES_v0.6.13-experimental.md)。
+- [GitHub 下载](https://github.com/SAOG0721/Magpie/releases/tag/v0.7.0-experimental)与[完整中英更新说明](../RELEASE_NOTES_v0.7.0-experimental.md)。
 - [开发基线](DEVELOPMENT-BASELINE.md)与[下一版计划](../RELEASE_NOTES_NEXT.md)：后续开发、构建和当前公开版本入口。
 - [DLSSNR 功能与参数](effects/DLSSNR-MULTIPASS.md)、[帧率与刷新](../FRAME_SYNC_GUIDE.md)、[发布流程](RELEASE-WORKFLOW.md)。
 
 ## 历史版本 / Previous releases
 
-[Magpie Experimental v0.6.12](https://github.com/SAOG0721/Magpie/releases/tag/v0.6.12-experimental) 的功能与升级方法见[完整中英更新说明](../RELEASE_NOTES_v0.6.12-experimental.md)。另见 [0.6.11 更新说明](../RELEASE_NOTES_v0.6.11-experimental.md)和[发布准备记录](todos/20261023-xess-output-interval-release-TODO.md)。
+[Magpie Experimental v0.6.14](https://github.com/SAOG0721/Magpie/releases/tag/v0.6.14-experimental) 见[0.6.14 更新说明](../RELEASE_NOTES_v0.6.14-experimental.md)；另见 [0.6.13 更新说明](../RELEASE_NOTES_v0.6.13-experimental.md)、[0.6.12 更新说明](../RELEASE_NOTES_v0.6.12-experimental.md)、[0.6.11 更新说明](../RELEASE_NOTES_v0.6.11-experimental.md)和[发布准备记录](todos/20261023-xess-output-interval-release-TODO.md)。
 
 ## 维护规范
 

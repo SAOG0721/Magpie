@@ -21,7 +21,7 @@
 
 <br>
 
-**当前版本：[⬇ 下载 v0.6.14](https://github.com/SAOG0721/Magpie/releases/tag/v0.6.14-experimental)**
+**当前版本：[⬇ 下载 v0.7.0](https://github.com/SAOG0721/Magpie/releases/tag/v0.7.0-experimental)**
 &nbsp;·&nbsp;
 [**🌍 English**](./README.md)
 &nbsp;·&nbsp;
@@ -46,12 +46,14 @@
 > [!NOTE]
 > 本项目**不代表** Magpie 官方发布。实验分支相关的使用问题与兼容性反馈请提交到[本仓库 Issues](https://github.com/SAOG0721/Magpie/issues)。
 
-## 最新更新 · v0.6.14
+## 最新更新 · v0.7.0
 
-- **参数滑条、浮窗与浏览器遮挡修复（v0.6.13 修复版）**：修复 DLSS FG / XeSS FG / NVIDIA VFX VFG 补帧倍率及其他 `MIN > 0` / `MAX < 0` 滑动条重开弹窗时被钳位重置回边界值的问题，修复参数浮窗拖出窗外松手后滑条粘连及点主界面不再自动收回的问题，修复 Edge / Chrome 全屏视频点击工具栏（如对比切换）时画面卡住的问题，并加固前端异步回调的生命周期与越界校验。
-- **包含 v0.6.13 全部更新**：DLSSNR 自适应分辨率与 SDR NVIDIA 光流同步隔帧改进、FSR/XeSS GPU 同步与恢复、内联效果参数修复、侧栏档案排序与繁体中文效果目录等。
+- **捕获工作流、界面重构与用户引导**：主页新增「选择捕获源」中心（支持指定窗口与整块显示器捕获、原屏覆盖与前置可用性预检）；重组主页 / 配置页 / 设置页职责；新增 9 组带显卡标注的场景化默认预设、新版效果器选择器、真实阶段加载叠层与三段式报错引导。
+- **缩放内工具栏、实时调参与性能分析器**：全新 Win11 Fluent 悬浮工具栏（含 GPU 占用胶囊与 3D 游戏模式快捷键唤出支持）；支持运行期无缝切换效果组与浮窗透明度调节；重构 DLSS NR 与 OKLab 实时面板；新版性能分析器加入 GPU 使用率 / 功耗 / 温度、帧预算条、光流耗时色段、精简 HUD 与鼠标穿透锁定。
+- **效果器、光流与原生 HDR 管线升级**：新增 **AMD 光流「高质量」**档位（移植适配自 Veyra 方案）；**DLSS NR 全功能原生 HDR** 与 20+ 款原生 HDR 滤镜上线，支持一键「自动包裹 HDR 兼容层」与 HDR 转换实时调参；TrueHDR 峰值亮度扩展至 4000 尼特；修复 XeSS FG 帧节奏抖动。
+- **全链路性能与关键修复**：打通 GPU 有序发布与分级队列优先级、大幅优化 NVIDIA VFX / DLSS NR / 光流 / HLSL 着色器与自动隐藏空闲开销；修复 VRR 下 DX12 黑屏与 WGC 捕获饥饿、Alt+Tab 冻结、GTX 1080 Ti D3D12 崩溃（[#69](https://github.com/SAOG0721/Magpie/issues/69)）及非管理员标准账户 UAC 循环（[#84](https://github.com/SAOG0721/Magpie/issues/84)）。
 
-👉 [查看 v0.6.14 完整更新说明（中／英）](docs/RELEASE_NOTES_v0.6.14-experimental.md)
+👉 [查看 v0.7.0 完整更新说明（中／英）](docs/RELEASE_NOTES_v0.7.0-experimental.md)
 
 ## 主要功能
 
@@ -62,18 +64,18 @@
 | 空间缩放与锐化 | Lanczos、FSR、CAS 及各类 MagpieFX 效果 | 放大窗口内容，调整清晰度与细节表现 | 支持 DirectX 11 的显卡 |
 | 专业调色 | **OKLab Image Adjustment**（曲线、色轮、八色混合、`.cube` LUT、局部对比度、去雾、蒙版） | 同分辨率实时调色，支持预设与吸管取色 | 支持 DirectX 11 的显卡 |
 | 实验性时序超分 | DLSS SR、FSR 2/3/4、XeSS SR | 基于捕获画面与估算运动信息进行图像重建 | 依后端而定（DLSS 需 NVIDIA RTX） |
-| AI 画面增强 | **DLSSNR**（模型预设、自适应／手动缩放、逐帧／隔帧、多层处理） | AI 色调、结构、阴影、反射、辉光与残差细节调节 | NVIDIA RTX（主包自带 20/30/40 兼容版，另提供 50 系原版选项） |
-| 视频增强 | **RTX Video**（VSR、降噪、去模糊、TrueHDR） | 视频超分辨率、降噪及 SDR → HDR 转换 | NVIDIA RTX（TrueHDR 需开启 Windows HDR） |
+| AI 画面增强 | **DLSSNR**（模型预设、自适应／手动缩放、逐帧／隔帧、多层处理、原生 HDR） | AI 色调、结构、阴影、反射、辉光与残差细节调节 | NVIDIA RTX（主包内置 310.9.16 兼容版，支持 RTX 20–50 系列） |
+| 视频增强 | **RTX Video**（VSR、降噪、去模糊、TrueHDR） | 视频超分辨率、降噪及 SDR → HDR 转换（最高 4000 尼特） | NVIDIA RTX（TrueHDR 需开启 Windows HDR） |
 | 帧生成（补帧） | **DLSSFG、XeSSFG、FSR3FG、NVIDIA VFG** | 在真实帧之间生成中间画面，提升视觉流畅度 | 依后端与显卡而定（VFG 需 Ada/Blackwell） |
 
 具体可用性取决于显卡架构、驱动版本、运行组件及效果组合，详见[内置效果使用说明](docs/Built-in%20effects.md#current-branch-setup)与各版本 [Release 说明](https://github.com/SAOG0721/Magpie/releases)。
 
 ### 效果组、实时调参与帧同步
 
-- **效果组与配置**：按顺序组合多个效果器，为不同应用保存独立的效果组、参数与缩放设置。
-- **运行期实时参数面板**：边看画面边调节并自动保存；清晰标明 **Live（实时）** 或 **Restart（需重新启用）**，支持双击滑条恢复默认与 **Ctrl＋滚轮** 调整浮窗缩放（50%–200%）。
-- **对比与性能分析**：工具栏支持原图／处理后对比、截图、各 Pass 耗时监测；开启补帧时可分别查看真实内容帧率与输出帧率。
-- **帧率与刷新**：提供**简单／高级**模式，支持 **Front Edge / Async / NVIDIA Reflex** 节奏方式、静态画面重绘、光标刷新策略、可选 **RTSS** 限帧联动及实验性 **VRR**，详见[帧同步指南](docs/FRAME_SYNC_GUIDE.md)。
+- **捕获源与效果组**：支持在主页直接搜索预览并启用指定**窗口**或**整块显示器**捕获（支持原屏覆盖），内置 9 组开箱即用预设，并支持开启 Windows HDR 时一键**自动包裹 HDR 兼容层**。
+- **运行期实时参数面板与切换**：边看画面边调参并自动保存，支持在面板顶部**实时切换其他效果组**、调节浮窗透明度与 **Ctrl＋滚轮** 缩放（50%–200%）；3D 游戏模式支持通过快捷键唤出和退出工具栏。
+- **对比与性能分析**：Win11 Fluent 工具栏支持原图／处理后对比、截图及 GPU 占用指示；新版性能分析器提供 GPU 使用率／功耗／温度、帧预算占用、各 Pass 与光流独立耗时条、精简 HUD、鼠标穿透锁定，并区分展示真实内容帧率与补帧输出帧率。
+- **帧率与刷新**：支持 **Front Edge / Async / NVIDIA Reflex** 节奏方式、静态画面重绘、光标刷新策略、**RTSS** 全局管理与按配置同步限帧及实验性 **VRR**，详见[帧同步指南](docs/FRAME_SYNC_GUIDE.md)。
 
 ## 处理管线
 
@@ -101,8 +103,7 @@ flowchart LR
 
 | 文件 | 用途 |
 | --- | --- |
-| `Magpie-Experimental-x64.zip` | 可独立运行的完整主包（默认附带 310.9.16 社区兼容 DLSSNR，供 RTX 20/30/40 系列使用）。 |
-| `DLSSNR-DLL-Options.zip` | 可选 `nvngx_dlssnr.dll` 切换包（含 RTX 50 NVIDIA 原版与 RTX 20/30/40 社区兼容版）。替换前请先退出 Magpie 并备份原 DLL。 |
+| `Magpie-Experimental-x64.zip` | 可独立运行的完整主包（内置 310.9.16 兼容版 DLSSNR，适用于 RTX 20–50 系列）。 |
 | `NGX_OTA_Switch.bat` | 可选的 NVIDIA NGX OTA 更新开关工具（需管理员权限），常规安装无需运行。 |
 
 **升级与回退：** 升级前请将需要保留的设置和截图备份到程序目录之外，并保留旧版目录以便必要时回退。
@@ -116,7 +117,7 @@ flowchart LR
 
 ## 问题反馈
 
-遇到问题时，建议先查看主页**“最近一次问题”**的处理建议，或打开日志目录排查。向 [Issues](https://github.com/SAOG0721/Magpie/issues) 反馈时，请附上：
+遇到问题时，建议先查看主页**“最近一次问题”**的三段式分步指引、展开技术细节或使用**“重启 Magpie”**／日志目录排查。向 [Issues](https://github.com/SAOG0721/Magpie/issues) 反馈时，请附上：
 
 - 程序版本、显卡型号与驱动版本
 - 使用的效果组及关键参数／刷新设置
@@ -154,6 +155,8 @@ DLSSNR 异常排查见 [DLSSNR 状态与恢复](docs/DLSSNR-TROUBLESHOOTING.md)�
 - [konodiodaaaaa1](https://github.com/konodiodaaaaa1)：[HDR 支持与兼容性适配](https://github.com/SAOG0721/Magpie/pull/24)。
 - [Len-huan](https://github.com/Len-huan)：在 [issue #73](https://github.com/SAOG0721/Magpie/issues/73) 中提出 DLSSNR 权重预设建议并提供分析。
 - [yejincheng420](https://github.com/yejincheng420)：在其 [Magpie 分支](https://github.com/yejincheng420/Magpie/tree/turing-ampere) 中分享隔帧处理的基础思路。
+- [elefterian](https://github.com/elefterian)：在 [Veyra issue #391](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680) 中开源分享 AMD 光流相位相关金字塔与仿射平面细化方案，为本项目「AMD 光流 · 高质量」档位提供实现基础。
+- **汝家池塘多佩奇**：提交 XeSS FG 输入周期与多倍率插帧节奏修复方案。
 
 欢迎通过 Issues 和 Pull Requests 参与贡献，完整记录见 [Contributors](https://github.com/SAOG0721/Magpie/graphs/contributors)。
 

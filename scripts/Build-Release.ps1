@@ -455,7 +455,7 @@ if ($Platform -eq 'x64' -and $featureOptions['EnableDLSSNR'] -eq 'true') {
     if (!$dlssnrRuntimeDirectory) { throw 'DLSSNRRuntimeDir must point to the prepared DLSSNR distribution inputs.' }
     # Also refresh -SkipBuild packages so a stale DLL cannot silently survive.
     & (Join-Path $PSScriptRoot 'Copy-DlssnrDistribution.ps1') `
-        -RuntimeDirectory $dlssnrRuntimeDirectory -PackageDirectory $stagingDir -OptionsDirectory $releaseContainer
+        -RuntimeDirectory $dlssnrRuntimeDirectory -PackageDirectory $stagingDir
 }
 
 if ($IncludeSymbols) {

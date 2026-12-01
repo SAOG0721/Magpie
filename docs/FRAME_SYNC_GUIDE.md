@@ -19,23 +19,22 @@ If you just want smooth results without digging into every toggle, start with **
 
 ## Simple vs. Advanced Mode
 
-- **Where settings are stored**: The Default profile and each application profile save their own refresh settings. New profiles copy the Default profile (or your chosen template) and then evolve independently. You can view and edit the Default profile summary right from **Home**.
-- **Simple mode (default)**: Shows the essential controls (**Content rate**, **Static-picture redraw**, and **VRR**). Under the hood, it uses **Front Edge** pacing, disables general duplicate detection, and keeps cursor supplementation synced to your custom content rate (or `60 FPS` when following source).
-- **Advanced mode**: Unlocks **Pacing method**, **Cursor refresh**, and **General duplicate detection**. Switching back to Simple hides those options without erasing your saved Advanced preferences.
-- **Resetting defaults**: Clicking Reset in Simple mode only resets the visible fields and preserves your Advanced preferences and other profiles.
+- **Where settings are stored**: The Default profile and each application profile save their own refresh settings. New profiles copy the Default profile (or your chosen template) and then evolve independently. Global RTSS status and Magpie's unlimited-FPS rule are managed under **Settings → External tools**.
+- **Simple mode (default)**: Shows the essential controls (**Content rate**, **VRR**, and optional **RTSS sync content rate**). Under the hood, it uses **Front Edge** pacing and keeps idle redraw and cursor refresh automatic unless customized.
+- **Advanced mode**: Unlocks **Pacing method**, **Cursor refresh** & **Static-picture redraw** inline controls, and **General duplicate detection**. Switching back to Simple hides those options without erasing your saved Advanced preferences.
+- **Resetting defaults**: Reset restores **Follow source** content rate, **Dynamic** duplicate detection, and **Front Edge** pacing while preserving other profiles.
 
 ### All Settings & Defaults
 
 | Setting | Options & Default | What It Controls |
 | --- | --- | --- |
-| **Content rate** | `Follow source` / `Custom` *(default: Custom 60 FPS)* | Sets Magpie's base processing rate for new frames (`15–360 FPS`, integer, step `1`). |
-| **Static-picture redraw** | `Off` / `Custom` *(default: On, 30 FPS)* | Periodically re-presents the cached image when the source window stops updating (`15–360 FPS`). |
-| **Pacing** *(Advanced)* | `Front Edge` *(default)* / `Async` / `NVIDIA Reflex` | How Magpie times frame capture and submission. |
-| **Cursor refresh** *(Advanced)* | `Response first` / `Original frames only` / `Prefer original frames with supplementation` *(default)* | How smoothly Magpie updates the system cursor independently of game/video frames. |
-| **Cursor supplementation** *(Advanced)* | `Auto (display refresh)` / `Custom` *(default: Custom 60 FPS)* | Minimum cursor refresh target (`15–360 FPS`) when supplementation is active. |
+| **Content rate** | `Follow source` *(reset default)* / `Custom` | Sets Magpie's base processing rate for new frames (`15–360 FPS`, integer, step `1`). |
+| **Static-picture redraw** | `Off` / `Custom` *(inline FPS control)* | Periodically re-presents the cached image when the source window stops updating (`15–360 FPS`). |
+| **Pacing** *(Advanced)* | `Front Edge` *(default)* / `Async` / `NVIDIA Reflex` | How Magpie times frame capture and submission when using a fixed target rate. |
+| **Cursor refresh** *(Advanced)* | `Response first` / `Original frames only` / `Prefer original frames with supplementation` | Inline control for how smoothly Magpie updates the system cursor independently of game/video frames. |
 | **VRR (Experimental)** | `Off` *(default)* / `On` | Requests Variable Refresh Rate / tearing support on eligible output paths. |
-| **General duplicate detection** *(Advanced)* | `Never` *(default)* / `Dynamic` / `Always` | Shared duplicate-frame filter used across all four frame generators (DLSSFG, XeSSFG, FSR3FG, VFG). |
-| **RTSS management** | `Off` *(default)* / Global or Target app | Automatically configures RivaTuner Statistics Server (RTSS) to cap the source app for you. |
+| **General duplicate detection** *(Advanced)* | `Never` / `Dynamic` / `Always` | Shared duplicate-frame filter used across all four frame generators (DLSSFG, XeSSFG, FSR3FG, VFG) and normal paths. |
+| **RTSS management** | Global status under **Settings → External tools** + per-profile **RTSS sync content rate** | Automatically configures RivaTuner Statistics Server (RTSS) to cap the source app to your fixed Content rate. |
 
 ---
 
@@ -56,12 +55,11 @@ If your source app, capture pipeline, or heavy effects cannot reach the target, 
 
 For smooth frame pacing—especially with **Frame Generation**—the source game should not run wildly faster than Magpie's base content rate. You can cap the game in its own settings, or let Magpie manage **RTSS** for you:
 
-- When scaling starts, Magpie ensures its own RTSS profile is **unlimited**, then writes your target cap to RTSS (either globally or for the target app).
-- **Sync mode** uses your effective base content rate (`15–360 FPS`). Note that Sync mode does **not** apply a cap when Content rate is set to **Follow source**.
-- **Manual target**: You can also specify a custom cap (`15–360 FPS`, step `1`) directly in the RTSS group, even when sync is off.
-- **Cleanup on exit**: When scaling stops normally, Magpie tries to restore your previous RTSS limit. If the app crashes or is force-killed, restoration cannot be guaranteed.
+- **Global management (`Settings → External tools`)**: Manages RTSS detection, MSI / Unwinder dual-signer verification for elevated launch, and Magpie's own unlimited-FPS RTSS profile.
+- **Per-profile sync (`RTSS sync content rate`)**: Writes your fixed **Content rate** (`15–360 FPS`) to RTSS for the target app. When **Content rate** is set to **Follow source**, **RTSS sync content rate** is automatically disabled and grayed out (no cap is applied to the target app).
+- **Cleanup on exit**: When scaling stops normally, Magpie restores your previous RTSS limit safely. If the app crashes or is force-killed, restoration cannot be guaranteed.
 - The **"Written"** indicator only confirms that the RTSS config file was updated and verified—it does not guarantee the game obeyed RTSS. **Recheck** is read-only; **Retry** applies to the current session.
-- If Magpie asks you to start RTSS or MSI Afterburner manually, open it from its installation directory and select **Recheck**. Version 0.6.13 checks the installed executables and requires a protected directory for automatic launch.
+- If Magpie asks you to start RTSS or MSI Afterburner manually (for example, if UAC elevation was declined or the install folder is not protected), open it from its installation directory and select **Recheck**.
 
 ---
 
@@ -77,10 +75,11 @@ When the source window has no new frames (such as a paused video or static menu)
 - If **Static-picture redraw** is turned **Off**, Magpie simply holds the last frame until new content arrives.
 - Effective redraw rate is capped by your content rate and display refresh rate, and is **not** multiplied by FG.
 
-### Reading the Toolbar Metrics
+### Reading the Profiler & Toolbar Metrics
 - **`R/s`**: Counts cached static-picture redraws separately from real new frames.
 - **`FSR3 Submitted`**: Counts frames successfully submitted to FSR3 FG; it is not necessarily equal to physical monitor FPS or unique interpolated frames.
 - **Duplicate detection**: Shared across DLSSFG, XeSSFG, FSR3FG, and VFG in Advanced mode.
+- **GPU headroom hints**: When an uncapped game saturates the GPU and starves Magpie, the overlay can display a dismissible hint recommending an in-game, driver, or RTSS frame cap.
 
 ---
 
@@ -88,7 +87,9 @@ When the source window has no new frames (such as a paused video or static menu)
 
 **VRR** is **Off** by default. Turning it on requests variable refresh rate (tearing) after you restart scaling, provided your output path, GPU, driver, and monitor all support it.
 
-- On supported **WGC + DLSSNR + Front Edge + VRR (no FG)** paths (v0.6.12+), Magpie can also resubmit the most recently completed frame to smooth out brief gaps (~2 frame periods without new content, stopping after ~250 ms) without re-running DLSSNR.
+- **Graphics Capture kept under VRR (v0.7.0+)**: Magpie keeps **Graphics Capture** selected when VRR is enabled (no forced switch to `DwmSharedSurface`), avoiding black screens on DX12/flip-model games.
+- **Follow-Source VRR capture bridge (v0.7.0+)**: On non-FG **WGC + Follow Source + hardware VRR** paths, Magpie uses an adaptive `5 ms` lightweight capture-bridge refresh (bounded by static idle timeout) to prevent periodic 35–43 ms WGC capture starvation when flip cadence drops below ~200 Hz, while preserving physical G-Sync / VRR.
+- On supported **WGC + DLSSNR + Front Edge + VRR (no FG)** paths, Magpie can also resubmit the most recently completed frame to smooth out brief gaps (~2 frame periods without new content, stopping after ~250 ms) without re-running DLSSNR.
 - **How to verify**: A toggled switch or successful present does not prove physical VRR is active—check your monitor's built-in refresh-rate OSD or frame-interval graph.
 
 ---
@@ -125,23 +126,22 @@ When the source window has no new frames (such as a paused video or static menu)
 
 ## 简单模式 vs 高级模式
 
-- **配置保存位置**：默认配置和每个应用配置各自独立保存刷新设置。新建应用配置时会复制默认配置（或所选模板），之后互不影响。主页可以直接查看和编辑默认配置。
-- **简单模式（默认）**：只展示最常用的三项（**内容帧率**、**静态画面重绘**、**VRR**）。底层固定使用 **Front Edge** 节奏、关闭通用重复检测，并将光标补充率自动对齐到你的自定义内容帧率（跟随源时为 `60 FPS`）。
-- **高级模式**：展开**节奏方式**、**光标刷新**与**通用重复检测**。切回简单模式时不会清空你之前在高级模式里调好的偏好。
-- **恢复默认**：在简单模式下点“恢复默认”只会重置当前可见选项，保留高级偏好和其他应用配置。
+- **配置保存位置**：默认配置和每个应用配置各自独立保存刷新设置。新建应用配置时会复制默认配置（或所选模板），之后互不影响。RTSS 全局状态与 Magpie 自身不限帧配置统一在**「设置 → 外部工具」**管理。
+- **简单模式（默认）**：展示核心控制项（**内容帧率**、**VRR** 与可选的**RTSS 同步内容帧率**）。底层使用 **Front Edge** 节奏，空闲重绘与光标刷新保持自动策略。
+- **高级模式**：展开**节奏方式**、**光标刷新与静态画面重绘**内联控件及**通用重复检测**。切回简单模式时不会清空你之前在高级模式里调好的偏好。
+- **恢复默认**：恢复刷新默认设置（**跟随源窗口帧率**、**动态**重复帧检测、**Front Edge** 节奏），不影响其他应用配置。
 
 ### 全部选项与默认值速查
 
-| 选项 | 可选值与默认值 | 作用说明 |
+| 选项 | 可选值与说明 | 作用说明 |
 | --- | --- | --- |
-| **内容帧率** | `跟随源` / `自定义` *（默认：自定义 60 FPS）* | 控制 Magpie 处理新内容的基础目标帧率（`15–360 FPS`，整数，步进 `1`）。 |
-| **静态画面重绘** | `关闭` / `自定义` *（默认：开启，30 FPS）* | 画面长时间没变化时，按该频率重新提交缓存画面（`15–360 FPS`）。 |
-| **节奏方式** *（高级）* | `Front Edge` *（默认）* / `Async` / `NVIDIA Reflex` | 控制 Magpie 取帧与提交画面的时机策略。 |
-| **光标刷新** *（高级）* | `响应优先` / `仅随原始内容帧` / `原始帧优先并补充` *（默认）* | 控制 Magpie 绘制的系统鼠标光标刷新流畅度。 |
-| **光标补充率** *（高级）* | `自动（跟随显示刷新率）` / `自定义` *（默认：自定义 60 FPS）* | 光标补充生效时的最低刷新目标（`15–360 FPS`）。 |
+| **内容帧率** | `跟随源` *（恢复默认）* / `自定义` | 控制 Magpie 处理新内容的基础目标帧率（`15–360 FPS`，整数，步进 `1`）。 |
+| **静态画面重绘** | `关闭` / `自定义` *（单卡内联 FPS）* | 画面长时间没变化时，按该频率重新提交缓存画面（`15–360 FPS`）。 |
+| **节奏方式** *（高级）* | `Front Edge` *（默认）* / `Async` / `NVIDIA Reflex` | 控制指定固定目标帧率时 Magpie 取帧与提交画面的时机策略。 |
+| **光标刷新** *（高级）* | `响应优先` / `仅随原始内容帧` / `原始帧优先并补充` | 单卡内联控件，控制 Magpie 绘制的系统鼠标光标刷新流畅度。 |
 | **VRR（实验）** | `关闭` *（默认）* / `开启` | 在支持的输出路径上请求可变刷新率（VRR / tearing）。 |
-| **通用重复检测** *（高级）* | `从不` *（默认）* / `动态` / `总是` | 四种补帧后端（DLSSFG / XeSSFG / FSR3FG / VFG）共用的重复帧过滤。 |
-| **RTSS 接管** | `不管理` *（默认）* / 全局或目标应用 | 自动通过 RivaTuner Statistics Server（RTSS）替你给源程序限帧。 |
+| **通用重复检测** *（高级）* | `从不` / `动态` / `总是` | 四种补帧后端（DLSSFG / XeSSFG / FSR3FG / VFG）及常规路径共用的重复帧过滤。 |
+| **RTSS 接管** | 全局在**「设置 → 外部工具」**管理 + 配置页**「RTSS 同步内容帧率」** | 自动通过 RivaTuner Statistics Server（RTSS）将目标应用限帧同步为固定内容帧率。 |
 
 ---
 
@@ -163,12 +163,11 @@ When the source window has no new frames (such as a paused video or static menu)
 
 想要画面顺滑（尤其是**开补帧**时），源程序的帧率最好不要大幅高于 Magpie 的基础内容帧率。你可以直接在游戏里限帧，也可以开启 Magpie 的 **RTSS 接管**：
 
-- 开始缩放时，Magpie 会先把**自身**在 RTSS 中设为不限帧，再将目标上限写入 RTSS（可选全局或仅目标应用）。
-- **同步限帧**会自动使用当前有效的基础内容帧率（`15–360 FPS`）；注意**内容帧率为“跟随源”时不会启用同步限帧**。
-- **手动指定**：即使关闭同步，也可以在 RTSS 面板里直接指定 `15–360 FPS` 的限帧值。
-- **退出恢复**：正常停止缩放时会尝试恢复你原来的 RTSS 限帧；如果程序崩溃或被强制结束，无法保证恢复。
+- **全局管理（设置 → 外部工具）**：管理 RTSS 检测、MSI / Unwinder（Alexey Nicolaychuk）双数字签名校验自动提权启动，以及确保 Magpie 自身在 RTSS 中不限帧。
+- **配置页同步限帧（RTSS 同步内容帧率）**：将当前配置明确设定的**内容帧率**（`15–360 FPS`）写入 RTSS 限制目标程序；当内容帧率为**「跟随源」**时，该开关会自动禁用并置灰，不会通过 RTSS 限制目标程序。
+- **退出恢复**：正常停止缩放时会安全恢复你原来的 RTSS 限帧（0.7.0 已修复停止时的清理竞态）；如果程序崩溃或被强制结束，无法保证恢复。
 - 状态显示**“已写入”**仅代表 RTSS 配置文件写入并通过核验，不代表游戏一定服从 RTSS。**重新检测**只读状态，**重试**仅针对当前会话。
-- 如果 Magpie 提示手动启动 RTSS 或 MSI Afterburner，请从对应安装目录启动，再点**重新检测**。0.6.13 会核验已安装的程序，并要求自动启动的安装目录受到写入权限保护。
+- 如果 Magpie 提示未能自动启动 RTSS 或 MSI Afterburner（例如 UAC 授权未通过或安装目录不受系统保护），请从安装目录手动启动后点**重新检测**。
 
 ---
 
@@ -184,10 +183,11 @@ When the source window has no new frames (such as a paused video or static menu)
 - 如果关闭**静态画面重绘**，Magpie 会保持最后一帧不动，直到有新画面到达。
 - 实际重绘率受内容帧率和显示刷新率限制，**不会**乘以补帧倍率。
 
-### 工具栏指标怎么看
+### 工具栏与性能分析器指标
 - **`R/s`**：单独统计静态缓存重绘的提交次数，不混入真实新内容帧率。
 - **`FSR3 Submitted`**：表示成功提交给 FSR3 补帧的次数，不能直接等同于显示器物理刷新帧率或有效插值帧数。
 - **通用重复检测**：在高级模式下由四类补帧共用（旧版效果器内的独立重复检测选项已迁移合并）。
+- **高负载性能提示**：当游戏未锁帧导致显卡接近满载并抢占 Magpie 性能时，覆盖层会给出可关闭或「不再提示」的锁帧余量建议。
 
 ---
 
@@ -195,7 +195,9 @@ When the source window has no new frames (such as a paused video or static menu)
 
 **VRR** 默认关闭，开启并重新开始缩放后，会按当前输出路径、显卡、驱动与显示器能力请求可变刷新率。
 
-- 在 v0.6.12+ 受支持的 **WGC + DLSSNR + Front Edge + VRR（无补帧）**路径上，如果连续约两个目标帧周期没有新内容提交，Magpie 会按目标节奏补交最近完成的画面（不重跑 DLSSNR，连续约 250 ms 无新内容后停止），用于平滑短暂空档。
+- **保持 Graphics Capture（v0.7.0+）**：开启 VRR 时继续保持 **Graphics Capture**（不再自动切到 `DwmSharedSurface`），避免 DX12 / Flip-Model 游戏黑屏。
+- **跟随源 VRR 捕获桥接（v0.7.0+）**：在「非插帧 + 跟随源 + WGC + 硬件 VRR」路径上，内置自适应 `5 ms` 轻量捕获桥接刷新（受 250 ms 静态空闲超时约束），在保留真实硬件 G-Sync 的同时消除翻转率低于 ~200 Hz 时的周期性 35–43 ms WGC 捕获掉帧卡顿。
+- 在受支持的 **WGC + DLSSNR + Front Edge + VRR（无补帧）**路径上，如果连续约两个目标帧周期没有新内容提交，Magpie 仍会按目标节奏补交最近完成的画面（不重跑 DLSSNR，连续约 250 ms 无新内容后停止），用于平滑短暂空档。
 - **如何确认真正生效**：软件开关打开或提交成功并不能证明显示器物理 VRR 正在工作，请通过显示器自带的实时刷新率 OSD 或帧间隔曲线确认。
 
 ---
