@@ -2632,13 +2632,13 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			_draftFrameRefresh.ContentEdited();
 		if (!ScalingWindow::Get().IsMonitorCapture()) {
 			layout.Item("rtssSync");
+			ImGui::BeginDisabled(_draftFrameRefresh.contentMode == ContentFrameRateMode::Source);
 			if (ParameterCheckbox(_GetResourceString(L"Overlay_FrameRefresh_RtssSync").c_str(), &_draftRtssContentSync))
 				parameterEdited = needRedraw = true;
-			if (_draftRtssContentSync && _draftFrameRefresh.contentMode == ContentFrameRateMode::Source) {
-				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-				ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_RtssWaitingContentNotice").c_str());
-				ImGui::PopStyleColor();
-			}
+			ImGui::EndDisabled();
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("%s", _GetResourceString(L"Rtss_TargetLimit/Description").c_str());
+			ImGui::PopStyleColor();
 		}
 		layout.Item("vrr");
 		if (ParameterCheckbox(_GetResourceString(L"FrameRefresh_VRR/Header").c_str(), &_draftFrameRefresh.vrrEnabled))

@@ -1997,7 +1997,7 @@ Saved to: {}</value>
   <data name="FrameRefresh_ResetButton.Content" xml:space="preserve"><value>Restore defaults</value></data>
   <data name="Home_FrameRefresh_Edit.Content" xml:space="preserve"><value>Edit default profile</value></data>
   <data name="Home_FrameRefresh_Summary" xml:space="preserve"><value>Content: {} · Cursor: {} · Idle redraw: {}</value></data>
-  <data name="FrameRefresh_RestartNotice" xml:space="preserve"><value>Automatically saved. Re-enable scaling or use Save and restart to apply.</value></data>
+  <data name="FrameRefresh_RestartNotice" xml:space="preserve"><value>Automatically saved. Re-enable the effect group or click "Apply and restart effect group" below to apply.</value></data>
   <data name="FrameRefresh_LegacyNotice" xml:space="preserve"><value>This profile uses legacy pacing and cursor settings.</value></data>
   <data name="FrameRefresh_IdleLimitNotice" xml:space="preserve"><value>Idle redraw follows the content target and retained profile cap.</value></data>
   <data name="FrameRefresh.Header" xml:space="preserve"><value>Frame rate and refresh</value></data>
@@ -2307,9 +2307,9 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Rtss_Recheck.Content" xml:space="preserve"><value>Check again</value></data>
   <data name="Rtss_ProgramLabel.Text" xml:space="preserve"><value>RTSS</value></data>
   <data name="Rtss_SelfLabel.Text" xml:space="preserve"><value>Magpie uncapped profile</value></data>
-  <data name="Rtss_Title_WaitingContent" xml:space="preserve"><value>Waiting for a fixed content rate</value></data>
+  <data name="Rtss_Title_WaitingContent" xml:space="preserve"><value>Inactive (follow source)</value></data>
   <data name="Rtss_Detail_Disabled" xml:space="preserve"><value>Target frame rate is not managed.</value></data>
-  <data name="Rtss_Detail_WaitingContent" xml:space="preserve"><value>Content follows the source; synchronized limiting is paused.</value></data>
+  <data name="Rtss_Detail_WaitingContent" xml:space="preserve"><value>Only active when a target content frame rate is set; Magpie will not limit the target app via RTSS.</value></data>
   <data name="Rtss_Detail_WaitingTarget" xml:space="preserve"><value>RTSS is prepared automatically when scaling starts.</value></data>
   <data name="Rtss_Detail_Checking" xml:space="preserve"><value>Checking the program and configuration interface.</value></data>
   <data name="Rtss_Detail_Starting" xml:space="preserve"><value>Waiting for RTSS to start.</value></data>
@@ -3148,7 +3148,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>e.g. -windowed -noborder</value></data>
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>Idle {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>All defaults</value></data>
-  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS is set to sync with the content frame rate, which currently follows the source window. Choose a fixed content frame rate above.</value></data>
+  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS frame rate sync only takes effect when a target content frame rate is set; in Follow source mode, Magpie does not limit the target app via RTSS.</value></data>
   <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>This scaling mode uses GPU-intensive AI or frame generation effects. Under Windows Hardware-Accelerated GPU Scheduling (HAGS), an uncapped game may starve Magpie and cause stutter; consider capping the game's frame rate in-game, via your GPU driver, or with an external tool such as RTSS (or lowering in-game graphics settings) to leave sufficient GPU headroom for Magpie.</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>s</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>Stopping...</value></data>
@@ -3197,7 +3197,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Overlay_Parameters_EditBanner" xml:space="preserve"><value>Edit mode · Press Esc or click outside to return</value></data>
   <data name="Overlay_Parameters_PreviewBanner" xml:space="preserve"><value>Preview mode · Click anywhere in panel to edit (Esc passes to game)</value></data>
   <data name="Overlay_Panel_Opacity" xml:space="preserve"><value>Opacity</value></data>
-  <data name="Overlay_DLSSNR_PendingPerfBanner" xml:space="preserve"><value>Performance or optical flow parameters changed. Click Apply &amp; Restart below.</value></data>
+  <data name="Overlay_DLSSNR_PendingPerfBanner" xml:space="preserve"><value>Performance or optical flow parameters changed. Click "Apply and restart effect group" below.</value></data>
   <data name="Overlay_EffectParameters_ResetItem" xml:space="preserve"><value>Reset</value></data>
   <data name="Overlay_Profiler_CompactHud" xml:space="preserve"><value>Compact HUD</value></data>
   <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>Click-through</value></data>
@@ -3555,7 +3555,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Graphics Capture is recommended by default; try another method if you see a black screen or capture glitches</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>Sync the target app's frame rate with the content frame rate above via RTSS (inactive when following source)</value>
+    <value>Sync the target app's frame rate with the content frame rate above via RTSS (active only when a target content frame rate is set)</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>Sampling filter when scaling the cursor: nearest-neighbor keeps sharp edges, bilinear looks smoother</value>
@@ -3726,7 +3726,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Apply &amp; Restart</value>
   </data>
   <data name="Overlay_DLSSNR_PerfTabNotice" xml:space="preserve">
-    <value>Changes below apply after restarting scaling (click Apply &amp; Restart below).</value>
+    <value>Changes below apply after restarting the effect group (click "Apply and restart effect group" below).</value>
   </data>
   <data name="Overlay_OKLab_PickArmedBanner" xml:space="preserve">
     <value>Eyedropper armed: click any color in the scaled image (Esc or right-click to cancel).</value>

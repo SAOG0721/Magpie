@@ -1947,7 +1947,7 @@
   <data name="FrameRefresh_ResetButton.Content" xml:space="preserve"><value>還原預設值</value></data>
   <data name="Home_FrameRefresh_Edit.Content" xml:space="preserve"><value>編輯預設設定檔</value></data>
   <data name="Home_FrameRefresh_Summary" xml:space="preserve"><value>內容：{} · 游標：{} · 閒置重繪：{}</value></data>
-  <data name="FrameRefresh_RestartNotice" xml:space="preserve"><value>修改自動儲存；重新啟用縮放或使用「儲存並重新啟動」後生效。</value></data>
+  <data name="FrameRefresh_RestartNotice" xml:space="preserve"><value>修改自動儲存；重新啟用效果組或點擊底部「套用並重新啟用效果組」後生效。</value></data>
   <data name="FrameRefresh_LegacyNotice" xml:space="preserve"><value>此設定檔使用舊版節奏與游標設定。</value></data>
   <data name="FrameRefresh_IdleLimitNotice" xml:space="preserve"><value>閒置重繪按內容目標與原設定上限執行。</value></data>
   <data name="FrameRefresh.Header" xml:space="preserve"><value>影格率與重新整理</value></data>
@@ -2019,7 +2019,7 @@
   </data>
 
   <data name="FrameRefresh_VRR.Header" xml:space="preserve"><value>VRR 可變更新率</value></data>
-  <data name="FrameRefresh_VRR.Description" xml:space="preserve"><value>让顯示器刷新率跟隨輸出幀率。</value></data>
+  <data name="FrameRefresh_VRR.Description" xml:space="preserve"><value>讓顯示器更新率跟隨輸出影格率。</value></data>
   <data name="FrameRefresh_VRR_Input.OffContent" xml:space="preserve"><value>關閉</value></data>
   <data name="FrameRefresh_VRR_Input.OnContent" xml:space="preserve"><value>開啟</value></data>
   <data name="FrameRefresh_VRR_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>VRR 可變更新率</value></data>
@@ -2241,9 +2241,9 @@
   <data name="Rtss_Recheck.Content" xml:space="preserve"><value>重新偵測</value></data>
   <data name="Rtss_ProgramLabel.Text" xml:space="preserve"><value>RTSS</value></data>
   <data name="Rtss_SelfLabel.Text" xml:space="preserve"><value>Magpie 自身不限幀設定</value></data>
-  <data name="Rtss_Title_WaitingContent" xml:space="preserve"><value>等待固定內容幀率</value></data>
+  <data name="Rtss_Title_WaitingContent" xml:space="preserve"><value>未生效（跟隨來源）</value></data>
   <data name="Rtss_Detail_Disabled" xml:space="preserve"><value>不接管目標程式幀率。</value></data>
-  <data name="Rtss_Detail_WaitingContent" xml:space="preserve"><value>內容跟隨來源，同步限幀暫停。</value></data>
+  <data name="Rtss_Detail_WaitingContent" xml:space="preserve"><value>僅在設定明確的目標內容影格率時生效，目前不會透過 RTSS 限制目標程式。</value></data>
   <data name="Rtss_Detail_WaitingTarget" xml:space="preserve"><value>開始縮放時自動準備 RTSS。</value></data>
   <data name="Rtss_Detail_Checking" xml:space="preserve"><value>檢查程式與設定介面。</value></data>
   <data name="Rtss_Detail_Starting" xml:space="preserve"><value>等待 RTSS 啟動完成。</value></data>
@@ -3087,7 +3087,7 @@
   <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>例如 -windowed -noborder</value></data>
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>閒置 {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部為預設設定</value></data>
-  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 已設為同步內容影格率，但目前內容影格率為「跟隨來源視窗」，請在上方改用固定目標影格率</value></data>
+  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 同步限幀僅在設定明確的目標內容影格率時生效；目前為「跟隨來源」，不會透過 RTSS 限制目標程式影格率。</value></data>
   <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>目前效果組包含高 GPU 負載的 AI / 補幀效果。在 Windows 硬體加速 GPU 排程（HAGS）下，未鎖幀的遊戲可能搶佔 GPU 資源導致掉幀或抖動；建議在遊戲內設定幀率上限，或使用顯示卡驅動程式、外部工具 RTSS 限制遊戲幀率（或適當降低遊戲畫質），為 Magpie 預留足夠的 GPU 餘量。</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>秒</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>正在停止...</value></data>
@@ -3136,7 +3136,7 @@
   <data name="Overlay_Parameters_EditBanner" xml:space="preserve"><value>編輯模式 · 按 Esc 或點擊外部返回遊戲</value></data>
   <data name="Overlay_Parameters_PreviewBanner" xml:space="preserve"><value>預覽模式 · 點擊面板任意處開始調整（Esc 透傳給遊戲）</value></data>
   <data name="Overlay_Panel_Opacity" xml:space="preserve"><value>不透明度</value></data>
-  <data name="Overlay_DLSSNR_PendingPerfBanner" xml:space="preserve"><value>已修改效能或光流參數，點擊底部「套用並重啟縮放」後生效。</value></data>
+  <data name="Overlay_DLSSNR_PendingPerfBanner" xml:space="preserve"><value>已修改效能或光流參數，點擊底部「套用並重新啟用效果組」後生效。</value></data>
   <data name="Overlay_EffectParameters_ResetItem" xml:space="preserve"><value>重設</value></data>
   <data name="Overlay_Profiler_CompactHud" xml:space="preserve"><value>精簡 HUD</value></data>
   <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>鎖定穿透</value></data>
@@ -3494,7 +3494,7 @@
     <value>預設推薦 Graphics Capture；若遇黑畫面或畫面異常可嘗試其他方式</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>透過 RTSS 將目標程式影格率同步為上方內容影格率（跟隨來源下不生效）</value>
+    <value>透過 RTSS 將目標程式影格率同步為上方內容影格率（僅在設定目標影格率時生效）</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>縮放游標時的取樣方式：最近鄰邊緣銳利，雙線性更平滑</value>
@@ -3665,7 +3665,7 @@
     <value>立即套用並重啟</value>
   </data>
   <data name="Overlay_DLSSNR_PerfTabNotice" xml:space="preserve">
-    <value>此頁參數需重新啟動效果組後生效（修改後請點擊底部「套用並重啟縮放」）。</value>
+    <value>此頁參數需重新啟動效果組後生效（修改後請點擊底部「套用並重新啟用效果組」）。</value>
   </data>
   <data name="Overlay_OKLab_PickArmedBanner" xml:space="preserve">
     <value>已進入取色模式：點擊畫面任意位置取樣（Esc 或右鍵取消）。</value>

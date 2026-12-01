@@ -1997,7 +1997,7 @@
   <data name="FrameRefresh_ResetButton.Content" xml:space="preserve"><value>恢复默认</value></data>
   <data name="Home_FrameRefresh_Edit.Content" xml:space="preserve"><value>编辑默认配置</value></data>
   <data name="Home_FrameRefresh_Summary" xml:space="preserve"><value>内容：{} · 光标：{} · 空闲重绘：{}</value></data>
-  <data name="FrameRefresh_RestartNotice" xml:space="preserve"><value>修改自动保存；重新启用缩放或使用“保存并重启”后生效。</value></data>
+  <data name="FrameRefresh_RestartNotice" xml:space="preserve"><value>修改自动保存；重新启用效果组或点击底部“应用并重新启用效果组”后生效。</value></data>
   <data name="FrameRefresh_LegacyNotice" xml:space="preserve"><value>此配置使用旧版节奏与光标设置。</value></data>
   <data name="FrameRefresh_IdleLimitNotice" xml:space="preserve"><value>空闲重绘按内容目标与原配置上限运行。</value></data>
   <data name="FrameRefresh.Header" xml:space="preserve"><value>帧率与刷新</value></data>
@@ -2307,9 +2307,9 @@
   <data name="Rtss_Recheck.Content" xml:space="preserve"><value>重新检测</value></data>
   <data name="Rtss_ProgramLabel.Text" xml:space="preserve"><value>RTSS</value></data>
   <data name="Rtss_SelfLabel.Text" xml:space="preserve"><value>Magpie 自身不限帧配置</value></data>
-  <data name="Rtss_Title_WaitingContent" xml:space="preserve"><value>等待固定内容帧率</value></data>
+  <data name="Rtss_Title_WaitingContent" xml:space="preserve"><value>未生效（跟随源）</value></data>
   <data name="Rtss_Detail_Disabled" xml:space="preserve"><value>不接管目标程序帧率。</value></data>
-  <data name="Rtss_Detail_WaitingContent" xml:space="preserve"><value>内容跟随源，同步限帧暂停。</value></data>
+  <data name="Rtss_Detail_WaitingContent" xml:space="preserve"><value>仅在设定明确的目标内容帧率时生效，当前不会通过 RTSS 限制目标程序。</value></data>
   <data name="Rtss_Detail_WaitingTarget" xml:space="preserve"><value>开始缩放时自动准备 RTSS。</value></data>
   <data name="Rtss_Detail_Checking" xml:space="preserve"><value>检查程序与配置接口。</value></data>
   <data name="Rtss_Detail_Starting" xml:space="preserve"><value>等待 RTSS 启动完成。</value></data>
@@ -3148,7 +3148,7 @@
   <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>例如 -windowed -noborder</value></data>
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>空闲 {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部为默认设置</value></data>
-  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 已设为同步内容帧率，但当前内容帧率为“跟随源窗口”，请在上方改用固定目标帧率</value></data>
+  <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 同步限帧仅在设定明确的目标内容帧率时生效；当前为“跟随源”，不会通过 RTSS 限制目标程序帧率。</value></data>
   <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>当前效果组包含高 GPU 负载的 AI / 插帧效果。在 Windows 硬件加速 GPU 计划（HAGS）下，不锁帧的游戏可能抢占 GPU 资源导致掉帧或抖动；建议在游戏内设置帧率上限，或使用显卡驱动、外部工具 RTSS 限制游戏帧率（或适当降低游戏画质），为 Magpie 预留足够的 GPU 余量。</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>秒</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>正在停止...</value></data>
@@ -3197,7 +3197,7 @@
   <data name="Overlay_Parameters_EditBanner" xml:space="preserve"><value>编辑模式 · Esc 或点击外部返回游戏</value></data>
   <data name="Overlay_Parameters_PreviewBanner" xml:space="preserve"><value>预览模式 · 点击面板任意处开始调节（Esc 透传给游戏）</value></data>
   <data name="Overlay_Panel_Opacity" xml:space="preserve"><value>透明度</value></data>
-  <data name="Overlay_DLSSNR_PendingPerfBanner" xml:space="preserve"><value>已修改性能或光流参数，点击底部“应用并重启缩放”后生效。</value></data>
+  <data name="Overlay_DLSSNR_PendingPerfBanner" xml:space="preserve"><value>已修改性能或光流参数，点击底部“应用并重新启用效果组”后生效。</value></data>
   <data name="Overlay_EffectParameters_ResetItem" xml:space="preserve"><value>重置</value></data>
   <data name="Overlay_Profiler_CompactHud" xml:space="preserve"><value>精简 HUD</value></data>
   <data name="Overlay_Profiler_Lock" xml:space="preserve"><value>锁定穿透</value></data>
@@ -3555,7 +3555,7 @@
     <value>默认推荐 Graphics Capture；如遇黑屏或画面异常可尝试其他方式</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>通过 RTSS 将目标程序帧率同步为上方内容帧率（跟随源下不生效）</value>
+    <value>通过 RTSS 将目标程序帧率同步为上方内容帧率（仅在设定目标帧率时生效）</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>缩放光标时的采样方式：最近邻边缘锐利，双线性更平滑</value>
@@ -3726,7 +3726,7 @@
     <value>立即应用并重启</value>
   </data>
   <data name="Overlay_DLSSNR_PerfTabNotice" xml:space="preserve">
-    <value>此页参数需重新启动效果组后生效（修改后请点击底部“应用并重启缩放”）。</value>
+    <value>此页参数需重新启动效果组后生效（修改后请点击底部“应用并重新启用效果组”）。</value>
   </data>
   <data name="Overlay_OKLab_PickArmedBanner" xml:space="preserve">
     <value>已进入取色模式：点击画面任意位置取样（Esc 或右键取消）。</value>

@@ -1230,7 +1230,7 @@ hstring ProfileViewModel::FrameRefreshNotice() const noexcept {
 		if (!text.empty()) text += L"\n";
 		text += loader.GetString(L"FrameRefresh_RtssWaitingContentNotice");
 	}
-	if (_data && !IsRtssManaged()) {
+	if (_data && (!IsRtssManaged() || !IsRtssSyncAvailable())) {
 		const auto& modes = AppSettings::Get().ScalingModes();
 		if (_data->scalingMode >= 0 && static_cast<size_t>(_data->scalingMode) < modes.size() &&
 			HasHeavyGpuEffects(modes[_data->scalingMode])) {
