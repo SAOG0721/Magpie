@@ -153,7 +153,7 @@ RtssService::~RtssService() { Uninitialize(); }
 void RtssService::Initialize(winrt::DispatcherQueue dispatcher) {
 	if (_thread.joinable()) return;
 	_dispatcher = std::move(dispatcher);
-	_closing = false; _notify = true;
+	_closing.store(false); _notify = true;
 	_thread = std::thread([this] { _Worker(); });
 	Recheck(false);
 }
@@ -165,9 +165,9 @@ void RtssService::Uninitialize() {
 	End();
 	{
 		std::lock_guard lock(_mutex);
-		_closing = true;
+		_closing.store(true);
 	}
-	_wake.notify_one();
+	_wake.notify_all();
 	// Give one cleanup attempt a bounded exit window. Its state remains alive
 	// if the DLL stalls; process exit can abandon it without blocking shutdown.
 	std::unique_lock lock(_mutex);
@@ -176,11 +176,11 @@ void RtssService::Uninitialize() {
 	if (completed) _thread.join(); else _thread.detach();
 }
 
-void RtssService::_Queue(std::function<void()> task) {
+void RtssService::_Queue(std::function<void()> task, bool cleanup) {
 	{
 		std::lock_guard lock(_mutex);
-		if (_closing) return;
-		_tasks.push_back(std::move(task));
+		if (_closing.load()) return;
+		_tasks.push_back({ std::move(task), cleanup });
 	}
 	_wake.notify_one();
 }
@@ -188,14 +188,20 @@ void RtssService::_Queue(std::function<void()> task) {
 void RtssService::_Worker() {
 	winrt::init_apartment(winrt::apartment_type::multi_threaded);
 	while (true) {
-		std::function<void()> task;
+		QueuedTask task;
 		{
 			std::unique_lock lock(_mutex);
-			_wake.wait(lock, [this] { return _closing || !_tasks.empty(); });
-			if (_tasks.empty()) break;
+			_wake.wait(lock, [this] { return _closing.load() || !_tasks.empty(); });
+			while (!_tasks.empty() && _closing.load() && !_tasks.front().cleanup) {
+				_tasks.pop_front();
+			}
+			if (_tasks.empty()) {
+				if (_closing.load()) break;
+				continue;
+			}
 			task = std::move(_tasks.front()); _tasks.pop_front();
 		}
-		try { task(); }
+		try { task.fn(); }
 		catch (...) {
 			Logger::Get().Error("RTSS operation failed with an exception");
 			auto status = Status(); status.state = RtssState::Failed;
@@ -340,7 +346,7 @@ void RtssService::End() {
 	_Queue([this, session] {
 		_Finish(session);
 		if (_workerSession == session) _workerSession.reset();
-	});
+	}, true);
 }
 
 uint32_t RtssService::ContentSyncRate(std::weak_ptr<const uint8_t> identity) const noexcept {
@@ -388,7 +394,7 @@ void RtssService::_CheckSession(const std::shared_ptr<Session>& session) {
 }
 
 void RtssService::_TryApply(const std::shared_ptr<Session>& session) {
-	if (session->cancelled || session->suspended || session->finished || session->settings.scope == RtssScope::None) return;
+	if (session->cancelled || session->finished || session->settings.scope == RtssScope::None) return;
 	RtssStatus status;
 	auto target = session->target.load();
 	status.profileIdentity = session->identity;
@@ -396,9 +402,15 @@ void RtssService::_TryApply(const std::shared_ptr<Session>& session) {
 	status.desiredRate = session->desiredRate.load();
 	status.contentConstrained = session->contentConstrained;
 	if (!status.desiredRate) {
+		if (session->modified) {
+			_RestoreSession(session, false);
+			return;
+		}
+		if (session->suspended) return;
 		status.state = RtssState::WaitingContent;
 		_PublishSession(session, std::move(status)); return;
 	}
+	if (session->suspended) return;
 	if (!_PrepareSession(session, status)) return;
 	if (session->modified && _wcsicmp(session->installation.c_str(), status.rtss.executable.parent_path().c_str()) != 0) {
 		session->suspended = true; status.state = RtssState::Conflict;
@@ -418,7 +430,14 @@ void RtssService::_TryApply(const std::shared_ptr<Session>& session) {
 		session->suspended = true; status.state = RtssState::Failed;
 		status.failureStage = L"Rtss_Failure_SelfProfileConflict"; _PublishSession(session, std::move(status)); return;
 	}
-	if (!status.desiredRate) { status.state = RtssState::WaitingContent; _PublishSession(session, std::move(status)); return; }
+	status.desiredRate = session->desiredRate.load();
+	if (!status.desiredRate) {
+		if (session->modified) {
+			_RestoreSession(session, false);
+			return;
+		}
+		status.state = RtssState::WaitingContent; _PublishSession(session, std::move(status)); return;
+	}
 	RtssProfileSnapshot before;
 	std::wstring error;
 	status.state = RtssState::Applying; _PublishSession(session, status);
@@ -484,9 +503,7 @@ void RtssService::_TryApply(const std::shared_ptr<Session>& session) {
 	_PublishSession(session, std::move(status));
 }
 
-void RtssService::_Finish(const std::shared_ptr<Session>& session) {
-	if (session->finished) return;
-	session->finished = true;
+void RtssService::_RestoreSession(const std::shared_ptr<Session>& session, bool finishing) {
 	if (!session->modified) return;
 	auto status = SessionStatus();
 	status.selfInitialization = status.manualOperation = false;
@@ -498,22 +515,46 @@ void RtssService::_Finish(const std::shared_ptr<Session>& session) {
 	status.failureStage.clear();
 	status.reloaded = status.profileSaved = status.rateUnavailable = false;
 	status.profileIdentity = session->identity;
-	status.profile = session->profile.empty() ? L"Global" : session->initialTarget->exe;
+	status.profile = session->profile.empty() ? L"Global" : (session->initialTarget ? session->initialTarget->exe : std::wstring{});
+	if (!finishing) {
+		status.desiredRate = 0;
+		status.contentConstrained = session->contentConstrained;
+	}
+	auto publish = [&](RtssStatus result) {
+		if (finishing) _Publish(std::move(result));
+		else _PublishSession(session, std::move(result));
+	};
+	auto resetOwnership = [&](bool suspended) {
+		session->modified = false;
+		session->created = false;
+		session->original = {};
+		session->lastWritten = {};
+		session->installation.clear();
+		session->reloadPending = false;
+		session->suspended = suspended;
+	};
+	if (!finishing && session->settings.exitPolicy == RtssExitPolicy::KeepChanges) {
+		resetOwnership(false);
+		status.state = RtssState::WaitingContent;
+		publish(std::move(status));
+		return;
+	}
 	if (!_Prepare(status) || _wcsicmp(session->installation.c_str(), status.rtss.executable.parent_path().c_str()) != 0) {
 		status.state = session->settings.exitPolicy == RtssExitPolicy::KeepChanges ? RtssState::Kept : RtssState::RestoreFailed;
 		if (_wcsicmp(session->installation.c_str(), status.rtss.executable.parent_path().c_str()) != 0) status.failureStage = L"Rtss_Failure_InstallationChanged";
-		_Publish(std::move(status)); return;
+		if (!finishing) resetOwnership(true);
+		publish(std::move(status)); return;
 	}
 	if (session->settings.exitPolicy == RtssExitPolicy::KeepChanges) {
 		RtssProfileSnapshot current;
 		std::wstring error;
 		if (_access.Read(session->profile, current, error)) {
 			if (!RtssProfileAccess::SameRate(current, session->lastWritten)) {
-				status.state = RtssState::Conflict; _Publish(std::move(status)); return;
+				status.state = RtssState::Conflict; publish(std::move(status)); return;
 			}
 			SetRateStatus(current, status);
 		}
-		status.state = RtssState::Kept; _Publish(std::move(status)); return;
+		status.state = RtssState::Kept; publish(std::move(status)); return;
 	}
 	std::wstring error;
 	bool conflict = false;
@@ -524,8 +565,23 @@ void RtssService::_Finish(const std::shared_ptr<Session>& session) {
 		status.profileSaved = _access.Failure().stage == RtssFailureStage::Reload && _access.Failure().readbackComplete;
 		LogProfileFailure("restore", error, _access.Failure()); status.state = conflict ? RtssState::Conflict : RtssState::RestoreFailed;
 		status.failureStage = conflict ? L"" : ProfileFailureText(_access.Failure(), error, true);
-	} else { status.state = RtssState::Restored; status.reloaded = status.rtss.running; }
-	_Publish(std::move(status));
+		if (!finishing) resetOwnership(true);
+	} else if (finishing) {
+		status.state = RtssState::Restored; status.reloaded = status.rtss.running;
+	} else {
+		resetOwnership(false);
+		status.failureStage.clear();
+		status.state = RtssState::WaitingContent;
+		status.reloaded = status.rtss.running;
+	}
+	publish(std::move(status));
+}
+
+void RtssService::_Finish(const std::shared_ptr<Session>& session) {
+	if (session->finished) return;
+	session->finished = true;
+	if (!session->modified) return;
+	_RestoreSession(session, true);
 }
 
 bool RtssService::HasSession(std::weak_ptr<const uint8_t> identity) const noexcept {
@@ -581,12 +637,12 @@ void RtssService::_PublishSession(const std::shared_ptr<Session>& session, RtssS
 }
 
 bool RtssService::_PrepareSession(const std::shared_ptr<Session>& session, RtssStatus& status) {
-	const auto valid = [session] {
+	const auto valid = [this, session] {
 		const auto target = session->target.load();
-		return !session->cancelled && !session->identity.expired() && target && target->Valid();
+		return !_closing.load() && !session->cancelled && !session->identity.expired() && target && target->Valid();
 	};
 	if (!valid()) {
-		if (!session->cancelled) {
+		if (!_closing.load() && !session->cancelled) {
 			session->suspended = true; status.state = RtssState::Failed; status.failureStage = L"Rtss_Failure_Target";
 			_PublishSession(session, std::move(status));
 		}
@@ -617,7 +673,7 @@ bool RtssService::_PrepareSession(const std::shared_ptr<Session>& session, RtssS
 		// checked every 250 ms; the rendering and UI threads continue independently.
 		for (int attempt = 0; attempt < 40 && valid(); ++attempt) {
 			status.rtss = RtssProfileAccess::DetectTool(false);
-			if (status.rtss.running) break;
+			if (status.rtss.running || !valid()) break;
 			std::this_thread::sleep_for(std::chrono::milliseconds(250));
 		}
 		if (!valid()) return false;

@@ -95,7 +95,7 @@ public:
 	bool IsInToolbarRevealZone(POINT screenPoint) const noexcept;
 	void SetVirtualCursor(std::optional<POINT> pos) noexcept { _imguiImpl.SetVirtualCursor(pos); }
 	bool Is3DInteractiveOverlay() const noexcept { return _is3DInteractiveOverlay; }
-	void Set3DInteractiveOverlay(bool active) noexcept { _is3DInteractiveOverlay = active; _overlayDirty = true; }
+	void Set3DInteractiveOverlay(bool active) noexcept;
 
 private:
 	bool _parameterFocusSwitchingEnabled = false;
@@ -200,11 +200,18 @@ private:
 	void _ApplyPassThroughToggle(bool target) noexcept;
 
 	void _ClearStatesIfNoVisibleWindow() noexcept;
-	void _SyncGpuTelemetryActive() noexcept;
-	GpuTelemetryMonitor& _GpuTelemetry() noexcept {
-		return _sharedGpuTelemetry ? *_sharedGpuTelemetry : _gpuTelemetry;
-	}
-	const GpuTelemetryMonitor& _GpuTelemetry() const noexcept {
+	void _FlushDirtyOverlaySettings() noexcept;
+	bool _NeedsInteractiveGpuTelemetry() const noexcept;
+	bool _NeedsProactiveGpuTelemetry() const noexcept;
+	void _SyncGpuTelemetryActive() const noexcept;
+	uint32_t _GpuHeadroomToastMaxShows() const noexcept;
+	bool _IsGpuHeadroomToastEligible() const noexcept;
+	float _CalcGpuToastAlpha(std::chrono::steady_clock::time_point now) const noexcept;
+	void _PollGpuHeadroomToast(std::chrono::steady_clock::time_point now) const noexcept;
+	bool _DrawGpuHeadroomToast() noexcept;
+	void _DismissGpuHeadroomHints() noexcept;
+	void _ResetGpuHeadroomHintStates() noexcept;
+	GpuTelemetryMonitor& _GpuTelemetry() const noexcept {
 		return _sharedGpuTelemetry ? *_sharedGpuTelemetry : _gpuTelemetry;
 	}
 
@@ -270,13 +277,23 @@ private:
 	struct {
 		std::string gpuName;
 	} _hardwareInfo;
-	GpuTelemetryMonitor _gpuTelemetry;
+	mutable GpuTelemetryMonitor _gpuTelemetry;
 	GpuTelemetryMonitor* _sharedGpuTelemetry = nullptr;
 	std::function<void()> _onGpuTelemetryActiveChanged;
-	std::optional<bool> _lastSyncedTelemetryNeeded;
+	mutable std::optional<bool> _lastSyncedTelemetryNeeded;
+	mutable bool _lastSyncedTelemetryProactiveOnly = false;
+	bool _hasHeavyAiOrFgEffect = false;
+	bool _hasDlssNrAdaptiveEffect = false;
 	std::optional<std::chrono::steady_clock::time_point> _highGpuUsageSince;
-	std::optional<std::chrono::steady_clock::time_point> _normalGpuUsageSince;
+	std::chrono::steady_clock::time_point _profilerHintDeadline{};
 	bool _highGpuHeadroomHintActive = false;
+	mutable std::optional<std::chrono::steady_clock::time_point> _gpuToastHighLoadSince;
+	mutable std::chrono::steady_clock::time_point _gpuToastStarted{};
+	mutable std::chrono::steady_clock::time_point _gpuToastVisibleUntil{};
+	mutable std::chrono::steady_clock::time_point _gpuToastCooldownUntil{};
+	mutable std::chrono::steady_clock::time_point _lastGpuToastPollTime{};
+	float _lastGpuToastAlpha = 0.0f;
+	mutable uint32_t _gpuToastShowCount = 0;
 
 	ImGuiImpl _imguiImpl;
 	bool _isHdrOverlay = false;

@@ -221,8 +221,11 @@ struct EffectParameterSessionState {
 
 	explicit EffectParameterSessionState(const std::vector<EffectOption>& effects,
 		FrameRefreshSettings frameRefresh = {}, bool simpleFrameRefresh = false,
-		bool rtssContentSync = false)
-		: _snapshot{ effects, effects, frameRefresh, 1, false, false, simpleFrameRefresh, false, rtssContentSync } {
+		bool rtssContentSync = false, bool rtssGlobalScope = false)
+		: _snapshot{ effects, effects, frameRefresh, 1, false, false, simpleFrameRefresh, false, rtssContentSync },
+		  _baselineSimpleFrameRefresh(simpleFrameRefresh),
+		  _baselineRtssContentSync(rtssContentSync),
+		  _preferredRtssGlobalScope(rtssGlobalScope) {
 		for (auto& effect : _snapshot.applied) NormalizeFrameGenerationParameters(effect);
 		_snapshot.desired = _snapshot.applied;
 	}
@@ -265,16 +268,34 @@ struct EffectParameterSessionState {
 		++_snapshot.revision;
 	}
 	void DesiredFrameRefresh(FrameRefreshSettings value, std::optional<bool> simpleMode = std::nullopt,
-		bool policyChanged = false, std::optional<bool> rtssContentSync = std::nullopt) {
+		bool policyChanged = false, std::optional<bool> rtssContentSync = std::nullopt,
+		bool authoritativePolicy = false) {
 		std::scoped_lock lock(_mutex);
-		if (!policyChanged && _snapshot.frameRefresh == value &&
-			(!simpleMode || *simpleMode == _snapshot.simpleFrameRefresh) &&
-			(!rtssContentSync || *rtssContentSync == _snapshot.rtssContentSync)) return;
+		const bool nextSimple = simpleMode.value_or(_snapshot.simpleFrameRefresh);
+		const bool nextRtss = rtssContentSync.value_or(_snapshot.rtssContentSync);
+		if (authoritativePolicy) {
+			_externalRefreshPolicyChanged = policyChanged;
+		}
+		const bool nextPolicyChanged = _externalRefreshPolicyChanged ||
+			nextSimple != _baselineSimpleFrameRefresh ||
+			nextRtss != _baselineRtssContentSync;
+		if (_snapshot.frameRefresh == value &&
+			nextSimple == _snapshot.simpleFrameRefresh &&
+			nextRtss == _snapshot.rtssContentSync &&
+			nextPolicyChanged == _snapshot.refreshPolicyChanged) return;
 		_snapshot.frameRefresh = value;
-		if (simpleMode) _snapshot.simpleFrameRefresh = *simpleMode;
-		if (rtssContentSync) _snapshot.rtssContentSync = *rtssContentSync;
-		_snapshot.refreshPolicyChanged |= policyChanged;
+		_snapshot.simpleFrameRefresh = nextSimple;
+		_snapshot.rtssContentSync = nextRtss;
+		_snapshot.refreshPolicyChanged = nextPolicyChanged;
 		++_snapshot.revision;
+	}
+	bool PreferredRtssGlobalScope() const {
+		std::scoped_lock lock(_mutex);
+		return _preferredRtssGlobalScope;
+	}
+	void PreferredRtssGlobalScope(bool globalScope) {
+		std::scoped_lock lock(_mutex);
+		_preferredRtssGlobalScope = globalScope;
 	}
 	void Applying(bool applying, bool failed = false) {
 		std::scoped_lock lock(_mutex);
@@ -291,6 +312,10 @@ struct EffectParameterSessionState {
 private:
 	mutable std::mutex _mutex;
 	Snapshot _snapshot;
+	bool _baselineSimpleFrameRefresh = false;
+	bool _baselineRtssContentSync = false;
+	bool _externalRefreshPolicyChanged = false;
+	bool _preferredRtssGlobalScope = false;
 };
 
 enum class EffectParametersRequestKind : uint8_t {
@@ -564,6 +589,7 @@ struct ScalingOptions {
 	// Immutable for this running session; settings-page changes apply on restart.
 	bool isSimpleFrameRefresh = true;
 	bool rtssContentSync = false;
+	bool rtssGlobalScope = false;
 	// Stable, weak identity of the profile used to start this session.
 	std::weak_ptr<const uint8_t> frameSyncProfileIdentity;
 	bool isFrontEdgeSyncEnabled = true;

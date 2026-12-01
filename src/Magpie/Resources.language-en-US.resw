@@ -3149,7 +3149,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>Idle {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>All defaults</value></data>
   <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS frame rate sync only takes effect when a target content frame rate is set; in Follow source mode, Magpie does not limit the target app via RTSS.</value></data>
-  <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>This scaling mode uses GPU-intensive AI or frame generation effects. Under Windows Hardware-Accelerated GPU Scheduling (HAGS), an uncapped game may starve Magpie and cause stutter; consider capping the game's frame rate in-game, via your GPU driver, or with an external tool such as RTSS (or lowering in-game graphics settings) to leave sufficient GPU headroom for Magpie.</value></data>
+  <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>An uncapped game can starve Magpie of GPU performance, causing AI effects or frame generation to drop frames or stutter. Cap the game's frame rate in-game, via your GPU driver, or with RTSS, or lower game settings to leave enough headroom for Magpie.</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>s</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>Stopping...</value></data>
   <data name="Home_CaptureSource_StoppingDesc" xml:space="preserve"><value>Stopping the active effect group...</value></data>
@@ -3792,7 +3792,16 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Generated {}</value>
   </data>
   <data name="Overlay_Profiler_GpuHeadroomHint" xml:space="preserve">
-    <value>High GPU load: cap the game's frame rate in-game, via your GPU driver, or with RTSS (or lower game settings) to leave sufficient GPU headroom for Magpie.</value>
+    <value>GPU is nearly maxed out and the game may be starving Magpie: cap the game's frame rate in-game, via your driver, or with RTSS, or lower game settings.</value>
+  </data>
+  <data name="Overlay_Profiler_ShowGpuHeadroomHints" xml:space="preserve">
+    <value>High GPU load tips</value>
+  </data>
+  <data name="Overlay_Toolbar_GpuHeadroomToast" xml:space="preserve">
+    <value>GPU is nearly maxed out and the game may be starving Magpie — cap the game's frame rate in-game, via your driver, or with RTSS, or lower game settings.</value>
+  </data>
+  <data name="Overlay_GpuHeadroom_Dismiss" xml:space="preserve">
+    <value>Don't show again</value>
   </data>
   <data name="Overlay_FrameRefresh_RtssSync" xml:space="preserve">
     <value>Sync content frame rate with RTSS</value>

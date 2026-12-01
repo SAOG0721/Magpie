@@ -80,9 +80,13 @@ public:
 
 private:
 	struct Session;
+	struct QueuedTask {
+		std::function<void()> fn;
+		bool cleanup = false;
+	};
 	RtssService() = default;
 	~RtssService();
-	void _Queue(std::function<void()> task);
+	void _Queue(std::function<void()> task, bool cleanup = false);
 	void _Worker();
 	void _Publish(RtssStatus status);
 	bool _PrepareSession(const std::shared_ptr<Session>& session, RtssStatus& status);
@@ -90,6 +94,7 @@ private:
 	void _StartSessionWatch(const std::shared_ptr<Session>& session);
 	void _CheckSession(const std::shared_ptr<Session>& session);
 	void _TryApply(const std::shared_ptr<Session>& session);
+	void _RestoreSession(const std::shared_ptr<Session>& session, bool finishing);
 	void _Finish(const std::shared_ptr<Session>& session);
 	void _InitializeMagpie();
 	void _RefreshMagpieInitialization(const RtssStatus& status);
@@ -102,11 +107,11 @@ private:
 	mutable std::mutex _mutex;
 	std::condition_variable _wake;
 	std::condition_variable _done;
-	std::deque<std::function<void()>> _tasks;
+	std::deque<QueuedTask> _tasks;
 	RtssStatus _status;
 	RtssStatus _sessionStatus, _managementStatus, _inventoryStatus;
 	uint64_t _generation = 0;
-	bool _closing = false;
+	std::atomic<bool> _closing = false;
 	bool _exited = false;
 	std::atomic<bool> _notify = false;
 	std::atomic<bool> _autoPreparing = false;

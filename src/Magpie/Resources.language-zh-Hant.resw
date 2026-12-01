@@ -3088,7 +3088,7 @@
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>閒置 {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部為預設設定</value></data>
   <data name="FrameRefresh_RtssWaitingContentNotice" xml:space="preserve"><value>RTSS 同步限幀僅在設定明確的目標內容影格率時生效；目前為「跟隨來源」，不會透過 RTSS 限制目標程式影格率。</value></data>
-  <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>目前效果組包含高 GPU 負載的 AI / 補幀效果。在 Windows 硬體加速 GPU 排程（HAGS）下，未鎖幀的遊戲可能搶佔 GPU 資源導致掉幀或抖動；建議在遊戲內設定幀率上限，或使用顯示卡驅動程式、外部工具 RTSS 限制遊戲幀率（或適當降低遊戲畫質），為 Magpie 預留足夠的 GPU 餘量。</value></data>
+  <data name="FrameRefresh_GpuHeadroomNotice" xml:space="preserve"><value>遊戲不鎖幀容易搶佔 Magpie 的顯示卡效能，導致 AI 效果 / 補幀掉幀或卡頓。建議在遊戲內、顯示卡驅動程式或 RTSS 限制遊戲影格率，或適當降低畫質，為 Magpie 留出足夠效能餘量。</value></data>
   <data name="Profile_Cursor_AutoHide_Delay_Unit" xml:space="preserve"><value>秒</value></data>
   <data name="Home_CaptureSource_Stopping" xml:space="preserve"><value>正在停止...</value></data>
   <data name="Home_CaptureSource_StoppingDesc" xml:space="preserve"><value>正在停用目前效果組，請稍候。</value></data>
@@ -3731,7 +3731,16 @@
     <value>補幀 {}</value>
   </data>
   <data name="Overlay_Profiler_GpuHeadroomHint" xml:space="preserve">
-    <value>GPU 負載較高：建議在遊戲內設定幀率上限，或使用顯示卡驅動程式、外部工具 RTSS 限制遊戲幀率（或適當降低畫質），為 Magpie 預留足夠的 GPU 餘量。</value>
+    <value>顯示卡接近滿載，遊戲可能正在搶佔 Magpie 效能：建議在遊戲內、驅動或 RTSS 限制遊戲影格率，或適當降低畫質預留餘量。</value>
+  </data>
+  <data name="Overlay_Profiler_ShowGpuHeadroomHints" xml:space="preserve">
+    <value>高負載效能提示</value>
+  </data>
+  <data name="Overlay_Toolbar_GpuHeadroomToast" xml:space="preserve">
+    <value>顯示卡接近滿載，遊戲可能正在搶佔 Magpie 效能——建議在遊戲內、驅動或 RTSS 給遊戲鎖幀，或適當降低畫質。</value>
+  </data>
+  <data name="Overlay_GpuHeadroom_Dismiss" xml:space="preserve">
+    <value>不再提示</value>
   </data>
   <data name="Overlay_FrameRefresh_RtssSync" xml:space="preserve">
     <value>RTSS 同步內容幀率</value>

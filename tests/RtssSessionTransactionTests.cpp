@@ -50,7 +50,7 @@ public:
 	RtssStatus _status;
 	std::shared_ptr<Session> _workerSession;
 	unsigned publications = 0;
-	std::atomic<bool> _notify = true, _autoPreparing = false;
+	std::atomic<bool> _notify = true, _autoPreparing = false, _closing = false;
 	struct Dispatcher { template<class F> void TryEnqueue(F f) { f(); } } _dispatcher;
 	struct Event { void Invoke() {} } StatusChanged;
 	std::atomic<RtssInitializationState> _magpieInitialization = RtssInitializationState::Unknown;
@@ -70,6 +70,7 @@ public:
 	bool _PrepareSession(const std::shared_ptr<Session>& session, RtssStatus& status);
 	void _PublishSession(const std::shared_ptr<Session>& session, RtssStatus status);
 	void StartApply(const std::shared_ptr<Session>& session) { _workerSession = session; _TryApply(session); }
+	void _RestoreSession(const std::shared_ptr<Session>& session, bool finishing);
 	void _Finish(const std::shared_ptr<Session>& session);
 	void _InitializeMagpie();
 };
@@ -345,6 +346,132 @@ int wmain(int argc, wchar_t** argv) {
 			const auto publications = service.publications; s->cancelled = true;
 			service._CheckSession(s);
 			Require(publications == service.publications, "Cancelled health check is silent");
+		}
+		// Regression (a): 60 -> 0 restores/deletes profile, clears ownership, publishes WaitingContent;
+		// then 0 -> 90 captures a fresh baseline and _Finish cleans up cleanly.
+		for (const auto scope : {RtssScope::Global, RtssScope::Target}) for (const bool existing : {false, true}) {
+			Fixture f(output);
+			WriteBytes(f.Path(""), Profile(30));
+			if (existing) WriteBytes(f.Path("game.exe"), Profile(30));
+			RtssService service(f.access);
+			const auto s = session(scope, RtssExitPolicy::RestoreOriginal);
+			s->settings.rateMode = RtssRateMode::ContentSync;
+			service.StartApply(s);
+			Require(s->modified && service._status.state == RtssState::Written && f.Snapshot(s->profile).rate[0] == 60,
+				"Mid-session sync starts at 60");
+			s->desiredRate = 0;
+			service.StartApply(s);
+			const auto afterZero = f.Snapshot(s->profile);
+			Require(!s->modified && !s->created && !s->finished && !s->suspended && !s->reloadPending &&
+				s->original == RtssProfileSnapshot{} && s->lastWritten == RtssProfileSnapshot{} &&
+				service._status.state == RtssState::WaitingContent &&
+				afterZero.exists == (scope == RtssScope::Global || existing) &&
+				(!afterZero.exists || afterZero.rate[0] == 30),
+				"60 -> 0 restores/deletes profile, clears ownership, and waits for content");
+			// Modify baseline externally while waiting to prove 0 -> 90 captures a fresh baseline.
+			WriteBytes(f.Path(""), Profile(45));
+			if (existing) WriteBytes(f.Path("game.exe"), Profile(45));
+			s->desiredRate = 90;
+			service.StartApply(s);
+			Require(s->modified && service._status.state == RtssState::Written &&
+				s->original.rate[0] == 45 && s->lastWritten.rate[0] == 90 && f.Snapshot(s->profile).rate[0] == 90,
+				"0 -> 90 re-applies cleanly and captures fresh baseline");
+			s->cancelled = true;
+			service._Finish(s);
+			const auto afterFinish = f.Snapshot(s->profile);
+			Require(s->finished && service._status.state == RtssState::Restored &&
+				afterFinish.exists == (scope == RtssScope::Global || existing) &&
+				(!afterFinish.exists || afterFinish.rate[0] == 45),
+				"_Finish restores/deletes fresh baseline cleanly after 60 -> 0 -> 90");
+		}
+		{
+			// 60 -> 0 with KeepChanges clears ownership and publishes WaitingContent without deleting profile.
+			Fixture f(output); RtssService service(f.access);
+			const auto s = session(RtssScope::Target, RtssExitPolicy::KeepChanges);
+			s->settings.rateMode = RtssRateMode::ContentSync;
+			service.StartApply(s);
+			Require(s->modified && f.Snapshot("game.exe").rate[0] == 60, "KeepChanges session writes 60");
+			s->desiredRate = 0;
+			service.StartApply(s);
+			Require(!s->modified && !s->created && !s->suspended && !s->finished &&
+				service._status.state == RtssState::WaitingContent && f.Snapshot("game.exe").exists &&
+				f.Snapshot("game.exe").rate[0] == 60,
+				"KeepChanges 60 -> 0 keeps cap, clears ownership, and publishes WaitingContent");
+		}
+		{
+			// 60 -> external edit -> 0 reports Conflict without deleting external edit or retry-looping.
+			Fixture f(output); RtssService service(f.access);
+			const auto s = session(RtssScope::Global, RtssExitPolicy::RestoreOriginal);
+			s->settings.rateMode = RtssRateMode::ContentSync;
+			service.StartApply(s);
+			WriteBytes(f.Path(""), Profile(59));
+			s->desiredRate = 0;
+			service.StartApply(s);
+			const auto saves = f.saves, publications = service.publications;
+			Require(service._status.state == RtssState::Conflict && s->suspended && !s->modified &&
+				f.Snapshot("").rate[0] == 59,
+				"Mid-session 60 -> 0 conflict preserves external edit and suspends");
+			service.StartApply(s);
+			Require(f.saves == saves && service.publications == publications &&
+				service._status.state == RtssState::Conflict && f.Snapshot("").rate[0] == 59,
+				"Mid-session conflict does not retry-loop or overwrite status");
+		}
+		// Regression (b): 60 -> suspended -> 0 still restores/deletes owned profile and clears suspended/modified.
+		{
+			Fixture f(output); RtssService service(f.access);
+			const auto s = session(RtssScope::Target, RtssExitPolicy::RestoreOriginal);
+			s->settings.rateMode = RtssRateMode::ContentSync;
+			service.StartApply(s);
+			Require(s->modified && f.Snapshot("game.exe").exists, "Target session created profile");
+			f.access._running = false; f.access._update = nullptr; launches = 0;
+			service._CheckSession(s);
+			Require(s->suspended && !s->prepared && service._status.state == RtssState::NotRunning,
+				"Health watch suspends session after RTSS exit");
+			s->desiredRate = 0;
+			service.StartApply(s);
+			Require(!s->modified && !s->suspended && !s->created && !s->reloadPending &&
+				service._status.state == RtssState::WaitingContent && !f.Snapshot("game.exe").exists,
+				"60 -> health-watch suspended -> 0 still deletes owned profile offline and clears suspended");
+		}
+		{
+			Fixture f(output); RtssService service(f.access);
+			const auto s = session(RtssScope::Target, RtssExitPolicy::RestoreOriginal);
+			s->settings.rateMode = RtssRateMode::ContentSync;
+			f.reloadFault = true;
+			service.StartApply(s);
+			Require(s->modified && s->suspended && s->reloadPending && std::filesystem::exists(f.Path("game.exe")),
+				"Reload fault leaves owned profile on disk with suspended session");
+			f.reloadFault = false; f.access._faulted = false;
+			s->desiredRate = 0;
+			service.StartApply(s);
+			Require(!s->modified && !s->suspended && !s->created && !s->reloadPending &&
+				service._status.state == RtssState::WaitingContent && !f.Snapshot("game.exe").exists,
+				"60 -> reload-fault suspended -> 0 still deletes owned profile and clears suspended");
+		}
+		// Regression (c): _closing = true causes _PrepareSession to exit immediately without waiting or writing.
+		{
+			Fixture f(output); RtssService service(f.access);
+			f.access._running = false; launchSuccess = true; launches = 0;
+			const auto s = session(RtssScope::Target, RtssExitPolicy::RestoreOriginal);
+			s->prepared = false;
+			service._closing = true;
+			RtssStatus status;
+			const bool prepared = service._PrepareSession(s, status);
+			Require(!prepared && launches == 0 && !s->prepared && !s->modified && !s->suspended &&
+				f.saves == 0 && !std::filesystem::exists(f.Path(selfName)) && !std::filesystem::exists(f.Path("game.exe")),
+				"_closing = true makes _PrepareSession exit immediately without waiting or writing");
+		}
+		{
+			Fixture f(output); RtssService service(f.access);
+			f.access._running = false; launchSuccess = true; launches = 0;
+			const auto s = session(RtssScope::Target, RtssExitPolicy::RestoreOriginal);
+			s->prepared = false;
+			launchHook = [&service] { service._closing = true; };
+			service.StartApply(s);
+			launchHook = {};
+			Require(launches == 1 && !s->prepared && !s->modified && f.saves == 0 &&
+				!std::filesystem::exists(f.Path(selfName)) && !std::filesystem::exists(f.Path("game.exe")),
+				"_closing = true during launch exits readiness loop immediately without writing");
 		}
 		launchSuccess = false;
 		std::cout << "RTSS production session transactions: " << checks << " checks passed.\n";

@@ -61,7 +61,7 @@ struct RtssService {
 	unsigned applyCalls = 0, finishCalls = 0;
 	RtssSettings finishedSettings;
 	static RtssService& Get() { static RtssService instance; return instance; }
-	void _Queue(std::function<void()> task) { worker.TryEnqueue(std::move(task)); }
+	void _Queue(std::function<void()> task, bool = false) { worker.TryEnqueue(std::move(task)); }
 	struct Timer { void Stop() {} Timer& operator=(std::nullptr_t) { return *this; } explicit operator bool() const { return false; } } _sessionTimer;
 	void _StartSessionWatch(const std::shared_ptr<Session>&) {}
 	void _TryApply(const std::shared_ptr<Session>&) { ++applyCalls; }

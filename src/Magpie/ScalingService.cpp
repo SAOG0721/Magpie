@@ -74,6 +74,26 @@ static ToolbarShortcutLabels GetToolbarShortcutLabels() {
 	};
 }
 
+struct ActiveRtssSessionBaseline {
+	std::weak_ptr<const uint8_t> profileIdentity;
+	RtssSettings effectiveRtss;
+	bool isMonitorCapture = false;
+	bool preferredGlobalScope = false;
+};
+static ActiveRtssSessionBaseline g_activeRtssBaseline;
+
+static bool HasNonToggleRtssPolicyChange(const Profile& profile, bool isMonitorCapture) noexcept {
+	if (isMonitorCapture) return false;
+	const auto current = EffectiveRtssSettings(profile.rtss, false);
+	const auto activeOwner = g_activeRtssBaseline.profileIdentity.lock();
+	if (!activeOwner || activeOwner != profile.runtimeIdentity || g_activeRtssBaseline.isMonitorCapture) {
+		return false;
+	}
+	const auto& baseline = g_activeRtssBaseline.effectiveRtss;
+	return current.scope != RtssScope::None && baseline.scope != RtssScope::None &&
+		(current.scope != baseline.scope || current.exitPolicy != baseline.exitPolicy);
+}
+
 ScalingService& ScalingService::Get() noexcept {
 	static ScalingService instance;
 	return instance;
@@ -105,13 +125,23 @@ void ScalingService::Initialize() {
 	});
 	_frameSyncChangedRevoker = ProfileService::Get().FrameRefreshChanged(auto_revoke, [this](const Profile& profile) {
 		if (_activeFrameSyncProfile.lock() != profile.runtimeIdentity) return;
-		if (_scalingRuntime) _scalingRuntime->UpdateFrameRefreshSettings(profile.frameRefresh);
+		if (_scalingRuntime) {
+			const bool rtssSync = !g_activeRtssBaseline.isMonitorCapture &&
+				EffectiveRtssSettings(profile.rtss, false).scope != RtssScope::None;
+			const bool policyChanged = HasNonToggleRtssPolicyChange(profile, g_activeRtssBaseline.isMonitorCapture);
+			_scalingRuntime->UpdateFrameRefreshSettings(profile.frameRefresh, std::nullopt, policyChanged, rtssSync);
+		}
 	});
 	_rtssChangedRevoker = ProfileService::Get().RtssSettingsChanged(auto_revoke, [this](const Profile& profile) {
 		// Page edits, including disabling management, apply at the next start.
 		if (_activeFrameSyncProfile.lock() == profile.runtimeIdentity && _scalingRuntime) {
-			const bool rtssSync = EffectiveRtssSettings(profile.rtss, false).scope != RtssScope::None;
-			_scalingRuntime->UpdateFrameRefreshSettings(profile.frameRefresh, std::nullopt, true, rtssSync);
+			const auto effectiveRtss = EffectiveRtssSettings(profile.rtss, false);
+			if (!g_activeRtssBaseline.isMonitorCapture && effectiveRtss.scope != RtssScope::None) {
+				g_activeRtssBaseline.preferredGlobalScope = (effectiveRtss.scope == RtssScope::Global);
+			}
+			const bool rtssSync = !g_activeRtssBaseline.isMonitorCapture && effectiveRtss.scope != RtssScope::None;
+			const bool policyChanged = HasNonToggleRtssPolicyChange(profile, g_activeRtssBaseline.isMonitorCapture);
+			_scalingRuntime->UpdateFrameRefreshSettings(profile.frameRefresh, std::nullopt, policyChanged, rtssSync);
 		}
 	});
 	_scalingModeMovedRevoker = ScalingModesService::Get().ScalingModeMoved(auto_revoke, [this](uint32_t fromIdx, uint32_t toIdx) {
@@ -137,6 +167,7 @@ void ScalingService::Uninitialize() {
 	_checkForegroundTimer.Stop();
 	_countDownTimer.Stop();
 	RtssService::Get().End();
+	g_activeRtssBaseline = {};
 	_frameSyncChangedRevoker.Revoke();
 	_rtssChangedRevoker.Revoke();
 	_scalingModeMovedRevoker.Revoke();
@@ -767,6 +798,7 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 
 			// 缩放结束后清空 _hwndCurSrc，等待状态下则保留
 			_hwndCurSrc = NULL;
+			g_activeRtssBaseline = {};
 			_isManualCaptureActive = false;
 			_isManualMonitorCapture = false;
 			_isManualCaptureScalingModeOverridden = false;
@@ -1007,10 +1039,14 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	options.monitorCapture = std::move(monitorCapture);
 	options.isSimpleFrameRefresh = false;
 	ApplyFrameRefreshSettings(options, profile.frameRefresh, false);
+	const RtssSettings effectiveRtss = EffectiveRtssSettings(profile.rtss, false);
 	options.rtssContentSync = !options.monitorCapture.has_value() &&
-		EffectiveRtssSettings(profile.rtss, false).scope != RtssScope::None;
+		effectiveRtss.scope != RtssScope::None;
+	options.rtssGlobalScope = !options.monitorCapture.has_value() &&
+		effectiveRtss.scope == RtssScope::Global;
 	options.parameterSession = std::make_shared<EffectParameterSessionState>(
-		options.effects, options.frameRefresh, options.isSimpleFrameRefresh, options.rtssContentSync);
+		options.effects, options.frameRefresh, options.isSimpleFrameRefresh,
+		options.rtssContentSync, options.rtssGlobalScope);
 	options.multiMonitorUsage = profile.multiMonitorUsage;
 	options.preferredMonitorId = profile.preferredMonitorId;
 	options.destAlignment = profile.destAlignment;
@@ -1114,6 +1150,12 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	options.IsFP16Disabled(settings.IsFP16Disabled());
 	options.frameSyncProfileIdentity = profile.runtimeIdentity;
 	_activeFrameSyncProfile = profile.runtimeIdentity;
+	g_activeRtssBaseline = {
+		profile.runtimeIdentity,
+		options.monitorCapture.has_value() ? RtssSettings{} : effectiveRtss,
+		options.monitorCapture.has_value(),
+		options.rtssGlobalScope
+	};
 	// ApplyFrameRefreshSettings supplies an explicit, default-off profile VRR
 	// request. The dormant global vrr setting remains ignored.
 
@@ -1252,6 +1294,8 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 				RtssService::Get().ContentTargetChanged(rtssSession, source, fixed, baseRate, constrained);
 			});
 		};
+	} else {
+		RtssService::Get().End();
 	}
 
 	RECT loadingMonitorRect{};
@@ -1301,6 +1345,7 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	if (!_scalingRuntime->Start(hWnd, std::move(options), force)) {
 		ToastService::Get().EndScalingLoading(startupSessionId, false);
 		RtssService::Get().End();
+		g_activeRtssBaseline = {};
 		return ScalingError::ScalingFailedGeneral;
 	}
 
@@ -1500,16 +1545,33 @@ void ScalingService::_HandleEffectParametersRequest(
 		ProfileService::Get().FrameRefreshChanged.Invoke(*frameSyncProfile);
 	}
 	if (rtssChanged) {
-		frameSyncProfile->rtss.scope = nextRtssSync
-			? (frameSyncProfile->rtss.scope == RtssScope::None ? RtssScope::Target : frameSyncProfile->rtss.scope)
-			: RtssScope::None;
+		const bool sameActiveProfile = g_activeRtssBaseline.profileIdentity.lock() == frameSyncProfile->runtimeIdentity &&
+			!g_activeRtssBaseline.isMonitorCapture;
+		if (nextRtssSync) {
+			if (frameSyncProfile->rtss.scope == RtssScope::None) {
+				const bool useGlobal = sameActiveProfile
+					? g_activeRtssBaseline.preferredGlobalScope
+					: (sessionOptions.parameterSession
+						? sessionOptions.parameterSession->PreferredRtssGlobalScope()
+						: sessionOptions.rtssGlobalScope);
+				frameSyncProfile->rtss.scope = useGlobal ? RtssScope::Global : RtssScope::Target;
+			}
+		} else {
+			if (frameSyncProfile->rtss.scope != RtssScope::None) {
+				const bool isGlobal = frameSyncProfile->rtss.scope == RtssScope::Global;
+				if (sameActiveProfile) g_activeRtssBaseline.preferredGlobalScope = isGlobal;
+				if (sessionOptions.parameterSession) sessionOptions.parameterSession->PreferredRtssGlobalScope(isGlobal);
+			}
+			frameSyncProfile->rtss.scope = RtssScope::None;
+		}
 		frameSyncProfile->rtss.rateMode = RtssRateMode::ContentSync;
 		ProfileService::Get().RtssSettingsChanged.Invoke(*frameSyncProfile);
 	}
 	if (sessionOptions.parameterSession) {
+		const bool policyChanged = HasNonToggleRtssPolicyChange(*frameSyncProfile, isMonitorCaptureSession);
 		sessionOptions.parameterSession->DesiredFrameRefresh(
-			mergedFrameRefresh, std::nullopt, rtssChanged,
-			isMonitorCaptureSession ? std::nullopt : std::optional<bool>(nextRtssSync));
+			mergedFrameRefresh, std::nullopt, policyChanged,
+			isMonitorCaptureSession ? std::nullopt : std::optional<bool>(nextRtssSync), true);
 	}
 	for (uint32_t i = 0; i < mode.effects.size(); ++i) {
 		ScalingModesService::Get().EffectParametersChanged.Invoke(static_cast<uint32_t>(resolvedModeIdx), i);
@@ -1529,7 +1591,13 @@ void ScalingService::_HandleEffectParametersRequest(
 	request.saveState->Complete(request.revision, EffectParametersSaveError::None);
 	EffectParameterSessionState::Snapshot refreshSnapshot;
 	if (sessionOptions.parameterSession) sessionOptions.parameterSession->ReadIfChanged(refreshSnapshot);
-	if (refreshSnapshot.refreshPolicyChanged) {
+	const bool wasFixedContent = !sessionOptions.IsBenchmarkMode() &&
+		EffectiveFrameRefreshSettings(sessionOptions.frameRefresh, sessionOptions.isSimpleFrameRefresh).contentMode != ContentFrameRateMode::Source;
+	const bool nowFixedContent = !sessionOptions.IsBenchmarkMode() &&
+		EffectiveFrameRefreshSettings(mergedFrameRefresh, sessionOptions.isSimpleFrameRefresh).contentMode != ContentFrameRateMode::Source;
+	const bool wasRtssEffective = !isMonitorCaptureSession && sessionOptions.rtssContentSync && wasFixedContent;
+	const bool nowRtssEffective = !isMonitorCaptureSession && nextRtssSync && nowFixedContent;
+	if (refreshSnapshot.refreshPolicyChanged || wasRtssEffective != nowRtssEffective) {
 		// Rebuild all session options, including duplicate detection and the RTSS
 		// lifecycle, instead of reusing the old mode's immutable runtime snapshot.
 		Profile effectiveProfile = *frameSyncProfile;

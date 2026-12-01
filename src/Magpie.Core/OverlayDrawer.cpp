@@ -39,6 +39,25 @@ static const char* EFFECT_PARAMETERS_WINDOW_ID = "effectParameters";
 static constexpr float EFFECT_PARAMETERS_MIN_WIDTH = 360.0f;
 static constexpr float EFFECT_PARAMETERS_MIN_HEIGHT = 400.0f;
 
+static bool IsHeavyAiOrFrameGenEffect(std::string_view name) noexcept {
+	return ClassifyFrameGenerationEffect(name) != FrameGenerationEffectKind::None ||
+		name == "DLSSNR\\DLSSNR_AI_Filter" ||
+		name == NVIDIA_VFX_VSR_ID ||
+		name == NVIDIA_VFX_UPSCALE_ID ||
+		name == NVIDIA_VFX_TRUE_HDR_ID ||
+		name.starts_with("DLSS\\") ||
+		name.starts_with("DLSSFG\\") ||
+		name.starts_with("DLSSNR\\") ||
+		name.starts_with("XeSS\\") ||
+		name.starts_with("XeSSFG\\") ||
+		name.starts_with("FSR2\\") ||
+		name.starts_with("FSR3\\") ||
+		name.starts_with("FSR3FG\\") ||
+		name.starts_with("FSR4\\") ||
+		name.starts_with("NvidiaVFX\\") ||
+		name.starts_with("RTXVideo\\");
+}
+
 static void SetDefaultWindowOptions(
 	phmap::flat_hash_map<std::string, OverlayWindowOption>& windowOptions
 ) noexcept {
@@ -67,6 +86,10 @@ bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions&
 	_lastProfilerCompactHud = overlayOptions.profiler.compactHud;
 	_lastProfilerClickThrough = overlayOptions.profiler.clickThrough;
 	_lastProfilerLockedHeight = -1.0f;
+	_ResetGpuHeadroomHintStates();
+	_lastGpuToastAlpha = 0.0f;
+	_lastSyncedTelemetryNeeded.reset();
+	_lastSyncedTelemetryProactiveOnly = false;
 	const auto& scalingWindow = ScalingWindow::Get();
 	const auto& scalingOptions = scalingWindow.Options();
 	_parameterFocusSwitchingEnabled = scalingOptions.isParameterFocusSwitchingEnabled &&
@@ -189,7 +212,10 @@ void OverlayDrawer::Draw(
 	}
 	if (!AnyVisibleWindow()) {
 		_lastComparisonStatusAlpha = 0.0f;
+		_lastGpuToastAlpha = 0.0f;
 		_lastDrawHadGeometry = false;
+		_FlushDirtyOverlaySettings();
+		_SyncGpuTelemetryActive();
 		return;
 	}
 
@@ -257,14 +283,10 @@ void OverlayDrawer::Draw(
 		_SetParameterPanelState(ParameterPanelState::Closed);
 		_isEffectParametersVisible = _parameterPanelState != ParameterPanelState::Closed;
 	}
-	if ((_effectParametersWindowLayoutDirty || _profilerWindowLayoutDirty || _profilerSettingsDirty) && !ImGui::IsAnyMouseDown()) {
-		const ScalingWindow& scalingWindow = ScalingWindow::Get();
-		const ScalingOptions& options = scalingWindow.Options();
-		if (options.save) options.save(options, scalingWindow.Handle());
-		_effectParametersWindowLayoutDirty = false;
-		_profilerWindowLayoutDirty = false;
-		_profilerSettingsDirty = false;
+	if (_DrawGpuHeadroomToast()) {
+		needRedraw = true;
 	}
+	_FlushDirtyOverlaySettings();
 	_isEffectParameterInputActive = _isEffectParametersVisible && ImGui::IsAnyItemActive();
 	const float comparisonAlpha = _CalcComparisonStatusAlpha();
 	_lastComparisonStatusAlpha = comparisonAlpha;
@@ -351,18 +373,22 @@ void OverlayDrawer::ClearStates() noexcept {
 	_imguiImpl.ClearStates();
 	_isCursorOnCaptionArea = false;
 	_isToolbarItemActive = false;
+	_lastGpuToastAlpha = 0.0f;
 	_overlayDirty = true;
 	_lastDrawHadGeometry = false;
 }
 
 bool OverlayDrawer::CanBackoffPoll() const noexcept {
+	const auto now = steady_clock::now();
+	_PollGpuHeadroomToast(now);
 	if (_isProfilerVisible || _isEffectParametersVisible ||
 		_parameterPanelState != ParameterPanelState::Closed ||
 		_is3DInteractiveOverlay || _overlayDirty ||
 		_imguiImpl.HasPendingInput() || _imguiImpl.HasOwnedMouseButtons() ||
 		_imguiImpl.HasOpenPopup() || _pendingPassThroughToggle ||
 		_effectParametersWindowLayoutDirty || _profilerWindowLayoutDirty || _profilerSettingsDirty ||
-		_lastComparisonStatusAlpha > 0.0f || _CalcComparisonStatusAlpha() > 0.0f) {
+		_lastComparisonStatusAlpha > 0.0f || _CalcComparisonStatusAlpha() > 0.0f ||
+		_lastGpuToastAlpha > 0.0f || _CalcGpuToastAlpha(now) > 0.0f) {
 		return false;
 	}
 #ifdef _DEBUG
@@ -550,7 +576,8 @@ void OverlayDrawer::InvokeAction(OverlayAction action) noexcept {
 
 bool OverlayDrawer::AnyVisibleWindow() const noexcept {
 	bool result = _isToolbarVisible || _isProfilerVisible ||
-		_isEffectParametersVisible || _CalcComparisonStatusAlpha() > 0.0f;
+		_isEffectParametersVisible || _CalcComparisonStatusAlpha() > 0.0f ||
+		_CalcGpuToastAlpha(steady_clock::now()) > 0.0f;
 #ifdef _DEBUG
 	result = result || _isDemoWindowVisible;
 #endif
@@ -591,8 +618,12 @@ bool OverlayDrawer::HasUrgentInput() const noexcept {
 }
 
 bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
+	const auto now = steady_clock::now();
+	_PollGpuHeadroomToast(now);
+	const float gpuToastAlpha = _CalcGpuToastAlpha(now);
 	if (_overlayDirty || _imguiImpl.HasPendingInput() ||
-		_CalcComparisonStatusAlpha() != _lastComparisonStatusAlpha) {
+		_CalcComparisonStatusAlpha() != _lastComparisonStatusAlpha ||
+		gpuToastAlpha != _lastGpuToastAlpha) {
 		return true;
 	}
 	if (!AnyVisibleWindow()) {
@@ -678,6 +709,8 @@ std::string OverlayDrawer::_FormatFrameRate(uint32_t /*fps*/) const noexcept {
 
 void OverlayDrawer::OnPassThroughActivated() noexcept {
 	_ShowComparisonStatus(true);
+	_PollGpuHeadroomToast(steady_clock::now());
+	_SyncGpuTelemetryActive();
 }
 
 void OverlayDrawer::OnPassThroughCancelled() noexcept {
@@ -686,6 +719,7 @@ void OverlayDrawer::OnPassThroughCancelled() noexcept {
 	if (_isToolbarVisible) {
 		_overlayDirty = true;
 	}
+	_SyncGpuTelemetryActive();
 }
 
 void OverlayDrawer::_ApplyPassThroughToggle(bool target) noexcept {
@@ -727,9 +761,25 @@ float OverlayDrawer::_CalcComparisonStatusAlpha() const noexcept {
 
 void OverlayDrawer::UpdateAfterActiveEffectsChanged() noexcept {
 	_parameterResetGesture.Clear();
+	const auto& scalingWindow = ScalingWindow::Get();
 	const std::vector<const EffectDesc*>& effectDescs =
-		ScalingWindow::Get().Renderer().ActiveEffectDescs();
+		scalingWindow.Renderer().ActiveEffectDescs();
 	_timelineColors = OverlayHelper::GenerateTimelineColors(effectDescs);
+
+	if (!effectDescs.empty()) {
+		_hasHeavyAiOrFgEffect = std::ranges::any_of(effectDescs, [](const EffectDesc* desc) {
+			return desc && IsHeavyAiOrFrameGenEffect(desc->name);
+		});
+	} else {
+		_hasHeavyAiOrFgEffect = std::ranges::any_of(scalingWindow.Options().effects, [](const EffectOption& effect) {
+			return IsHeavyAiOrFrameGenEffect(effect.name);
+		});
+	}
+	_hasDlssNrAdaptiveEffect = std::ranges::any_of(scalingWindow.Options().effects, [](const EffectOption& effect) {
+		if (effect.name != "DLSSNR\\DLSSNR_AI_Filter") return false;
+		const auto it = effect.parameters.find("resolutionControl");
+		return it == effect.parameters.end() || it->second == 0.0f;
+	});
 
 	uint32_t passCount = 0;
 	for (const EffectDesc* info : effectDescs) {
@@ -743,6 +793,7 @@ void OverlayDrawer::UpdateAfterActiveEffectsChanged() noexcept {
 	_lastestAvgEffectTimings.resize(passCount);
 	_lastUpdateTime = {};
 	_overlayDirty = true;
+	_SyncGpuTelemetryActive();
 }
 
 static const std::wstring& GetAppLanguage() noexcept {
@@ -4251,14 +4302,6 @@ bool OverlayDrawer::_DrawProfilerGraphs(const EffectsProfilerSnapshot& profile) 
 	return toggled;
 }
 
-static bool IsHeavyAiOrFrameGenEffect(std::string_view name) noexcept {
-	return ClassifyFrameGenerationEffect(name) != FrameGenerationEffectKind::None ||
-		name == "DLSSNR\\DLSSNR_AI_Filter" ||
-		name == NVIDIA_VFX_VSR_ID ||
-		name == NVIDIA_VFX_UPSCALE_ID ||
-		name == NVIDIA_VFX_TRUE_HDR_ID;
-}
-
 bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32_t fps, int& itemId) noexcept {
 	_lastProfilerDrawTime = steady_clock::now();
 	const auto& effectTimings = profile.passTimings;
@@ -4278,7 +4321,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		_profilerGraphMax = {};
 		_profilerOutputProfile = {};
 		_highGpuUsageSince.reset();
-		_normalGpuUsageSince.reset();
+		_profilerHintDeadline = {};
 		_highGpuHeadroomHintActive = false;
 	}
 	const ScalingOptions& options = ScalingWindow::Get().Options();
@@ -4413,6 +4456,17 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 				_profilerSettingsDirty = true;
 				needRedraw = true;
 			}
+			if (ImGui::Checkbox(_GetResourceString(L"Overlay_Profiler_ShowGpuHeadroomHints").c_str(),
+				&_overlayOptions->profiler.showGpuHeadroomHints)) {
+				_profilerSettingsDirty = true;
+				if (!_overlayOptions->profiler.showGpuHeadroomHints) {
+					_DismissGpuHeadroomHints();
+				} else {
+					_ResetGpuHeadroomHintStates();
+					_SyncGpuTelemetryActive();
+				}
+				needRedraw = true;
+			}
 			ImGui::EndPopup();
 		}
 		ImGui::Separator();
@@ -4527,6 +4581,9 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		(_overlayOptions->profiler.clickThrough ? ImGuiWindowFlags_NoInputs : ImGuiWindowFlags_None);
 	if (_overlayOptions->profiler.compactHud) {
 		_lastProfilerLockedHeight = -1.0f;
+		_highGpuUsageSince.reset();
+		_profilerHintDeadline = {};
+		_highGpuHeadroomHintActive = false;
 		ImGui::PushFont(_fontMonoNumbers);
 		ImGui::TextUnformatted(fmt::format("{}  |  {}", _FormatFrameRate(fps),
 			_profilerTimingKnown ? fmt::format("{:.2f} ms", effectsTotalTime) : "-- ms").c_str());
@@ -4805,28 +4862,33 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		ImGui::EndTable();
 	}
 	{
-		const bool heavyEffects = std::ranges::any_of(effectDescs, [](const EffectDesc* desc) {
-			return desc && IsHeavyAiOrFrameGenEffect(desc->name);
-		});
+		const bool hintsEnabled = _overlayOptions && _overlayOptions->profiler.showGpuHeadroomHints && _hasHeavyAiOrFgEffect;
 		const bool wasHintActive = _highGpuHeadroomHintActive;
-		if (heavyEffects && gpuTel.valid && gpuTel.usagePercent) {
-			const auto now = _lastProfilerDrawTime;
-			if (*gpuTel.usagePercent >= 92.0f) {
-				if (!_highGpuUsageSince) _highGpuUsageSince = now;
-				_normalGpuUsageSince.reset();
-				if (now - *_highGpuUsageSince >= 3s) _highGpuHeadroomHintActive = true;
-			} else if (*gpuTel.usagePercent <= 82.0f) {
-				if (!_normalGpuUsageSince) _normalGpuUsageSince = now;
+		const auto now = _lastProfilerDrawTime;
+		const bool highLoad = gpuTel.valid && gpuTel.usagePercent && *gpuTel.usagePercent >= 90.0f;
+		if (!hintsEnabled) {
+			_highGpuUsageSince.reset();
+			_profilerHintDeadline = {};
+			_highGpuHeadroomHintActive = false;
+		} else if (_highGpuHeadroomHintActive) {
+			if (highLoad) {
+				_profilerHintDeadline = now + 15s;
+			}
+			if (now >= _profilerHintDeadline) {
+				_highGpuHeadroomHintActive = false;
+				_profilerHintDeadline = {};
 				_highGpuUsageSince.reset();
-				if (now - *_normalGpuUsageSince >= 2s) _highGpuHeadroomHintActive = false;
-			} else {
+			}
+		} else if (highLoad) {
+			if (!_highGpuUsageSince) {
+				_highGpuUsageSince = now;
+			} else if (now - *_highGpuUsageSince >= 3s) {
+				_highGpuHeadroomHintActive = true;
+				_profilerHintDeadline = now + 15s;
 				_highGpuUsageSince.reset();
-				_normalGpuUsageSince.reset();
 			}
 		} else {
 			_highGpuUsageSince.reset();
-			_normalGpuUsageSince.reset();
-			_highGpuHeadroomHintActive = false;
 		}
 		if (_highGpuHeadroomHintActive != wasHintActive) {
 			needRedraw = true;
@@ -4836,6 +4898,22 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.74f, 0.28f, 1.0f));
 			ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_Profiler_GpuHeadroomHint").c_str());
 			ImGui::PopStyleColor();
+			if (!_overlayOptions->profiler.clickThrough) {
+				ImGui::Spacing();
+				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f * profilerScale, 2.0f * profilerScale));
+				ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f * profilerScale);
+				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.72f, 0.24f, 0.16f));
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.72f, 0.24f, 0.30f));
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.95f, 0.72f, 0.24f, 0.42f));
+				ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.72f, 0.24f, 0.40f));
+				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.98f, 0.84f, 0.46f, 1.0f));
+				if (ImGui::SmallButton(StrHelper::Concat(_GetResourceString(L"Overlay_GpuHeadroom_Dismiss"), "##profGpuHintDismiss").c_str())) {
+					_DismissGpuHeadroomHints();
+					needRedraw = true;
+				}
+				ImGui::PopStyleColor(5);
+				ImGui::PopStyleVar(2);
+			}
 		}
 	}
 	ImGui::EndChild();
@@ -5267,6 +5345,24 @@ float OverlayDrawer::_CalcToolbarAlpha() const noexcept {
 	return (40.0f - std::clamp(dist - 10.0f, 0.0f, 40.0f)) / 40.0f;
 }
 
+void OverlayDrawer::Set3DInteractiveOverlay(bool active) noexcept {
+	_is3DInteractiveOverlay = active;
+	_overlayDirty = true;
+	_SyncGpuTelemetryActive();
+}
+
+void OverlayDrawer::_FlushDirtyOverlaySettings() noexcept {
+	if ((_effectParametersWindowLayoutDirty || _profilerWindowLayoutDirty || _profilerSettingsDirty) &&
+		(!ImGui::GetCurrentContext() || !ImGui::IsAnyMouseDown())) {
+		const ScalingWindow& scalingWindow = ScalingWindow::Get();
+		const ScalingOptions& options = scalingWindow.Options();
+		if (options.save) options.save(options, scalingWindow.Handle());
+		_effectParametersWindowLayoutDirty = false;
+		_profilerWindowLayoutDirty = false;
+		_profilerSettingsDirty = false;
+	}
+}
+
 void OverlayDrawer::_ClearStatesIfNoVisibleWindow() noexcept {
 	_SyncGpuTelemetryActive();
 	if (AnyVisibleWindow()) {
@@ -5283,29 +5379,323 @@ void OverlayDrawer::SetGpuTelemetryMonitor(
 	_sharedGpuTelemetry = monitor;
 	_onGpuTelemetryActiveChanged = std::move(onActiveChanged);
 	_lastSyncedTelemetryNeeded.reset();
+	_lastSyncedTelemetryProactiveOnly = false;
 	if (_sharedGpuTelemetry) {
 		_gpuTelemetry.SetActive(false);
 	}
 	_SyncGpuTelemetryActive();
 }
 
-bool OverlayDrawer::NeedsGpuTelemetry() const noexcept {
+bool OverlayDrawer::_NeedsInteractiveGpuTelemetry() const noexcept {
 	if (_isProfilerVisible) return true;
 	if (!_isToolbarVisible) return false;
 	return _isToolbarPinned || _lastToolbarAlpha > 0.01f;
 }
 
-void OverlayDrawer::_SyncGpuTelemetryActive() noexcept {
-	const bool needed = NeedsGpuTelemetry();
-	if (_lastSyncedTelemetryNeeded && *_lastSyncedTelemetryNeeded == needed) {
+bool OverlayDrawer::_NeedsProactiveGpuTelemetry() const noexcept {
+	if (!_IsGpuHeadroomToastEligible()) return false;
+	if (_gpuToastShowCount >= _GpuHeadroomToastMaxShows()) return false;
+	if (_gpuToastVisibleUntil != steady_clock::time_point{}) return false;
+	if (_gpuToastCooldownUntil != steady_clock::time_point{} &&
+		steady_clock::now() < _gpuToastCooldownUntil) {
+		return false;
+	}
+	return true;
+}
+
+bool OverlayDrawer::NeedsGpuTelemetry() const noexcept {
+	return _NeedsInteractiveGpuTelemetry() || _NeedsProactiveGpuTelemetry();
+}
+
+void OverlayDrawer::_SyncGpuTelemetryActive() const noexcept {
+	const bool interactive = _NeedsInteractiveGpuTelemetry();
+	const bool proactive = _NeedsProactiveGpuTelemetry();
+	const bool needed = interactive || proactive;
+	const bool proactiveOnly = !interactive && proactive;
+	if (_lastSyncedTelemetryNeeded && *_lastSyncedTelemetryNeeded == needed &&
+		_lastSyncedTelemetryProactiveOnly == proactiveOnly) {
 		return;
 	}
 	_lastSyncedTelemetryNeeded = needed;
+	_lastSyncedTelemetryProactiveOnly = proactiveOnly;
 	if (_onGpuTelemetryActiveChanged) {
 		_onGpuTelemetryActiveChanged();
 	} else {
 		_GpuTelemetry().SetActive(needed);
 	}
+	if (needed) {
+		if (proactiveOnly && !_hasDlssNrAdaptiveEffect) {
+			_GpuTelemetry().SetPollInterval(std::chrono::milliseconds(1000));
+		} else if (!_onGpuTelemetryActiveChanged) {
+			_GpuTelemetry().SetPollInterval(std::chrono::milliseconds(500));
+		}
+	}
+}
+
+uint32_t OverlayDrawer::_GpuHeadroomToastMaxShows() const noexcept {
+	const bool is3DNonInteractive = ScalingWindow::Get().Options().Is3DGameMode() && !_is3DInteractiveOverlay;
+	return is3DNonInteractive ? 1u : 2u;
+}
+
+bool OverlayDrawer::_IsGpuHeadroomToastEligible() const noexcept {
+	if (!_hasHeavyAiOrFgEffect || !_overlayOptions || !_overlayOptions->profiler.showGpuHeadroomHints) {
+		return false;
+	}
+	// Full Profiler displays its own GPU headroom hint inside the GPU card.
+	if (_isProfilerVisible && !_overlayOptions->profiler.compactHud) {
+		return false;
+	}
+	if (ScalingWindow::Get().Renderer().IsPassThroughActive()) {
+		return false;
+	}
+	return true;
+}
+
+float OverlayDrawer::_CalcGpuToastAlpha(steady_clock::time_point now) const noexcept {
+	if (!_IsGpuHeadroomToastEligible()) {
+		return 0.0f;
+	}
+	if (_gpuToastVisibleUntil == steady_clock::time_point{} || now >= _gpuToastVisibleUntil) {
+		return 0.0f;
+	}
+	const float fadeIn = std::clamp(duration<float>(now - _gpuToastStarted).count() / 0.20f, 0.02f, 1.0f);
+	const float fadeOut = std::clamp(duration<float>(_gpuToastVisibleUntil - now).count() / 0.25f, 0.0f, 1.0f);
+	return std::min(fadeIn, fadeOut);
+}
+
+void OverlayDrawer::_PollGpuHeadroomToast(steady_clock::time_point now) const noexcept {
+	if (!_IsGpuHeadroomToastEligible()) {
+		_gpuToastHighLoadSince.reset();
+		if (_gpuToastVisibleUntil != steady_clock::time_point{}) {
+			_gpuToastStarted = {};
+			_gpuToastVisibleUntil = {};
+			_gpuToastCooldownUntil = now + 60s;
+			_SyncGpuTelemetryActive();
+		}
+		return;
+	}
+
+	if (_gpuToastVisibleUntil != steady_clock::time_point{}) {
+		if (now >= _gpuToastVisibleUntil) {
+			_gpuToastStarted = {};
+			_gpuToastVisibleUntil = {};
+			_gpuToastCooldownUntil = now + 60s;
+			_gpuToastHighLoadSince.reset();
+			_SyncGpuTelemetryActive();
+		}
+		return;
+	}
+
+	if (_gpuToastShowCount >= _GpuHeadroomToastMaxShows()) {
+		_gpuToastHighLoadSince.reset();
+		_SyncGpuTelemetryActive();
+		return;
+	}
+
+	if (_gpuToastCooldownUntil != steady_clock::time_point{}) {
+		if (now < _gpuToastCooldownUntil) {
+			_gpuToastHighLoadSince.reset();
+			return;
+		}
+		_gpuToastCooldownUntil = {};
+		_lastGpuToastPollTime = now;
+		_SyncGpuTelemetryActive();
+		return;
+	}
+
+	if (_lastGpuToastPollTime != steady_clock::time_point{} && now - _lastGpuToastPollTime < 500ms) {
+		return;
+	}
+	_lastGpuToastPollTime = now;
+
+	if (!_NeedsInteractiveGpuTelemetry() && !_hasDlssNrAdaptiveEffect) {
+		_GpuTelemetry().SetPollInterval(std::chrono::milliseconds(1000));
+	}
+
+	const GpuTelemetrySnapshot snap = _GpuTelemetry().Snapshot();
+	if (snap.valid && snap.usagePercent && *snap.usagePercent >= 90.0f) {
+		if (!_gpuToastHighLoadSince) {
+			_gpuToastHighLoadSince = now;
+		} else if (now - *_gpuToastHighLoadSince >= 3s) {
+			_gpuToastStarted = now;
+			_gpuToastVisibleUntil = now + 10s;
+			++_gpuToastShowCount;
+			_gpuToastHighLoadSince.reset();
+			_SyncGpuTelemetryActive();
+		}
+	} else {
+		_gpuToastHighLoadSince.reset();
+	}
+}
+
+bool OverlayDrawer::_DrawGpuHeadroomToast() noexcept {
+	const auto now = steady_clock::now();
+	_PollGpuHeadroomToast(now);
+	const float toastAlpha = _CalcGpuToastAlpha(now);
+	_lastGpuToastAlpha = toastAlpha;
+	if (toastAlpha <= 0.0f) {
+		return false;
+	}
+
+	const ImVec2 viewport = ImGui::GetIO().DisplaySize;
+	const float margin = 12.0f * _dpiScale;
+	const float padX = 12.0f * _dpiScale;
+	const float padY = 8.0f * _dpiScale;
+	const float accentBarW = 3.0f * _dpiScale;
+	const float accentGap = 9.0f * _dpiScale;
+	const float actionGap = 10.0f * _dpiScale;
+
+	const bool is3DNonInteractive = ScalingWindow::Get().Options().Is3DGameMode() && !_is3DInteractiveOverlay;
+	const bool showDismiss = !is3DNonInteractive;
+
+	const std::string& toastText = _GetResourceString(L"Overlay_Toolbar_GpuHeadroomToast");
+	const std::string& dismissText = _GetResourceString(L"Overlay_GpuHeadroom_Dismiss");
+	const ImVec2 btnPad{ 8.0f * _dpiScale, 3.0f * _dpiScale };
+	const ImVec2 dismissTextSize = showDismiss ? ImGui::CalcTextSize(dismissText.c_str()) : ImVec2{};
+	const float dismissBtnW = showDismiss ? std::ceil(dismissTextSize.x + btnPad.x * 2.0f) : 0.0f;
+	const float dismissBtnH = showDismiss ? std::ceil(dismissTextSize.y + btnPad.y * 2.0f) : 0.0f;
+
+	const float maxCardW = std::max(180.0f * _dpiScale,
+		std::min(viewport.x - margin * 2.0f, 540.0f * _dpiScale));
+	const float inlineTextMaxW = maxCardW - padX * 2.0f - accentBarW - accentGap -
+		(showDismiss ? (actionGap + dismissBtnW) : 0.0f);
+	const bool stackDismiss = showDismiss && inlineTextMaxW < 180.0f * _dpiScale;
+	const float textWrapW = std::ceil(std::max(80.0f * _dpiScale,
+		stackDismiss ? (maxCardW - padX * 2.0f - accentBarW - accentGap) : inlineTextMaxW));
+	const ImVec2 textSize = ImGui::CalcTextSize(toastText.c_str(), nullptr, false, textWrapW);
+
+	const float contentW = stackDismiss
+		? std::max(textSize.x, dismissBtnW)
+		: (textSize.x + (showDismiss ? (actionGap + dismissBtnW) : 0.0f));
+	const float contentH = stackDismiss
+		? (textSize.y + 6.0f * _dpiScale + dismissBtnH)
+		: std::max(textSize.y, showDismiss ? dismissBtnH : 0.0f);
+
+	const float cardW = std::ceil(padX * 2.0f + accentBarW + accentGap + contentW);
+	const float cardH = std::ceil(padY * 2.0f + contentH);
+
+	const float toolbarGap = 8.0f * _dpiScale;
+	float centerX = viewport.x * 0.5f;
+	float posY = 16.0f * _dpiScale;
+	float pivotY = 0.0f;
+	if (_isToolbarVisible && _lastToolbarAlpha > 0.05f && _stagedToolbarRect) {
+		centerX = (_stagedToolbarRect->x + _stagedToolbarRect->z) * 0.5f;
+		const bool fitsBelow = _stagedToolbarRect->w + toolbarGap + cardH + margin <= viewport.y;
+		const bool fitsAbove = _stagedToolbarRect->y - toolbarGap - cardH - margin >= 0.0f;
+		const bool windowed = ScalingWindow::Get().Options().IsWindowedMode();
+		const bool dockedBottom = _toolbarPlacement.Target().value_or(_toolbarPlacement.Dock(windowed)) == ToolbarDock::Bottom;
+		if ((dockedBottom || !fitsBelow) && fitsAbove) {
+			posY = _stagedToolbarRect->y - toolbarGap;
+			pivotY = 1.0f;
+		} else {
+			posY = std::min(_stagedToolbarRect->w + toolbarGap, std::max(margin, viewport.y - cardH - margin));
+			pivotY = 0.0f;
+		}
+	}
+	if (viewport.x > cardW + margin * 2.0f) {
+		centerX = std::clamp(centerX, cardW * 0.5f + margin, viewport.x - cardW * 0.5f - margin);
+	} else {
+		centerX = viewport.x * 0.5f;
+	}
+
+	ImGui::SetNextWindowSize({ cardW, cardH }, ImGuiCond_Always);
+	ImGui::SetNextWindowPos({ std::floor(centerX), std::floor(posY) }, ImGuiCond_Always, { 0.5f, pivotY });
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, toastAlpha);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { padX, padY });
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * _dpiScale);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.118f, 0.122f, 0.135f, _isHdrOverlay ? 1.0f : 0.94f));
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.950f, 0.680f, 0.220f, 0.85f));
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.955f, 0.960f, 0.975f, 1.00f));
+
+	ImGuiWindowFlags flags =
+		ImGuiWindowFlags_NoDecoration |
+		ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_NoFocusOnAppearing |
+		ImGuiWindowFlags_NoNav |
+		ImGuiWindowFlags_NoMove |
+		ImGuiWindowFlags_NoScrollbar |
+		ImGuiWindowFlags_NoScrollWithMouse;
+	if (is3DNonInteractive) {
+		flags |= ImGuiWindowFlags_NoInputs;
+	}
+
+	bool needRedraw = false;
+	if (ImGui::Begin("##gpuHeadroomBanner", nullptr, flags)) {
+		const ImVec2 winPos = ImGui::GetWindowPos();
+		const ImVec2 winSize = ImGui::GetWindowSize();
+		const ImU32 accentCol = IM_COL32(242, 178, 58, uint8_t(std::lround(235.0f * toastAlpha)));
+		ImGui::GetWindowDrawList()->AddRectFilled(
+			{ winPos.x + padX, winPos.y + padY },
+			{ winPos.x + padX + accentBarW, winPos.y + winSize.y - padY },
+			accentCol, accentBarW * 0.5f);
+
+		const float textStartX = padX + accentBarW + accentGap;
+		const float textStartY = stackDismiss
+			? padY
+			: padY + std::floor(std::max(0.0f, (contentH - textSize.y) * 0.5f));
+		ImGui::SetCursorPos({ textStartX, textStartY });
+		ImGui::PushTextWrapPos(textStartX + textWrapW + 1.0f);
+		ImGui::TextUnformatted(toastText.c_str());
+		ImGui::PopTextWrapPos();
+
+		if (showDismiss) {
+			if (stackDismiss) {
+				ImGui::SetCursorPos({ textStartX, padY + textSize.y + 6.0f * _dpiScale });
+			} else {
+				const float btnX = textStartX + textSize.x + actionGap;
+				const float btnY = padY + std::floor(std::max(0.0f, (contentH - dismissBtnH) * 0.5f));
+				ImGui::SetCursorPos({ btnX, btnY });
+			}
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, btnPad);
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f * _dpiScale);
+			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.950f, 0.720f, 0.240f, 0.16f));
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.950f, 0.720f, 0.240f, 0.30f));
+			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.950f, 0.720f, 0.240f, 0.42f));
+			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.950f, 0.720f, 0.240f, 0.45f));
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.980f, 0.840f, 0.460f, 1.00f));
+			if (ImGui::Button(StrHelper::Concat(dismissText, "##gpuToastDismiss").c_str(), { dismissBtnW, dismissBtnH })) {
+				_DismissGpuHeadroomHints();
+				needRedraw = true;
+			}
+			ImGui::PopStyleColor(5);
+			ImGui::PopStyleVar(2);
+		}
+	}
+	ImGui::End();
+	ImGui::PopStyleColor(3);
+	ImGui::PopStyleVar(4);
+	return needRedraw;
+}
+
+void OverlayDrawer::_DismissGpuHeadroomHints() noexcept {
+	if (_overlayOptions) {
+		_overlayOptions->profiler.showGpuHeadroomHints = false;
+	}
+	_profilerSettingsDirty = true;
+	_highGpuUsageSince.reset();
+	_profilerHintDeadline = {};
+	_highGpuHeadroomHintActive = false;
+	_gpuToastHighLoadSince.reset();
+	_gpuToastStarted = {};
+	_gpuToastVisibleUntil = {};
+	_gpuToastCooldownUntil = {};
+	_lastGpuToastPollTime = {};
+	_lastGpuToastAlpha = 0.0f;
+	_overlayDirty = true;
+	_SyncGpuTelemetryActive();
+}
+
+void OverlayDrawer::_ResetGpuHeadroomHintStates() noexcept {
+	_highGpuUsageSince.reset();
+	_profilerHintDeadline = {};
+	_highGpuHeadroomHintActive = false;
+	_gpuToastHighLoadSince.reset();
+	_gpuToastStarted = {};
+	_gpuToastVisibleUntil = {};
+	_gpuToastCooldownUntil = {};
+	_lastGpuToastPollTime = {};
+	_gpuToastShowCount = 0;
 }
 
 bool OverlayDrawer::IsInToolbarRevealZone(POINT screenPoint) const noexcept {

@@ -14,6 +14,11 @@ using namespace std::chrono;
 
 namespace Magpie {
 
+namespace {
+// Scaling thread only: tracks the command generation that owns the active ScalingWindow.
+thread_local uint64_t t_activeCommandGeneration = 0;
+}
+
 ScalingRuntime::ScalingRuntime() : _scalingThread(&ScalingRuntime::_ScalingThreadProc, this) {
 }
 
@@ -78,6 +83,7 @@ bool ScalingRuntime::Start(HWND hwndSrc, ScalingOptions&& options, bool force) {
 			cancelStartup();
 			return;
 		}
+		t_activeCommandGeneration = generation;
 		ScalingWindow& scalingWindow = ScalingWindow::Get();
 		// 如果正在缩放且 force 为假则忽略
 		if (scalingWindow && !force) {
@@ -106,7 +112,10 @@ bool ScalingRuntime::Start(HWND hwndSrc, ScalingOptions&& options, bool force) {
 		if (!scalingWindow) {
 			cancelStartup();
 		}
-		_State(scalingWindow ? ScalingState::Scaling : ScalingState::Idle);
+		if (_commandGeneration.load(std::memory_order_acquire) == generation) {
+			_State(scalingWindow ? ScalingState::Scaling
+				: (scalingWindow.IsSrcRepositioning() ? ScalingState::Waiting : ScalingState::Idle));
+		}
 	})) {
 		if (_commandGeneration.load(std::memory_order_acquire) == generation) {
 			_State(ScalingState::Idle);
@@ -126,7 +135,10 @@ void ScalingRuntime::ToggleScaling(bool isWindowedMode) {
 			State() != ScalingState::Scaling) return;
 		if (ScalingWindow& scalingWindow = ScalingWindow::Get()) {
 			scalingWindow.ToggleScaling(isWindowedMode);
-			_State(scalingWindow ? ScalingState::Scaling : ScalingState::Idle);
+			if (_commandGeneration.load(std::memory_order_acquire) == generation) {
+				_State(scalingWindow ? ScalingState::Scaling
+					: (scalingWindow.IsSrcRepositioning() ? ScalingState::Waiting : ScalingState::Idle));
+			}
 		};
 	});
 }
@@ -163,6 +175,7 @@ void ScalingRuntime::Stop() {
 	_State(ScalingState::Stopping);
 	if (!_Dispatcher().TryEnqueue([this, generation]() {
 		if (_commandGeneration.load(std::memory_order_acquire) != generation) return;
+		t_activeCommandGeneration = generation;
 		ScalingWindow::Get().Stop();
 		if (_commandGeneration.load(std::memory_order_acquire) == generation) {
 			_State(ScalingWindow::Get() ? ScalingState::Stopping : ScalingState::Idle);
@@ -222,7 +235,7 @@ void ScalingRuntime::UpdateFrameRefreshSettings(FrameRefreshSettings settings, s
 		if (_commandGeneration.load(std::memory_order_acquire) != generation) return;
 		auto& window = ScalingWindow::Get();
 		if (auto session = window.Options().parameterSession) {
-			session->DesiredFrameRefresh(settings, simpleMode, policyChanged, rtssContentSync);
+			session->DesiredFrameRefresh(settings, simpleMode, policyChanged, rtssContentSync, true);
 			if (window) window.RenderOverlay();
 		}
 	});
@@ -489,11 +502,15 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 		}
 		scalingWindow.PollSourceState();
 		if (scalingWindow.ProcessPendingStop()) {
-			_State(ScalingState::Idle);
+			if (_commandGeneration.load(std::memory_order_acquire) == t_activeCommandGeneration) {
+				_State(ScalingState::Idle);
+			}
 			continue;
 		}
 		if (scalingWindow.ProcessPendingSourceTransition()) {
-			_State(scalingWindow.IsSrcRepositioning() ? ScalingState::Starting : ScalingState::Idle);
+			if (_commandGeneration.load(std::memory_order_acquire) == t_activeCommandGeneration) {
+				_State(scalingWindow.IsSrcRepositioning() ? ScalingState::Starting : ScalingState::Idle);
+			}
 			continue;
 		}
 		if (scalingWindow.HasPendingSourceTransition()) {
@@ -600,7 +617,9 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 			} else {
 				// 取消缩放
 				ScalingWindow::Get().CleanAfterSrcRepositioned();
-				_State(ScalingState::Idle);
+				if (_commandGeneration.load(std::memory_order_acquire) == t_activeCommandGeneration) {
+					_State(ScalingState::Idle);
+				}
 			}
 		} else {
 			const ScalingState state = State();
