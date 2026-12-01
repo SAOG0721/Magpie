@@ -4990,12 +4990,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 
 		SmallVector<ImColor, 4> colors;
 		colors.reserve(_timelineColors.size() + 1);
-		if (nEffect == 1) {
-			colors.resize(_timelineColors.size());
-			for (size_t i = 0; i < _timelineColors.size(); ++i) {
-				colors[i] = OverlayHelper::TIMELINE_COLORS[_timelineColors[i]];
-			}
-		} else if (showPasses) {
+		if (showPasses) {
 			uint32_t i = 0;
 			for (const _EffectDrawInfo& drawInfo : effectDrawInfos) {
 				if (drawInfo.passTimings.size() == 1) {
@@ -5022,6 +5017,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			}
 		}
 		const ImColor flowColor(0, 172, 193, 255);
+		constexpr int FLOW_TIMELINE_IDX = -2;
 		const std::string flowLabel = hasOpticalFlowTiming
 			? fmt::format(fmt::runtime(_GetResourceString(L"Overlay_Profiler_OpticalFlow")),
 				_GetResourceString(profile.opticalFlowMethod == OpticalFlowMethod::Nvidia
@@ -5094,7 +5090,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 						if (hasOpticalFlowTiming) {
 							ImGui::TableNextColumn();
 							if (_DrawTimelineItem(itemId, flowColor, profilerScale, flowLabel,
-								_latestAvgOpticalFlowTiming, effectsTotalTime, false)) {
+								_latestAvgOpticalFlowTiming, effectsTotalTime, _profilerSelectedIdx == FLOW_TIMELINE_IDX)) {
 								needRedraw = true;
 							}
 						}
@@ -5148,7 +5144,7 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 						if (hasOpticalFlowTiming) {
 							ImGui::TableNextColumn();
 							if (_DrawTimelineItem(itemId, flowColor, profilerScale, flowLabel,
-								_latestAvgOpticalFlowTiming, effectsTotalTime, false)) {
+								_latestAvgOpticalFlowTiming, effectsTotalTime, _profilerSelectedIdx == FLOW_TIMELINE_IDX)) {
 								needRedraw = true;
 							}
 						}
@@ -5179,65 +5175,53 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			ImGui::Spacing();
 		}
 
+		const int prevSelectedIdx = _profilerSelectedIdx;
 		_profilerSelectedIdx = -1;
 
 		if (ImGui::BeginTable("timings", 1, ImGuiTableFlags_PadOuterX)) {
 			ImGui::TableSetupColumn(nullptr, ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoResize | ImGuiTableColumnFlags_NoReorder);
 
-			if (nEffect == 1) {
-				int hovered = _DrawEffectTimings(itemId, effectDrawInfos[0], showPasses, colors, true, profilerScale);
+			const bool singleTimingItem = (nEffect == 1 && !hasOpticalFlowTiming);
+			int idx = 0;
+			for (const _EffectDrawInfo& effectDesc : effectDrawInfos) {
+				int idxBegin = idx;
+
+				std::span<const ImColor> colorSpan;
+				if (!showPasses || effectDesc.passTimings.size() == 1) {
+					colorSpan = std::span(colors.begin() + idx, colors.begin() + idx + 1);
+					++idx;
+				} else {
+					colorSpan = std::span(colors.begin() + idx, colors.begin() + idx + effectDesc.passTimings.size());
+					idx += (int)effectDesc.passTimings.size();
+				}
+
+				int hovered = _DrawEffectTimings(itemId, effectDesc, showPasses, colorSpan, singleTimingItem, profilerScale);
 				if (hovered >= 0) {
-					_profilerSelectedIdx = hovered;
-					if (effectDrawInfos[0].isExternal) {
+					_profilerSelectedIdx = idxBegin + hovered;
+					if (effectDesc.isExternal) {
 						std::string tip;
-						if (effectDrawInfos[0].subFrames > 1) {
+						if (effectDesc.subFrames > 1) {
 							tip = fmt::format(fmt::runtime(_GetResourceString(L"Overlay_Profiler_FGSubFrameTip")),
-								effectDrawInfos[0].totalTime, effectDrawInfos[0].totalTime / float(effectDrawInfos[0].subFrames));
+								effectDesc.totalTime, effectDesc.totalTime / float(effectDesc.subFrames));
 						}
-						if (effectDrawInfos[0].isEstimated) {
+						if (effectDesc.isEstimated) {
 							if (!tip.empty()) tip += "\n";
 							tip += _GetResourceString(L"Overlay_Profiler_FGEstimatedTip");
 						}
 						if (!tip.empty()) _imguiImpl.Tooltip(tip.c_str(), profilerScale);
 					}
 				}
-			} else {
-				int idx = 0;
-				for (const _EffectDrawInfo& effectDesc : effectDrawInfos) {
-					int idxBegin = idx;
-
-					std::span<const ImColor> colorSpan;
-					if (!showPasses || effectDesc.passTimings.size() == 1) {
-						colorSpan = std::span(colors.begin() + idx, colors.begin() + idx + 1);
-						++idx;
-					} else {
-						colorSpan = std::span(colors.begin() + idx, colors.begin() + idx + effectDesc.passTimings.size());
-						idx += (int)effectDesc.passTimings.size();
-					}
-
-					int hovered = _DrawEffectTimings(itemId, effectDesc, showPasses, colorSpan, false, profilerScale);
-					if (hovered >= 0) {
-						_profilerSelectedIdx = idxBegin + hovered;
-						if (effectDesc.isExternal) {
-							std::string tip;
-							if (effectDesc.subFrames > 1) {
-								tip = fmt::format(fmt::runtime(_GetResourceString(L"Overlay_Profiler_FGSubFrameTip")),
-									effectDesc.totalTime, effectDesc.totalTime / float(effectDesc.subFrames));
-							}
-							if (effectDesc.isEstimated) {
-								if (!tip.empty()) tip += "\n";
-								tip += _GetResourceString(L"Overlay_Profiler_FGEstimatedTip");
-							}
-							if (!tip.empty()) _imguiImpl.Tooltip(tip.c_str(), profilerScale);
-						}
-					}
-				}
 			}
 			if (hasOpticalFlowTiming) {
-				_DrawTimingItem(itemId, flowLabel.c_str(), &flowColor, _latestAvgOpticalFlowTiming, false, profilerScale);
+				if (_DrawTimingItem(itemId, flowLabel.c_str(), &flowColor, _latestAvgOpticalFlowTiming, false, profilerScale)) {
+					_profilerSelectedIdx = FLOW_TIMELINE_IDX;
+				}
 			}
 
 			ImGui::EndTable();
+		}
+		if (_profilerSelectedIdx != prevSelectedIdx) {
+			needRedraw = true;
 		}
 
 		if (nEffect > 1 || hasOpticalFlowTiming) {

@@ -211,16 +211,16 @@ static uint32_t GetSeed(const std::vector<const EffectDesc*>& effectDescs) noexc
 
 SmallVector<uint32_t> OverlayHelper::GenerateTimelineColors(const std::vector<const EffectDesc*>& effectDescs) noexcept {
 	const uint32_t nEffect = (uint32_t)effectDescs.size();
-	uint32_t totalColors = nEffect > 1 ? nEffect : 0;
+	if (nEffect == 0) {
+		return {};
+	}
+
+	uint32_t totalColors = nEffect;
 	for (uint32_t i = 0; i < nEffect; ++i) {
 		uint32_t nPass = (uint32_t)effectDescs[i]->passes.size();
 		if (nPass > 1) {
 			totalColors += nPass;
 		}
-	}
-
-	if (totalColors == 0) {
-		return {};
 	}
 
 	constexpr uint32_t nColors = (uint32_t)std::size(TIMELINE_COLORS);
@@ -234,6 +234,15 @@ SmallVector<uint32_t> OverlayHelper::GenerateTimelineColors(const std::vector<co
 			result[i] = i;
 		}
 		std::shuffle(result.begin(), result.end(), randomEngine);
+		if (nEffect == 1 && (result[0] == 4 || result[0] == 6)) {
+			// 避免单效果器与光流青色接近（4）或显得偏灰（6）
+			for (uint32_t k = 1; k < nColors; ++k) {
+				if (result[k] != 4 && result[k] != 6) {
+					std::swap(result[0], result[k]);
+					break;
+				}
+			}
+		}
 
 		result.resize(totalColors);
 	} else {
@@ -242,24 +251,25 @@ SmallVector<uint32_t> OverlayHelper::GenerateTimelineColors(const std::vector<co
 		std::uniform_int_distribution<uint32_t> uniformDst(0, nColors - 1);
 
 		if (nEffect <= nColors) {
-			if (nEffect > 1) {
-				// 确保效果的颜色不重复
-				std::array<uint32_t, nColors> effectColors{};
-				for (uint32_t i = 0; i < nColors; ++i) {
-					effectColors[i] = i;
-				}
-				std::shuffle(effectColors.begin(), effectColors.end(), randomEngine);
+			// 确保效果的颜色不重复
+			std::array<uint32_t, nColors> effectColors{};
+			for (uint32_t i = 0; i < nColors; ++i) {
+				effectColors[i] = i;
+			}
+			std::shuffle(effectColors.begin(), effectColors.end(), randomEngine);
 
-				uint32_t i = 0;
-				for (uint32_t j = 0; j < nEffect; ++j) {
-					result[i] = effectColors[j];
-					++i;
+			uint32_t i = 0;
+			for (uint32_t j = 0; j < nEffect; ++j) {
+				result[i] = effectColors[j];
+				++i;
 
-					uint32_t nPass = (uint32_t)effectDescs[j]->passes.size();
-					if (nPass > 1) {
-						i += nPass;
-					}
+				uint32_t nPass = (uint32_t)effectDescs[j]->passes.size();
+				if (nPass > 1) {
+					i += nPass;
 				}
+			}
+			if (nEffect == 1 && (result[0] == 4 || result[0] == 6)) {
+				result[0] = result[0] == 4 ? 3u : 2u;
 			}
 		} else {
 			// 仅确保与前一个效果颜色不同
@@ -287,12 +297,9 @@ SmallVector<uint32_t> OverlayHelper::GenerateTimelineColors(const std::vector<co
 		for (uint32_t i = 0; i < nEffect; ++i) {
 			uint32_t nPass = (uint32_t)effectDescs[i]->passes.size();
 
-			if (nEffect > 1) {
-				++idx;
-
-				if (nPass == 1) {
-					continue;
-				}
+			++idx;
+			if (nPass == 1) {
+				continue;
 			}
 
 			for (uint32_t j = 0; j < nPass; ++j) {
