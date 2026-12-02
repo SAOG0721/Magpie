@@ -219,6 +219,9 @@
     <ClInclude Include="PresenterBase.h">
       <Filter>Presenter</Filter>
     </ClInclude>
+    <ClInclude Include="IndependentOverlayLayer.h">
+      <Filter>Presenter</Filter>
+    </ClInclude>
     <ClInclude Include="ForegroundCompatibilityState.h" />
     <ClInclude Include="VRRPerformance.h" />
     <ClInclude Include="VRROutputProbe.h" />
@@ -357,6 +360,9 @@
       <Filter>Presenter</Filter>
     </ClCompile>
     <ClCompile Include="PresenterBase.cpp">
+      <Filter>Presenter</Filter>
+    </ClCompile>
+    <ClCompile Include="IndependentOverlayLayer.cpp">
       <Filter>Presenter</Filter>
     </ClCompile>
     <ClCompile Include="ScreenshotHelper.cpp">
