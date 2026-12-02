@@ -3,7 +3,6 @@
 #include "DeviceResources.h"
 #include "FrameTrace.h"
 #include "Logger.h"
-#include "OverlayDirtyRects.h"
 #include "ScalingWindow.h"
 #include <algorithm>
 #include <chrono>
@@ -92,8 +91,6 @@ void IndependentOverlayLayer::Destroy() noexcept {
 	_factory = nullptr;
 	_width = 0;
 	_height = 0;
-	_supportsClearView = false;
-	_dirtyRectsSupported = true;
 }
 
 void IndependentOverlayLayer::_ReleaseSwapChain() noexcept {
@@ -104,11 +101,6 @@ void IndependentOverlayLayer::_ReleaseSwapChain() noexcept {
 		}
 	}
 	_visualAttached = false;
-	_needsFullPresent = true;
-	_activeForceFull = true;
-	_prevPresentedRects.clear();
-	_activeDirtyRects.clear();
-	_pendingNextPrevRects.clear();
 	_backBufferRtv = nullptr;
 	_backBuffer = nullptr;
 	_waitableObject.reset();
@@ -125,7 +117,7 @@ bool IndependentOverlayLayer::_CreateSwapChain() noexcept {
 		.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
 		.BufferCount = OVERLAY_BUFFER_COUNT,
 		.Scaling = DXGI_SCALING_STRETCH,
-		.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+		.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD,
 		.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED,
 		.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT
 	};
@@ -181,12 +173,6 @@ bool IndependentOverlayLayer::_CreateSwapChain() noexcept {
 		(void)_swapChain->Present(0, 0);
 		_latencyGate.Reset();
 	}
-	_needsFullPresent = true;
-	_activeForceFull = true;
-	_dirtyRectsSupported = true;
-	_prevPresentedRects.clear();
-	_activeDirtyRects.clear();
-	_pendingNextPrevRects.clear();
 	SyncWindow();
 	return true;
 }
@@ -214,11 +200,6 @@ bool IndependentOverlayLayer::InitializeOrResize(
 	if (!_device11 || !_context11 || !_factory) {
 		return false;
 	}
-
-	D3D11_FEATURE_DATA_D3D11_OPTIONS d3d11Opts{};
-	_supportsClearView = SUCCEEDED(_device11->CheckFeatureSupport(
-		D3D11_FEATURE_D3D11_OPTIONS, &d3d11Opts, sizeof(d3d11Opts))) &&
-		(d3d11Opts.ClearView != FALSE);
 
 	if (!_hwnd) {
 		const wchar_t* className = RegisterIndependentOverlayClass();
@@ -317,11 +298,6 @@ bool IndependentOverlayLayer::InitializeOrResize(
 				_backBuffer.get(), nullptr, _backBufferRtv.put());
 		}
 		if (SUCCEEDED(hr)) {
-			_needsFullPresent = true;
-			_activeForceFull = true;
-			_prevPresentedRects.clear();
-			_activeDirtyRects.clear();
-			_pendingNextPrevRects.clear();
 			SyncWindow();
 			return true;
 		}
@@ -363,84 +339,15 @@ bool IndependentOverlayLayer::BeginFrame(
 		}
 		return false;
 	}
+	if (_backBufferRtv && _context11) {
+		static constexpr float CLEAR_COLOR[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
+		_context11->ClearRenderTargetView(_backBufferRtv.get(), CLEAR_COLOR);
+	}
 	drawOffset = {};
 	frameTex = _backBuffer;
 	frameRtv = _backBufferRtv;
-	_activeForceFull = true;
-	_activeDirtyRects.clear();
-	_pendingNextPrevRects.clear();
 	_drawActive = true;
 	return true;
-}
-
-void IndependentOverlayLayer::PrepareDirtyClear(
-	std::span<const RECT> currentRects,
-	bool forceFull
-) noexcept {
-	if (!_drawActive || !_backBufferRtv || !_context11) {
-		return;
-	}
-
-	static constexpr float CLEAR_TRANSPARENT[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
-	const LONG w = static_cast<LONG>(_width);
-	const LONG h = static_cast<LONG>(_height);
-
-	auto setClampedCurrent = [&]() {
-		_pendingNextPrevRects.clear();
-		if (w <= 0 || h <= 0) {
-			return;
-		}
-		_pendingNextPrevRects.reserve(currentRects.size());
-		for (const RECT& r : currentRects) {
-			if (r.right <= r.left || r.bottom <= r.top) {
-				continue;
-			}
-			const RECT clamped{
-				(std::max)(LONG{ 0 }, (std::min)(r.left, w)),
-				(std::max)(LONG{ 0 }, (std::min)(r.top, h)),
-				(std::max)(LONG{ 0 }, (std::min)(r.right, w)),
-				(std::max)(LONG{ 0 }, (std::min)(r.bottom, h))
-			};
-			if (clamped.right > clamped.left && clamped.bottom > clamped.top) {
-				_pendingNextPrevRects.push_back(clamped);
-			}
-		}
-	};
-
-	if (_needsFullPresent || forceFull || !_supportsClearView || !_dirtyRectsSupported) {
-		_activeForceFull = true;
-		_activeDirtyRects.clear();
-		_context11->ClearRenderTargetView(_backBufferRtv.get(), CLEAR_TRANSPARENT);
-		if (forceFull) {
-			_pendingNextPrevRects.clear();
-			if (w > 0 && h > 0) {
-				_pendingNextPrevRects.push_back(RECT{ 0, 0, w, h });
-			}
-		} else {
-			setClampedCurrent();
-		}
-		return;
-	}
-
-	OverlayDirtyRectPlan plan = CoalesceOverlayDirtyRects(currentRects, _prevPresentedRects, w, h);
-	if (plan.useFullFrame) {
-		_activeForceFull = true;
-		_activeDirtyRects.clear();
-		_context11->ClearRenderTargetView(_backBufferRtv.get(), CLEAR_TRANSPARENT);
-	} else if (!plan.dirtyRects.empty()) {
-		_activeForceFull = false;
-		_activeDirtyRects = std::move(plan.dirtyRects);
-		_context11->ClearView(
-			_backBufferRtv.get(),
-			CLEAR_TRANSPARENT,
-			_activeDirtyRects.data(),
-			static_cast<UINT>(_activeDirtyRects.size())
-		);
-	} else {
-		_activeForceFull = false;
-		_activeDirtyRects.clear();
-	}
-	setClampedCurrent();
 }
 
 bool IndependentOverlayLayer::EndFrame() noexcept {
@@ -450,23 +357,7 @@ bool IndependentOverlayLayer::EndFrame() noexcept {
 	_drawActive = false;
 
 	const auto traceOverlayPresent = FrameTrace::Tick();
-	HRESULT hr = S_OK;
-	if (!_activeForceFull && _dirtyRectsSupported && !_activeDirtyRects.empty()) {
-		DXGI_PRESENT_PARAMETERS pp{};
-		pp.DirtyRectsCount = static_cast<UINT>(_activeDirtyRects.size());
-		pp.pDirtyRects = _activeDirtyRects.data();
-		hr = _swapChain->Present1(0, 0, &pp);
-		if (hr == DXGI_ERROR_INVALID_CALL) {
-			Logger::Get().ComWarn(
-				fmt::format("{} independent UI Present1 dirty rects rejected; falling back to full Present", _logTag),
-				hr);
-			_dirtyRectsSupported = false;
-			_needsFullPresent = true;
-			hr = _swapChain->Present(0, 0);
-		}
-	} else {
-		hr = _swapChain->Present(0, 0);
-	}
+	const HRESULT hr = _swapChain->Present(0, 0);
 	const auto traceOverlayEnd = FrameTrace::Tick();
 	FrameTrace::OverlayPresentation(traceOverlayPresent, traceOverlayEnd, hr);
 
@@ -526,17 +417,13 @@ bool IndependentOverlayLayer::EndFrame() noexcept {
 #endif
 
 	_latencyGate.Reset();
-	_activeDirtyRects.clear();
-	_activeForceFull = true;
+	if (_backBufferRtv && _context11) {
+		_context11->DiscardView(_backBufferRtv.get());
+	}
 	if (FAILED(hr)) {
-		_needsFullPresent = true;
-		_pendingNextPrevRects.clear();
 		Logger::Get().ComError(fmt::format("Present {} independent UI frame failed", _logTag), hr);
 		return false;
 	}
-	_needsFullPresent = false;
-	_prevPresentedRects = std::move(_pendingNextPrevRects);
-	_pendingNextPrevRects.clear();
 	if (!_visualAttached && _dcompVisual && _dcompDevice) {
 		const HRESULT attachHr = _dcompVisual->SetContent(_swapChain.get());
 		HRESULT commitHr = S_OK;
@@ -569,8 +456,6 @@ void IndependentOverlayLayer::SetContentVisible(bool visible) noexcept {
 				}
 			}
 			_visualAttached = false;
-			_needsFullPresent = true;
-			_prevPresentedRects.clear();
 		}
 		if (_hwnd && IsWindowVisible(_hwnd.get())) {
 			ShowWindow(_hwnd.get(), SW_HIDE);

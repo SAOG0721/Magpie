@@ -42,7 +42,6 @@ public:
 		POINT drawOffset,
 		float hdrWhiteScale
 	) noexcept;
-	void AppendRenderedBounds(POINT drawOffset, std::vector<RECT>& out) const noexcept;
 	void ClearStates() noexcept;
 	void OnPresentSucceeded() noexcept;
 	void OnPresentFailed() noexcept;

@@ -53,14 +53,6 @@ public:
 				CursorRefreshSettings::ValidateRate(_settings.minimumRefreshRate), _displayRate);
 		_smoothInterval = std::chrono::duration_cast<std::chrono::nanoseconds>(
 			std::chrono::duration<double>(1.0 / smoothRate));
-		const double sharedFgActiveRate = std::min<double>(60.0, _displayRate);
-		_sharedFgActiveInterval = std::chrono::duration_cast<std::chrono::nanoseconds>(
-			std::chrono::duration<double>(1.0 / sharedFgActiveRate));
-		_interval = _smoothInterval;
-	}
-	void SetSharedSwapChainFrameGen(bool sharedFg) noexcept {
-		if (!_enabled) return;
-		_sharedSwapChainFg = sharedFg;
 	}
 	void SetIndependentOverlay(bool value) noexcept {
 		if (!_enabled) return;
@@ -80,9 +72,6 @@ public:
 		if (!_enabled || _independentOverlay) return;
 		// Generated images may carry the same capture ID as the later original.
 		if (!generated && identity.frameId) {
-			if (identity != _availableOriginal) {
-				_lastContentTime = Clock::now();
-			}
 			_availableOriginal = identity;
 		}
 	}
@@ -97,7 +86,7 @@ public:
 	bool MinimumDue(const CursorVisualState& state, Clock::time_point now) const noexcept {
 		if (!_enabled) return false;
 		return Changed(state) && _settings.minimumRefreshEnabled &&
-			(!_started || now - _lastPublished >= _CurrentInterval(now));
+			(!_started || now - _lastPublished >= _smoothInterval);
 	}
 	bool Transition(const CursorVisualState& state) const noexcept {
 		if (!_enabled) return false;
@@ -125,10 +114,9 @@ public:
 		if (!success) return false;
 		const bool changed = Changed(_pending);
 		if (changed) {
-			const auto curInterval = _CurrentInterval(now);
-			if (_started && curInterval > std::chrono::nanoseconds::zero() &&
-				now >= _lastPublished + curInterval && now - _lastPublished < curInterval * 2) {
-				_lastPublished += curInterval;
+			if (_started && _smoothInterval > std::chrono::nanoseconds::zero() &&
+				now >= _lastPublished + _smoothInterval && now - _lastPublished < _smoothInterval * 2) {
+				_lastPublished += _smoothInterval;
 			} else {
 				_lastPublished = now;
 			}
@@ -161,16 +149,15 @@ public:
 		if (!_started) {
 			return Duration::zero();
 		}
-		const auto deadline = _lastPublished + _CurrentInterval(now);
+		const auto deadline = _lastPublished + _smoothInterval;
 		return now >= deadline ? Duration::zero() : std::chrono::duration_cast<Duration>(deadline - now);
 	}
 	std::chrono::nanoseconds PollInterval(Clock::time_point now) const noexcept {
 		if (!_enabled) return std::chrono::nanoseconds::max();
-		const auto curInterval = _CurrentInterval(now);
-		auto interval = std::min(curInterval, std::chrono::nanoseconds(std::chrono::milliseconds(8)));
+		auto interval = std::min(_smoothInterval, std::chrono::nanoseconds(std::chrono::milliseconds(8)));
 		if (_settings.minimumRefreshEnabled && _started) {
 			const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
-				_lastPublished + curInterval - now);
+				_lastPublished + _smoothInterval - now);
 			if (remaining <= std::chrono::nanoseconds::zero()) {
 				return std::chrono::nanoseconds::zero();
 			}
@@ -179,9 +166,6 @@ public:
 		return interval;
 	}
 private:
-	std::chrono::nanoseconds _CurrentInterval(Clock::time_point /*now*/) const noexcept {
-		return _smoothInterval;
-	}
 	bool CanPublish(const CursorVisualState& state, Clock::time_point now) const noexcept {
 		if (_independentOverlay) {
 			return state.interactive || Transition(state) || MinimumDue(state, now) ||
@@ -194,13 +178,9 @@ private:
 	CursorContentIdentity _availableOriginal{}, _committedOriginal{}, _pendingOriginal{};
 	CursorVisualState _published{}, _pending{};
 	Clock::time_point _lastPublished{};
-	Clock::time_point _lastContentTime{};
 	double _displayRate = 60.0;
-	bool _sharedSwapChainFg = false;
 	bool _independentOverlay = false;
-	std::chrono::nanoseconds _interval{ 8'333'333 };
 	std::chrono::nanoseconds _smoothInterval{ 8'333'333 };
-	std::chrono::nanoseconds _sharedFgActiveInterval{ 16'666'666 };
 	bool _enabled = true;
 	bool _hasPublished = false, _started = false, _prepared = false;
 };

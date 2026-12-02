@@ -397,13 +397,6 @@ void OverlayDrawer::Draw(
 	RenderPrepared(drawOffset, hdrWhiteScale);
 }
 
-void OverlayDrawer::AppendRenderedBounds(POINT drawOffset, std::vector<RECT>& out) const noexcept {
-	for (RECT rect : _imguiImpl.RenderedBounds()) {
-		Win32Helper::OffsetRect(rect, drawOffset.x, drawOffset.y);
-		out.push_back(rect);
-	}
-}
-
 void OverlayDrawer::ClearStates() noexcept {
 	_toolbarPlacement.Cancel();
 	_isToolbarDragHovered = false;

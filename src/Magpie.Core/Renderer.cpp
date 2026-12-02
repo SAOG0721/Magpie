@@ -801,7 +801,6 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		}
 		_cursorDrawer.SetDisplayRate(_presentationRefreshRate.load(std::memory_order_acquire));
 		const bool independentOverlay = _presenter && _presenter->HasIndependentOverlay();
-		_cursorDrawer.SetSharedSwapChainFrameGen(_hasFrameGeneration && !independentOverlay);
 		_cursorDrawer.SetIndependentOverlay(independentOverlay);
 	} else {
 		_cursorDrawer.Disable();
@@ -2230,9 +2229,9 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 		builtOverlayGeometry = _overlayDrawer.BuildFrame(_stepTimer.FPS(), profile, preHdrWhiteScale);
 	}
 
-	const std::optional<RECT> preCursorRect = hasCursorDrawer ? _cursorDrawer.CalcCurrentRect(POINT{ 0, 0 }) : std::nullopt;
 	const bool uiHasGeometry = drawOverlay && (rebuildOverlay ? builtOverlayGeometry : _overlayDrawer.HasRenderedGeometry());
-	const bool overlayHasContent = _isPassThroughActive || uiHasGeometry || preCursorRect.has_value();
+	const bool cursorVisible = hasCursorDrawer && _cursorDrawer.HasVisibleCursor();
+	const bool overlayHasContent = _isPassThroughActive || uiHasGeometry || cursorVisible;
 	if (!overlayHasContent) {
 		// True dormant mode: zero BeginOverlayFrame / Clear / Present while UI and
 		// software cursor have no visible geometry (e.g. 1:1 native hardware cursor).
@@ -2241,6 +2240,7 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 			_overlayDrawer.OnPresentSucceeded();
 		}
 		if (hasCursorDrawer) {
+			_cursorDrawer.SkipDraw();
 			_cursorDrawer.OnPresent(true, true);
 		}
 		_presenter->SetOverlayContentVisible(false);
@@ -2259,20 +2259,11 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 
 	const float hdrWhiteScale = _ResolveOverlayHdrWhiteScale(
 		frameTex.get(), _frontendPresentedFrameMetadata);
-	std::vector<RECT> currentRects;
-	currentRects.reserve(8);
-	if (drawOverlay && uiHasGeometry) {
-		_overlayDrawer.AppendRenderedBounds(drawOffset, currentRects);
-	}
-	if (hasCursorDrawer) {
-		if (const auto curRect = _cursorDrawer.CalcCurrentRect(drawOffset)) {
-			currentRects.push_back(*curRect);
-		}
-	}
 
 	ID3D11DeviceContext4* d3dDC = _frontendResources.GetD3DDC();
 	d3dDC->ClearState();
-	_presenter->PrepareOverlayDirtyClear(currentRects, _isPassThroughActive);
+	static constexpr FLOAT CLEAR_TRANSPARENT[4]{};
+	d3dDC->ClearRenderTargetView(frameRtv.get(), CLEAR_TRANSPARENT);
 	VRRPerformance::Record(VRRPerformance::Event::TargetClear);
 	ID3D11Texture2D* cursorBackground =
 		_frontendPresentedBaseValid ? _frontendPresentedBaseTexture.get() : nullptr;
@@ -2286,14 +2277,6 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 	d3dDC->OMSetRenderTargets(1, &target, nullptr);
 	if (drawOverlay && !rebuildOverlay) {
 		if (!_overlayDrawer.DrawCached(drawOffset, hdrWhiteScale)) {
-			// Cached draw unexpectedly unavailable: promote to full clear + rebuild.
-			_presenter->PrepareOverlayDirtyClear({}, true);
-			if (_isPassThroughActive) {
-				if (auto reference = _passThroughFrames.FrontendTexture(true)) {
-					_CopySceneToTarget(reference, frameTex.get(), frameRtv.get(), drawOffset);
-				}
-			}
-			d3dDC->OMSetRenderTargets(1, &target, nullptr);
 			_DrawOverlay(frameTex.get(), _frontendPresentedFrameMetadata, drawOffset);
 			VRRPerformance::Record(VRRPerformance::Event::OverlayDraw);
 			rebuildOverlay = true;
@@ -2303,9 +2286,13 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 		VRRPerformance::Record(VRRPerformance::Event::OverlayDraw);
 	}
 	if (hasCursorDrawer) {
-		FrameTrace::Scope traceCursor(FrameTrace::Event::FrontendCursorDraw);
-		_cursorDrawer.Draw(frameTex.get(), drawOffset, cursorBackground, hdrWhiteScale);
-		VRRPerformance::Record(VRRPerformance::Event::CursorDraw);
+		if (cursorVisible) {
+			FrameTrace::Scope traceCursor(FrameTrace::Event::FrontendCursorDraw);
+			_cursorDrawer.Draw(frameTex.get(), drawOffset, cursorBackground, hdrWhiteScale);
+			VRRPerformance::Record(VRRPerformance::Event::CursorDraw);
+		} else {
+			_cursorDrawer.SkipDraw();
+		}
 	}
 	ID3D11RenderTargetView* nullTarget = nullptr;
 	d3dDC->OMSetRenderTargets(1, &nullTarget, nullptr);

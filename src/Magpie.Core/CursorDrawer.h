@@ -18,20 +18,11 @@ public:
 		_isBackgroundDependent = false;
 		_drawSucceeded = false;
 		_lastDrawRenderedCursor = false;
-		_hasPublishedCursorState = false;
-		_publishedCursorState = {};
-		_pendingCursorState = {};
 	}
 	bool IsEnabled() const noexcept { return _refreshPolicy.IsEnabled(); }
 	void SetDisplayRate(double value) noexcept { _refreshPolicy.SetDisplayRate(value); }
-	void SetSharedSwapChainFrameGen(bool sharedFg) noexcept { _refreshPolicy.SetSharedSwapChainFrameGen(sharedFg); }
 	void SetIndependentOverlay(bool value) noexcept;
-	void ResetVisual() noexcept {
-		_refreshPolicy.ResetVisual();
-		_hasPublishedCursorState = false;
-		_publishedCursorState = {};
-		_pendingCursorState = {};
-	}
+	void ResetVisual() noexcept { _refreshPolicy.ResetVisual(); }
 	std::chrono::nanoseconds PollInterval() const noexcept;
 	std::optional<std::chrono::nanoseconds> TimeUntilRedraw(std::chrono::steady_clock::time_point now) const noexcept;
 	void ObserveContent(CursorContentIdentity identity, bool generated) noexcept {
@@ -51,7 +42,6 @@ public:
 	void SkipDraw() noexcept;
 
 	bool HasVisibleCursor() const noexcept;
-	std::optional<RECT> CalcCurrentRect(POINT drawOffset) const noexcept;
 
 	bool IsBackgroundDependent() const noexcept { return _isBackgroundDependent; }
 	bool HasRenderedCursor() const noexcept { return _lastDrawRenderedCursor; }
@@ -71,9 +61,6 @@ private:
 	CursorVisualState _SampleCursorState() noexcept;
 	bool _Draw(ID3D11Texture2D* backBuffer, POINT drawOffset, ID3D11Texture2D* sceneTexture, float hdrWhiteScale) noexcept;
 	CursorRefreshPolicy _refreshPolicy;
-	CursorVisualState _pendingCursorState{};
-	CursorVisualState _publishedCursorState{};
-	bool _hasPublishedCursorState = false;
 	bool _drawSucceeded = false;
 	bool _lastDrawRenderedCursor = false;
 

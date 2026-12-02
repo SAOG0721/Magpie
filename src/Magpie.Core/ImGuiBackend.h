@@ -1,6 +1,5 @@
 #pragma once
 #include <imgui.h>
-#include <span>
 #include <vector>
 
 namespace Magpie {
@@ -20,17 +19,11 @@ public:
 	// hdrWhiteScale == 0 preserves SDR; positive values select linear scRGB.
 	void RenderDrawData(const ImDrawData& drawData, POINT viewportOffset, float hdrWhiteScale) noexcept;
 
-	static void ComputeDrawDataBounds(
-		const ImDrawData& drawData,
-		POINT viewportOffset,
-		std::vector<RECT>& out
-	) noexcept;
-
 	void ClearCachedDrawData() noexcept;
 	bool HasCachedDrawData(ImVec2 expectedDisplaySize) const noexcept;
 	bool HasCachedDrawData(ImVec2 expectedDisplayPos, ImVec2 expectedDisplaySize) const noexcept;
+	bool HasCachedGeometry() const noexcept { return _hasCachedDrawData && !_cachedCmds.empty(); }
 	bool RenderCachedDrawData(POINT viewportOffset, float hdrWhiteScale) noexcept;
-	std::span<const RECT> CachedBounds() const noexcept { return _cachedBoundsRects; }
 
 private:
 	struct CachedDrawCmd {
@@ -64,7 +57,6 @@ private:
 	winrt::com_ptr<ID3D11RasterizerState> _rasterizerState;
 
 	std::vector<CachedDrawCmd> _cachedCmds;
-	std::vector<RECT> _cachedBoundsRects;
 	ImVec2 _cachedDisplayPos{};
 	ImVec2 _cachedDisplaySize{};
 	bool _hasCachedDrawData = false;

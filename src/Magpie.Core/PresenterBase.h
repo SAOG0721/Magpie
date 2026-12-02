@@ -5,7 +5,6 @@
 #include "PresenterFailure.h"
 #include "VRRPresentationPolicy.h"
 #include "VRROutputProbe.h"
-#include <span>
 
 namespace Magpie {
 
@@ -101,10 +100,6 @@ public:
 		winrt::com_ptr<ID3D11RenderTargetView>&,
 		POINT&
 	) noexcept { return false; }
-	virtual void PrepareOverlayDirtyClear(
-		std::span<const RECT> /*currentRects*/,
-		bool /*forceFull*/
-	) noexcept {}
 	virtual bool EndOverlayFrame() noexcept { return false; }
 	virtual void SetOverlayContentVisible(bool /*visible*/) noexcept {}
 	virtual void SyncOverlayWindow() noexcept {}

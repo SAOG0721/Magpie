@@ -3,10 +3,8 @@
 #include <d3d11_4.h>
 #include <dcomp.h>
 #include <dxgi1_6.h>
-#include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 #include <wil/resource.h>
 #include <winrt/base.h>
 
@@ -15,12 +13,11 @@ namespace Magpie {
 class DeviceResources;
 
 // UI-thread-only transparent DirectComposition overlay window positioned above
-// an SDK-owned proxy swap chain (XeSS-FG / FSR3-FG). Uses a flip-sequential
-// composition swap chain with a fixed 8-buffer latency ring, dirty-rect
-// ClearView/Present1 updates, and true dormant visual detach.
+// an SDK-owned proxy swap chain (FSR3-FG). Uses a flip-discard composition swap
+// chain with a fixed 4-buffer latency ring and true dormant visual detach.
 class IndependentOverlayLayer {
 public:
-	static constexpr uint32_t OVERLAY_BUFFER_COUNT = 8;
+	static constexpr uint32_t OVERLAY_BUFFER_COUNT = 4;
 
 	IndependentOverlayLayer() noexcept = default;
 	~IndependentOverlayLayer() noexcept;
@@ -46,7 +43,6 @@ public:
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
 		POINT& drawOffset
 	) noexcept;
-	void PrepareDirtyClear(std::span<const RECT> currentRects, bool forceFull) noexcept;
 	bool EndFrame() noexcept;
 
 	void SetContentVisible(bool visible) noexcept;
@@ -68,14 +64,7 @@ private:
 	bool _syncInProgress = false;
 	bool _visualAttached = false;
 	bool _wakeRequested = false;
-	bool _needsFullPresent = true;
-	bool _supportsClearView = false;
-	bool _dirtyRectsSupported = true;
-	bool _activeForceFull = true;
 	std::string _logTag;
-	std::vector<RECT> _prevPresentedRects;
-	std::vector<RECT> _activeDirtyRects;
-	std::vector<RECT> _pendingNextPrevRects;
 
 	wil::unique_hwnd _hwnd;
 	winrt::com_ptr<IDCompositionDesktopDevice> _dcompDevice;

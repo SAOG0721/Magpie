@@ -145,7 +145,6 @@ int main() {
 	Check(!p.HasNewOriginal(), "Disabled cursor policy reported new original");
 	Check(p.PollInterval(epoch) == std::chrono::nanoseconds::max(), "Disabled cursor policy clamped poll interval");
 	p.SetDisplayRate(240);
-	p.SetSharedSwapChainFrameGen(true);
 	p.ResetVisual();
 	p.ObserveContent({99, 1, 1}, false);
 	Check(p.Prepare(Cursor(5), epoch + 1s).handle == 0, "Disabled cursor policy prepared a cursor");
@@ -158,11 +157,10 @@ int main() {
 	Check(p.IsEnabled() && p.NeedsRedraw(Cursor(1), epoch), "Configure did not re-enable cursor policy");
 
 	// Beta 0.7.1 regressions: overdue remaining <= 0 returns 0ns (no full-interval stall),
-	// phase-anchored publication eliminates drift, and shared-swapchain FG keeps display Hz.
+	// and phase-anchored publication eliminates drift at high display refresh rates.
 	{
 		CursorRefreshPolicy hi;
 		hi.Configure({true, true, 60, true}, 144);
-		hi.SetSharedSwapChainFrameGen(true);
 		hi.ObserveContent({1, 1, 1}, false);
 		Publish(hi, Cursor(1), epoch);
 		// Slight +0.8ms late wake: phase-anchored next deadline stays at 2 * 6.944ms = 13.889ms.

@@ -130,7 +130,6 @@
     <ClInclude Include="include\Event.h" />
     <ClInclude Include="OverlayDrawer.h" />
     <ClInclude Include="IndependentOverlayLayer.h" />
-    <ClInclude Include="OverlayDirtyRects.h" />
     <ClInclude Include="PresenterBase.h" />
     <ClInclude Include="ForegroundCompatibilityState.h" />
     <ClInclude Include="VRRPerformance.h" />
