@@ -278,7 +278,7 @@ private:
 	bool _pendingFrameGenerationHasPhysicalCapture = false;
 	bool _backendMayDeferFG = false;
 	void _CompleteBackendFrame(ID3D11Texture2D* effectsOutput, bool isNewCaptureFrame,
-		uint64_t captureSequence) noexcept;
+		uint64_t captureSequence, const NvidiaVfxCudaFrame* vfxInputCuda = nullptr) noexcept;
 	FrameGuidanceConsumerViews _ProcessedGuidance(FrameGuidanceExtent extent,
 		MotionVectorRequest request) noexcept;
 	void _LogHdrTextureStats(ID3D11Texture2D* texture, std::string_view label) noexcept;

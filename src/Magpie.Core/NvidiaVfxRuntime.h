@@ -78,6 +78,7 @@ public:
 	NvidiaVfxRuntimeMeasurements TakeMeasurements() noexcept;
 	bool Import(ID3D11Texture2D* texture, NvCVImage& gpuImage) noexcept;
 	bool Export(NvCVImage& gpuImage, ID3D11Texture2D* texture) noexcept;
+	bool CopyCudaImage(NvCVImage& src, NvCVImage& dst) noexcept;
 	bool ExecuteD3D11(ID3D11Texture2D* inputTex, ID3D11Texture2D* outputTex, std::string_view operation) noexcept;
 #ifdef MP_ENABLE_NVIDIA_VFX
 	// Copy packed HDR10 bits through a CUDA-compatible RGBA8 byte carrier.
@@ -100,6 +101,9 @@ private:
 	OutputD3DCacheEntry* _FindOutputCache(ID3D11Texture2D* texture) noexcept;
 	OutputD3DCacheEntry* _BindOutputD3D(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& desc) noexcept;
 	void _ClearOutputCache(const char* unregisterStage) noexcept;
+	bool _ClaimD3DTexture(ID3D11Texture2D* texture) noexcept;
+	void _ReleaseD3DTexture(ID3D11Texture2D* texture) noexcept;
+	void _ForgetD3DTexture(ID3D11Texture2D* texture) noexcept;
 	bool _PrepareD3D(ID3D11Texture2D* texture, NvCVImage& gpuImage, bool importing, bool& outConvert, NvCVImage*& outWrapper) noexcept;
 	bool _Transfer(ID3D11Texture2D* texture, NvCVImage& gpuImage, bool importing) noexcept;
 	NvidiaVfxCudaContext _context;

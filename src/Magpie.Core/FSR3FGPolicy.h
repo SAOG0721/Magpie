@@ -109,7 +109,8 @@ constexpr bool SupportsFSR3FGExternalMotion(std::string_view name) noexcept {
 	return name == "FSR3FG\\FSR3_FrameGeneration" || name == "DLSS\\DLSS_SR" ||
 		name == "FSR2\\FSR2_SR" || name == "FSR3\\FSR3_SR" || name == "FSR4\\FSR4_SR" ||
 		name == "XeSS\\XeSS_SR" || name == "DLSSNR\\DLSSNR_AI_Filter" ||
-		name == "RTXVideo\\RTXVideo_VSR" || name == "NvidiaVFX\\Upscale" ||
+		name == "RTXVideo\\RTXVideo_VSR" || name == "RTXVideo\\RTXVideo_Denoise" ||
+		name == "NvidiaVFX\\Upscale" ||
 		name == "NIS\\NIS" || name == "NIS\\NVSharpen" ||
 		name == "Bilinear" || name == "Bicubic" || name == "Lanczos" || name == "Jinc" ||
 		name == "Nearest" || name == "FrameRate_Filter" || name == "Utility\\FrameRate_Filter" ||

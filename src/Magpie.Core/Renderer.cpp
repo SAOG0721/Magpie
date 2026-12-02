@@ -5553,6 +5553,14 @@ void Renderer::_BackendRender(
 		activeCudaNeedsExport = false;
 		return mustExport ? exportCudaProducer(prodIdx) : true;
 	};
+	auto nextRealEffectAfter = [&](size_t idx) noexcept -> size_t {
+		for (size_t j = idx + 1; j < preEnd; ++j) {
+			if (ClassifyFrameGenerationEffect(_activeEffectDescs[j]->name) != FrameGenerationEffectKind::NvidiaVfx) {
+				return j;
+			}
+		}
+		return preEnd;
+	};
 	for (uint32_t i = 0; i < preEnd; ++i) {
 		const EffectDrawer& effectDrawer = _effectDrawers[i];
 		const EffectDesc& desc = *_activeEffectDescs[i];
@@ -5706,11 +5714,19 @@ void Renderer::_BackendRender(
 			FrameTrace::Scope traceNative(FrameTrace::Event::NativeEffect, i);
 			traceNative.FrameId(drawContext.frameId);
 			const bool nrFailureAlreadyReported = nr && i < _dlssNrStatuses.size() && _dlssNrStatuses[i].Failed();
-			const bool nextConsumesCuda = (i + 1 < preEnd) &&
+			const size_t nextIdx = nextRealEffectAfter(i);
+			const bool nextNativeConsumesCuda = (nextIdx < preEnd) &&
 				!_backendScreenshotRequest &&
-				(i + 1 < _nativeEffectBackends.size() && _nativeEffectBackends[i + 1]) &&
+				(nextIdx < _nativeEffectBackends.size() && _nativeEffectBackends[nextIdx]) &&
 				_nativeEffectBackends[i]->CanProduceCudaOutput(drawContext.output) &&
-				_nativeEffectBackends[i + 1]->SupportsNvidiaVfxCudaInput(_effectDrawers[i + 1].GetTexture(0));
+				_nativeEffectBackends[nextIdx]->SupportsNvidiaVfxCudaInput(_effectDrawers[nextIdx].GetTexture(0));
+			const bool vfgConsumesCuda = (nextIdx == preEnd) &&
+				_nvidiaVfxFrameGenerator &&
+				!_backendScreenshotRequest &&
+				_vfxSourceTexture.get() == drawContext.output &&
+				_nativeEffectBackends[i]->CanProduceCudaOutput(drawContext.output) &&
+				_nvidiaVfxFrameGenerator->SupportsCudaInput(_vfxSourceTexture.get());
+			const bool nextConsumesCuda = nextNativeConsumesCuda || vfgConsumesCuda;
 			const size_t consumedCudaProducerIdx = canConsumeCuda ? activeCudaProducerIdx : SIZE_MAX;
 			bool producedDeferredCuda = false;
 			bool nativeDrawSucceeded = false;
@@ -5821,7 +5837,9 @@ void Renderer::_BackendRender(
 				// A runtime SDK failure must not publish the cleared route output.
 				// Execute the production marker pass through the same drawer so the
 				// chain remains visible at the requested output size.
-				if (consumedCudaProducerIdx != SIZE_MAX && !exportCudaProducer(consumedCudaProducerIdx)) {
+				if (consumedCudaProducerIdx != SIZE_MAX &&
+					(!exportCudaProducer(consumedCudaProducerIdx) || !effectDrawer.PrepareHdrInput())) {
+					_FailColorPipeline(desc.name, ScalingError::EffectResourceFailed);
 					return;
 				}
 				if (!effectDrawer.Draw(_effectsProfiler)) {
@@ -5837,7 +5855,9 @@ void Renderer::_BackendRender(
 			}
 			if (nativeDrawSucceeded) _effectsProfiler.OnEndPass(d3dDC);
 		} else {
-			if (!flushPendingCudaOutput(true)) return;
+			const bool isVfxFgMarker = _nvidiaVfxFrameGenerator &&
+				ClassifyFrameGenerationEffect(desc.name) == FrameGenerationEffectKind::NvidiaVfx;
+			if (!isVfxFgMarker && !flushPendingCudaOutput(true)) return;
 			drawSucceeded = effectDrawer.Draw(_effectsProfiler);
 			if (!drawSucceeded) {
 				_FailColorPipeline(desc.name, ScalingError::EffectResourceFailed);
@@ -5849,7 +5869,16 @@ void Renderer::_BackendRender(
 			}
 		}
 	}
-	if (!flushPendingCudaOutput(false)) return;
+	const bool newOutputContentCandidate = _processedFrame.newContent &&
+		_processedFrame.frameId != _lastPublishedProcessedFrameId;
+	const bool handoffCudaToVfg = _nvidiaVfxFrameGenerator &&
+		activeCudaProducerIdx != SIZE_MAX &&
+		!_backendScreenshotRequest &&
+		newOutputContentCandidate &&
+		!(_frameSyncCaptureAheadEnabled && _backendMayDeferFG && _IsFrameSyncPublicationPending()) &&
+		_vfxSourceTexture.get() == _effectDrawers[activeCudaProducerIdx].GetOutputTexture() &&
+		_nvidiaVfxFrameGenerator->SupportsCudaInput(_vfxSourceTexture.get());
+	if (!handoffCudaToVfg && !flushPendingCudaOutput(false)) return;
 
 	if (_nvidiaVfxFrameGenerator) {
 		_vfxUpstreamHistoryRevision = inputHistoryRevision;
@@ -5886,7 +5915,8 @@ void Renderer::_BackendRender(
 		return;
 	}
 	if (_StageFrameSyncOutput(effectsOutput, isNewCaptureFrame)) return;
-	_CompleteBackendFrame(effectsOutput, isNewCaptureFrame, _captureSequence);
+	_CompleteBackendFrame(effectsOutput, isNewCaptureFrame, _captureSequence,
+		handoffCudaToVfg ? &activeCudaFrame : nullptr);
 }
 
 bool Renderer::_StageFrameSyncOutput(ID3D11Texture2D* output, bool isNewCaptureFrame) noexcept {
@@ -5965,7 +5995,8 @@ void Renderer::_LogHdrTextureStats(ID3D11Texture2D* texture, std::string_view la
 void Renderer::_CompleteBackendFrame(
 	ID3D11Texture2D* effectsOutput,
 	bool isNewCaptureFrame,
-	uint64_t captureSequence
+	uint64_t captureSequence,
+	const NvidiaVfxCudaFrame* vfxInputCuda
 ) noexcept {
 	auto* d3dDC = _backendResources.GetD3DDC();
 	// All normal capture/effect work has been submitted before asynchronous FG
@@ -5979,8 +6010,9 @@ void Renderer::_CompleteBackendFrame(
 	const bool newOutputContent = _backendOutputUpdateReason == FrameUpdateReason::NewCapture;
 	if (_processedFrame.redirected && newOutputContent && _lastPublishedProcessedFrameId &&
 		_processedFrame.previousFrameId != _lastPublishedProcessedFrameId) {
+		// DLSS FG depends on contiguous optical-flow history; VFG computes its
+		// own internal flow and shot-change detection between sequential pairs.
 		if (_dlssFrameGenerator) _dlssFrameGenerator->RequestHistoryReset();
-		if (_nvidiaVfxFrameGenerator) _nvidiaVfxFrameGenerator->RequestHistoryReset();
 	}
 	if (_frameSyncEnabled) _baseFrameRateLimit = _FrameSyncFrameRate();
 	if (_HasSoftwareFrameGenerator()) _synchronousPresentInterval =
@@ -6008,7 +6040,7 @@ void Renderer::_CompleteBackendFrame(
 			{_processedFrame.frameId, _processedFrame.captureSequence, _processedFrame.resourceGeneration, _vfxUpstreamHistoryRevision},
 			newOutputContent, [this](ID3D11Texture2D* frame, uint32_t index, uint32_t multiplier) {
 				return _DrawNvidiaVfxPostEffects(frame, index, multiplier);
-			}, cudaPublish);
+			}, cudaPublish, vfxInputCuda);
 		if (!success && !_sessionLifetime->IsStopping()) _FailColorPipeline("Nvidia VFX VFG post-processing", ScalingError::EffectResourceFailed);
 		if (success && _effectsProfiler.IsProfiling()) {
 			const float vfgMs = _nvidiaVfxFrameGenerator->LastGpuMilliseconds();
@@ -6043,10 +6075,11 @@ void Renderer::_CompleteBackendFrame(
 		_dlssFgPresentationStopping = false;
 		ID3D11Texture2D* dlssInput = effectsOutput;
 		if (_dlssFgNormalizedInput && _dlssFgHdrNormalizationScale != 1.0f) {
+			// HdrSurfaceAdapter already divides by (sdrWhiteNits / 80.0); pass 1.0f to avoid double-scaling.
 			if (!_hdrPresentationAdapter.ConvertHdrToBounded(
 				effectsOutput, _dlssFgNormalizedInput.get(),
 				HdrColorTransform::ForFrame(_pipelineOutputMetadata.color),
-				_dlssFgHdrNormalizationScale)) {
+				1.0f)) {
 				Logger::Get().Error("DLSSFG canonical-to-bounded input conversion failed");
 				return;
 			}
@@ -6063,7 +6096,7 @@ void Renderer::_CompleteBackendFrame(
 					if (!_hdrPresentationAdapter.ConvertBoundedToHdr(
 						generatedFrame, _dlssFgCanonicalGenerated.get(),
 						HdrColorTransform::ForFrame(_pipelineOutputMetadata.color),
-						_dlssFgHdrNormalizationScale)) {
+						1.0f)) {
 						Logger::Get().Error("DLSSFG bounded-to-canonical output conversion failed");
 						return false;
 					}

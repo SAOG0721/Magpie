@@ -12,6 +12,7 @@
 #include "StrHelper.h"
 #include "EffectParameterValue.h"
 #include "DLSSNRPerformanceParameters.h"
+#include "NvidiaVfxParameters.h"
 #include "HdrDisplayPreflight.h"
 #include "HdrEffectCapability.h"
 #include "Win32Helper.h"
@@ -161,6 +162,7 @@ ScalingError ScalingWindow::_StartImpl(HWND hwndSrc, bool& rendererInitializatio
 	}
 	if (NgxRuntimeGuard::IsFaulted() && std::ranges::any_of(_options.effects, [](const auto& effect) {
 		return effect.name == "DLSSNR\\DLSSNR_AI_Filter" ||
+			effect.name == NVIDIA_VFX_VSR_ID ||
 			ClassifyHdrComponent(effect.name) == HdrComponentKind::RtxVideoHdr ||
 			ClassifyFrameGenerationEffect(effect.name) == FrameGenerationEffectKind::DLSS;
 	})) {

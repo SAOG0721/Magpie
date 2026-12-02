@@ -596,47 +596,72 @@ winrt::fire_and_forget CursorManager::_SrcHitTestAsync(POINT screenPos) noexcept
 	// Retain the creation-time session, including queries requested during cleanup.
 	const auto lifetime = _lifetime;
 	if (!lifetime->IsCurrent(ScalingWindow::RunId())) co_return;
-	const uint32_t id = _nextHitTestId++;
-	const auto traceRequest = FrameTrace::Tick();
-	FrameTrace::Mark(FrameTrace::Event::HitTestRequest, id);
-	const HWND hwndSrc = ScalingWindow::Get().SrcTracker().Handle();
-
-	co_await winrt::resume_background();
-
-	const int16_t area = Win32Helper::AdvancedWindowHitTest(hwndSrc, screenPos, 100);
-
-	if (lifetime->IsStopping()) co_return;
-	try {
-		co_await ScalingWindow::Get().Dispatcher();
-	} catch (...) {
-		// The scaling dispatcher may be shutting down while the hit test returns.
+	if (_isSrcHitTestInFlight) {
+		_nextSrcHitTestPos = screenPos;
 		co_return;
 	}
+	_nextSrcHitTestPos.reset();
+	_isSrcHitTestInFlight = true;
+	const uint32_t workerEpoch = ++_hitTestWorkerEpoch;
+	const auto dispatcher = ScalingWindow::Dispatcher();
+	for (;;) {
+		const uint32_t id = _nextHitTestId++;
+		const auto traceRequest = FrameTrace::Tick();
+		FrameTrace::Mark(FrameTrace::Event::HitTestRequest, id);
+		const HWND hwndSrc = ScalingWindow::Get().SrcTracker().Handle();
 
-	// Check the retained token before touching this; the original cursor manager
-	// may already be destroyed, or its address reused by a successor session.
-	if (!lifetime->IsCurrent(ScalingWindow::RunId())) co_return;
-	auto& window = ScalingWindow::Get();
-	if (!window || !window.TryGetRenderer() || window.TryGetCursorManager() != this) co_return;
-	FrameTrace::Record(FrameTrace::Event::HitTestComplete, traceRequest, FrameTrace::Tick(),
-		FrameTrace::Frame(), id, area);
-	if (id <= _lastCompletedHitTestId) {
-		co_return;
-	}
+		co_await winrt::resume_background();
 
-	_lastCompletedHitTestId = id;
-	_lastCompletedHitTestPos = screenPos;
-	if (_lastCompletedHitTestResult != area) {
-		_lastCompletedHitTestResult = area;
-		// 命中测试变化则立刻重新计算捕获
-		_UpdateCursorState();
+		const int16_t area = Win32Helper::AdvancedWindowHitTest(hwndSrc, screenPos, 100);
+
+		if (lifetime->IsStopping()) co_return;
+		try {
+			co_await dispatcher;
+		} catch (...) {
+			// The scaling dispatcher may be shutting down while the hit test returns.
+			co_return;
+		}
+
+		// Check the retained token before touching this; the original cursor manager
+		// may already be destroyed, or its address reused by a successor session.
+		if (!lifetime->IsCurrent(ScalingWindow::RunId())) co_return;
+		auto& window = ScalingWindow::Get();
+		if (!window || !window.TryGetRenderer() || window.TryGetCursorManager() != this) co_return;
+		FrameTrace::Record(FrameTrace::Event::HitTestComplete, traceRequest, FrameTrace::Tick(),
+			FrameTrace::Frame(), id, area);
+		if (workerEpoch != _hitTestWorkerEpoch) {
+			co_return;
+		}
+		if (id > _lastCompletedHitTestId) {
+			_lastCompletedHitTestId = id;
+			_lastCompletedHitTestPos = screenPos;
+			if (_lastCompletedHitTestResult != area) {
+				_lastCompletedHitTestResult = area;
+				// 命中测试变化则立刻重新计算捕获
+				_UpdateCursorState();
+				_UpdateCursorPos();
+				if (workerEpoch != _hitTestWorkerEpoch) {
+					co_return;
+				}
+			}
+		}
+
+		if (!_nextSrcHitTestPos) {
+			break;
+		}
+		screenPos = *_nextSrcHitTestPos;
+		_nextSrcHitTestPos.reset();
 	}
+	_isSrcHitTestInFlight = false;
 }
 
 void CursorManager::_ClearHitTestResult() noexcept {
 	_lastCompletedHitTestId = _nextHitTestId++;
 	_lastCompletedHitTestPos.x = std::numeric_limits<LONG>::max();
 	_lastCompletedHitTestResult = HTNOWHERE;
+	_nextSrcHitTestPos.reset();
+	_isSrcHitTestInFlight = false;
+	++_hitTestWorkerEpoch;
 }
 
 static bool PtInWindow(HWND hWnd, POINT pt) noexcept {
@@ -1089,9 +1114,6 @@ void CursorManager::_UpdateCursorState() noexcept {
 	if (cursorPos != originCursorPos) {
 		_ReliableSetCursorPos(cursorPos);
 	}
-
-	// 光标位置可能改变，需要更新
-	_UpdateCursorPos();
 }
 
 HWND CursorManager::_CachedWindowFromPoint(
@@ -1106,30 +1128,125 @@ HWND CursorManager::_CachedWindowFromPoint(
 ) noexcept {
 	const auto now = std::chrono::steady_clock::now();
 	WindowFromPointCacheEntry& entry = _windowFromPointCache[clickThroughHost ? 1u : 0u];
-	if (entry.valid &&
-		(now - entry.timestamp) < std::chrono::milliseconds(100) &&
+	const bool snapshotValid = entry.valid &&
+		(now - entry.snapshotTimestamp) < std::chrono::milliseconds(50) &&
 		entry.hwndScaling == hwndScaling &&
 		entry.rendererRect == rendererRect &&
-		entry.pt == pt &&
 		entry.hwndFore == hwndFore &&
 		entry.hwndSrc == hwndSrc &&
 		entry.srcRect == srcRect &&
-		entry.scalingExStyle == style) {
+		entry.scalingExStyle == style;
+
+	if (!snapshotValid) {
+		entry.hwndScaling = hwndScaling;
+		entry.rendererRect = rendererRect;
+		entry.hwndFore = hwndFore;
+		entry.hwndSrc = hwndSrc;
+		entry.srcRect = srcRect;
+		entry.scalingExStyle = style;
+		entry.occluderRects.clear();
+		entry.targetBounds = clickThroughHost ? srcRect : rendererRect;
+		entry.targetFound = false;
+		entry.snapshotTimestamp = now;
+		entry.valid = true;
+		entry.pointValid = false;
+
+		struct SnapshotEnumData {
+			HWND hwndScaling;
+			HWND hwndTarget;
+			RECT checkRect;
+			bool clickThroughHost;
+			std::vector<RECT>* occluderRects;
+			RECT targetBounds;
+			bool targetFound;
+		} enumData{
+			hwndScaling,
+			clickThroughHost ? hwndSrc : hwndScaling,
+			clickThroughHost ? srcRect : rendererRect,
+			clickThroughHost,
+			&entry.occluderRects,
+			clickThroughHost ? srcRect : rendererRect,
+			false
+		};
+
+		EnumWindows([](HWND hWnd, LPARAM lParam) -> BOOL {
+			SnapshotEnumData& data = *(SnapshotEnumData*)lParam;
+			if (hWnd == data.hwndTarget) {
+				if (!data.clickThroughHost) {
+					data.targetFound = true;
+					return FALSE;
+				}
+				RECT targetWinRect{};
+				if (IsWindowVisible(hWnd) &&
+					GetWindowRect(hWnd, &targetWinRect) &&
+					!(GetWindowExStyle(hWnd) & (WS_EX_TRANSPARENT | WS_EX_LAYERED))) {
+					UINT isCloaked = 0;
+					const HRESULT hr = DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, &isCloaked, sizeof(isCloaked));
+					if (FAILED(hr) || !isCloaked) {
+						static HRGN hRgn = CreateRectRgn(0, 0, 0, 0);
+						const int regionType = GetWindowRgn(hWnd, hRgn);
+						if (regionType != SIMPLEREGION && regionType != COMPLEXREGION) {
+							data.targetFound = true;
+							data.targetBounds = targetWinRect;
+						}
+					}
+				}
+				return FALSE;
+			}
+			if (data.clickThroughHost && hWnd == data.hwndScaling) {
+				return TRUE;
+			}
+			if (!IsWindowVisible(hWnd)) {
+				return TRUE;
+			}
+			RECT windowRect{};
+			if (!GetWindowRect(hWnd, &windowRect) ||
+				!Win32Helper::IsRectOverlap(windowRect, data.checkRect)) {
+				return TRUE;
+			}
+			if (GetWindowExStyle(hWnd) & WS_EX_TRANSPARENT) {
+				return TRUE;
+			}
+			UINT isCloaked = 0;
+			const HRESULT hr = DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, &isCloaked, sizeof(isCloaked));
+			if (SUCCEEDED(hr) && isCloaked) {
+				return TRUE;
+			}
+			data.occluderRects->push_back(windowRect);
+			return TRUE;
+		}, (LPARAM)&enumData);
+
+		entry.targetFound = enumData.targetFound;
+		entry.targetBounds = enumData.targetBounds;
+	}
+
+	const RECT& targetRect = clickThroughHost ? srcRect : rendererRect;
+	if (entry.targetFound &&
+		PtInRect(&targetRect, pt) &&
+		(!clickThroughHost || PtInRect(&entry.targetBounds, pt))) {
+		bool occluded = false;
+		for (const RECT& occluder : entry.occluderRects) {
+			if (PtInRect(&occluder, pt)) {
+				occluded = true;
+				break;
+			}
+		}
+		if (!occluded) {
+			return clickThroughHost ? hwndSrc : hwndScaling;
+		}
+	}
+
+	if (entry.pointValid &&
+		(now - entry.pointTimestamp) < std::chrono::milliseconds(50) &&
+		entry.pt == pt) {
 		return entry.result;
 	}
+
 	const HWND res = WindowFromPoint(hwndScaling, rendererRect, pt, clickThroughHost);
-	entry = WindowFromPointCacheEntry{
-		.hwndScaling = hwndScaling,
-		.rendererRect = rendererRect,
-		.pt = pt,
-		.hwndFore = hwndFore,
-		.hwndSrc = hwndSrc,
-		.srcRect = srcRect,
-		.scalingExStyle = style,
-		.result = res,
-		.timestamp = now,
-		.valid = true
-	};
+	entry.pt = pt;
+	entry.result = res;
+	entry.pointTimestamp = now;
+	entry.pointValid = true;
 	return res;
 }
 
@@ -1178,6 +1295,7 @@ static bool AnyIntersectedMonitor(std::span<const RECT> monitorRects, const RECT
 void CursorManager::_ClipCursorForMonitors(POINT cursorPos) noexcept {
 	if (!_shouldDrawCursor) {
 		_RestoreClipCursor();
+		return;
 	}
 
 	const RECT& rendererRect = ScalingWindow::Get().RendererRect();

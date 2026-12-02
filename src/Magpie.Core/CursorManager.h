@@ -120,14 +120,19 @@ private:
 	struct WindowFromPointCacheEntry {
 		HWND hwndScaling = nullptr;
 		RECT rendererRect{};
-		POINT pt{};
 		HWND hwndFore = nullptr;
 		HWND hwndSrc = nullptr;
 		RECT srcRect{};
 		DWORD scalingExStyle = 0;
+		std::vector<RECT> occluderRects;
+		RECT targetBounds{};
+		bool targetFound = false;
+		std::chrono::steady_clock::time_point snapshotTimestamp{};
+		POINT pt{};
 		HWND result = nullptr;
-		std::chrono::steady_clock::time_point timestamp{};
+		std::chrono::steady_clock::time_point pointTimestamp{};
 		bool valid = false;
+		bool pointValid = false;
 	};
 	HWND _CachedWindowFromPoint(
 		HWND hwndScaling,
@@ -142,7 +147,9 @@ private:
 	const std::vector<RECT>& _ObtainMonitorRectsCached() noexcept;
 	void _InvalidateOcclusionCache() noexcept {
 		_windowFromPointCache[0].valid = false;
+		_windowFromPointCache[0].pointValid = false;
 		_windowFromPointCache[1].valid = false;
+		_windowFromPointCache[1].pointValid = false;
 	}
 	void _RecordObservedCursor() noexcept;
 
@@ -192,8 +199,11 @@ private:
 
 	uint32_t _nextHitTestId = 0;
 	uint32_t _lastCompletedHitTestId = 0;
+	uint32_t _hitTestWorkerEpoch = 0;
 	POINT _lastCompletedHitTestPos{ std::numeric_limits<LONG>::max() };
 	int16_t _lastCompletedHitTestResult = HTNOWHERE;
+	bool _isSrcHitTestInFlight = false;
+	std::optional<POINT> _nextSrcHitTestPos;
 
 	bool _isUnderCapture = false;
 	// 当缩放后的光标位置在交换链窗口上且没有被其他窗口挡住时应绘制光标

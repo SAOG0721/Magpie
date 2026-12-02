@@ -27,8 +27,10 @@ public:
 	~NvidiaVfxFrameGenerator();
 	bool Initialize(DeviceResources& resources, ID3D11Texture2D* input,
 		const NvidiaVfxFrameGenerationSettings& settings) noexcept;
+	bool SupportsCudaInput(ID3D11Texture2D* source) const noexcept;
 	bool Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentity identity,
-		bool newCapture, const Publish& publish, const PublishCuda& publishCuda = {}) noexcept;
+		bool newCapture, const Publish& publish, const PublishCuda& publishCuda = {},
+		const NvidiaVfxCudaFrame* inputCuda = nullptr) noexcept;
 	NvidiaVfxFrameMeasurements TakeMeasurements() noexcept;
 	bool ApplyModel(DeviceResources& resources, ID3D11Texture2D* input, uint32_t model) noexcept;
 	void RequestHistoryReset() noexcept;

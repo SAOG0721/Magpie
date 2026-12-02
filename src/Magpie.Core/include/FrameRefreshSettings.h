@@ -146,8 +146,8 @@ void ApplyFrameRefreshSettings(Options& options, const FrameRefreshSettings& set
 	options.cursorRefresh = CursorRefreshSettings{
 		.preferOriginalFrames = true,
 		.minimumRefreshEnabled = true,
-		.minimumRefreshRate = 120.0f,
-		.automaticRefreshRate = false
+		.minimumRefreshRate = 60.0f,
+		.automaticRefreshRate = true
 	};
 }
 
