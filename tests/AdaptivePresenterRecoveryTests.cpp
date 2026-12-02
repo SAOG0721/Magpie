@@ -244,6 +244,7 @@ struct Renderer {
     bool _HasSoftwareFrameGenerator() const { return softwareFG; }
     bool _HasProxyFrameGenerator() const { return proxyFG; }
     bool _UsesVrrCaptureRefresh() const { return false; }
+    std::atomic<double> _idleRedrawRate{0.0};
     bool _TryIdleRedraw() const { return false; }
     bool _FrontendOverlayRender() const { return false; }
     bool _SubmitFrontendFrame() const { return true; }

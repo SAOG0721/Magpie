@@ -214,6 +214,9 @@ void OverlayDrawer::Draw(
 		_lastComparisonStatusAlpha = 0.0f;
 		_lastGpuToastAlpha = 0.0f;
 		_lastDrawHadGeometry = false;
+		_imguiImpl.ClearCachedDrawData();
+		_lastPointerOverInteractive = false;
+		_lastInteractiveCursorPos = { LONG_MIN, LONG_MIN };
 		_FlushDirtyOverlaySettings();
 		_SyncGpuTelemetryActive();
 		return;
@@ -357,6 +360,12 @@ void OverlayDrawer::Draw(
 	}
 	_SyncGpuTelemetryActive();
 
+	{
+		const POINT curPos = _CurrentCursorPos();
+		_lastPointerOverInteractive = _IsPointerOverInteractive(curPos);
+		_lastInteractiveCursorPos = curPos;
+	}
+
 	_ClearStatesIfNoVisibleWindow();
 }
 
@@ -373,6 +382,8 @@ void OverlayDrawer::ClearStates() noexcept {
 	_imguiImpl.ClearStates();
 	_isCursorOnCaptionArea = false;
 	_isToolbarItemActive = false;
+	_lastPointerOverInteractive = false;
+	_lastInteractiveCursorPos = { LONG_MIN, LONG_MIN };
 	_lastGpuToastAlpha = 0.0f;
 	_overlayDirty = true;
 	_lastDrawHadGeometry = false;
@@ -427,6 +438,47 @@ bool OverlayDrawer::CanBypassDraw() const noexcept {
 		if (!_imguiImpl.GetWindowRect(TOOLBAR_WINDOW_ID).has_value()) return false;
 	}
 	return true;
+}
+
+POINT OverlayDrawer::_CurrentCursorPos() const noexcept {
+	if (const auto virtualPos = ScalingWindow::Get().Renderer().VirtualCursorPos()) {
+		return *virtualPos;
+	}
+	POINT cursorPos{};
+	if (const CursorManager* cm = ScalingWindow::Get().TryGetCursorManager()) {
+		cursorPos = cm->CursorPos();
+	} else {
+		GetCursorPos(&cursorPos);
+	}
+	return cursorPos;
+}
+
+bool OverlayDrawer::_IsPointerOverInteractive(POINT cursorPos) const noexcept {
+	return _imguiImpl.HasOwnedMouseButtons() ||
+		IsPointerOverOverlay(cursorPos) || IsToolbarAt(cursorPos) ||
+		IsParameterPreviewAt(cursorPos) || IsOKLabColorPicking() ||
+		(_isToolbarVisible && !_isToolbarPinned && IsInToolbarRevealZone(cursorPos));
+}
+
+bool OverlayDrawer::CanUseCachedDraw() const noexcept {
+	if (_isFirstFrame || _overlayDirty || _imguiImpl.HasPendingInput()) {
+		return false;
+	}
+#ifdef _DEBUG
+	if (_isDemoWindowVisible) {
+		return false;
+	}
+#endif
+	const auto& window = ScalingWindow::Get();
+	const float dpiScale = GetDpiForWindow(window.Handle()) / float(USER_DEFAULT_SCREEN_DPI);
+	if (dpiScale > 0 && dpiScale != _dpiScale) {
+		return false;
+	}
+	return _imguiImpl.CanDrawCached(Win32Helper::GetSizeOfRect(window.Renderer().DestRect()));
+}
+
+bool OverlayDrawer::DrawCached(POINT drawOffset, float hdrWhiteScale) noexcept {
+	return _imguiImpl.DrawCached(drawOffset, hdrWhiteScale);
 }
 
 void OverlayDrawer::OnPresentSucceeded() noexcept {
@@ -629,22 +681,29 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 	if (!AnyVisibleWindow()) {
 		return false;
 	}
-	// Independent overlays also need timing refreshes when the FPS text is
-	// unchanged. Refresh smoothly (~30 Hz) when live graphs are expanded on
-	// low-FPS/idle scenes, and let incoming content frames drive chart updates
-	// during active gameplay (>= 20 FPS) to avoid competing standalone presents.
+	const POINT cursorPos = _CurrentCursorPos();
+	const bool overInteractive = _IsPointerOverInteractive(cursorPos);
+	if (overInteractive != _lastPointerOverInteractive ||
+		(overInteractive && (cursorPos.x != _lastInteractiveCursorPos.x ||
+			cursorPos.y != _lastInteractiveCursorPos.y))) {
+		return true;
+	}
+	static constexpr auto INTERACTIVE_OVERLAY_INTERVAL = std::chrono::microseconds(8333);
+	// Keep visible Profiler and Parameter Panel responsive (>= 60 Hz) for live
+	// graphs, hover tooltips, scrolling, and slider interactions even on static
+	// or low-FPS scenes. When content already runs >= 60 Hz, _lastDrawTime is
+	// refreshed by content frames so zero redundant standalone submits occur.
 	if (_isProfilerVisible) {
-		const auto& renderer = ScalingWindow::Get().Renderer();
-		const uint32_t presentedFps = renderer.HasFrameGeneration()
-			? fps : renderer.PresentationRate().real;
-		const bool smoothGraphs = _overlayOptions &&
-			_overlayOptions->profiler.graphsExpanded &&
-			!_overlayOptions->profiler.compactHud &&
-			(!_overlayOptions->profiler.windowCollapsed || _overlayOptions->profiler.clickThrough) &&
-			presentedFps < 20;
-		if (steady_clock::now() - _lastProfilerDrawTime >= (smoothGraphs ? 33ms : 200ms)) return true;
+		if (_lastDrawTime == steady_clock::time_point{} ||
+			now - _lastDrawTime >= INTERACTIVE_OVERLAY_INTERVAL) {
+			return true;
+		}
 	}
 	if (_isEffectParametersVisible) {
+		if (_lastDrawTime == steady_clock::time_point{} ||
+			now - _lastDrawTime >= INTERACTIVE_OVERLAY_INTERVAL) {
+			return true;
+		}
 		const auto& opts = ScalingWindow::Get().Options();
 		if (!_effectParametersInitialized ||
 			_lastEffectParametersSaveResult != _effectParametersSaveState->result.load(std::memory_order_acquire) ||
@@ -671,7 +730,7 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 		renderer.HasIndependentOverlay() ||
 		scalingWindow.IsResizingOrMoving() ||
 		_lastDrawTime == steady_clock::time_point{} ||
-		steady_clock::now() - _lastDrawTime >= 200ms;
+		now - _lastDrawTime >= 200ms;
 	if (!allowPassiveStandaloneRedraw) {
 		return false;
 	}

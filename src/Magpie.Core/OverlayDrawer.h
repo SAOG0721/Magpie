@@ -50,6 +50,8 @@ public:
 	bool AnyVisibleWindow() const noexcept;
 	bool CanBackoffPoll() const noexcept;
 	bool CanBypassDraw() const noexcept;
+	bool CanUseCachedDraw() const noexcept;
+	bool DrawCached(POINT drawOffset, float hdrWhiteScale) noexcept;
 	bool HasRenderedGeometry() const noexcept { return _lastDrawHadGeometry; }
 	bool IsEffectParametersVisible() const noexcept { return _isEffectParametersVisible; }
 	bool IsEditingParameters() const noexcept { return _parameterFocusSwitchingEnabled && _parameterPanelState == ParameterPanelState::Edit; }
@@ -201,6 +203,8 @@ private:
 
 	void _ClearStatesIfNoVisibleWindow() noexcept;
 	void _FlushDirtyOverlaySettings() noexcept;
+	POINT _CurrentCursorPos() const noexcept;
+	bool _IsPointerOverInteractive(POINT cursorPos) const noexcept;
 	bool _NeedsInteractiveGpuTelemetry() const noexcept;
 	bool _NeedsProactiveGpuTelemetry() const noexcept;
 	void _SyncGpuTelemetryActive() const noexcept;
@@ -317,6 +321,8 @@ private:
 	bool _isToolbarPinned = false;
 	bool _isCursorOnCaptionArea = false;
 	bool _isToolbarItemActive = false;
+	bool _lastPointerOverInteractive = false;
+	POINT _lastInteractiveCursorPos{ LONG_MIN, LONG_MIN };
 	ToolbarPlacement _toolbarPlacement;
 	bool _isToolbarDragHovered = false;
 	std::optional<ImVec4> _stagedToolbarRect, _presentedToolbarRect;

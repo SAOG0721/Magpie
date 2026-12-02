@@ -6,6 +6,18 @@
 #include "Logger.h"
 #include "ScalingWindow.h"
 #include "Win32Helper.h"
+#ifdef MP_ENABLE_FRAME_TRACE
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
+static HRESULT SafeGetFrameStatistics(IDXGISwapChain* sc, DXGI_FRAME_STATISTICS* stats) noexcept {
+	if (!sc || !stats) return E_POINTER;
+	__try {
+		return sc->GetFrameStatistics(stats);
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return static_cast<HRESULT>(0xE000C005L);
+	}
+}
+#endif
 
 namespace Magpie {
 
@@ -382,8 +394,46 @@ bool AdaptivePresenter::EndFrame(bool waitForGpu) noexcept {
 			_reflex->Present(_reflexFrameId, _reflexPresentId, _reflexGenerated, false);
 			_reflexRendering = false;
 		}
-		FrameTrace::Presentation(tracePresent, FrameTrace::Tick(), presentResult,
+		const auto tracePresentEnd = FrameTrace::Tick();
+		FrameTrace::Presentation(tracePresent, tracePresentEnd, presentResult,
 			reinterpret_cast<uintptr_t>(_dxgiSwapChain.get()));
+#ifdef MP_ENABLE_FRAME_TRACE
+		if (FrameTrace::Enabled() && SUCCEEDED(presentResult)) {
+			const int64_t nowTick = tracePresentEnd;
+			DXGI_FRAME_STATISTICS stats{};
+			const HRESULT fhr = SafeGetFrameStatistics(_dxgiSwapChain.get(), &stats);
+			if (SUCCEEDED(fhr)) {
+				const int64_t syncTick = (stats.SyncQPCTime.QuadPart > 0 && stats.SyncQPCTime.QuadPart <= nowTick)
+					? stats.SyncQPCTime.QuadPart : nowTick;
+				FrameTrace::Record(FrameTrace::Event::MainFrameStats, syncTick, nowTick,
+					FrameTrace::Frame(), static_cast<int64_t>(stats.PresentRefreshCount),
+					static_cast<int64_t>(stats.PresentCount));
+			} else {
+				FrameTrace::Record(FrameTrace::Event::MainFrameStats, nowTick, nowTick,
+					FrameTrace::Frame(), -1, static_cast<int64_t>(fhr));
+			}
+			static thread_local std::chrono::steady_clock::time_point lastDwmSample{};
+			const auto sampleNow = std::chrono::steady_clock::now();
+			if (lastDwmSample == std::chrono::steady_clock::time_point{} ||
+				sampleNow - lastDwmSample >= std::chrono::milliseconds(100)) {
+				lastDwmSample = sampleNow;
+				DWM_TIMING_INFO dwm{};
+				dwm.cbSize = sizeof(dwm);
+				const HRESULT dwmHr = DwmGetCompositionTimingInfo(nullptr, &dwm);
+				if (SUCCEEDED(dwmHr)) {
+					const int64_t vbTick = (static_cast<int64_t>(dwm.qpcVBlank) > 0 &&
+						static_cast<int64_t>(dwm.qpcVBlank) <= nowTick)
+						? static_cast<int64_t>(dwm.qpcVBlank) : nowTick;
+					FrameTrace::Record(FrameTrace::Event::DwmTimingStats, vbTick, nowTick,
+						FrameTrace::Frame(), static_cast<int64_t>(dwm.cFramesDropped),
+						static_cast<int64_t>(dwm.cFramesMissed));
+				} else {
+					FrameTrace::Record(FrameTrace::Event::DwmTimingStats, nowTick, nowTick,
+						FrameTrace::Frame(), -1, static_cast<int64_t>(dwmHr));
+				}
+			}
+		}
+#endif
 		_lastPresentedFrameCount = presentResult == S_OK ? 1u : 0u;
 		if (presentResult == DXGI_STATUS_OCCLUDED) {
 			++_presentOccludedCount;

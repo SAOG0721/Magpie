@@ -364,6 +364,7 @@ void ImGuiImpl::Draw(POINT drawOffset, float hdrWhiteScale) noexcept {
 
 	ImDrawData* drawData = ImGui::GetDrawData();
 	if (!drawData || !drawData->Valid) {
+		_backend.ClearCachedDrawData();
 		_lastDrawHadGeometry = false;
 		return;
 	}
@@ -371,6 +372,30 @@ void ImGuiImpl::Draw(POINT drawOffset, float hdrWhiteScale) noexcept {
 	_lastDrawHadGeometry = drawData->TotalVtxCount > 0 && drawData->TotalIdxCount > 0;
 	// DisplayPos already contains the image-to-surface translation.
 	_backend.RenderDrawData(*drawData, drawOffset, hdrWhiteScale);
+}
+
+bool ImGuiImpl::CanDrawCached(SIZE destSize) const noexcept {
+	if (HasPendingInput() || !ImGui::GetCurrentContext()) {
+		return false;
+	}
+	const ImVec2 ioDisplaySize = ImGui::GetIO().DisplaySize;
+	if (ioDisplaySize.x != float(destSize.cx) || ioDisplaySize.y != float(destSize.cy)) {
+		return false;
+	}
+	const auto& scalingWindow = ScalingWindow::Get();
+	const RECT& rendererRect = scalingWindow.RendererRect();
+	const RECT& destRect = scalingWindow.Renderer().DestRect();
+	const ImVec2 expectedViewportPos(
+		float(rendererRect.left - destRect.left),
+		float(rendererRect.top - destRect.top));
+	const ImVec2 expectedViewportSize(
+		float(rendererRect.right - rendererRect.left),
+		float(rendererRect.bottom - rendererRect.top));
+	return _backend.HasCachedDrawData(expectedViewportPos, expectedViewportSize);
+}
+
+bool ImGuiImpl::DrawCached(POINT drawOffset, float hdrWhiteScale) noexcept {
+	return _backend.RenderCachedDrawData(drawOffset, hdrWhiteScale);
 }
 
 void ImGuiImpl::Tooltip(
@@ -651,6 +676,7 @@ void ImGuiImpl::ClearStates() noexcept {
 	_stagedHasOpenPopup = false;
 	_presentedHasOpenPopup = false;
 	_lastDrawHadGeometry = false;
+	_backend.ClearCachedDrawData();
 
 	if (ImGui::GetCurrentContext()) {
 		ImGuiIO& io = ImGui::GetIO();

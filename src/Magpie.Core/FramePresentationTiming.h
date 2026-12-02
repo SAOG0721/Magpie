@@ -74,6 +74,7 @@ private:
 class OverlayPresentationClock {
 public:
 	using Clock = std::chrono::steady_clock;
+	using Duration = std::chrono::nanoseconds;
 	void SetRefreshRate(double refreshRate) noexcept {
 		if (!(refreshRate >= 10.0 && refreshRate <= 1000.0)) refreshRate = 60.0;
 		_interval = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -82,7 +83,22 @@ public:
 	bool IsDue(Clock::time_point now, bool immediate) const noexcept {
 		return immediate || !_started || now - _last >= _interval;
 	}
-	void Presented(Clock::time_point now) noexcept { _last = now; _started = true; }
+	void Presented(Clock::time_point now) noexcept {
+		if (_started && _interval > std::chrono::nanoseconds::zero() &&
+			now >= _last + _interval && now - _last < _interval * 2) {
+			_last += _interval;
+		} else {
+			_last = now;
+		}
+		_started = true;
+	}
+	Duration Remaining(Clock::time_point now) const noexcept {
+		if (!_started || _interval <= Duration::zero()) {
+			return Duration::zero();
+		}
+		const auto due = _last + _interval;
+		return now >= due ? Duration::zero() : std::chrono::duration_cast<Duration>(due - now);
+	}
 	std::chrono::nanoseconds PollInterval() const noexcept {
 		return std::min(_interval, std::chrono::nanoseconds(std::chrono::milliseconds(8)));
 	}

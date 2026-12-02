@@ -20,7 +20,7 @@ inline HRESULT CreatePrioritizedD3D12CommandQueue(
 	D3D12_COMMAND_LIST_TYPE type,
 	winrt::com_ptr<ID3D12CommandQueue>& outQueue,
 	const char* ownerName,
-	D3D12_COMMAND_QUEUE_PRIORITY defaultPriority = D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME,
+	D3D12_COMMAND_QUEUE_PRIORITY defaultPriority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH,
 	const wchar_t* ownerEnvVar = nullptr
 ) noexcept {
 	outQueue = nullptr;

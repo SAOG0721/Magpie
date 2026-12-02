@@ -59,6 +59,7 @@ public:
 	bool RenderOverlay() noexcept;
 	bool HasFrameGeneration() const noexcept { return _hasFrameGeneration; }
 	bool HasIndependentOverlay() const noexcept;
+	double PresentationRefreshRate() const noexcept { return _presentationRefreshRate.load(std::memory_order_acquire); }
 	PresentationRateSnapshot PresentationRate() const noexcept { return _presentationRate.Get(); }
 	PresentationProfilerSnapshot PresentationProfile(ProfilerHistory::Time now) const noexcept {
 		return _presentationRate.Profile(now);
@@ -77,14 +78,19 @@ public:
 	) noexcept;
 	bool HasPendingOverlayInput() const noexcept;
 	bool HasUrgentOverlayInput() const noexcept;
+	bool HasCriticalOverlayInput() const noexcept;
 	bool HasPendingOverlayAction() const noexcept;
 	bool HasPendingPassThrough() const noexcept;
 	bool HasPendingContent() const noexcept;
+	bool IsContentCapacityBusy() const noexcept { return _presenter && _presenter->WasFrameCapacityBusy(); }
+	bool IsWaitingOnBackendGpu() const noexcept { return _frontendWaitingOnBackendGpu; }
 	std::chrono::nanoseconds FrontendPollInterval() const noexcept;
+	std::optional<std::chrono::nanoseconds> TimeUntilOverlayRedraw() const noexcept;
 	std::optional<std::chrono::nanoseconds> TimeUntilIdleRedraw() const noexcept;
 
 	// Sleep in the outer message pump, never inside a prepared frame.
-	void WaitForFrontendWork(std::chrono::nanoseconds maximumWait) noexcept;
+	// Returns true when woken early because presentation frame capacity became available.
+	bool WaitForFrontendWork(std::chrono::nanoseconds maximumWait) noexcept;
 	bool OnResize() noexcept;
 
 	void OnEndResize() noexcept;
@@ -120,6 +126,7 @@ public:
 	bool AllowAutomaticSourceFocus() const noexcept { return _overlayDrawer.AllowAutomaticSourceFocus(); }
 	void UpdateParameterInputHost() noexcept { _overlayDrawer.UpdateParameterInputHost(); }
 	void RefreshOverlay() noexcept { ++_overlayActionRevision; }
+	void SyncOverlayWindow() noexcept;
 	void RestoreOverlayState(const OverlaySessionState& state) noexcept;
 	bool IsPassThroughActive() const noexcept { return _isPassThroughActive; }
 	bool IsPassThroughRequested() const noexcept { return _passThroughRequested; }
@@ -228,7 +235,7 @@ private:
 			(!_frameSyncCaptureAheadEnabled || _pendingFrameSyncOutput);
 	}
 	bool _UsesProxyFgDoubleBuffer() const noexcept {
-		return !_frameSyncEnabled && _HasProxyFrameGenerator();
+		return (!_frameSyncEnabled || !_frameSyncUsesSharedSlot) && _HasProxyFrameGenerator();
 	}
 	bool _UsesNonFgDoubleBuffer() const noexcept;
 	uint32_t _FrontendContentSlot() const noexcept {
@@ -304,6 +311,7 @@ private:
 	bool _UsesFrontEdgeVrrCaptureRefresh() const noexcept;
 	bool _UsesFollowSourceVrrCaptureBridge() const noexcept;
 	bool _UsesVrrCaptureRefresh() const noexcept;
+	bool _IsVrrCaptureBridgeActive(std::chrono::steady_clock::time_point now) const noexcept;
 	static constexpr std::chrono::nanoseconds _vrrCaptureBridgeInterval{ std::chrono::milliseconds(5) };
 	bool _gpuOrderedPureHlsl = false;
 	std::atomic<uint32_t> _frontendPinnedSlot = std::numeric_limits<uint32_t>::max();
@@ -345,9 +353,10 @@ private:
 		bool idleRedraw = false
 	) noexcept;
 	bool _FrontendOverlayRender(bool contentChanged = false) noexcept;
+	float _ResolveOverlayHdrWhiteScale(ID3D11Texture2D* target, const HdrFrameMetadata& frame) noexcept;
 	void _DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& frame, POINT drawOffset) noexcept;
 	enum class FrontendBaseResult { Ready, Retry, Dropped };
-	FrontendBaseResult _UpdateFrontendBase(uint32_t sharedTextureSlot) noexcept;
+	FrontendBaseResult _UpdateFrontendBase(uint32_t sharedTextureSlot, bool waitForGpu = false) noexcept;
 	void _ActivatePassThrough() noexcept;
 	void _ReconcilePassThroughAvailability() noexcept;
 	bool _TryConsumePendingPassThrough(uint32_t sharedTextureSlot = std::numeric_limits<uint32_t>::max()) noexcept;
@@ -494,6 +503,9 @@ private:
 	bool _frontendPresentedBaseValid = false;
 	bool _frontendBaseIsPresented = false;
 	bool _frontendBaseNeedsPresent = false;
+	bool _frontendWaitingOnBackendGpu = false;
+	std::array<std::atomic<uint64_t>, MAX_SHARED_TEXTURE_SLOTS> _sharedTexturePublishFences{};
+	wil::unique_event_nothrow _frontendContentReadyEvent;
 	RECT _destRect{};
 	
 	const std::shared_ptr<ScalingSessionLifetime> _sessionLifetime;

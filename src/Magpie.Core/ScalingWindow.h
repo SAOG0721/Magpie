@@ -82,12 +82,13 @@ public:
 
 	void SwitchToolbarState() noexcept;
 
-	void Render() noexcept;
-	void RenderOverlay() noexcept;
+	bool Render() noexcept;
+	bool RenderOverlay() noexcept;
 	bool RenderNextDLSSFGFrame() noexcept;
 	bool HasPendingDLSSFGFrame() const noexcept { return !_dlssFgFrameJobs.empty(); }
 	bool HasPendingFrontendRender() const noexcept { return _frontendRenderPending; }
 	bool HasUrgentOverlayInput() const noexcept;
+	bool HasCriticalOverlayInput() const noexcept;
 
 	const RECT& RendererRect() const noexcept {
 		return _rendererRect;

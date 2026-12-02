@@ -956,6 +956,7 @@ void ScalingWindow::_EnsureMonitorCaptureTopmost(std::chrono::steady_clock::time
 		} else {
 			SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE | SWP_NOREDRAW);
 		}
+		if (_renderer) _renderer->SyncOverlayWindow();
 
 		if (blockingWindow != nullptr) {
 			if (IsWindowAboveInZOrder(Handle(), blockingWindow)) {
@@ -1061,6 +1062,7 @@ void ScalingWindow::PollSourceState() noexcept {
 void ScalingWindow::_HideOutputForSourceTransition() noexcept {
 	NvidiaForegroundCompatibility::Retire();
 	ShowWindow(Handle(), SW_HIDE);
+	if (_renderer) _renderer->SyncOverlayWindow();
 	for (const auto& helper : _hwndResizeHelpers) if (helper) ShowWindow(helper.get(), SW_HIDE);
 	// Touch holes are deliberately unowned; hiding/destroying the output
 	// cannot retire these windows on our behalf.
@@ -1102,15 +1104,16 @@ void ScalingWindow::SwitchToolbarState() noexcept {
 	}
 }
 
-void ScalingWindow::Render() noexcept {
+bool ScalingWindow::Render() noexcept {
 	FrameTrace::Scope traceTick(FrameTrace::Event::FrontendTick);
 	_frontendRenderPending = false;
 	if (!_PrepareFrontendRender()) {
-		return;
+		return false;
 	}
 
-	_CompleteFrontendRender(
-		_renderer->Render(false, _shouldWaitForRender || _isFirstFrame), false);
+	const bool submitted = _renderer->Render(false, _shouldWaitForRender || _isFirstFrame);
+	_CompleteFrontendRender(submitted, false);
+	return submitted;
 }
 
 bool ScalingWindow::_PrepareFrontendRender() noexcept {
@@ -1217,11 +1220,13 @@ void ScalingWindow::RestartAfterSrcRepositioned() noexcept {
 	}
 }
 
-void ScalingWindow::RenderOverlay() noexcept {
+bool ScalingWindow::RenderOverlay() noexcept {
 	if (!_renderer || !_PrepareFrontendRender()) {
-		return;
+		return false;
 	}
-	_CompleteFrontendRender(_renderer->RenderOverlay(), false);
+	const bool submitted = _renderer->RenderOverlay();
+	_CompleteFrontendRender(submitted, false);
+	return submitted;
 }
 
 bool ScalingWindow::RenderNextDLSSFGFrame() noexcept {
@@ -1247,6 +1252,10 @@ bool ScalingWindow::RenderNextDLSSFGFrame() noexcept {
 
 bool ScalingWindow::HasUrgentOverlayInput() const noexcept {
 	return _renderer && _renderer->HasUrgentOverlayInput();
+}
+
+bool ScalingWindow::HasCriticalOverlayInput() const noexcept {
+	return _renderer && _renderer->HasCriticalOverlayInput();
 }
 
 void ScalingWindow::RestartWithEffectParameters(
@@ -1944,6 +1953,7 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 		// 执行相同的操作。
 		_UpdateWindowRectFromWindowPos(windowPos);
 		_UpdateRendererRect();
+		if (_renderer) _renderer->SyncOverlayWindow();
 
 		return 0;
 	}
@@ -1992,6 +2002,7 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 		}
 
 		if ((windowPos.flags & (SWP_NOSIZE | SWP_NOMOVE)) == (SWP_NOSIZE | SWP_NOMOVE)) {
+			if (_renderer) _renderer->SyncOverlayWindow();
 			return 0;
 		}
 
@@ -2007,6 +2018,7 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 		// 更新窗口矩形和渲染器矩形，因为 WM_NCCALCSIZE 和 WM_WINDOWPOSCHANGING 都是可选的
 		_UpdateWindowRectFromWindowPos(windowPos);
 		_UpdateRendererRect();
+		if (_renderer) _renderer->SyncOverlayWindow();
 
 		_RepostionBorderHelperWindows();
 
@@ -2446,6 +2458,7 @@ bool ScalingWindow::_ShowMonitorCapture() noexcept {
 		if (useTopmost) {
 			SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
 		}
+		if (_renderer) _renderer->SyncOverlayWindow();
 		const auto now = std::chrono::steady_clock::now();
 		_lastMonitorForeground = Win32Helper::GetRealForegroundWindow();
 		_monitorTopmostRecheckUntil = now + 1500ms;
@@ -2507,8 +2520,11 @@ bool ScalingWindow::_Show() noexcept {
 		}
 	}
 
+	if (_renderer) _renderer->SyncOverlayWindow();
+
 	// 如果源窗口位于前台则将缩放窗口置顶
 	if (_srcTracker.IsSessionForeground()) _UpdateFocusStateAsync();
+	if (_renderer) _renderer->SyncOverlayWindow();
 	if (_isDestroying || HasPendingSourceTransition() || !_sourceCoordinator.Ready() || !IsWindowVisible(Handle())) return false;
 	// Broadcast only after the real first display and coordination succeeded.
 	PostMessage(HWND_BROADCAST, WM_MAGPIE_SCALINGCHANGED, 1, (LPARAM)Handle());
@@ -3357,6 +3373,7 @@ winrt::fire_and_forget ScalingWindow::_UpdateFocusStateAsync() const noexcept {
 				}
 			}
 		}
+		if (_renderer) _renderer->SyncOverlayWindow();
 	}
 
 	if (_srcTracker.IsSessionForeground()) {

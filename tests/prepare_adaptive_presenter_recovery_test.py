@@ -76,7 +76,7 @@ admission = block(renderer, "bool Renderer::_FrontendRender(")
 assert admission.index("_presenter->PrepareFrame()") < admission.index("_UpdateFrontendBase(")
 assert "_ReportPresenterFailure();" in block(admission, "if (!_presenter->PrepareFrame())")
 runtime = read("src/Magpie.Core/ScalingRuntime.cpp")
-assert "else if (rest.count() <= 0)" in runtime and "scalingWindow.Render();" in runtime
+assert "else if (capacityReady || rest <= nanoseconds::zero())" in runtime and "scalingWindow.Render();" in runtime
 assert "return false;" in block(read("src/Magpie.Core/PresenterBase.h"), "virtual bool NeedsRedraw()")
 init = block(presenter, "bool AdaptivePresenter::_Initialize(")
 assert "return true;" in block(init, "if (ScalingWindow::Get().Options().IsDirectFlipDisabled())")

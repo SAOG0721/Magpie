@@ -156,5 +156,68 @@ int main() {
 		"Disabled cursor policy became active after lifecycle calls");
 	p.Configure({false, true, 60}, 144);
 	Check(p.IsEnabled() && p.NeedsRedraw(Cursor(1), epoch), "Configure did not re-enable cursor policy");
+
+	// Beta 0.7.1 regressions: overdue remaining <= 0 returns 0ns (no full-interval stall),
+	// phase-anchored publication eliminates drift, and shared-swapchain FG keeps display Hz.
+	{
+		CursorRefreshPolicy hi;
+		hi.Configure({true, true, 60, true}, 144);
+		hi.SetSharedSwapChainFrameGen(true);
+		hi.ObserveContent({1, 1, 1}, false);
+		Publish(hi, Cursor(1), epoch);
+		// Slight +0.8ms late wake: phase-anchored next deadline stays at 2 * 6.944ms = 13.889ms.
+		Publish(hi, Cursor(2), epoch + 7744us);
+		Check(hi.PollInterval(epoch + 14ms) == 0ns, "Overdue cursor must return 0ns, not a full poll interval");
+		Check(hi.MinimumDue(Cursor(3), epoch + 14ms), "Phase-anchored 144 Hz cursor due without drift even with shared FG");
+		// Automatic refresh rate tracks 240 Hz displays cleanly.
+		hi.SetDisplayRate(240);
+		Publish(hi, Cursor(4), epoch + 100ms);
+		Check(hi.MinimumDue(Cursor(5), epoch + 100ms + 4200us), "240 Hz cursor due within one 4.17ms refresh");
+		Check(hi.PollInterval(epoch + 100ms + 5ms) == 0ns, "Overdue 240 Hz cursor returns 0ns");
+	}
+
+	// Independent overlay decoupling and exact sub-ms RemainingUntilDue scheduling.
+	{
+		CursorRefreshPolicy indep;
+		indep.Configure({true, true, 60, true}, 300);
+		indep.SetIndependentOverlay(true);
+		indep.ObserveContent({1, 1, 1}, false);
+		Check(!indep.HasNewOriginal(), "Independent overlay must ignore ObserveContent/HasNewOriginal");
+		Publish(indep, Cursor(0), epoch);
+
+		// Stationary cursor has no scheduled redraw deadline.
+		Check(!indep.RemainingUntilDue(Cursor(0), epoch + 1ms).has_value(),
+			"Stationary cursor must return nullopt for RemainingUntilDue");
+
+		// Mid-interval content arrival must not arm HasNewOriginal or trigger early publish.
+		indep.ObserveContent({2, 1, 1}, false);
+		Check(!indep.HasNewOriginal(), "60 Hz content must not arm HasNewOriginal on independent overlay");
+		Check(!indep.NeedsRedraw(Cursor(5), epoch + 1ms), "Mid-interval move must wait for 300 Hz display cadence");
+		Check(indep.Prepare(Cursor(5), epoch + 1ms).x == 0, "Mid-interval Prepare must retain prior snapshot");
+		indep.Presented(true, epoch + 1ms);
+
+		// RemainingUntilDue returns exact sub-ms remaining mid-interval (~2.333ms at +1ms of 3.333ms).
+		const auto rem = indep.RemainingUntilDue(Cursor(5), epoch + 1ms);
+		Check(rem.has_value() && *rem > 2ms && *rem < 2500us,
+			"RemainingUntilDue must return exact sub-ms remaining mid-interval");
+
+		// At/after the 300 Hz deadline (~3.333ms), RemainingUntilDue returns 0ns and cursor publishes cleanly.
+		const auto due = indep.RemainingUntilDue(Cursor(6), epoch + 3400us);
+		Check(due.has_value() && *due == 0ns, "Due cursor must return 0ns from RemainingUntilDue");
+		Check(indep.NeedsRedraw(Cursor(6), epoch + 3400us), "Independent overlay cursor must publish at display rate");
+		Check(indep.Prepare(Cursor(6), epoch + 3400us).x == 6, "Due cursor must prepare new coordinates");
+		indep.Presented(true, epoch + 3400us);
+
+		// Visibility transition is immediately due (0ns) even mid-interval.
+		auto hidden = Cursor(6, 0);
+		hidden.suppressed = true;
+		const auto transDue = indep.RemainingUntilDue(hidden, epoch + 4ms);
+		Check(transDue.has_value() && *transDue == 0ns, "Visibility transition must return 0ns immediately");
+
+		// Disabled policy always returns nullopt for RemainingUntilDue.
+		indep.Disable();
+		Check(!indep.RemainingUntilDue(Cursor(9), epoch + 10ms).has_value(),
+			"Disabled policy must return nullopt for RemainingUntilDue");
+	}
 	std::cout << "Cursor publication policy: " << checks << " checks passed\n";
 }

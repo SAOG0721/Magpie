@@ -220,6 +220,54 @@ HRESULT PresenterBase::_PresentWithVRR(IDXGISwapChain4* swapChain, bool retryWit
 	return hr;
 }
 
+PresenterBase::AsyncVRRPresentPlan PresenterBase::_PrepareAsyncVRRPresent() noexcept {
+	_RefreshVRREnvironment(false);
+	const UINT flags = _vrr.PresentFlags();
+	_UpdateForegroundCompatibility();
+	NvidiaForegroundCompatibility::Phase(
+		_firstPresentComplete ? ForegroundQueryPhase::Present : ForegroundQueryPhase::FirstPresent);
+	return { _PresentSyncInterval(flags), flags };
+}
+
+HRESULT PresenterBase::_CompleteAsyncVRRPresent(
+	IDXGISwapChain4* swapChain,
+	const AsyncVRRPresentPlan& plan,
+	bool retryWithoutFlagsOnInvalidCall,
+	bool& outRejectedPresentFlags
+) noexcept {
+	outRejectedPresentFlags = false;
+	HRESULT hr;
+	{
+		VRRPerformance::PresentScope performance(plan.flags != 0);
+		hr = swapChain->Present(plan.syncInterval, plan.flags);
+	}
+	if (plan.flags && hr == DXGI_ERROR_INVALID_CALL) {
+		outRejectedPresentFlags = true;
+		if (retryWithoutFlagsOnInvalidCall) {
+			VRRPerformance::PresentScope performance(false);
+			hr = swapChain->Present(_PresentSyncInterval(0), 0);
+		}
+	}
+	return hr;
+}
+
+void PresenterBase::_ApplyAsyncVRRPresentResult(HRESULT hr, bool rejectedPresentFlags) noexcept {
+	if (rejectedPresentFlags) {
+		_vrr.RejectPresent();
+		_UpdateForegroundCompatibility();
+		Logger::Get().ComWarn("VRR Present contract rejected; disabling tearing submissions for this session", hr);
+		_LogVRRState("present-rejected");
+	}
+	if (FAILED(hr)) {
+		NvidiaForegroundCompatibility::Reject("present-failed");
+	}
+	if (!_firstPresentComplete && SUCCEEDED(hr)) {
+		_firstPresentComplete = true;
+		_LogVRRState("first-present");
+	}
+	NvidiaForegroundCompatibility::Phase(ForegroundQueryPhase::Present);
+}
+
 uint32_t PresenterBase::_CalcBufferCount() noexcept {
 	// 缓冲区数量取决于 ScalingRuntime::_ScalingThreadProc 中检查光标移动的频率
 	return ScalingWindow::Get().Options().Is3DGameMode() ? 4 : 8;

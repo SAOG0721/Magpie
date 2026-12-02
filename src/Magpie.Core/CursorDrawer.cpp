@@ -365,6 +365,36 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 	return true;
 }
 
+void CursorDrawer::SetIndependentOverlay(bool value) noexcept {
+	_refreshPolicy.SetIndependentOverlay(value);
+}
+
+std::optional<std::chrono::nanoseconds> CursorDrawer::TimeUntilRedraw(
+	std::chrono::steady_clock::time_point now) const noexcept {
+	if (!_refreshPolicy.IsEnabled()) {
+		return std::nullopt;
+	}
+	return _refreshPolicy.RemainingUntilDue(_SampleVisualState(), now);
+}
+
+std::chrono::nanoseconds CursorDrawer::PollInterval() const noexcept {
+	if (!_refreshPolicy.IsEnabled()) {
+		return std::chrono::nanoseconds::max();
+	}
+	const auto now = std::chrono::steady_clock::now();
+	const CursorVisualState state = _SampleVisualState();
+	if (_refreshPolicy.NeedsRedraw(state, now)) {
+		return std::chrono::nanoseconds::zero();
+	}
+	if (_refreshPolicy.Changed(state)) {
+		return _refreshPolicy.PollInterval(now);
+	}
+	return std::min(
+		_refreshPolicy.SmoothInterval(),
+		std::chrono::nanoseconds(std::chrono::milliseconds(8))
+	);
+}
+
 bool CursorDrawer::NeedRedraw() noexcept {
 	if (!_refreshPolicy.IsEnabled()) return false;
 	return _refreshPolicy.NeedsRedraw(_SampleCursorState(), std::chrono::steady_clock::now());
@@ -400,6 +430,57 @@ void CursorDrawer::OnContentPresented(CursorContentIdentity identity, bool gener
 	if (!_refreshPolicy.IsEnabled()) return;
 	_refreshPolicy.ObserveContent(identity, generated);
 	_refreshPolicy.AcknowledgeUnchangedOriginal(_SampleCursorState());
+}
+
+CursorVisualState CursorDrawer::_SampleVisualState() const noexcept {
+	using namespace std::chrono;
+
+	const ScalingWindow& scalingWindow = ScalingWindow::Get();
+	const ScalingOptions& options = scalingWindow.Options();
+
+	const CursorManager* cursorManagerPtr = scalingWindow.TryGetCursorManager();
+	if (!cursorManagerPtr) {
+		return {};
+	}
+	const CursorManager& cursorManager = *cursorManagerPtr;
+	const Renderer& renderer = scalingWindow.Renderer();
+	HCURSOR cursorHandle = cursorManager.CursorHandle();
+	if (renderer.IsOKLabColorPicking()) {
+		cursorHandle = LoadCursor(nullptr, IDC_CROSS);
+	} else if (cursorHandle && renderer.IsToolbarMoveCursor()) {
+		cursorHandle = LoadCursor(nullptr, IDC_SIZEALL);
+	}
+	POINT cursorPos = cursorManager.CursorPos();
+	// 转换为渲染矩形局部坐标
+	const RECT& rendererRect = scalingWindow.RendererRect();
+	cursorPos.x -= rendererRect.left;
+	cursorPos.y -= rendererRect.top;
+
+	const auto now = steady_clock::now();
+	const bool captured = cursorManager.IsCursorCaptured();
+	const bool toolbarMove = renderer.IsToolbarMoveCursor();
+	const bool in3DInteractive = renderer.VirtualCursorPos().has_value();
+	const bool active = _lastRawCursorPos != cursorPos ||
+		(cursorHandle && _lastRawCursorHandle != cursorHandle) || !captured ||
+		in3DInteractive || renderer.IsOKLabColorPicking() ||
+		scalingWindow.IsResizingOrMoving() || scalingWindow.SrcTracker().IsMoving() || toolbarMove;
+
+	if (options.autoHideCursorDelay.has_value() && !active) {
+		const duration<float> hideDelay(*options.autoHideCursorDelay);
+		if (now - _lastCursorActiveTime > hideDelay) {
+			cursorHandle = NULL;
+		}
+	}
+
+	// 截屏时暂时不渲染光标
+	if (!_isCursorVisible) {
+		cursorHandle = NULL;
+	}
+
+	const bool interactive = cursorManager.IsCursorOnOverlay() || cursorManager.IsCursorCapturedOnOverlay() ||
+		toolbarMove || renderer.IsEditingParameters() || renderer.IsOKLabColorPicking() || in3DInteractive;
+	return { reinterpret_cast<uintptr_t>(cursorHandle), cursorPos.x, cursorPos.y,
+		captured, toolbarMove, !_isCursorVisible, interactive };
 }
 
 CursorVisualState CursorDrawer::_SampleCursorState() noexcept {

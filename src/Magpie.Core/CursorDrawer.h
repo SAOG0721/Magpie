@@ -22,10 +22,10 @@ public:
 	bool IsEnabled() const noexcept { return _refreshPolicy.IsEnabled(); }
 	void SetDisplayRate(double value) noexcept { _refreshPolicy.SetDisplayRate(value); }
 	void SetSharedSwapChainFrameGen(bool sharedFg) noexcept { _refreshPolicy.SetSharedSwapChainFrameGen(sharedFg); }
+	void SetIndependentOverlay(bool value) noexcept;
 	void ResetVisual() noexcept { _refreshPolicy.ResetVisual(); }
-	std::chrono::nanoseconds PollInterval() const noexcept {
-		return _refreshPolicy.PollInterval(std::chrono::steady_clock::now());
-	}
+	std::chrono::nanoseconds PollInterval() const noexcept;
+	std::optional<std::chrono::nanoseconds> TimeUntilRedraw(std::chrono::steady_clock::time_point now) const noexcept;
 	void ObserveContent(CursorContentIdentity identity, bool generated) noexcept {
 		_refreshPolicy.ObserveContent(identity, generated);
 	}
@@ -53,6 +53,7 @@ public:
 	bool NeedRedraw() noexcept;
 
 private:
+	CursorVisualState _SampleVisualState() const noexcept;
 	CursorVisualState _SampleCursorState() noexcept;
 	bool _Draw(ID3D11Texture2D* backBuffer, POINT drawOffset, ID3D11Texture2D* sceneTexture) noexcept;
 	CursorRefreshPolicy _refreshPolicy;

@@ -33,6 +33,9 @@ public:
 	) noexcept;
 
 	void Draw(POINT drawOffset, float hdrWhiteScale = 0) noexcept;
+	bool CanDrawCached(SIZE destSize) const noexcept;
+	bool DrawCached(POINT drawOffset, float hdrWhiteScale = 0) noexcept;
+	void ClearCachedDrawData() noexcept { _backend.ClearCachedDrawData(); }
 	bool HasRenderedGeometry() const noexcept { return _lastDrawHadGeometry; }
 	bool HasOpenPopup() const noexcept { return _presentedHasOpenPopup || _stagedHasOpenPopup; }
 
