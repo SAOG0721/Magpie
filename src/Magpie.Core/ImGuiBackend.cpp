@@ -5,6 +5,8 @@
 #include "Logger.h"
 #include "shaders/ImGuiImplPS.h"
 #include "shaders/ImGuiImplVS.h"
+#include <cfloat>
+#include <cmath>
 #include <imgui.h>
 
 namespace Magpie {
@@ -36,8 +38,112 @@ bool ImGuiBackend::Initialize(DeviceResources& deviceResources) noexcept {
 	return true;
 }
 
+void ImGuiBackend::ComputeDrawDataBounds(
+	const ImDrawData& drawData,
+	POINT viewportOffset,
+	std::vector<RECT>& out
+) noexcept {
+	out.clear();
+	if (drawData.DisplaySize.x <= 0.0f || drawData.DisplaySize.y <= 0.0f ||
+		drawData.TotalVtxCount == 0 || drawData.TotalIdxCount == 0) {
+		return;
+	}
+
+	const ImVec2& clipOff = drawData.DisplayPos;
+	const float displayWidth = drawData.DisplaySize.x;
+	const float displayHeight = drawData.DisplaySize.y;
+
+	for (const ImDrawList* cmdList : drawData.CmdLists) {
+		if (!cmdList || cmdList->CmdBuffer.empty() ||
+			cmdList->IdxBuffer.empty() || cmdList->VtxBuffer.empty()) {
+			continue;
+		}
+
+		const uint32_t idxBufferSize = static_cast<uint32_t>(cmdList->IdxBuffer.Size);
+		const uint32_t vtxBufferSize = static_cast<uint32_t>(cmdList->VtxBuffer.Size);
+		bool listHasRect = false;
+		RECT listBounds{};
+
+		for (const ImDrawCmd& drawCmd : cmdList->CmdBuffer) {
+			if (drawCmd.UserCallback != nullptr || drawCmd.ElemCount == 0) {
+				continue;
+			}
+
+			const float clipMinX = std::max(0.0f, drawCmd.ClipRect.x - clipOff.x);
+			const float clipMinY = std::max(0.0f, drawCmd.ClipRect.y - clipOff.y);
+			const float clipMaxX = std::min(displayWidth, drawCmd.ClipRect.z - clipOff.x);
+			const float clipMaxY = std::min(displayHeight, drawCmd.ClipRect.w - clipOff.y);
+			if (clipMaxX <= clipMinX || clipMaxY <= clipMinY) {
+				continue;
+			}
+
+			const uint32_t idxStart = drawCmd.IdxOffset;
+			if (idxStart >= idxBufferSize) {
+				continue;
+			}
+			const uint32_t idxEnd = std::min<uint32_t>(idxStart + drawCmd.ElemCount, idxBufferSize);
+
+			float minX = FLT_MAX;
+			float minY = FLT_MAX;
+			float maxX = -FLT_MAX;
+			float maxY = -FLT_MAX;
+			bool hasVertex = false;
+
+			for (uint32_t i = idxStart; i < idxEnd; ++i) {
+				const uint32_t vtxIdx = drawCmd.VtxOffset + static_cast<uint32_t>(cmdList->IdxBuffer[i]);
+				if (vtxIdx >= vtxBufferSize) {
+					continue;
+				}
+				const ImVec2& pos = cmdList->VtxBuffer[vtxIdx].pos;
+				minX = std::min(minX, pos.x);
+				minY = std::min(minY, pos.y);
+				maxX = std::max(maxX, pos.x);
+				maxY = std::max(maxY, pos.y);
+				hasVertex = true;
+			}
+
+			if (!hasVertex) {
+				continue;
+			}
+
+			const float tightMinX = std::max(minX - clipOff.x, clipMinX);
+			const float tightMinY = std::max(minY - clipOff.y, clipMinY);
+			const float tightMaxX = std::min(maxX - clipOff.x, clipMaxX);
+			const float tightMaxY = std::min(maxY - clipOff.y, clipMaxY);
+			if (tightMaxX <= tightMinX || tightMaxY <= tightMinY) {
+				continue;
+			}
+
+			const RECT cmdRect{
+				static_cast<LONG>(std::floor(tightMinX)) + viewportOffset.x,
+				static_cast<LONG>(std::floor(tightMinY)) + viewportOffset.y,
+				static_cast<LONG>(std::ceil(tightMaxX)) + viewportOffset.x,
+				static_cast<LONG>(std::ceil(tightMaxY)) + viewportOffset.y
+			};
+			if (cmdRect.right <= cmdRect.left || cmdRect.bottom <= cmdRect.top) {
+				continue;
+			}
+
+			if (!listHasRect) {
+				listBounds = cmdRect;
+				listHasRect = true;
+			} else {
+				listBounds.left = std::min(listBounds.left, cmdRect.left);
+				listBounds.top = std::min(listBounds.top, cmdRect.top);
+				listBounds.right = std::max(listBounds.right, cmdRect.right);
+				listBounds.bottom = std::max(listBounds.bottom, cmdRect.bottom);
+			}
+		}
+
+		if (listHasRect) {
+			out.push_back(listBounds);
+		}
+	}
+}
+
 void ImGuiBackend::ClearCachedDrawData() noexcept {
 	_cachedCmds.clear();
+	_cachedBoundsRects.clear();
 	_cachedDisplayPos = {};
 	_cachedDisplaySize = {};
 	_hasCachedDrawData = false;
@@ -298,9 +404,11 @@ void ImGuiBackend::RenderDrawData(const ImDrawData& drawData, POINT viewportOffs
 	if (!sawUserCallback) {
 		_cachedDisplayPos = drawData.DisplayPos;
 		_cachedDisplaySize = drawData.DisplaySize;
+		ComputeDrawDataBounds(drawData, POINT{ 0, 0 }, _cachedBoundsRects);
 		_hasCachedDrawData = true;
 	} else {
 		_cachedCmds.clear();
+		_cachedBoundsRects.clear();
 	}
 }
 

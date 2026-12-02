@@ -1044,8 +1044,23 @@ bool FSR3FGPresenter::BeginOverlayFrame(
 	return _impl && _impl->overlay.BeginFrame(frameTex, frameRtv, drawOffset);
 }
 
+void FSR3FGPresenter::PrepareOverlayDirtyClear(
+	std::span<const RECT> currentRects,
+	bool forceFull
+) noexcept {
+	if (_impl) {
+		_impl->overlay.PrepareDirtyClear(currentRects, forceFull);
+	}
+}
+
 bool FSR3FGPresenter::EndOverlayFrame() noexcept {
 	return _impl && _impl->overlay.EndFrame();
+}
+
+void FSR3FGPresenter::SetOverlayContentVisible(bool visible) noexcept {
+	if (_impl) {
+		_impl->overlay.SetContentVisible(visible);
+	}
 }
 
 void FSR3FGPresenter::SyncOverlayWindow() noexcept {
@@ -1082,7 +1097,9 @@ void FSR3FGPresenter::SetFrameGuidanceAvailability(FrameGuidanceAvailability) no
 void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D*, FrameGuidanceFrameId, bool, const RECT&) noexcept {}
 bool FSR3FGPresenter::HasIndependentOverlay() const noexcept { return false; }
 bool FSR3FGPresenter::BeginOverlayFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
+void FSR3FGPresenter::PrepareOverlayDirtyClear(std::span<const RECT>, bool) noexcept {}
 bool FSR3FGPresenter::EndOverlayFrame() noexcept { return false; }
+void FSR3FGPresenter::SetOverlayContentVisible(bool) noexcept {}
 void FSR3FGPresenter::SyncOverlayWindow() noexcept {}
 void FSR3FGPresenter::BeginShutdown() noexcept {}
 void FSR3FGPresenter::SetProfilerEnabled(bool) noexcept {}

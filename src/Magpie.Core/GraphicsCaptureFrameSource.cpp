@@ -386,7 +386,7 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 				}
 				_BeginCaptureRender();
 				bool swizzled = false;
-				if (_useRgbaSwizzle && desc.Format != DXGI_FORMAT_R8G8R8A8_UNORM &&
+				if (_useRgbaSwizzle && desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM &&
 					_swizzleShader && _outputUav && _swizzleParams) {
 					auto* d3dDevice = _deviceResources->GetD3DDevice();
 					auto* d3dDC = _deviceResources->GetD3DDC();
@@ -449,7 +449,7 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 						}
 					}
 				}
-				if (_useRgbaSwizzle && desc.Format != DXGI_FORMAT_R8G8R8A8_UNORM && !swizzled) {
+				if (_useRgbaSwizzle && desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM && !swizzled) {
 					Logger::Get().Error(fmt::format(
 						"WGC BGRA->RGBA swizzle failed (format={}, bindFlags={:#x}); skipping incompatible CopySubresourceRegion",
 						static_cast<uint32_t>(desc.Format), desc.BindFlags));

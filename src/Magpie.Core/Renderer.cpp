@@ -2044,19 +2044,102 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 	// A comparison image or XOR cursor background must follow new content even
 	// when an overlay-only redraw would still be rate limited.
 	if (!contentChanged && !_CanRenderOverlay()) return false;
+
+	const auto& window = ScalingWindow::Get();
+	const uint64_t overlayActionRevision = _overlayActionRevision;
+	const uint32_t diagnosticReasons = _FrontendDiagnosticReasons();
+	const bool hasCursorDrawer = !window.IsMonitorCapture();
+	const bool hdrOutput = window.Options().IsHdrCompatibilityEnabled();
+	float preHdrWhiteScale = 0.0f;
+	if (hdrOutput) {
+		const HMONITOR monitor = MonitorFromWindow(window.Handle(), MONITOR_DEFAULTTONEAREST);
+		if (!_overlayWhiteMonitor || _overlayWhiteMonitor != monitor) {
+			_overlayWhiteMonitor = monitor;
+			_overlayMonitorSdrWhiteNits = Win32Helper::GetMonitorSdrWhiteNits(monitor);
+		}
+		preHdrWhiteScale = ResolveOverlayWhiteScale(
+			true, DXGI_FORMAT_R16G16B16A16_FLOAT, _frontendPresentedFrameMetadata, _overlayMonitorSdrWhiteNits);
+	}
+
+	// XeSS/FSR3 draw their UI in this independent layer, not in _FrontendRender.
+	FrameTrace::SetFrame(_frontendPresentedFrameMetadata.frameId);
+	const bool drawOverlay = _HasPendingOverlayAction() || _effectsProfiler.IsProfiling() ||
+		!_overlayDrawer.CanBypassDraw();
+	bool rebuildOverlay = drawOverlay &&
+		(_HasPendingOverlayAction() || !_overlayDrawer.CanUseCachedDraw() ||
+			_overlayDrawer.NeedRedraw(_stepTimer.FPS()));
+	bool builtOverlayGeometry = false;
+	if (rebuildOverlay) {
+		FrameTrace::Scope traceSnapshot(FrameTrace::Event::FrontendOverlaySnapshot);
+		EffectsProfilerSnapshot profile{};
+		if (_effectsProfiler.IsProfiling()) {
+			if (_HasProxyFrameGenerator() && _presenter) {
+				const float proxyFgMs = _presenter->LastFrameGenGpuMilliseconds();
+				if (proxyFgMs > 0.0f) {
+					for (uint32_t i = 0; i < _activeEffectDescs.size(); ++i) {
+						const auto fg = ClassifyFrameGenerationEffect(_activeEffectDescs[i]->name);
+						if (fg == FrameGenerationEffectKind::FSR3 || fg == FrameGenerationEffectKind::XeSSX2 ||
+							fg == FrameGenerationEffectKind::XeSSMultiFrame) {
+							_effectsProfiler.SetExternalEffectTiming(
+								i, proxyFgMs, _presenter->LastFrameGenSubFrames(), _presenter->IsFrameGenTimingEstimated());
+							break;
+						}
+					}
+				}
+			}
+			profile = _effectsProfiler.GetSnapshot();
+			_presenter->SetProfilerEnabled(_presentationRate.Profiling() && profile.history.Active() && !profile.history.Suspended());
+			if (profile.history.Active())
+				_presentationRate.SynchronizeProfile(profile.generation, profile.history.Suspended());
+		}
+		traceSnapshot.End();
+		FrameTrace::Scope traceOverlay(FrameTrace::Event::FrontendOverlayDraw);
+		builtOverlayGeometry = _overlayDrawer.BuildFrame(_stepTimer.FPS(), profile, preHdrWhiteScale);
+	}
+
+	const std::optional<RECT> preCursorRect = hasCursorDrawer ? _cursorDrawer.CalcCurrentRect(POINT{ 0, 0 }) : std::nullopt;
+	const bool uiHasGeometry = drawOverlay && (rebuildOverlay ? builtOverlayGeometry : _overlayDrawer.HasRenderedGeometry());
+	const bool overlayHasContent = _isPassThroughActive || uiHasGeometry || preCursorRect.has_value();
+	if (!overlayHasContent) {
+		// True dormant mode: zero BeginOverlayFrame / Clear / Present while UI and
+		// software cursor have no visible geometry (e.g. 1:1 native hardware cursor).
+		if (rebuildOverlay) {
+			_overlayDrawer.RenderPrepared(POINT{}, preHdrWhiteScale);
+			_overlayDrawer.OnPresentSucceeded();
+		}
+		if (hasCursorDrawer) {
+			_cursorDrawer.OnPresent(true, true);
+		}
+		_presenter->SetOverlayContentVisible(false);
+		_presentedOverlayActionRevision = overlayActionRevision;
+		return true;
+	}
+
+	_presenter->SetOverlayContentVisible(true);
 	winrt::com_ptr<ID3D11Texture2D> frameTex;
 	winrt::com_ptr<ID3D11RenderTargetView> frameRtv;
 	POINT drawOffset{};
 	if (!_presenter->BeginOverlayFrame(frameTex, frameRtv, drawOffset)) {
+		if (rebuildOverlay) _overlayDrawer.OnPresentFailed();
 		return false;
+	}
+
+	const float hdrWhiteScale = _ResolveOverlayHdrWhiteScale(
+		frameTex.get(), _frontendPresentedFrameMetadata);
+	std::vector<RECT> currentRects;
+	currentRects.reserve(8);
+	if (drawOverlay && uiHasGeometry) {
+		_overlayDrawer.AppendRenderedBounds(drawOffset, currentRects);
+	}
+	if (hasCursorDrawer) {
+		if (const auto curRect = _cursorDrawer.CalcCurrentRect(drawOffset)) {
+			currentRects.push_back(*curRect);
+		}
 	}
 
 	ID3D11DeviceContext4* d3dDC = _frontendResources.GetD3DDC();
 	d3dDC->ClearState();
-	static constexpr FLOAT CLEAR_TRANSPARENT[4]{};
-	const uint64_t overlayActionRevision = _overlayActionRevision;
-	const uint32_t diagnosticReasons = _FrontendDiagnosticReasons();
-	d3dDC->ClearRenderTargetView(frameRtv.get(), CLEAR_TRANSPARENT);
+	_presenter->PrepareOverlayDirtyClear(currentRects, _isPassThroughActive);
 	VRRPerformance::Record(VRRPerformance::Event::TargetClear);
 	ID3D11Texture2D* cursorBackground =
 		_frontendPresentedBaseValid ? _frontendPresentedBaseTexture.get() : nullptr;
@@ -2068,34 +2151,29 @@ bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 	}
 	ID3D11RenderTargetView* target = frameRtv.get();
 	d3dDC->OMSetRenderTargets(1, &target, nullptr);
-	// XeSS/FSR3 draw their UI in this independent layer, not in _FrontendRender.
-	FrameTrace::SetFrame(_frontendPresentedFrameMetadata.frameId);
-	const bool drawOverlay = _HasPendingOverlayAction() || _effectsProfiler.IsProfiling() ||
-		!_overlayDrawer.CanBypassDraw();
-	bool rebuildOverlay = drawOverlay &&
-		(_HasPendingOverlayAction() || !_overlayDrawer.CanUseCachedDraw() ||
-			_overlayDrawer.NeedRedraw(_stepTimer.FPS()));
 	if (drawOverlay && !rebuildOverlay) {
-		const float hdrWhiteScale = _ResolveOverlayHdrWhiteScale(
-			frameTex.get(), _frontendPresentedFrameMetadata);
 		if (!_overlayDrawer.DrawCached(drawOffset, hdrWhiteScale)) {
+			// Cached draw unexpectedly unavailable: promote to full clear + rebuild.
+			_presenter->PrepareOverlayDirtyClear({}, true);
+			if (_isPassThroughActive) {
+				if (auto reference = _passThroughFrames.FrontendTexture(true)) {
+					_CopySceneToTarget(reference, frameTex.get(), frameRtv.get(), drawOffset);
+				}
+			}
+			d3dDC->OMSetRenderTargets(1, &target, nullptr);
+			_DrawOverlay(frameTex.get(), _frontendPresentedFrameMetadata, drawOffset);
+			VRRPerformance::Record(VRRPerformance::Event::OverlayDraw);
 			rebuildOverlay = true;
 		}
-	}
-	if (rebuildOverlay) {
-		_DrawOverlay(frameTex.get(), _frontendPresentedFrameMetadata, drawOffset);
+	} else if (rebuildOverlay) {
+		_overlayDrawer.RenderPrepared(drawOffset, hdrWhiteScale);
 		VRRPerformance::Record(VRRPerformance::Event::OverlayDraw);
 	}
-	const bool hasCursorDrawer = !ScalingWindow::Get().IsMonitorCapture();
 	if (hasCursorDrawer) {
 		FrameTrace::Scope traceCursor(FrameTrace::Event::FrontendCursorDraw);
 		_cursorDrawer.Draw(frameTex.get(), drawOffset, cursorBackground);
 		VRRPerformance::Record(VRRPerformance::Event::CursorDraw);
 	}
-	const bool overlayHasContent = _isPassThroughActive ||
-		(drawOverlay && _overlayDrawer.HasRenderedGeometry()) ||
-		(hasCursorDrawer && _cursorDrawer.HasRenderedCursor());
-	_presenter->SetOverlayContentVisible(overlayHasContent);
 	ID3D11RenderTargetView* nullTarget = nullptr;
 	d3dDC->OMSetRenderTargets(1, &nullTarget, nullptr);
 	frameRtv = nullptr;
@@ -2272,21 +2350,23 @@ std::chrono::nanoseconds Renderer::FrontendPollInterval() const noexcept {
 	const auto base = std::min(_overlayPresentationClock.PollInterval(), cursorPoll);
 	const auto& window = ScalingWindow::Get();
 	const CursorManager* cm = window.TryGetCursorManager();
+	const bool nativeHardwareCursor = cm && cm->IsNativeHardwareCursorActive();
 	if (_presenter && _presenter->HasIndependentOverlay() &&
+		!nativeHardwareCursor &&
 		cm && !cm->IsCursorStationary(std::chrono::milliseconds(100))) {
-		// Oversample active cursor motion on the independent overlay so 3.33ms
+		// Oversample active software cursor motion on the independent overlay so 3.33ms
 		// OS timer wakeup jitter never aliases across a 300 Hz display interval.
 		return std::min(base, std::max(base / 2,
 			std::chrono::nanoseconds(std::chrono::microseconds(1000))));
 	}
-	const bool canBackoff = !(_presenter && _presenter->HasIndependentOverlay()) &&
+	const bool canBackoff = (!(_presenter && _presenter->HasIndependentOverlay()) || nativeHardwareCursor) &&
 		!window.IsResizingOrMoving() &&
 		(window.IsMonitorCapture() || !window.SrcTracker().IsMoving()) &&
 		!_HasPendingOverlayAction() &&
 		!_overlayDrawer.HasPendingInput() &&
 		!_effectsProfiler.IsProfiling() &&
 		_overlayDrawer.CanBackoffPoll() &&
-		(!cm || (cm->IsCursorStationary() && !cm->IsCursorOnOverlay() && !cm->IsCursorCapturedOnOverlay()));
+		(!cm || ((nativeHardwareCursor || cm->IsCursorStationary()) && !cm->IsCursorOnOverlay() && !cm->IsCursorCapturedOnOverlay()));
 	// Keep stationary polling responsive (<=4ms) because WS_EX_TRANSPARENT suppresses WM_MOUSEMOVE.
 	return canBackoff ? std::max(base, std::chrono::nanoseconds(std::chrono::milliseconds(4))) : base;
 }

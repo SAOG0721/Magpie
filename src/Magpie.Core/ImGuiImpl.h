@@ -32,11 +32,19 @@ public:
 		float dpiScale
 	) noexcept;
 
+	void BuildFrame() noexcept;
+	void RenderPrepared(POINT drawOffset, float hdrWhiteScale = 0) noexcept;
 	void Draw(POINT drawOffset, float hdrWhiteScale = 0) noexcept;
 	bool CanDrawCached(SIZE destSize) const noexcept;
 	bool DrawCached(POINT drawOffset, float hdrWhiteScale = 0) noexcept;
-	void ClearCachedDrawData() noexcept { _backend.ClearCachedDrawData(); }
+	void ClearCachedDrawData() noexcept {
+		_backend.ClearCachedDrawData();
+		_lastRenderedBounds.clear();
+	}
 	bool HasRenderedGeometry() const noexcept { return _lastDrawHadGeometry; }
+	std::span<const RECT> RenderedBounds() const noexcept {
+		return !_lastRenderedBounds.empty() ? std::span<const RECT>(_lastRenderedBounds) : _backend.CachedBounds();
+	}
 	bool HasOpenPopup() const noexcept { return _presentedHasOpenPopup || _stagedHasOpenPopup; }
 
 	void ClearStates() noexcept;
@@ -145,6 +153,7 @@ private:
 	bool _stagedHasOpenPopup = false;
 	bool _presentedHasOpenPopup = false;
 	bool _lastDrawHadGeometry = false;
+	std::vector<RECT> _lastRenderedBounds;
 	PendingInputBuffer _pendingInput;
 	uint32_t _ownedMouseButtons = 0;
 	ImVec2 _leftPressPosition{};

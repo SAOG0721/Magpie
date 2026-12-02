@@ -63,7 +63,12 @@ public:
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
 		POINT& drawOffset
 	) noexcept override;
+	void PrepareOverlayDirtyClear(
+		std::span<const RECT> currentRects,
+		bool forceFull
+	) noexcept override;
 	bool EndOverlayFrame() noexcept override;
+	void SetOverlayContentVisible(bool visible) noexcept override;
 	void SyncOverlayWindow() noexcept override;
 
 	bool UsesFrameLatencyWaitableObject() const noexcept override {

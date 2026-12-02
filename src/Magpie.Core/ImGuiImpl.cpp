@@ -358,9 +358,10 @@ void ImGuiImpl::NewFrame(
 	}
 }
 
-void ImGuiImpl::Draw(POINT drawOffset, float hdrWhiteScale) noexcept {
+void ImGuiImpl::BuildFrame() noexcept {
 	ImGui::Render();
 	_StagePresentedWindowRects();
+	_lastRenderedBounds.clear();
 
 	ImDrawData* drawData = ImGui::GetDrawData();
 	if (!drawData || !drawData->Valid) {
@@ -369,9 +370,41 @@ void ImGuiImpl::Draw(POINT drawOffset, float hdrWhiteScale) noexcept {
 		return;
 	}
 
-	_lastDrawHadGeometry = drawData->TotalVtxCount > 0 && drawData->TotalIdxCount > 0;
+	ImGuiBackend::ComputeDrawDataBounds(*drawData, POINT{ 0, 0 }, _lastRenderedBounds);
+	_lastDrawHadGeometry = drawData->TotalVtxCount > 0 &&
+		drawData->TotalIdxCount > 0 &&
+		!_lastRenderedBounds.empty();
+	if (!_lastDrawHadGeometry) {
+		_backend.ClearCachedDrawData();
+	}
+}
+
+void ImGuiImpl::RenderPrepared(POINT drawOffset, float hdrWhiteScale) noexcept {
+	ImDrawData* drawData = ImGui::GetDrawData();
+	if (!drawData || !drawData->Valid) {
+		_backend.ClearCachedDrawData();
+		_lastRenderedBounds.clear();
+		_lastDrawHadGeometry = false;
+		return;
+	}
+
+	if (!_lastDrawHadGeometry) {
+		if (drawData->TotalVtxCount == 0 || drawData->TotalIdxCount == 0) {
+			// Records empty cached draw data without issuing D3D11 calls.
+			_backend.RenderDrawData(*drawData, drawOffset, hdrWhiteScale);
+		} else {
+			_backend.ClearCachedDrawData();
+		}
+		return;
+	}
+
 	// DisplayPos already contains the image-to-surface translation.
 	_backend.RenderDrawData(*drawData, drawOffset, hdrWhiteScale);
+}
+
+void ImGuiImpl::Draw(POINT drawOffset, float hdrWhiteScale) noexcept {
+	BuildFrame();
+	RenderPrepared(drawOffset, hdrWhiteScale);
 }
 
 bool ImGuiImpl::CanDrawCached(SIZE destSize) const noexcept {
@@ -395,7 +428,13 @@ bool ImGuiImpl::CanDrawCached(SIZE destSize) const noexcept {
 }
 
 bool ImGuiImpl::DrawCached(POINT drawOffset, float hdrWhiteScale) noexcept {
-	return _backend.RenderCachedDrawData(drawOffset, hdrWhiteScale);
+	if (!_backend.RenderCachedDrawData(drawOffset, hdrWhiteScale)) {
+		return false;
+	}
+	const auto cachedBounds = _backend.CachedBounds();
+	_lastRenderedBounds.assign(cachedBounds.begin(), cachedBounds.end());
+	_lastDrawHadGeometry = !_lastRenderedBounds.empty();
+	return true;
 }
 
 void ImGuiImpl::Tooltip(
@@ -676,6 +715,7 @@ void ImGuiImpl::ClearStates() noexcept {
 	_stagedHasOpenPopup = false;
 	_presentedHasOpenPopup = false;
 	_lastDrawHadGeometry = false;
+	_lastRenderedBounds.clear();
 	_backend.ClearCachedDrawData();
 
 	if (ImGui::GetCurrentContext()) {

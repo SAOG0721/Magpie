@@ -27,12 +27,22 @@ public:
 	void SetGpuTelemetryMonitor(GpuTelemetryMonitor* monitor, std::function<void()> onActiveChanged = nullptr) noexcept;
 	bool NeedsGpuTelemetry() const noexcept;
 
+	bool BuildFrame(
+		uint32_t fps,
+		const EffectsProfilerSnapshot& profile,
+		float hdrWhiteScale
+	) noexcept;
+	void RenderPrepared(
+		POINT drawOffset,
+		float hdrWhiteScale
+	) noexcept;
 	void Draw(
 		uint32_t fps,
 		const EffectsProfilerSnapshot& profile,
 		POINT drawOffset,
 		float hdrWhiteScale
 	) noexcept;
+	void AppendRenderedBounds(POINT drawOffset, std::vector<RECT>& out) const noexcept;
 	void ClearStates() noexcept;
 	void OnPresentSucceeded() noexcept;
 	void OnPresentFailed() noexcept;
@@ -302,6 +312,10 @@ private:
 	ImGuiImpl _imguiImpl;
 	bool _isHdrOverlay = false;
 	bool _lastDrawHadGeometry = false;
+	bool _hasPreparedFrame = false;
+	bool _preparedNeedRedraw = false;
+	bool _preparedNeedsLayoutFollowUp = false;
+	bool _preparedOldProfilerVisible = false;
 
 	uint32_t _lastFPS = std::numeric_limits<uint32_t>::max();
 	std::string _lastFrameRateText;

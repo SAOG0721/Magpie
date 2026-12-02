@@ -104,6 +104,7 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 	_lastDrawRenderedCursor = false;
 	const ScalingWindow& scalingWindow = ScalingWindow::Get();
 	const auto state = _refreshPolicy.Prepare(_SampleCursorState(), std::chrono::steady_clock::now());
+	_pendingCursorState = state;
 	const HCURSOR cursorHandle = reinterpret_cast<HCURSOR>(state.handle);
 	const POINT cursorPos{ state.x, state.y };
 
@@ -365,6 +366,110 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 	return true;
 }
 
+std::optional<RECT> CursorDrawer::CalcCurrentRect(POINT drawOffset) const noexcept {
+	if (!_refreshPolicy.IsEnabled()) {
+		return std::nullopt;
+	}
+
+	const ScalingWindow& scalingWindow = ScalingWindow::Get();
+	const CursorManager* cursorManagerPtr = scalingWindow.TryGetCursorManager();
+	if (!cursorManagerPtr || cursorManagerPtr->IsNativeHardwareCursorActive()) {
+		return std::nullopt;
+	}
+
+	const CursorVisualState sampled = _SampleVisualState();
+	const CursorVisualState state =
+		(_hasPublishedCursorState && !_refreshPolicy.NeedsRedraw(sampled, std::chrono::steady_clock::now()))
+			? _publishedCursorState
+			: sampled;
+	const HCURSOR cursorHandle = reinterpret_cast<HCURSOR>(state.handle);
+	if (!cursorHandle) {
+		return std::nullopt;
+	}
+
+	POINT hotSpot{};
+	SIZE baseSize{};
+	if (auto it = _cursorInfos.find(cursorHandle); it != _cursorInfos.end()) {
+		hotSpot = it->second.hotSpot;
+		baseSize = it->second.size;
+	} else {
+		ICONINFO iconInfo{};
+		if (!GetIconInfo(cursorHandle, &iconInfo)) {
+			return std::nullopt;
+		}
+		wil::unique_hbitmap hbmpColor(iconInfo.hbmColor);
+		wil::unique_hbitmap hbmpMask(iconInfo.hbmMask);
+
+		BITMAP bmp{};
+		if (!GetObject(iconInfo.hbmMask, sizeof(bmp), &bmp)) {
+			return std::nullopt;
+		}
+		hotSpot = { static_cast<LONG>(iconInfo.xHotspot), static_cast<LONG>(iconInfo.yHotspot) };
+		baseSize = { bmp.bmWidth, iconInfo.hbmColor ? bmp.bmHeight : bmp.bmHeight / 2 };
+	}
+
+	const ScalingOptions& options = scalingWindow.Options();
+	const Renderer& renderer = scalingWindow.Renderer();
+
+	float cursorScaling = options.cursorScaling;
+	if (renderer.VirtualCursorPos().has_value()) {
+		cursorScaling = 1.0f;
+	} else if (cursorScaling < FLOAT_EPSILON<float>) {
+		const SIZE srcSize = Win32Helper::GetSizeOfRect(renderer.SrcRect());
+		const SIZE destSize = Win32Helper::GetSizeOfRect(renderer.DestRect());
+		if (srcSize.cx <= 0 || srcSize.cy <= 0) {
+			return std::nullopt;
+		}
+		cursorScaling = (((float)destSize.cx / srcSize.cx) + ((float)destSize.cy / srcSize.cy)) / 2;
+	}
+
+	const SIZE cursorSize{
+		lroundf(baseSize.cx * cursorScaling),
+		lroundf(baseSize.cy * cursorScaling)
+	};
+	if (cursorSize.cx <= 0 || cursorSize.cy <= 0) {
+		return std::nullopt;
+	}
+
+	const POINT cursorPos{ state.x, state.y };
+	const LONG cursorLeft = lroundf(cursorPos.x - hotSpot.x * cursorScaling);
+	const LONG cursorTop = lroundf(cursorPos.y - hotSpot.y * cursorScaling);
+	const RECT cursorRect{
+		cursorLeft,
+		cursorTop,
+		cursorLeft + cursorSize.cx,
+		cursorTop + cursorSize.cy
+	};
+
+	const RECT& rendererRect = scalingWindow.RendererRect();
+	const RECT& destRect = renderer.DestRect();
+	const RECT viewportRect{
+		destRect.left - rendererRect.left,
+		destRect.top - rendererRect.top,
+		destRect.right - rendererRect.left,
+		destRect.bottom - rendererRect.top
+	};
+
+	if (cursorRect.left >= viewportRect.right ||
+		cursorRect.top >= viewportRect.bottom ||
+		cursorRect.right <= viewportRect.left ||
+		cursorRect.bottom <= viewportRect.top) {
+		return std::nullopt;
+	}
+
+	static constexpr LONG MARGIN = 2;
+	const RECT clamped{
+		std::max(cursorRect.left - MARGIN, viewportRect.left) + drawOffset.x,
+		std::max(cursorRect.top - MARGIN, viewportRect.top) + drawOffset.y,
+		std::min(cursorRect.right + MARGIN, viewportRect.right) + drawOffset.x,
+		std::min(cursorRect.bottom + MARGIN, viewportRect.bottom) + drawOffset.y
+	};
+	if (clamped.right <= clamped.left || clamped.bottom <= clamped.top) {
+		return std::nullopt;
+	}
+	return clamped;
+}
+
 void CursorDrawer::SetIndependentOverlay(bool value) noexcept {
 	_refreshPolicy.SetIndependentOverlay(value);
 }
@@ -379,6 +484,10 @@ std::optional<std::chrono::nanoseconds> CursorDrawer::TimeUntilRedraw(
 
 std::chrono::nanoseconds CursorDrawer::PollInterval() const noexcept {
 	if (!_refreshPolicy.IsEnabled()) {
+		return std::chrono::nanoseconds::max();
+	}
+	if (const CursorManager* cm = ScalingWindow::Get().TryGetCursorManager();
+		cm && cm->IsNativeHardwareCursorActive() && !_refreshPolicy.Changed(CursorVisualState{})) {
 		return std::chrono::nanoseconds::max();
 	}
 	const auto now = std::chrono::steady_clock::now();
@@ -406,13 +515,22 @@ void CursorDrawer::OnPresent(bool success, bool independentLayer) noexcept {
 		return;
 	}
 	const bool original = _refreshPolicy.HasNewOriginal();
-	if (_refreshPolicy.Presented(success && _drawSucceeded, std::chrono::steady_clock::now())) {
+	const bool presented = success && _drawSucceeded;
+	if (_refreshPolicy.Presented(presented, std::chrono::steady_clock::now())) {
 		// Count changed cursor states, not every cached redraw or input sample.
 		FrameTrace::Mark(FrameTrace::Event::CursorPublish, original, independentLayer);
 	}
+	if (presented) {
+		_publishedCursorState = _pendingCursorState;
+		_hasPublishedCursorState = true;
+	}
 	// A successful surface commit after a cursor draw/resource failure may
 	// have cleared the old cursor. Rebuild its visual snapshot on the next pass.
-	if (success && !_drawSucceeded) _refreshPolicy.ResetVisual();
+	if (success && !_drawSucceeded) {
+		_refreshPolicy.ResetVisual();
+		_hasPublishedCursorState = false;
+		_publishedCursorState = {};
+	}
 	_drawSucceeded = false;
 }
 
@@ -439,7 +557,7 @@ CursorVisualState CursorDrawer::_SampleVisualState() const noexcept {
 	const ScalingOptions& options = scalingWindow.Options();
 
 	const CursorManager* cursorManagerPtr = scalingWindow.TryGetCursorManager();
-	if (!cursorManagerPtr) {
+	if (!cursorManagerPtr || cursorManagerPtr->IsNativeHardwareCursorActive()) {
 		return {};
 	}
 	const CursorManager& cursorManager = *cursorManagerPtr;
@@ -490,7 +608,7 @@ CursorVisualState CursorDrawer::_SampleCursorState() noexcept {
 	const ScalingOptions& options = scalingWindow.Options();
 
 	const CursorManager* cursorManagerPtr = scalingWindow.TryGetCursorManager();
-	if (!cursorManagerPtr) {
+	if (!cursorManagerPtr || cursorManagerPtr->IsNativeHardwareCursorActive()) {
 		return {};
 	}
 	const CursorManager& cursorManager = *cursorManagerPtr;

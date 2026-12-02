@@ -755,8 +755,23 @@ bool XeSSFGPresenter::BeginOverlayFrame(
 	return _impl && _impl->overlay.BeginFrame(frameTex, frameRtv, drawOffset);
 }
 
+void XeSSFGPresenter::PrepareOverlayDirtyClear(
+	std::span<const RECT> currentRects,
+	bool forceFull
+) noexcept {
+	if (_impl) {
+		_impl->overlay.PrepareDirtyClear(currentRects, forceFull);
+	}
+}
+
 bool XeSSFGPresenter::EndOverlayFrame() noexcept {
 	return _impl && _impl->overlay.EndFrame();
+}
+
+void XeSSFGPresenter::SetOverlayContentVisible(bool visible) noexcept {
+	if (_impl) {
+		_impl->overlay.SetContentVisible(visible);
+	}
 }
 
 void XeSSFGPresenter::SyncOverlayWindow() noexcept {
@@ -801,7 +816,9 @@ void XeSSFGPresenter::SetSourceTiming(uint64_t, uint64_t, uint64_t, int64_t) noe
 void XeSSFGPresenter::SetFrameGuidance(ID3D11Texture2D*, FrameGuidanceFrameId, bool, const RECT&) noexcept {}
 bool XeSSFGPresenter::HasIndependentOverlay() const noexcept { return false; }
 bool XeSSFGPresenter::BeginOverlayFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
+void XeSSFGPresenter::PrepareOverlayDirtyClear(std::span<const RECT>, bool) noexcept {}
 bool XeSSFGPresenter::EndOverlayFrame() noexcept { return false; }
+void XeSSFGPresenter::SetOverlayContentVisible(bool) noexcept {}
 void XeSSFGPresenter::SyncOverlayWindow() noexcept {}
 bool XeSSFGPresenter::OnResize() noexcept { return false; }
 void XeSSFGPresenter::BeginShutdown() noexcept {}

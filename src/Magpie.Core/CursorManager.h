@@ -73,6 +73,8 @@ public:
 
 	void Set3DInteractiveSuspended(bool suspended) noexcept;
 
+	bool IsNativeHardwareCursorActive() const noexcept;
+
 	int16_t SrcHitTest() const noexcept {
 		return _lastCompletedHitTestResult;
 	}
@@ -117,22 +119,29 @@ private:
 
 	void _SetScalingWindowTransparent(HWND hwndScaling, DWORD style, bool transparent) noexcept;
 
-	struct WindowFromPointCacheEntry {
+	struct OcclusionSnapshotCache {
 		HWND hwndScaling = nullptr;
 		RECT rendererRect{};
 		HWND hwndFore = nullptr;
 		HWND hwndSrc = nullptr;
 		RECT srcRect{};
 		DWORD scalingExStyle = 0;
-		std::vector<RECT> occluderRects;
-		RECT targetBounds{};
-		bool targetFound = false;
+		std::vector<RECT> occludersAboveScaling;
+		std::vector<RECT> occludersBetweenScalingAndSrc;
+		bool scalingTargetFound = false;
+		bool srcTargetFound = false;
+		bool scalingAboveSrc = true;
+		RECT srcTargetBounds{};
 		std::chrono::steady_clock::time_point snapshotTimestamp{};
-		POINT pt{};
-		HWND result = nullptr;
-		std::chrono::steady_clock::time_point pointTimestamp{};
 		bool valid = false;
-		bool pointValid = false;
+
+		struct PointFallback {
+			POINT pt{};
+			HWND result = nullptr;
+			std::chrono::steady_clock::time_point timestamp{};
+			bool valid = false;
+		};
+		std::array<PointFallback, 2> pointCache{};
 	};
 	HWND _CachedWindowFromPoint(
 		HWND hwndScaling,
@@ -146,14 +155,13 @@ private:
 	) noexcept;
 	const std::vector<RECT>& _ObtainMonitorRectsCached() noexcept;
 	void _InvalidateOcclusionCache() noexcept {
-		_windowFromPointCache[0].valid = false;
-		_windowFromPointCache[0].pointValid = false;
-		_windowFromPointCache[1].valid = false;
-		_windowFromPointCache[1].pointValid = false;
+		_occlusionCache.valid = false;
+		_occlusionCache.pointCache[0].valid = false;
+		_occlusionCache.pointCache[1].valid = false;
 	}
 	void _RecordObservedCursor() noexcept;
 
-	std::array<WindowFromPointCacheEntry, 2> _windowFromPointCache{};
+	OcclusionSnapshotCache _occlusionCache{};
 	std::vector<RECT> _cachedMonitorRects;
 	std::chrono::steady_clock::time_point _monitorRectsCachedAt{};
 	POINT _lastObservedCursorPos{ std::numeric_limits<LONG>::max(), std::numeric_limits<LONG>::max() };

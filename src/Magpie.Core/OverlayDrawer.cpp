@@ -178,15 +178,12 @@ bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions&
 	return true;
 }
 
-void OverlayDrawer::Draw(
+bool OverlayDrawer::BuildFrame(
 	uint32_t fps,
 	const EffectsProfilerSnapshot& profile,
-	POINT drawOffset,
 	float hdrWhiteScale
 ) noexcept {
-	// This method is called only after Presenter::BeginFrame has provided a valid
-	// back buffer. Build and draw one complete ImGui frame in the same frontend
-	// render that will present it.
+	_hasPreparedFrame = false;
 	_overlayDirty = false;
 	const float dpiScale = GetDpiForWindow(ScalingWindow::Get().Handle()) / float(USER_DEFAULT_SCREEN_DPI);
 	if (dpiScale > 0 && dpiScale != _dpiScale) {
@@ -219,7 +216,7 @@ void OverlayDrawer::Draw(
 		_lastInteractiveCursorPos = { LONG_MIN, LONG_MIN };
 		_FlushDirtyOverlaySettings();
 		_SyncGpuTelemetryActive();
-		return;
+		return false;
 	}
 
 	_lastDrawTime = steady_clock::now();
@@ -332,20 +329,38 @@ void OverlayDrawer::Draw(
 	}
 #endif
 
-	// ImGui validates the style stack at EndFrame (inside Draw/Render).
+	// ImGui validates the style stack at EndFrame (inside BuildFrame/Render).
 	popHdrBorders.reset();
 	if (_isHdrOverlay) ImGui::PopStyleColor(2);
 	_imguiImpl.AllowFocusFreeTextInput(_isEffectParametersVisible && !IsEditingParameters());
 	_imguiImpl.SetOKLabPicking(IsOKLabColorPicking());
-	_imguiImpl.Draw(drawOffset, hdrWhiteScale);
+	_imguiImpl.BuildFrame();
+	_lastDrawHadGeometry = _imguiImpl.HasRenderedGeometry();
+	_preparedNeedRedraw = needRedraw;
+	_preparedNeedsLayoutFollowUp = needsLayoutFollowUp;
+	_preparedOldProfilerVisible = oldProfilerVisible;
+	_hasPreparedFrame = true;
+	return _lastDrawHadGeometry;
+}
+
+void OverlayDrawer::RenderPrepared(
+	POINT drawOffset,
+	float hdrWhiteScale
+) noexcept {
+	if (!_hasPreparedFrame) {
+		return;
+	}
+	_hasPreparedFrame = false;
+
+	_imguiImpl.RenderPrepared(drawOffset, hdrWhiteScale);
 	_lastDrawHadGeometry = _imguiImpl.HasRenderedGeometry();
 	_wantNumericKeyInput.store(
 		_isEffectParametersVisible && !IsEditingParameters() && ImGui::GetIO().WantTextInput,
 		std::memory_order_release);
-	_overlayDirty = needRedraw || needsLayoutFollowUp ||
+	_overlayDirty = _preparedNeedRedraw || _preparedNeedsLayoutFollowUp ||
 		ImGui::IsAnyMouseDown() || ImGui::IsAnyItemActive();
 
-	if (_isProfilerVisible != oldProfilerVisible) {
+	if (_isProfilerVisible != _preparedOldProfilerVisible) {
 		Renderer& renderer = ScalingWindow::Get().Renderer();
 		if (_isProfilerVisible) {
 			renderer.StartProfile();
@@ -369,6 +384,26 @@ void OverlayDrawer::Draw(
 	_ClearStatesIfNoVisibleWindow();
 }
 
+void OverlayDrawer::Draw(
+	uint32_t fps,
+	const EffectsProfilerSnapshot& profile,
+	POINT drawOffset,
+	float hdrWhiteScale
+) noexcept {
+	// This method is called only after Presenter::BeginFrame has provided a valid
+	// back buffer. Build and draw one complete ImGui frame in the same frontend
+	// render that will present it.
+	BuildFrame(fps, profile, hdrWhiteScale);
+	RenderPrepared(drawOffset, hdrWhiteScale);
+}
+
+void OverlayDrawer::AppendRenderedBounds(POINT drawOffset, std::vector<RECT>& out) const noexcept {
+	for (RECT rect : _imguiImpl.RenderedBounds()) {
+		Win32Helper::OffsetRect(rect, drawOffset.x, drawOffset.y);
+		out.push_back(rect);
+	}
+}
+
 void OverlayDrawer::ClearStates() noexcept {
 	_toolbarPlacement.Cancel();
 	_isToolbarDragHovered = false;
@@ -387,6 +422,7 @@ void OverlayDrawer::ClearStates() noexcept {
 	_lastGpuToastAlpha = 0.0f;
 	_overlayDirty = true;
 	_lastDrawHadGeometry = false;
+	_hasPreparedFrame = false;
 }
 
 bool OverlayDrawer::CanBackoffPoll() const noexcept {
@@ -490,6 +526,7 @@ void OverlayDrawer::OnPresentSucceeded() noexcept {
 
 void OverlayDrawer::OnPresentFailed() noexcept {
 	_overlayDirty = true;
+	_hasPreparedFrame = false;
 }
 
 ToolbarState OverlayDrawer::ToolbarState() const noexcept {
@@ -688,23 +725,25 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 			cursorPos.y != _lastInteractiveCursorPos.y))) {
 		return true;
 	}
+	const auto& scalingWindow = ScalingWindow::Get();
+	const auto& renderer = scalingWindow.Renderer();
 	static constexpr auto INTERACTIVE_OVERLAY_INTERVAL = std::chrono::microseconds(8333);
-	// Keep visible Profiler and Parameter Panel responsive (>= 60 Hz) for live
-	// graphs, hover tooltips, scrolling, and slider interactions even on static
-	// or low-FPS scenes. When content already runs >= 60 Hz, _lastDrawTime is
-	// refreshed by content frames so zero redundant standalone submits occur.
 	if (_isProfilerVisible) {
+		const bool graphsVisible = _overlayOptions &&
+			!_overlayOptions->profiler.compactHud &&
+			_overlayOptions->profiler.graphsExpanded;
+		const auto profilerInterval = graphsVisible
+			? (renderer.HasIndependentOverlay()
+				? std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::milliseconds(33))
+				: INTERACTIVE_OVERLAY_INTERVAL)
+			: std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::milliseconds(250));
 		if (_lastDrawTime == steady_clock::time_point{} ||
-			now - _lastDrawTime >= INTERACTIVE_OVERLAY_INTERVAL) {
+			now - _lastDrawTime >= profilerInterval) {
 			return true;
 		}
 	}
 	if (_isEffectParametersVisible) {
-		if (_lastDrawTime == steady_clock::time_point{} ||
-			now - _lastDrawTime >= INTERACTIVE_OVERLAY_INTERVAL) {
-			return true;
-		}
-		const auto& opts = ScalingWindow::Get().Options();
+		const auto& opts = scalingWindow.Options();
 		if (!_effectParametersInitialized ||
 			_lastEffectParametersSaveResult != _effectParametersSaveState->result.load(std::memory_order_acquire) ||
 			opts.parameterSession->HasChanges(_parameterSessionSnapshot.revision) ||
@@ -720,8 +759,6 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 	if (_CalcToolbarAlpha() != _lastToolbarAlpha) {
 		return true;
 	}
-	const auto& scalingWindow = ScalingWindow::Get();
-	const auto& renderer = scalingWindow.Renderer();
 	// On a shared swap chain, every incoming content frame already redraws the
 	// overlay. Defer passive telemetry changes (500 ms GPU %, 1 s FPS text) to
 	// the next content frame while active (>= 5 FPS) to avoid standalone

@@ -1733,6 +1733,23 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 
 		break;
 	}
+	case WM_SETCURSOR:
+	{
+		if (LOWORD(lParam) == HTCLIENT &&
+			TryGetCursorManager() &&
+			TryGetCursorManager()->IsNativeHardwareCursorActive())
+		{
+			LPCTSTR cursorId = IDC_ARROW;
+			if (_renderer && _renderer->IsOKLabColorPicking()) {
+				cursorId = IDC_CROSS;
+			} else if (_renderer && _renderer->IsToolbarMoveCursor()) {
+				cursorId = IDC_SIZEALL;
+			}
+			SetCursor(LoadCursor(nullptr, cursorId));
+			return TRUE;
+		}
+		break;
+	}
 	case WM_LBUTTONDOWN:
 	case WM_RBUTTONDOWN:
 	case WM_NCLBUTTONDOWN:

@@ -222,6 +222,9 @@
     <ClInclude Include="IndependentOverlayLayer.h">
       <Filter>Presenter</Filter>
     </ClInclude>
+    <ClInclude Include="OverlayDirtyRects.h">
+      <Filter>Presenter</Filter>
+    </ClInclude>
     <ClInclude Include="XeSSFGStateMachine.h">
       <Filter>Presenter</Filter>
     </ClInclude>
