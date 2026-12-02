@@ -56,43 +56,7 @@ static bool ShouldAvoidChromiumOcclusion(HWND hwndSrc) noexcept {
 ScalingWindow::ScalingWindow() noexcept :
 	_resourceLoader(winrt::ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID)) {}
 
-ScalingWindow::~ScalingWindow() noexcept {
-	_RestoreProcessPriority();
-}
-
-void ScalingWindow::_ElevateProcessPriority() noexcept {
-	if (_savedProcessPriorityClass.has_value()) {
-		return;
-	}
-	const HANDLE proc = GetCurrentProcess();
-	const DWORD current = GetPriorityClass(proc);
-	if (current == 0) {
-		Logger::Get().Win32Error("GetPriorityClass 失败");
-		return;
-	}
-	if (current == HIGH_PRIORITY_CLASS || current == REALTIME_PRIORITY_CLASS) {
-		return;
-	}
-	if (!SetPriorityClass(proc, HIGH_PRIORITY_CLASS)) {
-		Logger::Get().Win32Warn("SetPriorityClass(HIGH_PRIORITY_CLASS) 失败");
-		return;
-	}
-	_savedProcessPriorityClass = current;
-	Logger::Get().Info(fmt::format("Elevated CPU process priority: previous={:#x} current=HIGH", current));
-}
-
-void ScalingWindow::_RestoreProcessPriority() noexcept {
-	if (!_savedProcessPriorityClass.has_value()) {
-		return;
-	}
-	const DWORD saved = *_savedProcessPriorityClass;
-	_savedProcessPriorityClass.reset();
-	if (!SetPriorityClass(GetCurrentProcess(), saved)) {
-		Logger::Get().Win32Warn("Restore process priority class 失败");
-	} else {
-		Logger::Get().Info(fmt::format("Restored CPU process priority: restored={:#x}", saved));
-	}
-}
+ScalingWindow::~ScalingWindow() noexcept = default;
 
 static void LogRects(const RECT& srcRect, const RECT& rendererRect, const RECT& windowRect) noexcept {
 	Logger::Get().Info(fmt::format("源矩形: {},{},{},{} ({}x{})",
@@ -1305,7 +1269,6 @@ void ScalingWindow::CleanAfterSrcRepositioned() noexcept {
 	_pendingManualParameterRestart.reset();
 	_pendingWindowedMode.reset();
 	_startupProgressActive = false;
-	_RestoreProcessPriority();
 	if (_options.save) {
 		_options = {};
 	}
@@ -1491,7 +1454,6 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 				return -1;
 			}
 			timeBeginPeriod(1);
-			_ElevateProcessPriority();
 			return 0;
 		case WM_DPICHANGED:
 			_currentDpi = HIWORD(wParam);
@@ -1645,7 +1607,6 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 
 		// 提高时钟精度，默认为 15.6ms。缩放结束时还原
 		timeBeginPeriod(1);
-		_ElevateProcessPriority();
 		break;
 	}
 	case CommonSharedConstants::WM_FRONTEND_RENDER:
@@ -2109,9 +2070,8 @@ void ScalingWindow::_FinishDestroy() noexcept {
 		CleanAfterSrcRepositioned();
 	}
 
-	// 还原时钟精度与进程优先级
+	// 还原时钟精度
 	timeEndPeriod(1);
-	_RestoreProcessPriority();
 
 
 	// 广播停止缩放

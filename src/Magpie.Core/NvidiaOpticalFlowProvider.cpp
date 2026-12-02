@@ -107,7 +107,9 @@ void Convert(uint3 tid : SV_DispatchThreadID) {
     uint width, height; Target.GetDimensions(width, height);
     if (tid.x >= width || tid.y >= height) return;
     float4 value = Source.Load(int3(tid.xy, 0));
-    Target[tid.xy] = float4(saturate(max(value.rgb, 0.0) / 4.5), saturate(value.a));
+    float3 c = max(value.rgb, 0.0);
+    float3 mapped = c / (1.0 + c);
+    Target[tid.xy] = float4(mapped, saturate(value.a));
 }
 )";
 
@@ -118,8 +120,10 @@ RWTexture2D<unorm float> Target : register(u0);
 void Convert(uint3 tid : SV_DispatchThreadID) {
     uint width, height; Target.GetDimensions(width, height);
     if (tid.x >= width || tid.y >= height) return;
-    float3 rgb = saturate(max(Source.Load(int3(tid.xy, 0)).rgb, 0.0) / 4.5);
-    Target[tid.xy] = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+    float4 value = Source.Load(int3(tid.xy, 0));
+    float3 c = max(value.rgb, 0.0);
+    float3 mapped = c / (1.0 + c);
+    Target[tid.xy] = dot(mapped, float3(0.2126, 0.7152, 0.0722));
 }
 )";
 

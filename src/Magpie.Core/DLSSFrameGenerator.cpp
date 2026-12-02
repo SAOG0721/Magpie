@@ -471,7 +471,7 @@ bool DLSSFrameGenerator::Initialize(
 	impl->device12.copy_from(ngxCore.Device());
 	HRESULT hr = CreatePrioritizedD3D12CommandQueue(
 		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "DLSSFG",
-		D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME, L"MAGPIE_D3D12_QUEUE_PRIORITY_DLSSFG");
+		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_DLSSFG");
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < Impl::SLOT_COUNT; ++i) {
 		hr = impl->device12->CreateCommandAllocator(
 			D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocators12[i].put()));

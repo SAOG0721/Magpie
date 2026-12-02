@@ -380,9 +380,6 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 #ifdef _DEBUG
 	SetThreadDescription(GetCurrentThread(), L"Magpie-缩放线程");
 #endif
-	if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST)) {
-		Logger::Get().Win32Warn("SetThreadPriority(HIGHEST) failed for scaling thread");
-	}
 
 	winrt::init_apartment(winrt::apartment_type::single_threaded);
 

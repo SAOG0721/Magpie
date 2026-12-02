@@ -85,7 +85,7 @@ void PresenterBase::_RefreshVRREnvironment(bool force) noexcept {
 	if (!_vrr.Requested() || !_vrr.TearingSupported()) return;
 	if (!force && !_vrrEnvironmentDirty) return;
 	_vrrEnvironmentDirty = false;
-	_vrrNextProbe = std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
+	_vrrNextProbe = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
 	VRROutputProbeKey key;
 	key.remote = GetSystemMetrics(SM_REMOTESESSION) != 0;
 	key.topologyCurrent = _deviceResources->GetDXGIFactory()->IsCurrent() != FALSE;

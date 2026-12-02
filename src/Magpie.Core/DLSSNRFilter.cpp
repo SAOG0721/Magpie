@@ -848,15 +848,7 @@ struct DLSSNRFilter::Submission {
 	bool Complete(DLSSNRFilter& owner) noexcept;
 	// The worker is destroyed/joined before its immutable job and GPU references.
 	Job job;
-	DLSSNRSubmissionWorker worker{
-		Wake,
-		GetCurrentThreadId(),
-		[]() noexcept {
-			if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL)) {
-				Logger::Get().Win32Warn("SetThreadPriority(ABOVE_NORMAL) failed for DLSSNR submission thread");
-			}
-		}
-	};
+	DLSSNRSubmissionWorker worker{ Wake, GetCurrentThreadId() };
 	bool pending = false;
 };
 

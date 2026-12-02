@@ -183,8 +183,9 @@ bool GraphicsCaptureFrameSource::_Initialize() noexcept {
 	_outputUav = nullptr;
 	_swizzleShader = nullptr;
 	_swizzleParams = nullptr;
-	_wgcSrvCache = {};
-	_wgcSrvCacheNext = 0;
+	_swizzleTemp = nullptr;
+	_swizzleTempSrv = nullptr;
+	_swizzleTempCb = nullptr;
 
 	if (preferRgba8) {
 		static constexpr char WGC_SWIZZLE_HLSL[] = R"(
@@ -385,47 +386,82 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 				}
 				_BeginCaptureRender();
 				bool swizzled = false;
-				if (_useRgbaSwizzle && (desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) &&
+				if (_useRgbaSwizzle && desc.Format != DXGI_FORMAT_R8G8R8A8_UNORM &&
 					_swizzleShader && _outputUav && _swizzleParams) {
-					ID3D11ShaderResourceView* srv = nullptr;
-					for (const auto& entry : _wgcSrvCache) {
-						if (entry.first == texture.get() && entry.second) {
-							srv = entry.second.get();
-							break;
-						}
-					}
-					if (!srv) {
-						winrt::com_ptr<ID3D11ShaderResourceView> newSrv;
-						if (SUCCEEDED(_deviceResources->GetD3DDevice()->CreateShaderResourceView(
-							texture.get(), nullptr, newSrv.put()))) {
-							const size_t idx = _wgcSrvCacheNext++ % _wgcSrvCache.size();
-							_wgcSrvCache[idx] = { texture.get(), newSrv };
-							srv = newSrv.get();
-						}
-					}
-					if (srv) {
-						ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
+					auto* d3dDevice = _deviceResources->GetD3DDevice();
+					auto* d3dDC = _deviceResources->GetD3DDC();
+					const UINT outW = _frameBox.right - _frameBox.left;
+					const UINT outH = _frameBox.bottom - _frameBox.top;
+
+					auto dispatchSwizzle = [&](ID3D11ShaderResourceView* srcSrv, ID3D11Buffer* cb) {
 						ID3D11UnorderedAccessView* uav = _outputUav.get();
-						ID3D11Buffer* cb = _swizzleParams.get();
 						d3dDC->CSSetShader(_swizzleShader.get(), nullptr, 0);
-						d3dDC->CSSetShaderResources(0, 1, &srv);
+						d3dDC->CSSetShaderResources(0, 1, &srcSrv);
 						d3dDC->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
 						d3dDC->CSSetConstantBuffers(0, 1, &cb);
-						const UINT outW = _frameBox.right - _frameBox.left;
-						const UINT outH = _frameBox.bottom - _frameBox.top;
 						d3dDC->Dispatch((outW + 15) / 16, (outH + 15) / 16, 1);
 						ID3D11ShaderResourceView* nullSrv = nullptr;
 						ID3D11UnorderedAccessView* nullUav = nullptr;
 						d3dDC->CSSetShaderResources(0, 1, &nullSrv);
 						d3dDC->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
 						d3dDC->CSSetShader(nullptr, nullptr, 0);
-						swizzled = true;
+					};
+
+					if (desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) {
+						winrt::com_ptr<ID3D11ShaderResourceView> srv;
+						if (SUCCEEDED(d3dDevice->CreateShaderResourceView(
+							texture.get(), nullptr, srv.put()))) {
+							dispatchSwizzle(srv.get(), _swizzleParams.get());
+							swizzled = true;
+						}
+						srv = nullptr;
+					} else {
+						if (!_swizzleTemp || !_swizzleTempSrv || !_swizzleTempCb) {
+							_swizzleTemp = DirectXHelper::CreateTexture2D(
+								d3dDevice,
+								DXGI_FORMAT_B8G8R8A8_UNORM,
+								outW,
+								outH,
+								D3D11_BIND_SHADER_RESOURCE
+							);
+							const uint32_t zeroOriginParams[4]{ 0u, 0u, outW, outH };
+							const D3D11_BUFFER_DESC cbDesc{
+								.ByteWidth = sizeof(zeroOriginParams),
+								.Usage = D3D11_USAGE_IMMUTABLE,
+								.BindFlags = D3D11_BIND_CONSTANT_BUFFER
+							};
+							const D3D11_SUBRESOURCE_DATA initData{ .pSysMem = zeroOriginParams };
+							if (!_swizzleTemp ||
+								FAILED(d3dDevice->CreateShaderResourceView(
+									_swizzleTemp.get(), nullptr, _swizzleTempSrv.put())) ||
+								FAILED(d3dDevice->CreateBuffer(
+									&cbDesc, &initData, _swizzleTempCb.put()))) {
+								_swizzleTemp = nullptr;
+								_swizzleTempSrv = nullptr;
+								_swizzleTempCb = nullptr;
+							}
+						}
+						if (_swizzleTemp && _swizzleTempSrv && _swizzleTempCb) {
+							d3dDC->CopySubresourceRegion(
+								_swizzleTemp.get(), 0, 0, 0, 0, texture.get(), 0, &_frameBox);
+							dispatchSwizzle(_swizzleTempSrv.get(), _swizzleTempCb.get());
+							swizzled = true;
+						}
 					}
+				}
+				if (_useRgbaSwizzle && desc.Format != DXGI_FORMAT_R8G8R8A8_UNORM && !swizzled) {
+					Logger::Get().Error(fmt::format(
+						"WGC BGRA->RGBA swizzle failed (format={}, bindFlags={:#x}); skipping incompatible CopySubresourceRegion",
+						static_cast<uint32_t>(desc.Format), desc.BindFlags));
+					texture = nullptr;
+					frame.Close();
+					return FrameSourceState::Waiting;
 				}
 				if (!swizzled) {
 					_deviceResources->GetD3DDC()->CopySubresourceRegion(
 						_output.get(), 0, 0, 0, 0, texture.get(), 0, &_frameBox);
 				}
+				texture = nullptr;
 				frame.Close();
 				// Queue evidence requires an earlier distinct source timestamp.
 				_captureQueued = oldestQueuedTimestamp > 0 && oldestQueuedTimestamp < timestamp;
@@ -897,8 +933,9 @@ bool GraphicsCaptureFrameSource::_StopCapture() noexcept {
 	if (_frameReady) _frameReady->DrainNotifications(_captureSessionGeneration, true);
 #endif
 	_frameReady.reset();
-	_wgcSrvCache = {};
-	_wgcSrvCacheNext = 0;
+	_swizzleTemp = nullptr;
+	_swizzleTempSrv = nullptr;
+	_swizzleTempCb = nullptr;
 	return success;
 }
 

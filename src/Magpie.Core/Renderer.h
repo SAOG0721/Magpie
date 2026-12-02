@@ -308,15 +308,11 @@ private:
 	std::optional<PendingFrontendFrame> _pendingFrontendFrame;
 	bool _SubmitFrontendFrame() noexcept;
 	bool _TryIdleRedraw() noexcept;
-	bool _UsesFrontEdgeVrrCaptureRefresh() const noexcept;
-	bool _UsesFollowSourceVrrCaptureBridge() const noexcept;
 	bool _UsesVrrCaptureRefresh() const noexcept;
 	bool _IsVrrCaptureBridgeActive(std::chrono::steady_clock::time_point now) const noexcept;
-	static constexpr std::chrono::nanoseconds _vrrCaptureBridgeInterval{ std::chrono::milliseconds(5) };
 	bool _gpuOrderedPureHlsl = false;
 	std::atomic<uint32_t> _frontendPinnedSlot = std::numeric_limits<uint32_t>::max();
 	std::chrono::steady_clock::time_point _lastFreshContentSubmission{};
-	std::chrono::steady_clock::time_point _lastVrrBridgeSubmission{};
 	std::chrono::steady_clock::time_point _vrrCaptureRefreshRetry{};
 	IdlePresentationClock _idlePresentationClock;
 	std::atomic<double> _idleRedrawRate = 0;
@@ -601,7 +597,6 @@ private:
 	std::chrono::steady_clock::time_point _nextBurstGpuPriorityCheck{};
 	bool _gpuPriorityVerified = false;
 	bool _gpuPriorityFailureLogged = false;
-	bool _gpuPriorityRealtimeDenied = false;
 	std::array<double, 16> _captureIntervalRingMs{};
 	size_t _captureIntervalRingPos = 0;
 	size_t _captureIntervalRingCount = 0;

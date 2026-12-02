@@ -471,53 +471,26 @@ void Renderer::_UpdateCaptureJitterRatio(int64_t timestamp100ns) noexcept {
 void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	const auto now = std::chrono::steady_clock::now();
 	if (!force && now < _nextGpuPriorityCheck) return;
-	_nextGpuPriorityCheck = now + std::chrono::milliseconds(25);
+	_nextGpuPriorityCheck = now + std::chrono::milliseconds(100);
 
-	constexpr NTSTATUS kStatusPrivilegeNotHeld = static_cast<NTSTATUS>(0xC0000061L);
-	constexpr NTSTATUS kStatusAccessDenied = static_cast<NTSTATUS>(0xC0000022L);
-	const auto priorityName = [](D3DKMT_SCHEDULINGPRIORITYCLASS value) noexcept {
-		return value == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME ? "REALTIME" : "HIGH";
-	};
-
-	D3DKMT_SCHEDULINGPRIORITYCLASS desired = _gpuPriorityRealtimeDenied
-		? D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH
-		: D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME;
-
+	constexpr D3DKMT_SCHEDULINGPRIORITYCLASS desired = D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
 	D3DKMT_SCHEDULINGPRIORITYCLASS actual{};
 	NTSTATUS status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
 	if (status == STATUS_SUCCESS && actual == desired) {
 		if (!_gpuPriorityVerified) {
-			Logger::Get().Info(fmt::format("GPU process priority verified: {}", priorityName(desired)));
+			Logger::Get().Info("GPU process priority verified: HIGH");
 		}
 		_gpuPriorityVerified = true;
 		_gpuPriorityFailureLogged = false;
 		return;
 	}
 	const int previous = status == STATUS_SUCCESS ? static_cast<int>(actual) : -1;
-	// Prefer REALTIME so post-processing can preempt uncapped games under GPU
-	// saturation; fall back to HIGH only if the OS denies REALTIME privilege.
 	status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
-	if (desired == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME &&
-		(status == kStatusPrivilegeNotHeld || status == kStatusAccessDenied)) {
-		_gpuPriorityRealtimeDenied = true;
-		Logger::Get().Info(fmt::format(
-			"REALTIME GPU process priority denied (status={:#x}); falling back to HIGH",
-			static_cast<uint32_t>(status)));
-		desired = D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
-		if (previous == static_cast<int>(D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH)) {
-			Logger::Get().Info("GPU process priority verified: HIGH");
-			_gpuPriorityVerified = true;
-			_gpuPriorityFailureLogged = false;
-			return;
-		}
-		status = D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), desired);
-	}
 	if (status == STATUS_SUCCESS) {
 		status = D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &actual);
 		if (status == STATUS_SUCCESS && actual == desired) {
 			Logger::Get().Info(fmt::format(
-				"GPU process priority restored: previous={} actual={}",
-				previous, priorityName(desired)));
+				"GPU process priority restored: previous={} actual=HIGH", previous));
 			_gpuPriorityVerified = true;
 			_gpuPriorityFailureLogged = false;
 			return;
@@ -527,12 +500,11 @@ void Renderer::_EnsureGpuPriority(bool force) noexcept {
 	if (!_gpuPriorityFailureLogged) {
 		_gpuPriorityFailureLogged = true;
 		if (status != STATUS_SUCCESS) {
-			Logger::Get().NTError(fmt::format("Ensure {} GPU process priority failed; will retry",
-				priorityName(desired)).c_str(), status);
+			Logger::Get().NTError("Ensure HIGH GPU process priority failed; will retry", status);
 		} else {
 			Logger::Get().Error(fmt::format(
-				"GPU priority verification failed: expected={} actual={}; will retry",
-				priorityName(desired), static_cast<int>(actual)));
+				"GPU priority verification failed: expected=HIGH actual={}; will retry",
+				static_cast<int>(actual)));
 		}
 	}
 }
@@ -663,7 +635,6 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 	_reportStartupProgress = startupOptions.reportStartupProgress;
 	_startupProgressDone.store(false, std::memory_order_release);
 
-	Win32Helper::EnableIncreaseBasePriorityPrivilege();
 	_EnsureGpuPriority(true);
 	_UpdateOverlayRefreshRate();
 
@@ -761,9 +732,8 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		static_cast<int>(ActiveFrameSyncBackend()), pacingOptions.frontEdgeSyncFrameRate,
 		_frameSyncCaptureAheadEnabled));
 	Logger::Get().Info(fmt::format(
-		"WGC VRR stable refresh: enabled={} frontEdge={} followSourceBridge={} bridgeMs={:.1f} cadence=phase-corrected gapPeriods=2 idleTimeoutMs=250",
-		_UsesVrrCaptureRefresh(), _UsesFrontEdgeVrrCaptureRefresh(), _UsesFollowSourceVrrCaptureBridge(),
-		std::chrono::duration<double, std::milli>(_vrrCaptureBridgeInterval).count()));
+		"WGC VRR stable refresh: enabled={} cadence=phase-corrected gapPeriods=2 idleTimeoutMs=250",
+		_UsesVrrCaptureRefresh()));
 	if (!_backendTexturesReadyEvent.try_create(wil::EventOptions::ManualReset, nullptr)) {
 		_backendHandshakeFailure.Record("Create backend texture readiness event", GetLastError());
 		Logger::Get().Win32Error("Create backend texture readiness event failed");
@@ -1037,7 +1007,6 @@ bool Renderer::_OpenFrontendSharedTextures() noexcept {
 	_frontendBaseIsPresented = false;
 	_idlePresentationClock.Reset();
 	_lastFreshContentSubmission = {};
-	_lastVrrBridgeSubmission = {};
 	_vrrCaptureRefreshRetry = {};
 	_frontendFrameMetadata = {};
 	_frontendPresentedFrameMetadata = {};
@@ -1461,9 +1430,23 @@ bool Renderer::_FrontendRender(
 	FrameGuidanceAvailability directMotionAvail = FrameGuidanceAvailability::Unavailable;
 	std::pair<uint64_t, uint64_t> directReflexIds{};
 	uint64_t directCaptureFrameId = 0;
+	std::unique_lock<std::mutex> directAccessLock;
+	std::array<IDXGIKeyedMutex*, 2> directMutexes{};
+	uint64_t directAcquireKey = 0;
+	bool directTexturesAcquired = false;
+	auto rollbackDirectAcquire = wil::scope_exit([&] {
+		if (directTexturesAcquired) {
+			(void)ReleasePresentationTextures(directMutexes, directAcquireKey);
+			directTexturesAcquired = false;
+		}
+	});
 
 	if (directNonFgCandidate) {
-		std::lock_guard accessLock(_sharedTextureAccessMutexes[sharedTextureSlot]);
+		_frontendWaitingOnBackendGpu = false;
+		std::unique_lock<std::mutex> accessLock(_sharedTextureAccessMutexes[sharedTextureSlot], std::try_to_lock);
+		if (!accessLock.owns_lock()) {
+			return false;
+		}
 		const uint64_t currentKey = _sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
 		const uint64_t slotSequence = _sharedTextureCaptureSequences[sharedTextureSlot].load(std::memory_order_acquire);
 		const uint64_t activeSequence = _activeCaptureSequence.load(std::memory_order_acquire);
@@ -1473,12 +1456,64 @@ bool Renderer::_FrontendRender(
 			(slotGeneration != 0 && activeGeneration != 0 && slotGeneration != activeGeneration);
 		if (_frontendSharedTextures[sharedTextureSlot] &&
 			currentKey != _lastAccessMutexKeys[sharedTextureSlot] && !stale) {
+			if (!waitForGpu && !_sessionLifetime->IsStopping() && _d3dFence) {
+				const uint64_t requiredFence = _sharedTexturePublishFences[sharedTextureSlot].load(std::memory_order_acquire);
+				if (requiredFence > 0) {
+					const uint64_t completedFence = _d3dFence->GetCompletedValue();
+					if (completedFence != UINT64_MAX && completedFence < requiredFence) {
+						if (_frontendContentReadyEvent) {
+							ResetEvent(_frontendContentReadyEvent.get());
+							(void)_d3dFence->SetEventOnCompletion(requiredFence, _frontendContentReadyEvent.get());
+						}
+						_frontendWaitingOnBackendGpu = true;
+						return false;
+					}
+				}
+			}
+			std::array<IDXGIKeyedMutex*, 2> mutexes{
+				_frontendSharedTextureMutexes[sharedTextureSlot].get(),
+				_frontendSharedMotionTextureMutexes[sharedTextureSlot].get()
+			};
+			size_t failedIndex = mutexes.size();
+			const uint64_t candidateFrameId = _sharedTextureFrameIds[sharedTextureSlot].load(std::memory_order_acquire);
+			FrameTrace::Scope traceAcquire(FrameTrace::Event::FrontendAcquire);
+			traceAcquire.FrameId(candidateFrameId);
+			const HRESULT hr = AcquirePresentationTextures(mutexes, currentKey, 0, &failedIndex);
+			traceAcquire.Data(hr, static_cast<int64_t>(failedIndex));
+			traceAcquire.End();
+			if (FAILED(hr)) {
+				FrameTrace::Mark(FrameTrace::Event::FrontendAcquireBusy, 1, hr);
+				return false;
+			}
 			useDirectContent = true;
 			directMetadata = _sharedFrameMetadata[sharedTextureSlot];
 			directMotionAvail = _sharedMotionAvailability[sharedTextureSlot];
 			directReflexIds = _sharedReflexIds[sharedTextureSlot];
-			directCaptureFrameId = _sharedTextureFrameIds[sharedTextureSlot].load(std::memory_order_acquire);
+			directCaptureFrameId = candidateFrameId;
+			directAccessLock = std::move(accessLock);
+			directMutexes = mutexes;
+			directAcquireKey = currentKey;
+			directTexturesAcquired = true;
 		}
+	} else if (directPinnedStable) {
+		std::unique_lock<std::mutex> accessLock(_sharedTextureAccessMutexes[pinnedStableSlot], std::try_to_lock);
+		if (!accessLock.owns_lock()) {
+			return false;
+		}
+		const uint64_t pinnedKey = _sharedTextureMutexKeys[pinnedStableSlot].load(std::memory_order_acquire);
+		std::array<IDXGIKeyedMutex*, 2> mutexes{
+			_frontendSharedTextureMutexes[pinnedStableSlot].get(), nullptr
+		};
+		size_t failedIndex = mutexes.size();
+		const HRESULT hr = AcquirePresentationTextures(mutexes, pinnedKey, 0, &failedIndex);
+		if (FAILED(hr)) {
+			FrameTrace::Mark(FrameTrace::Event::FrontendAcquireBusy, 1, hr);
+			return false;
+		}
+		directAccessLock = std::move(accessLock);
+		directMutexes = mutexes;
+		directAcquireKey = pinnedKey;
+		directTexturesAcquired = true;
 	}
 
 	if (!stableBaseOnly && !useDirectContent) {
@@ -1589,23 +1624,7 @@ bool Renderer::_FrontendRender(
 	}
 
 	if (useDirectContent) {
-		std::lock_guard accessLock(_sharedTextureAccessMutexes[sharedTextureSlot]);
-		const uint64_t currentKey = _sharedTextureMutexKeys[sharedTextureSlot].load(std::memory_order_acquire);
-		const uint64_t releaseKey = currentKey + 1;
-		std::array<IDXGIKeyedMutex*, 2> mutexes{
-			_frontendSharedTextureMutexes[sharedTextureSlot].get(),
-			_frontendSharedMotionTextureMutexes[sharedTextureSlot].get()
-		};
-		size_t failedIndex = mutexes.size();
-		FrameTrace::Scope traceAcquire(FrameTrace::Event::FrontendAcquire);
-		traceAcquire.FrameId(sourceMetadata.frameId);
-		const HRESULT hr = AcquirePresentationTextures(mutexes, currentKey, 50, &failedIndex);
-		traceAcquire.Data(hr, static_cast<int64_t>(failedIndex));
-		traceAcquire.End();
-		if (FAILED(hr)) {
-			FrameTrace::Mark(FrameTrace::Event::FrontendAcquireBusy, 1, hr);
-			return false;
-		}
+		const uint64_t releaseKey = directAcquireKey + 1;
 		{
 			FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
 			_CopySceneToTarget(_frontendSharedTextures[sharedTextureSlot].get(),
@@ -1631,16 +1650,20 @@ bool Renderer::_FrontendRender(
 		_frontendBaseNeedsPresent = true;
 		_frontendBaseIsPresented = false;
 		_discardedFrontendKeys[sharedTextureSlot] = 0;
-		if (directNonFgCandidate) {
-			_frontendPinnedSlot.store(sharedTextureSlot, std::memory_order_release);
-		}
-		const HRESULT releaseResult = ReleasePresentationTextures(mutexes, releaseKey);
+		const HRESULT releaseResult = ReleasePresentationTextures(directMutexes, releaseKey);
+		directTexturesAcquired = false;
+		rollbackDirectAcquire.release();
 		if (FAILED(releaseResult)) {
+			directAccessLock.unlock();
 			Logger::Get().ComError("Release frontend direct shared texture failed", releaseResult);
 			return false;
 		}
 		_sharedTextureMutexKeys[sharedTextureSlot].store(releaseKey, std::memory_order_release);
 		_lastAccessMutexKeys[sharedTextureSlot] = releaseKey;
+		if (directNonFgCandidate) {
+			_frontendPinnedSlot.store(sharedTextureSlot, std::memory_order_release);
+		}
+		directAccessLock.unlock();
 		if (directNonFgCandidate) {
 			_frontendPresentedFrameMetadata = _frontendFrameMetadata;
 			_frontendPresentedFrameMetadata.stage = HdrFrameStage::PresentedOutput;
@@ -1651,22 +1674,15 @@ bool Renderer::_FrontendRender(
 			return false;
 		}
 	} else if (directPinnedStable) {
-		std::lock_guard accessLock(_sharedTextureAccessMutexes[pinnedStableSlot]);
-		const uint64_t pinnedKey = _sharedTextureMutexKeys[pinnedStableSlot].load(std::memory_order_acquire);
-		std::array<IDXGIKeyedMutex*, 2> mutexes{
-			_frontendSharedTextureMutexes[pinnedStableSlot].get(), nullptr
-		};
-		size_t failedIndex = mutexes.size();
-		const HRESULT hr = AcquirePresentationTextures(mutexes, pinnedKey, 50, &failedIndex);
-		if (FAILED(hr)) {
-			return false;
-		}
 		{
 			FrameTrace::Scope traceScene(FrameTrace::Event::FrontendSceneCopy);
 			_CopySceneToTarget(_frontendSharedTextures[pinnedStableSlot].get(),
 				frameTex.get(), frameRtv.get(), drawOffset);
 		}
-		const HRESULT releaseResult = ReleasePresentationTextures(mutexes, pinnedKey);
+		const HRESULT releaseResult = ReleasePresentationTextures(directMutexes, directAcquireKey);
+		directTexturesAcquired = false;
+		rollbackDirectAcquire.release();
+		directAccessLock.unlock();
 		if (FAILED(releaseResult)) {
 			Logger::Get().ComError("Release frontend pinned shared texture failed", releaseResult);
 			return false;
@@ -1791,9 +1807,6 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	_pendingFrontendFrame.reset();
 	if (submitted) {
 		_vrrCaptureRefreshRetry = {};
-		if (stableBaseOnly && _UsesFollowSourceVrrCaptureBridge()) {
-			_lastVrrBridgeSubmission = std::chrono::steady_clock::now();
-		}
 		if constexpr (NativeBackendTiming::Enabled) {
 			if (_nvidiaVfxFrameGenerator && contentFrame &&
 				(!_presenter->LastPresentedFrameCount() || *_presenter->LastPresentedFrameCount() > 0)) {
@@ -1833,7 +1846,6 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	if (submitted && contentFrame && updateReason == FrameUpdateReason::NewCapture &&
 		_presenter->LastPresentedFrameCount() == 1u) {
 		_lastFreshContentSubmission = std::chrono::steady_clock::now();
-		_lastVrrBridgeSubmission = {};
 	}
 	if (submitted) {
 		const auto now = std::chrono::steady_clock::now();
@@ -2239,23 +2251,11 @@ bool Renderer::_TryIdleRedraw() noexcept {
 	return submitted;
 }
 
-bool Renderer::_UsesFrontEdgeVrrCaptureRefresh() const noexcept {
+bool Renderer::_UsesVrrCaptureRefresh() const noexcept {
 	return _frameSyncCaptureAheadEnabled && !_hasFrameGeneration && _presenter &&
 		ActiveFrameSyncBackend() == FrameSyncBackend::FrontEdge && _presenter->IsVRREligible() &&
 		_presenter->SupportsDeferredPresent() &&
 		ScalingWindow::Get().Options().captureMethod == CaptureMethod::GraphicsCapture;
-}
-
-bool Renderer::_UsesFollowSourceVrrCaptureBridge() const noexcept {
-	return !_hasFrameGeneration && _presenter &&
-		ActiveFrameSyncBackend() == FrameSyncBackend::None &&
-		_presenter->IsVRREligible() && _presenter->SupportsDeferredPresent() &&
-		!ScalingWindow::Get().Options().IsBenchmarkMode() &&
-		ScalingWindow::Get().Options().captureMethod == CaptureMethod::GraphicsCapture;
-}
-
-bool Renderer::_UsesVrrCaptureRefresh() const noexcept {
-	return _UsesFrontEdgeVrrCaptureRefresh() || _UsesFollowSourceVrrCaptureBridge();
 }
 
 bool Renderer::_IsVrrCaptureBridgeActive(std::chrono::steady_clock::time_point now) const noexcept {
@@ -2549,9 +2549,7 @@ std::optional<std::chrono::nanoseconds> Renderer::TimeUntilOverlayRedraw() const
 }
 
 std::optional<std::chrono::nanoseconds> Renderer::TimeUntilIdleRedraw() const noexcept {
-	const bool frontEdgeVrrRefresh = _UsesFrontEdgeVrrCaptureRefresh();
-	const bool followSourceVrrBridge = _UsesFollowSourceVrrCaptureBridge();
-	const bool vrrCaptureRefresh = frontEdgeVrrRefresh || followSourceVrrBridge;
+	const bool vrrCaptureRefresh = _UsesVrrCaptureRefresh();
 	const double idleRate = _idleRedrawRate.load(std::memory_order_acquire);
 	if ((!_hasFrameGeneration && !vrrCaptureRefresh && idleRate <= 0.0) || !_presenter || !_frontendPresentedBaseValid || HasPendingContent() ||
 		_backendContentInFlight.load(std::memory_order_acquire) || !_captureAllowsIdle.load(std::memory_order_acquire) ||
@@ -2564,18 +2562,12 @@ std::optional<std::chrono::nanoseconds> Renderer::TimeUntilIdleRedraw() const no
 	const auto now = std::chrono::steady_clock::now();
 	if (vrrCaptureRefresh && _lastFreshContentSubmission != std::chrono::steady_clock::time_point{} &&
 		now - _lastFreshContentSubmission < std::chrono::milliseconds(250)) {
-		if (frontEdgeVrrRefresh) {
-			const auto minimumCaptureGap = std::chrono::duration_cast<std::chrono::nanoseconds>(
-				std::chrono::duration<double>(2.0 / _FrameSyncFrameRate()));
-			return std::max(std::chrono::nanoseconds::zero(),
-				std::chrono::duration_cast<std::chrono::nanoseconds>(
-					std::max(std::max(_frontEdgeClock.Due(now), _vrrCaptureRefreshRetry),
-						_lastFreshContentSubmission + minimumCaptureGap) - now));
-		}
-		const auto anchor = std::max(_lastFreshContentSubmission, _lastVrrBridgeSubmission);
+		const auto minimumCaptureGap = std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::duration<double>(2.0 / _FrameSyncFrameRate()));
 		return std::max(std::chrono::nanoseconds::zero(),
 			std::chrono::duration_cast<std::chrono::nanoseconds>(
-				std::max(anchor + _vrrCaptureBridgeInterval, _vrrCaptureRefreshRetry) - now));
+				std::max(std::max(_frontEdgeClock.Due(now), _vrrCaptureRefreshRetry),
+					_lastFreshContentSubmission + minimumCaptureGap) - now));
 	}
 	if (idleRate <= 0.0) return std::nullopt;
 	const auto remaining = _idlePresentationClock.Remaining(now);
@@ -2847,7 +2839,6 @@ bool Renderer::OnResize() noexcept {
 	_frontEdgeClock.Reset();
 	_outputRefreshClock.Reset();
 	_lastFreshContentSubmission = {};
-	_lastVrrBridgeSubmission = {};
 	_vrrCaptureRefreshRetry = {};
 	_UpdateOverlayRefreshRate();
 	_synchronousFramePresentationEnabled.store(false, std::memory_order_release);
@@ -4845,9 +4836,6 @@ void Renderer::_BackendThreadProc() noexcept {
 #ifdef _DEBUG
 	SetThreadDescription(GetCurrentThread(), L"Magpie-缩放后端线程");
 #endif
-	if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL)) {
-		Logger::Get().Win32Warn("SetThreadPriority(ABOVE_NORMAL) failed for backend thread");
-	}
 
 	winrt::init_apartment(winrt::apartment_type::single_threaded);
 	const auto cleanupBackend = wil::scope_exit([this] {

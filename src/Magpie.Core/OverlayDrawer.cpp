@@ -5436,6 +5436,7 @@ bool OverlayDrawer::_NeedsInteractiveGpuTelemetry() const noexcept {
 }
 
 bool OverlayDrawer::_NeedsProactiveGpuTelemetry() const noexcept {
+	if (!_NeedsInteractiveGpuTelemetry()) return false;
 	if (!_IsGpuHeadroomToastEligible()) return false;
 	if (_gpuToastShowCount >= _GpuHeadroomToastMaxShows()) return false;
 	if (_gpuToastVisibleUntil != steady_clock::time_point{}) return false;
@@ -5481,6 +5482,9 @@ uint32_t OverlayDrawer::_GpuHeadroomToastMaxShows() const noexcept {
 }
 
 bool OverlayDrawer::_IsGpuHeadroomToastEligible() const noexcept {
+	if (!_NeedsInteractiveGpuTelemetry()) {
+		return false;
+	}
 	if (!_hasHeavyAiOrFgEffect || !_overlayOptions || !_overlayOptions->profiler.showGpuHeadroomHints) {
 		return false;
 	}
