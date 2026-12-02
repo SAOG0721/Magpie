@@ -152,6 +152,8 @@
     <ClInclude Include="StepTimer.h" />
     <ClInclude Include="AdaptivePresenter.h" />
     <ClInclude Include="XeSSFGPresenter.h" />
+    <ClInclude Include="XeSSFGStateMachine.h" />
+    <ClInclude Include="XeSSFGWorker.h" />
     <ClInclude Include="XeSSFGCompatibility.h" />
     <ClInclude Include="XeSSFGPatchTransaction.h" />
     <ClInclude Include="XeSSFGPacing.h" />
@@ -304,6 +306,7 @@
     <ClCompile Include="ScalingWindow.cpp" />
     <ClCompile Include="NvidiaForegroundCompatibility.cpp" />
     <ClCompile Include="XeSSFGPresenter.cpp" />
+    <ClCompile Include="XeSSFGWorker.cpp" />
     <ClCompile Include="ScreenshotHelper.cpp" />
     <ClCompile Include="SrcTracker.cpp" />
     <ClCompile Include="StepTimer.cpp" />

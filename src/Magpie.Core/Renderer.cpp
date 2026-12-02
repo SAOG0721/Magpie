@@ -1417,6 +1417,10 @@ bool Renderer::_FrontendRender(
 		!(windowOverlay ? _CanRenderOverlay() : _presenter->NeedsRedraw())) return false;
 	if (_frameSyncEnabled && _isXeSSFrameGenerationActive &&
 		!_presenter->SetBaseFrameRateLimit(_FrameSyncFrameRate())) {
+		if (_presenter->HasFatalError()) {
+			_ReportPresenterFailure();
+			return false;
+		}
 		if (!_frameSyncLimiterFailed) {
 			_frameSyncLimiterFailed = true;
 			ScalingWindow::Dispatcher().TryEnqueue([session = _sessionLifetime] {
@@ -4440,14 +4444,34 @@ bool Renderer::_ProxyFgFollowSourceGpuBusy() const noexcept {
 }
 
 bool Renderer::_WaitForPublicationFence(uint64_t value, HRESULT registration, const char* operation) noexcept {
-	const HRESULT result = SUCCEEDED(registration) ?
-		WaitForGpuFence(_d3dFence.get(), value, _fenceEvent.get(), 5000) : registration;
-	if (SUCCEEDED(result)) return true;
-	const HRESULT reason = _backendResources.GetD3DDevice()->GetDeviceRemovedReason();
-	_StopForBackendWaitFailure(operation, FAILED(reason) ? reason : result);
-
-	if (SUCCEEDED(reason) && result != DXGI_ERROR_DEVICE_REMOVED) _RetirePublicationFence(value, true);
-	return false;
+	static constexpr DWORD SLICE_MS = 5000;
+	static constexpr uint64_t MAX_HEALTHY_WAIT_MS = 20000;
+	if (FAILED(registration)) {
+		const HRESULT reason = _backendResources.GetD3DDevice()->GetDeviceRemovedReason();
+		_StopForBackendWaitFailure(operation, FAILED(reason) ? reason : registration);
+		if (SUCCEEDED(reason)) _RetirePublicationFence(value, true);
+		return false;
+	}
+	const ULONGLONG started = GetTickCount64();
+	for (;;) {
+		const HRESULT result = WaitForGpuFence(_d3dFence.get(), value, _fenceEvent.get(), SLICE_MS);
+		if (SUCCEEDED(result)) return true;
+		const HRESULT reason = _backendResources.GetD3DDevice()->GetDeviceRemovedReason();
+		if (FAILED(reason) || result == DXGI_ERROR_DEVICE_REMOVED) {
+			_StopForBackendWaitFailure(operation, FAILED(reason) ? reason : result);
+			return false;
+		}
+		const uint64_t elapsedMs = GetTickCount64() - started;
+		if (result == HRESULT_FROM_WIN32(ERROR_TIMEOUT) && !IsStopping() && elapsedMs < MAX_HEALTHY_WAIT_MS) {
+			Logger::Get().Warn(fmt::format(
+				"{} timed out after {} ms (GPU device healthy); continuing wait",
+				operation, elapsedMs));
+			continue;
+		}
+		_StopForBackendWaitFailure(operation, result);
+		_RetirePublicationFence(value, true);
+		return false;
+	}
 }
 
 void Renderer::_RetirePublicationFence(uint64_t value, bool signalled) noexcept {

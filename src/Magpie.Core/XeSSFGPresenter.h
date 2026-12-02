@@ -1,6 +1,8 @@
 #pragma once
 #include "PresenterBase.h"
 #include "ScalingOptions.h"
+#include <memory>
+#include <string>
 
 namespace Magpie {
 
@@ -10,8 +12,8 @@ enum class XeSSFGVariant : uint8_t {
 };
 
 // XeSS-FG is exposed as an effect, but Intel's API generates frames inside a
-// D3D12 proxy swap chain. This presenter bridges Magpie's D3D11 frontend into
-// that swap chain while providing flat depth and optional optical-flow motion.
+// D3D12 proxy swap chain. This presenter owns the UI-thread D3D11 handoff and
+// shared IndependentOverlayLayer, delegating D3D12/XeLL/XeFG to XeSSFGWorker.
 class XeSSFGPresenter final : public PresenterBase {
 public:
 	struct Impl;
@@ -31,8 +33,12 @@ public:
 		POINT& drawOffset
 	) noexcept override;
 
-	bool BeginIdleFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
-		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept override;
+	bool BeginIdleFrame(
+		winrt::com_ptr<ID3D11Texture2D>& frameTex,
+		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
+		POINT& drawOffset
+	) noexcept override;
+
 	bool EndFrame(bool waitForGpu = false) noexcept override;
 	void SetProfilerEnabled(bool enabled) noexcept override;
 	PresentationIntervals TakePresentationIntervals() noexcept override;
@@ -58,13 +64,16 @@ public:
 		POINT& drawOffset
 	) noexcept override;
 	bool EndOverlayFrame() noexcept override;
-	void SetOverlayContentVisible(bool visible) noexcept override;
+	void SyncOverlayWindow() noexcept override;
 
 	bool UsesFrameLatencyWaitableObject() const noexcept override {
-		return true;
+		return false;
 	}
 
 	bool OnResize() noexcept override;
+	void BeginShutdown() noexcept override;
+	void StopWorker() noexcept override;
+
 	ScalingError InitializationError() const noexcept {
 		return _initializationError;
 	}
@@ -74,14 +83,28 @@ public:
 
 protected:
 	bool _Initialize(HWND hwndAttach) noexcept override;
+	// Intel XeSS-FG Developer Guide 1.3 requires SyncInterval = 0 because
+	// libxess_fg.dll forwards SyncInterval to NativePresent on every subframe.
+	UINT _PresentSyncInterval(UINT) const noexcept override { return 0u; }
+	void _OnOutputEnvironmentChanged() noexcept override;
 
 private:
-	bool _BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
-		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset, bool idle) noexcept;
-	bool _ApplyBaseFrameRateLimit(double baseFPS, bool alreadyDrained) noexcept;
-	bool _ResizeOverlaySurface() noexcept;
+	bool _BeginFrame(
+		winrt::com_ptr<ID3D11Texture2D>& frameTex,
+		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
+		POINT& drawOffset,
+		bool idle
+	) noexcept;
+	bool _CheckFrameCapacity() noexcept;
+	void _ConsumeWorkerFeedback() noexcept;
+	static HRESULT _CompleteWorkerPresent(
+		void* context,
+		IDXGISwapChain4* swapChain,
+		const AsyncVRRPresentPlan& plan,
+		bool& outRejectedPresentFlags
+	) noexcept;
 
-	// 仅在 MP_ENABLE_XESS_FRAME_GENERATION 构建中使用；无 SDK 的 CI 构建里 ClangCL -Werror 会报未使用
+	// Only used under MP_ENABLE_XESS_FRAME_GENERATION; [[maybe_unused]] keeps disabled-SDK builds warning-free.
 	[[maybe_unused]] std::unique_ptr<Impl> _impl;
 	[[maybe_unused]] XeSSFGVariant _variant = XeSSFGVariant::X2;
 	[[maybe_unused]] uint32_t _requestedMultiplier = 2;

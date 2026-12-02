@@ -47,18 +47,27 @@ for lang in ("en-US", "zh-Hans", "zh-Hant"):
 
 for name in ("AdaptivePresenter", "XeSSFGPresenter"):
     source = read(f"src/Magpie.Core/{name}.cpp")
-    assert "_vrr.CreationFlags()" in source and "_vrr.ResizeFlags()" in source
-    assert "_PresentWithVRR(" in source
-    assert "DXGI_SWAP_EFFECT_FLIP_DISCARD" in source
-    assert "DXGI_MWA_NO_ALT_ENTER" in source
-    assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" in source
-    assert "DXGI_PRESENT_ALLOW_TEARING" not in source, "Presenter bypasses shared policy"
-    assert not re.search(r"\.Flags\s*=.*isVRREnabled", source), "Mutable request used as immutable swap-chain flags"
+    combined = source if name == "AdaptivePresenter" else (source + "\n" + read("src/Magpie.Core/XeSSFGWorker.cpp"))
+    assert "_vrr.CreationFlags()" in combined and "_vrr.ResizeFlags()" in combined
+    assert ("_PresentWithVRR(" in combined or
+            ("_PrepareAsyncVRRPresent(" in combined and "_CompleteAsyncVRRPresent(" in combined))
+    assert "DXGI_SWAP_EFFECT_FLIP_DISCARD" in combined
+    assert "DXGI_MWA_NO_ALT_ENTER" in combined
+    if name == "AdaptivePresenter":
+        assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" in source
+    else:
+        # XeSS-FG main proxy swap chain intentionally omits WaitLat1 to avoid DWM contention;
+        # the independent overlay swap chain holds the frame-latency waitable object instead.
+        assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" not in combined
+        assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" in read("src/Magpie.Core/IndependentOverlayLayer.cpp")
+    assert "DXGI_PRESENT_ALLOW_TEARING" not in combined, "Presenter bypasses shared policy"
+    assert not re.search(r"\.Flags\s*=.*isVRREnabled", combined), "Mutable request used as immutable swap-chain flags"
 base = read("src/Magpie.Core/PresenterBase.cpp")
 assert "flags && hr == DXGI_ERROR_INVALID_CALL" in base
 assert "_vrr.RejectPresent();" in base
 assert "active=unknown vendorCompatibilityRequested=" in base
-assert "_PresentWithVRR(impl.swapChain.get(), false)" in read("src/Magpie.Core/XeSSFGPresenter.cpp")
+xess = read("src/Magpie.Core/XeSSFGPresenter.cpp")
+assert "_PrepareAsyncVRRPresent()" in xess and "_CompleteAsyncVRRPresent(" in xess
 assert "_PresentWithVRR(_dxgiSwapChain.get(), true)" in read("src/Magpie.Core/AdaptivePresenter.cpp")
 
 ns = "{http://schemas.microsoft.com/developer/msbuild/2003}"

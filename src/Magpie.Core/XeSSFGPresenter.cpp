@@ -1,483 +1,178 @@
 #include "pch.h"
-#include "FramePacingWait.h"
-#include "FrameTrace.h"
 #include "XeSSFGPresenter.h"
-#include "XeSSFGTiming.h"
 #include "DeviceResources.h"
+#include "IndependentOverlayLayer.h"
 #include "Logger.h"
 #include "ScalingWindow.h"
 #include "Win32Helper.h"
-#include <dcomp.h>
 
 #ifdef MP_ENABLE_XESS_FRAME_GENERATION
-#include "D3D12QueueHelper.h"
+#include "GpuFenceWait.h"
 #include "XeSSFGCompatibility.h"
-#include <d3d12.h>
-#include <xell/xell_d3d12.h>
-#include <xess_fg/xefg_swapchain_d3d12.h>
+#include "XeSSFGWorker.h"
+#include <array>
+#include <chrono>
 
 namespace Magpie {
 
-static constexpr uint32_t BUFFER_COUNT = 3;
-// XeSS-FG HDR terminal contract: HDR10/BT.2100 packed 10:10:10:2 UNORM.
-// The proxy swap-chain, shared color surface, and back buffers all use this
-// exact format so the SDK observes one consistent terminal resource format.
-static constexpr DXGI_FORMAT HDR_COLOR_FORMAT = DXGI_FORMAT_R10G10B10A2_UNORM;
-static constexpr DXGI_FORMAT LDR_COLOR_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
-// DirectComposition virtual surfaces do not accept the XeSS terminal's
-// packed R10 format. Keep the independent UI surface in FP16/scRGB; the
-// XeSS proxy swap chain and terminal color resources remain HDR10 R10.
-static constexpr DXGI_FORMAT OVERLAY_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
+static constexpr uint32_t BUFFER_COUNT = XeSSFGWorker::BUFFER_COUNT;
 
-static DXGI_FORMAT ColorFormat(bool hdr) noexcept {
-	return hdr ? HDR_COLOR_FORMAT : LDR_COLOR_FORMAT;
-}
-static DXGI_FORMAT OverlayFormat(bool hdr) noexcept {
-	return hdr ? OVERLAY_FORMAT : LDR_COLOR_FORMAT;
-}
-
-static bool XeFGSucceeded(xefg_swapchain_result_t result) noexcept {
-	return result >= XEFG_SWAPCHAIN_RESULT_SUCCESS;
-}
-
-static bool XeLLSucceeded(xell_result_t result) noexcept {
-	return result == XELL_RESULT_SUCCESS;
-}
-
-static void LogXeFGResult(std::string_view operation, xefg_swapchain_result_t result) noexcept {
-	if (result == XEFG_SWAPCHAIN_RESULT_SUCCESS) {
-		return;
+static double QueryDisplayRefreshRate(HWND window) noexcept {
+	MONITORINFOEXW monitorInfo{};
+	monitorInfo.cbSize = sizeof(monitorInfo);
+	const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+	if (!monitor || !GetMonitorInfoW(monitor, &monitorInfo)) {
+		return 0.0;
 	}
-	const std::string message = fmt::format(
-		"XeSSFG {} ({})", operation, static_cast<int32_t>(result));
-	if (XeFGSucceeded(result)) {
-		Logger::Get().Warn(message);
-	} else {
-		Logger::Get().Error(message);
+	DEVMODEW mode{};
+	mode.dmSize = sizeof(mode);
+	if (!EnumDisplaySettingsW(monitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &mode) ||
+		mode.dmDisplayFrequency <= 1) {
+		return 0.0;
 	}
-}
-
-static void XeFGLogCallback(
-	const char* message,
-	xefg_swapchain_logging_level_t level,
-	void*
-) {
-	if (!message) {
-		return;
-	}
-	switch (level) {
-	case XEFG_SWAPCHAIN_LOGGING_LEVEL_ERROR:
-		Logger::Get().Error(fmt::format("XeSSFG SDK: {}", message));
-		break;
-	case XEFG_SWAPCHAIN_LOGGING_LEVEL_WARNING:
-		Logger::Get().Warn(fmt::format("XeSSFG SDK: {}", message));
-		break;
-	default:
-		break;
-	}
+	return static_cast<double>(mode.dmDisplayFrequency);
 }
 
 struct XeSSFGPresenter::Impl {
-	~Impl();
-	XeSSFGCompatibility::Lease compatibility;
-	XeSSFGTiming timing;
-	XeSSFGSourceSample sourceSample;
-	XeSSFGTiming::Estimate timingEstimate;
-	double extraWaitMs = 0, xellWaitMs = 0, presentMs = 0;
-	double sourceReceivedAtMs = 0, sourceReceiveIntervalMs = 0, sourceQueueMs = 0;
-	uint64_t sdkFrames = 0, sdkSamples = 0, partialBursts = 0;
-	// Opt-in startup diagnostics; normal runs keep the existing log cadence.
-	bool startupTrace = GetEnvironmentVariableW(L"MAGPIE_XESS_STARTUP_TRACE", nullptr, 0) != 0;
-	bool capacityBusy = false;
-
-	HWND hwnd = NULL;
+	HWND hwndAttach = nullptr;
+	HWND hwndHost = nullptr;
 	ID3D11Device5* device11 = nullptr;
 	ID3D11DeviceContext4* context11 = nullptr;
 	IDXGIFactory7* factory = nullptr;
-	winrt::com_ptr<ID3D12Device> device12;
-	winrt::com_ptr<ID3D12CommandQueue> queue12;
-	std::array<winrt::com_ptr<ID3D12CommandAllocator>, BUFFER_COUNT> allocators12;
-	winrt::com_ptr<ID3D12GraphicsCommandList> commandList12;
-	std::array<winrt::com_ptr<ID3D12CommandAllocator>, BUFFER_COUNT> postAllocators12;
-	winrt::com_ptr<ID3D12GraphicsCommandList> postCommandList12;
-	winrt::com_ptr<ID3D12QueryHeap> timestampHeap12;
-	winrt::com_ptr<ID3D12Resource> timestampReadback12;
-	const uint64_t* timestampMapped = nullptr;
-	uint64_t timestampFrequency = 0;
-	std::array<uint8_t, BUFFER_COUNT> slotHasTs{};
-	std::atomic<float> lastFgGpuMs{ 0.0f };
-	winrt::com_ptr<IDXGISwapChain4> swapChain;
-	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> backBuffers;
-
-	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> color11;
-	std::array<winrt::com_ptr<ID3D11RenderTargetView>, BUFFER_COUNT> colorRtv11;
-	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> color12;
-	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> motion11;
-	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, BUFFER_COUNT> motionUav11;
-	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> motion12;
-	std::array<uint64_t, BUFFER_COUNT> slotFenceValues{};
-	uint32_t activeSlot = 0;
-	winrt::com_ptr<ID3D12Resource> zeroMotion12;
-	winrt::com_ptr<ID3D12Resource> flatDepth12;
-	D3D12UavClearHeaps clearHeaps12;
-
-	winrt::com_ptr<ID3D11Fence> fence11;
-	winrt::com_ptr<ID3D12Fence> fence12;
-	std::array<uint64_t, BUFFER_COUNT> allocatorFenceValues{};
-	uint64_t fenceValue = 0;
-	wil::unique_event_nothrow fenceEvent;
-	wil::unique_event_nothrow frameLatencyWaitableObject;
-	FrameLatencyGate frameLatencyGate;
-	winrt::com_ptr<IDCompositionDesktopDevice> overlayDCompDevice;
-	winrt::com_ptr<IDCompositionTarget> overlayDCompTarget;
-	winrt::com_ptr<IDCompositionVisual2> overlayDCompVisual;
-	winrt::com_ptr<IDCompositionVirtualSurface> overlayDCompSurface;
-	ID3D11Texture2D* overlayCachedTex = nullptr;
-	winrt::com_ptr<ID3D11RenderTargetView> overlayCachedRtv;
-	bool overlayDrawActive = false;
-	bool overlayLazyDetachEnabled = false;
-	bool overlaySurfaceAttached = false;
-	bool overlayPendingVisible = true;
-
-	xell_context_handle_t xell = nullptr;
-	xefg_swapchain_handle_t xefg = nullptr;
 	uint32_t width = 0;
 	uint32_t height = 0;
-	uint32_t frameId = 1;
-	FrameGuidanceFrameId guidanceFrameId = 0;
-	FrameGuidanceFrameId lastSubmittedGuidanceFrameId = 0;
-	uint32_t multiplier = 2;
-	uint32_t limiterIntervalUs = 0;
-	uint32_t consecutiveFailures = 0;
-	uint64_t sdkMotionSamples = 0;
-	bool frameGenerationEnabled = false;
-	bool idlePresentation = false, idleGenerationSuspended = false;
-	bool profilerEnabled = false;
-	bool outputTimingLogged = false;
-	bool limiterEnabled = true;
-	bool fatal = false;
-	std::chrono::steady_clock::time_point capacityWaitStarted{};
-	PresenterFailure failure;
-	bool Fail(std::string_view context, HRESULT code = E_FAIL) noexcept {
-		fatal = true; failure = { std::string(context), static_cast<uint32_t>(code) };
-		Logger::Get().Error(context); return false;
-	}
-	double baseFrameRateLimit = 0;
+	bool hdrEnabled = false;
 	bool externalMotionEnabled = false;
+	bool benchmarkMode = false;
+	double displayRefreshRate = 0.0;
+	bool displayRefreshRateDirty = false;
+
+	// UI-thread D3D11 interop ring (3 slots)
+	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> color11;
+	std::array<winrt::com_ptr<ID3D11RenderTargetView>, BUFFER_COUNT> colorRtv11;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> motion11;
+	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, BUFFER_COUNT> motionUav11;
+	winrt::com_ptr<ID3D11Fence> fence11;       // D3D12 -> D3D11 completion
+	winrt::com_ptr<ID3D11Fence> inputFence11;  // D3D11 -> D3D12 input ready
+	uint64_t inputFenceValue = 0;
+	uint32_t activeSlot = 0;
+
+	// Per-frame UI-thread staging
+	bool framePending = false;
+	bool requestedIdle = false;
+	bool capacityBusy = false;
+	bool profilerEnabled = false;
+	bool hasCompletedWorkerPresent = false;
+	double requestedBaseFPS = 0.0;
+	XeSSFGSourceSample sourceSample{};
+	double sourceReceivedAtMs = 0.0;
+	double sourceReceiveIntervalMs = 0.0;
+	FrameGuidanceFrameId lastSubmittedGuidanceFrameId = 0;
 	bool externalMotionValid = false;
 	bool externalMotionReset = true;
-	bool resetHistory = true;
-	bool hdrEnabled = false;
-	std::chrono::steady_clock::time_point lastPresent{};
-};
+	FrameGuidanceFrameId pendingGuidanceFrameId = 0;
 
-static bool WaitForFence(XeSSFGPresenter::Impl& impl, uint64_t value) noexcept {
-	const uint64_t completed = impl.fence12->GetCompletedValue();
-	if (completed == UINT64_MAX) return false;
-	if (!value || completed >= value) {
-		return true;
-	}
-	if (!impl.fenceEvent || !ResetEvent(impl.fenceEvent.get()) ||
-		FAILED(impl.fence12->SetEventOnCompletion(value, impl.fenceEvent.get()))) {
+	std::chrono::steady_clock::time_point capacityWaitStarted{};
+	std::chrono::steady_clock::time_point lastCapacityWarn{};
+
+	bool uiFatal = false;
+	PresenterFailure uiFailure{};
+
+	// Shared deep modules: overlay is destroyed BEFORE worker (proxy swapchain / SDK)
+	IndependentOverlayLayer overlay;
+	std::unique_ptr<XeSSFGWorker> worker;
+
+	bool FailUi(std::string_view context, HRESULT hr = E_FAIL) noexcept {
+		uiFailure.Record(std::string(context), static_cast<uint32_t>(hr));
+		Logger::Get().ComError(context, hr);
+		uiFatal = true;
 		return false;
 	}
-	// A prior timed-out registration may signal this reusable event first.
-	// Only the fence value certifies allocator/resource reuse or queue shutdown.
-	if (WaitForSingleObject(impl.fenceEvent.get(), 3000) != WAIT_OBJECT_0) return false;
-	const uint64_t finalValue = impl.fence12->GetCompletedValue();
-	return finalValue != UINT64_MAX && finalValue >= value;
-}
+};
 
-static bool WaitForQueue(XeSSFGPresenter::Impl& impl) noexcept {
-	const uint64_t value = ++impl.fenceValue;
-	return SUCCEEDED(impl.queue12->Signal(impl.fence12.get(), value)) &&
-		WaitForFence(impl, value);
-}
-
-XeSSFGPresenter::Impl::~Impl() {
-	if (compatibility.ObservesOutput()) XeSSFGCompatibility::Pacing::outputProfiler.SetActive(false);
-	overlayCachedTex = nullptr;
-	overlayCachedRtv = nullptr;
-	bool stopped = true;
-	if (queue12 && fence12) {
-		stopped = WaitForQueue(*this);
-	}
-
-	backBuffers = {};
-	swapChain = nullptr;
-	frameLatencyWaitableObject.reset();
-	if (xefg) {
-		xefgSwapChainSetEnabled(xefg, false);
-		const xefg_swapchain_result_t result = xefgSwapChainDestroy(xefg);
-		if (!XeFGSucceeded(result)) {
-			stopped = false;
-			LogXeFGResult("destroy failed", result);
-		}
-		xefg = nullptr;
-	}
-	if (xell) {
-		stopped &= XeLLSucceeded(xellDestroyContext(xell));
-		xell = nullptr;
-	}
-	if (!compatibility.Release(stopped)) Logger::Get().Error("XeSSFG context cleanup or patch restoration failed; further XeSSFG sessions require restarting Magpie");
-}
-
-static bool CreateSharedColor(XeSSFGPresenter::Impl& impl) noexcept {
-	D3D11_TEXTURE2D_DESC desc{};
-	desc.Width = impl.width;
-	desc.Height = impl.height;
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.Format = ColorFormat(impl.hdrEnabled);
-	desc.SampleDesc.Count = 1;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-	desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
+static bool CreateSharedD3D11Interop(
+	XeSSFGPresenter::Impl& impl,
+	std::array<wil::unique_handle, BUFFER_COUNT>& outColorHandles,
+	std::array<wil::unique_handle, BUFFER_COUNT>& outMotionHandles
+) noexcept {
+	D3D11_TEXTURE2D_DESC colorDesc{};
+	colorDesc.Width = impl.width;
+	colorDesc.Height = impl.height;
+	colorDesc.MipLevels = 1;
+	colorDesc.ArraySize = 1;
+	colorDesc.Format = XeSSFGWorker::ColorFormat(impl.hdrEnabled);
+	colorDesc.SampleDesc.Count = 1;
+	colorDesc.Usage = D3D11_USAGE_DEFAULT;
+	colorDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+	colorDesc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 
 	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
-		HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.color11[i].put());
+		HRESULT hr = impl.device11->CreateTexture2D(&colorDesc, nullptr, impl.color11[i].put());
 		if (SUCCEEDED(hr)) {
 			hr = impl.device11->CreateRenderTargetView(
 				impl.color11[i].get(), nullptr, impl.colorRtv11[i].put());
 		}
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Create XeSSFG D3D11 output texture failed", hr);
-			return false;
-		}
-
-		winrt::com_ptr<IDXGIResource1> dxgiResource;
-		hr = impl.color11[i]->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Query XeSSFG shared output resource failed", hr);
-			return false;
+		winrt::com_ptr<IDXGIResource1> dxgiRes;
+		if (SUCCEEDED(hr)) {
+			hr = impl.color11[i]->QueryInterface(IID_PPV_ARGS(dxgiRes.put()));
 		}
 		HANDLE rawHandle = nullptr;
-		hr = dxgiResource->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawHandle);
+		if (SUCCEEDED(hr)) {
+			hr = dxgiRes->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawHandle);
+		}
 		if (FAILED(hr)) {
-			Logger::Get().ComError("Create XeSSFG shared output handle failed", hr);
+			Logger::Get().ComError("Create XeSSFG D3D11 shared output failed", hr);
 			return false;
 		}
-		wil::unique_handle handle(rawHandle);
-		hr = impl.device12->OpenSharedHandle(handle.get(), IID_PPV_ARGS(impl.color12[i].put()));
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Open XeSSFG shared output in D3D12 failed", hr);
-			return false;
-		}
+		outColorHandles[i].reset(rawHandle);
 	}
-	impl.slotFenceValues = {};
-	impl.activeSlot = 0;
-	return true;
-}
 
-static bool CreateSharedMotion(XeSSFGPresenter::Impl& impl) noexcept {
 	if (!impl.externalMotionEnabled) {
 		return true;
 	}
-	D3D11_TEXTURE2D_DESC desc{};
-	desc.Width = impl.width;
-	desc.Height = impl.height;
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.Format = DXGI_FORMAT_R16G16_FLOAT;
-	desc.SampleDesc.Count = 1;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
+
+	D3D11_TEXTURE2D_DESC motionDesc{};
+	motionDesc.Width = impl.width;
+	motionDesc.Height = impl.height;
+	motionDesc.MipLevels = 1;
+	motionDesc.ArraySize = 1;
+	motionDesc.Format = DXGI_FORMAT_R16G16_FLOAT;
+	motionDesc.SampleDesc.Count = 1;
+	motionDesc.Usage = D3D11_USAGE_DEFAULT;
+	motionDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+	motionDesc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 	static constexpr float ZERO[4]{};
+
 	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
-		HRESULT hr = impl.device11->CreateTexture2D(&desc, nullptr, impl.motion11[i].put());
+		HRESULT hr = impl.device11->CreateTexture2D(&motionDesc, nullptr, impl.motion11[i].put());
 		if (SUCCEEDED(hr)) {
 			hr = impl.device11->CreateUnorderedAccessView(
 				impl.motion11[i].get(), nullptr, impl.motionUav11[i].put());
 		}
-		winrt::com_ptr<IDXGIResource1> dxgiResource;
+		winrt::com_ptr<IDXGIResource1> dxgiRes;
 		if (SUCCEEDED(hr)) {
-			hr = impl.motion11[i]->QueryInterface(IID_PPV_ARGS(dxgiResource.put()));
+			hr = impl.motion11[i]->QueryInterface(IID_PPV_ARGS(dxgiRes.put()));
 		}
 		HANDLE rawHandle = nullptr;
 		if (SUCCEEDED(hr)) {
-			hr = dxgiResource->CreateSharedHandle(
-				nullptr, GENERIC_ALL, nullptr, &rawHandle);
-		}
-		wil::unique_handle handle(rawHandle);
-		if (SUCCEEDED(hr)) {
-			hr = impl.device12->OpenSharedHandle(
-				handle.get(), IID_PPV_ARGS(impl.motion12[i].put()));
+			hr = dxgiRes->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawHandle);
 		}
 		if (FAILED(hr)) {
-			Logger::Get().ComError("Create XeSSFG D3D11/D3D12 motion interop failed", hr);
+			Logger::Get().ComError("Create XeSSFG D3D11 shared motion failed", hr);
 			return false;
 		}
+		outMotionHandles[i].reset(rawHandle);
 		impl.context11->ClearUnorderedAccessViewFloat(impl.motionUav11[i].get(), ZERO);
 	}
 	return true;
 }
 
-static bool CreateFlatResource(
-	XeSSFGPresenter::Impl& impl,
-	DXGI_FORMAT format,
-	winrt::com_ptr<ID3D12Resource>& resource,
-	UINT slotIndex,
-	const float clearValue[4],
-	D3D12_RESOURCE_BARRIER& barrier
-) noexcept {
-	D3D12_RESOURCE_DESC desc{};
-	desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-	desc.Width = impl.width;
-	desc.Height = impl.height;
-	desc.DepthOrArraySize = 1;
-	desc.MipLevels = 1;
-	desc.Format = format;
-	desc.SampleDesc.Count = 1;
-	desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-
-	D3D12_HEAP_PROPERTIES heap{};
-	heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-	HRESULT hr = impl.device12->CreateCommittedResource(
-		&heap, D3D12_HEAP_FLAG_NONE, &desc,
-		D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
-		IID_PPV_ARGS(resource.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG virtual input failed", hr);
-		return false;
-	}
-
-	if (!impl.clearHeaps12.ClearTexture2DFloat(
-		impl.device12.get(), impl.commandList12.get(), slotIndex,
-		resource.get(), format, clearValue)) {
-		return false;
-	}
-
-	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-	barrier.Transition = {
-		resource.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-		D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-		D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
-	};
-	return true;
-}
-
-static bool CreateSizeDependentResources(XeSSFGPresenter::Impl& impl) noexcept {
-	if (!CreateSharedColor(impl) || !CreateSharedMotion(impl)) {
-		return false;
-	}
-
-	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
-		HRESULT hr = impl.swapChain->GetBuffer(i, IID_PPV_ARGS(impl.backBuffers[i].put()));
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Get XeSSFG back buffer failed", hr);
-			return false;
-		}
-	}
-
-	HRESULT hr = impl.clearHeaps12.Initialize(impl.device12.get(), 2);
-	if (FAILED(hr)) {
-		return false;
-	}
-
-	if (!WaitForQueue(impl)) {
-		return false;
-	}
-	hr = impl.allocators12[0]->Reset();
-	if (SUCCEEDED(hr)) {
-		hr = impl.commandList12->Reset(impl.allocators12[0].get(), nullptr);
-	}
-	if (FAILED(hr)) {
-		return false;
-	}
-	if (!impl.clearHeaps12.Bind(impl.commandList12.get())) {
-		return false;
-	}
-	D3D12_RESOURCE_BARRIER barriers[2]{};
-	static constexpr float ZERO[4]{};
-	static constexpr float FLAT_DEPTH[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-	if (!CreateFlatResource(impl, DXGI_FORMAT_R16G16_FLOAT,
-		impl.zeroMotion12, 0, ZERO, barriers[0])) {
-		return false;
-	}
-	if (!CreateFlatResource(impl, DXGI_FORMAT_R32_FLOAT,
-		impl.flatDepth12, 1, FLAT_DEPTH, barriers[1])) {
-		return false;
-	}
-	impl.commandList12->ResourceBarrier(2, barriers);
-	hr = impl.commandList12->Close();
-	if (FAILED(hr)) {
-		return false;
-	}
-	ID3D12CommandList* lists[]{ impl.commandList12.get() };
-	impl.queue12->ExecuteCommandLists(1, lists);
-	return WaitForQueue(impl);
-}
-
-static void ReleaseSizeDependentResources(XeSSFGPresenter::Impl& impl) noexcept {
-	impl.backBuffers = {};
+static void ReleaseSharedD3D11Interop(XeSSFGPresenter::Impl& impl) noexcept {
 	impl.colorRtv11 = {};
 	impl.color11 = {};
-	impl.color12 = {};
 	impl.motionUav11 = {};
 	impl.motion11 = {};
-	impl.motion12 = {};
-	impl.slotFenceValues = {};
 	impl.activeSlot = 0;
-	impl.zeroMotion12 = nullptr;
-	impl.flatDepth12 = nullptr;
-	impl.clearHeaps12.Reset();
-	impl.overlayCachedTex = nullptr;
-	impl.overlayCachedRtv = nullptr;
-}
-
-bool XeSSFGPresenter::_ResizeOverlaySurface() noexcept {
-	if (!_impl) {
-		return false;
-	}
-	Impl& impl = *_impl;
-	HRESULT hr = S_OK;
-	if (!impl.overlayDCompDevice) {
-		hr = DCompositionCreateDevice3(
-			impl.device11, IID_PPV_ARGS(impl.overlayDCompDevice.put()));
-		if (SUCCEEDED(hr)) {
-			hr = impl.overlayDCompDevice->CreateTargetForHwnd(
-				impl.hwnd, TRUE, impl.overlayDCompTarget.put());
-		}
-		if (SUCCEEDED(hr)) {
-			hr = impl.overlayDCompDevice->CreateVisual(impl.overlayDCompVisual.put());
-		}
-		if (SUCCEEDED(hr)) {
-			hr = impl.overlayDCompTarget->SetRoot(impl.overlayDCompVisual.get());
-		}
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Create XeSSFG independent UI visual failed", hr);
-			return false;
-		}
-	}
-
-	impl.overlayCachedTex = nullptr;
-	impl.overlayCachedRtv = nullptr;
-	if (impl.overlayDCompSurface) {
-		hr = impl.overlayDCompSurface->Resize(impl.width, impl.height);
-	} else {
-		hr = impl.overlayDCompDevice->CreateVirtualSurface(
-			impl.width, impl.height, OverlayFormat(impl.hdrEnabled),
-			DXGI_ALPHA_MODE_PREMULTIPLIED, impl.overlayDCompSurface.put());
-		if (SUCCEEDED(hr)) {
-			if (impl.overlayLazyDetachEnabled) {
-				impl.overlaySurfaceAttached = false;
-			} else {
-				hr = impl.overlayDCompVisual->SetContent(impl.overlayDCompSurface.get());
-				if (SUCCEEDED(hr)) {
-					impl.overlaySurfaceAttached = true;
-				}
-			}
-		}
-	}
-	if (SUCCEEDED(hr)) {
-		hr = impl.overlayDCompDevice->Commit();
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Resize XeSSFG independent UI surface failed", hr);
-		return false;
-	}
-	return true;
 }
 
 XeSSFGPresenter::XeSSFGPresenter(
@@ -488,9 +183,62 @@ XeSSFGPresenter::XeSSFGPresenter(
 	_variant(variant),
 	_requestedMultiplier(requestedMultiplier),
 	_useExternalMotion(useExternalMotion),
-	_initializationError(requestedMultiplier > 2 ?
-		ScalingError::XeSSMfgUnsupported : ScalingError::ScalingFailedGeneral) {}
-XeSSFGPresenter::~XeSSFGPresenter() noexcept = default;
+	_initializationError(requestedMultiplier > 2
+		? ScalingError::XeSSMfgUnsupported : ScalingError::ScalingFailedGeneral) {}
+
+XeSSFGPresenter::~XeSSFGPresenter() noexcept {
+	StopWorker();
+	if (_impl) {
+		// Canonical teardown order: overlay destroyed BEFORE worker / proxy swap chain / SDK.
+		_impl->overlay.Destroy();
+		_impl->worker.reset();
+	}
+}
+
+void XeSSFGPresenter::_OnOutputEnvironmentChanged() noexcept {
+	if (_impl) {
+		_impl->displayRefreshRateDirty = true;
+	}
+}
+
+void XeSSFGPresenter::BeginShutdown() noexcept {
+	if (!_impl) return;
+	_impl->overlay.BeginShutdown();
+	if (_impl->worker) {
+		_impl->worker->BeginShutdown();
+	}
+}
+
+void XeSSFGPresenter::StopWorker() noexcept {
+	if (!_impl || !_impl->worker) return;
+	_impl->worker->StopAndDrain();
+	_ConsumeWorkerFeedback();
+}
+
+void XeSSFGPresenter::_ConsumeWorkerFeedback() noexcept {
+	if (!_impl || !_impl->worker) return;
+	const XeSSFGWorker::WorkerFeedback fb = _impl->worker->ConsumeFeedback();
+	if (fb.hasPresentResult) {
+		_ApplyAsyncVRRPresentResult(fb.presentHr, fb.rejectedPresentFlags);
+		_impl->hasCompletedWorkerPresent = true;
+	}
+	if (fb.hasPresentedFrameCount) {
+		_lastPresentedFrameCount = fb.presentedFrameCount;
+	}
+	if (fb.hasSubmissionTime) {
+		_lastSubmissionTime = fb.submissionTime;
+	}
+}
+
+HRESULT XeSSFGPresenter::_CompleteWorkerPresent(
+	void* context,
+	IDXGISwapChain4* swapChain,
+	const AsyncVRRPresentPlan& plan,
+	bool& outRejectedPresentFlags
+) noexcept {
+	auto* self = static_cast<XeSSFGPresenter*>(context);
+	return self->_CompleteAsyncVRRPresent(swapChain, plan, false, outRejectedPresentFlags);
+}
 
 bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	if ((_variant == XeSSFGVariant::X2 && _requestedMultiplier != 2) ||
@@ -501,273 +249,241 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 			_variant == XeSSFGVariant::X2 ? "x2" : "MFG",
 			_requestedMultiplier);
 		Logger::Get().Error(_initializationContext);
-		_initializationError = _variant == XeSSFGVariant::MultiFrame ?
-			ScalingError::XeSSMfgMultiplierUnsupported :
-			ScalingError::ScalingFailedGeneral;
+		_initializationError = _variant == XeSSFGVariant::MultiFrame
+			? ScalingError::XeSSMfgMultiplierUnsupported
+			: ScalingError::ScalingFailedGeneral;
 		return false;
 	}
 
 	auto impl = std::make_unique<Impl>();
-	impl->hwnd = hwndAttach;
+	impl->hwndAttach = hwndAttach;
+	impl->hwndHost = ScalingWindow::Get().Handle() ? ScalingWindow::Get().Handle() : hwndAttach;
 	impl->device11 = _deviceResources->GetD3DDevice();
 	impl->context11 = _deviceResources->GetD3DDC();
 	impl->factory = _deviceResources->GetDXGIFactory();
 	const SIZE size = Win32Helper::GetSizeOfRect(ScalingWindow::Get().RendererRect());
+	if (size.cx <= 0 || size.cy <= 0) {
+		return false;
+	}
 	impl->width = static_cast<uint32_t>(size.cx);
 	impl->height = static_cast<uint32_t>(size.cy);
 	impl->externalMotionEnabled = _useExternalMotion;
-	impl->hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled();
-	impl->overlayLazyDetachEnabled = true;
+	const auto& options = ScalingWindow::Get().Options();
+	impl->hdrEnabled = options.IsHdrCompatibilityEnabled();
+	impl->benchmarkMode = options.IsBenchmarkMode();
+	impl->displayRefreshRate = QueryDisplayRefreshRate(impl->hwndHost);
 
-	HRESULT hr = D3D12CreateDevice(
-		_deviceResources->GetGraphicsAdapter(), D3D_FEATURE_LEVEL_11_0,
-		IID_PPV_ARGS(impl->device12.put()));
+	// Create unidirectional shared fences (D3D11 side).
+	HRESULT hr = impl->device11->CreateFence(0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(impl->fence11.put()));
+	HANDLE rawDoneFence = nullptr;
+	if (SUCCEEDED(hr)) hr = impl->fence11->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawDoneFence);
+	wil::unique_handle doneFenceHandle(rawDoneFence);
 	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG D3D12 device failed", hr);
+		Logger::Get().ComError("Create XeSSFG D3D11 shared completion fence failed", hr);
 		return false;
 	}
 
-	hr = CreatePrioritizedD3D12CommandQueue(
-		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "XeSSFG",
-		D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME, L"MAGPIE_D3D12_QUEUE_PRIORITY_XESSFG");
-	for (uint32_t i = 0; SUCCEEDED(hr) && i < BUFFER_COUNT; ++i) {
-		hr = impl->device12->CreateCommandAllocator(
-			D3D12_COMMAND_LIST_TYPE_DIRECT,
-			IID_PPV_ARGS(impl->allocators12[i].put()));
-	}
-	if (SUCCEEDED(hr)) {
-		hr = impl->device12->CreateCommandList(
-			0, D3D12_COMMAND_LIST_TYPE_DIRECT, impl->allocators12[0].get(),
-			nullptr, IID_PPV_ARGS(impl->commandList12.put()));
-	}
+	hr = impl->device11->CreateFence(0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(impl->inputFence11.put()));
+	HANDLE rawInputFence = nullptr;
+	if (SUCCEEDED(hr)) hr = impl->inputFence11->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawInputFence);
+	wil::unique_handle inputFenceHandle(rawInputFence);
 	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG D3D12 command objects failed", hr);
-		return false;
-	}
-	impl->commandList12->Close();
-	{
-		UINT64 freq = 0;
-		if (SUCCEEDED(impl->queue12->GetTimestampFrequency(&freq)) && freq > 0) {
-			bool postOk = true;
-			for (uint32_t i = 0; i < BUFFER_COUNT && postOk; ++i) {
-				postOk = SUCCEEDED(impl->device12->CreateCommandAllocator(
-					D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->postAllocators12[i].put())));
-			}
-			if (postOk) {
-				postOk = SUCCEEDED(impl->device12->CreateCommandList(
-					0, D3D12_COMMAND_LIST_TYPE_DIRECT, impl->postAllocators12[0].get(),
-					nullptr, IID_PPV_ARGS(impl->postCommandList12.put())));
-				if (postOk) impl->postCommandList12->Close();
-			}
-			D3D12_QUERY_HEAP_DESC qh{};
-			qh.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-			qh.Count = BUFFER_COUNT * 2;
-			if (postOk && SUCCEEDED(impl->device12->CreateQueryHeap(&qh, IID_PPV_ARGS(impl->timestampHeap12.put())))) {
-				D3D12_HEAP_PROPERTIES hp{};
-				hp.Type = D3D12_HEAP_TYPE_READBACK;
-				D3D12_RESOURCE_DESC rd{};
-				rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-				rd.Width = BUFFER_COUNT * 2 * sizeof(uint64_t);
-				rd.Height = 1;
-				rd.DepthOrArraySize = 1;
-				rd.MipLevels = 1;
-				rd.SampleDesc.Count = 1;
-				rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-				void* mapped = nullptr;
-				if (SUCCEEDED(impl->device12->CreateCommittedResource(
-						&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST,
-						nullptr, IID_PPV_ARGS(impl->timestampReadback12.put()))) &&
-					SUCCEEDED(impl->timestampReadback12->Map(0, nullptr, &mapped))) {
-					impl->timestampMapped = static_cast<const uint64_t*>(mapped);
-					impl->timestampFrequency = freq;
-				} else {
-					impl->timestampHeap12 = nullptr;
-					impl->timestampReadback12 = nullptr;
-				}
-			}
-		}
-	}
-
-	hr = impl->device11->CreateFence(
-		0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(impl->fence11.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG D3D11 shared fence failed", hr);
-		return false;
-	}
-	HANDLE rawFence = nullptr;
-	hr = impl->fence11->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawFence);
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG shared fence handle failed", hr);
-		return false;
-	}
-	wil::unique_handle fenceHandle(rawFence);
-	hr = impl->device12->OpenSharedHandle(
-		fenceHandle.get(), IID_PPV_ARGS(impl->fence12.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Open XeSSFG shared fence in D3D12 failed", hr);
-		return false;
-	}
-	if (!impl->fenceEvent.try_create(wil::EventOptions::None, nullptr)) {
-		Logger::Get().Win32Error("Create XeSSFG fence event failed");
+		Logger::Get().ComError("Create XeSSFG D3D11 shared input fence failed", hr);
 		return false;
 	}
 
-	xell_result_t xellResult = xellD3D12CreateContext(impl->device12.get(), &impl->xell);
-	if (!XeLLSucceeded(xellResult)) {
-		Logger::Get().Error(fmt::format("Create XeSSFG XeLL context failed ({})",
-			static_cast<int32_t>(xellResult)));
+	std::array<wil::unique_handle, BUFFER_COUNT> colorHandles;
+	std::array<wil::unique_handle, BUFFER_COUNT> motionHandles;
+	if (!CreateSharedD3D11Interop(*impl, colorHandles, motionHandles)) {
 		return false;
 	}
-	xell_sleep_params_t sleepParams{};
-	sleepParams.bLowLatencyMode = 1;
-	xellResult = xellSetSleepMode(impl->xell, &sleepParams);
-	if (!XeLLSucceeded(xellResult)) {
-		Logger::Get().Error(fmt::format("Enable XeSSFG XeLL low latency mode failed ({})",
-			static_cast<int32_t>(xellResult)));
-		return false;
+	std::array<HANDLE, BUFFER_COUNT> rawColorHandles{};
+	std::array<HANDLE, BUFFER_COUNT> rawMotionHandles{};
+	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
+		rawColorHandles[i] = colorHandles[i].get();
+		rawMotionHandles[i] = motionHandles[i].get();
 	}
 
-	DXGI_ADAPTER_DESC1 adapter{};
-	if (FAILED(_deviceResources->GetGraphicsAdapter()->GetDesc1(&adapter))) return false;
-	const bool compatibility = _requestedMultiplier > 2 && adapter.VendorId != 0x8086;
-	if (!impl->compatibility.Acquire(compatibility, _requestedMultiplier,
-		reinterpret_cast<const void*>(&xefgSwapChainD3D12CreateContext))) {
-		_initializationContext = fmt::format("XeSSFG compatibility unavailable: {}", impl->compatibility.Failure());
-		Logger::Get().Error(_initializationContext);
-		_initializationError = ScalingError::XeSSMfgCompatibilityUnavailable;
-		return false;
-	}
-	Logger::Get().Info(compatibility ? "XeSSFG: verified 1.3.1.78 compatibility and pacing active (experimental)" : "XeSSFG: native runtime path");
-	Logger::Get().Info(impl->compatibility.ObservesOutput() ?
-		"XeSSFG per-output timing: verified provider observation available" :
-		"XeSSFG per-output timing unavailable for this runtime; native operation preserved");
-	xefg_swapchain_result_t result = xefgSwapChainD3D12CreateContext(
-		impl->device12.get(), &impl->xefg);
-	if (!XeFGSucceeded(result)) {
-		LogXeFGResult("context creation failed", result);
-		return false;
-	}
-	xefgSwapChainSetLoggingCallback(
-		impl->xefg, XEFG_SWAPCHAIN_LOGGING_LEVEL_WARNING, XeFGLogCallback, nullptr);
-	result = xefgSwapChainSetLatencyReduction(impl->xefg, impl->xell);
-	if (!XeFGSucceeded(result)) {
-		LogXeFGResult("XeLL connection failed", result);
-		return false;
-	}
-	xefg_swapchain_properties_t properties{};
-	result = xefgSwapChainGetProperties(impl->xefg, &properties);
-	if (!XeFGSucceeded(result)) {
-		LogXeFGResult("query interpolation support failed", result);
-		return false;
-	}
-	const uint32_t requestedInterpolations = _requestedMultiplier - 1;
-	Logger::Get().Info(fmt::format(
-		"XeSSFG capabilities: variant={}, requested={}x, "
-		"maxSupportedInterpolations={}",
-		_variant == XeSSFGVariant::X2 ? "x2" : "MFG",
-		_requestedMultiplier, properties.maxSupportedInterpolations));
-	if (properties.maxSupportedInterpolations < requestedInterpolations) {
-		_initializationContext = fmt::format(
-			"XeSSFG requested={}x, maxSupported={}x",
-			_requestedMultiplier, properties.maxSupportedInterpolations + 1);
-		Logger::Get().Error(fmt::format(
-			"XeSSFG {}x is unsupported: selected runtime path reports at most {}x",
-			_requestedMultiplier, properties.maxSupportedInterpolations + 1));
-		_initializationError = _requestedMultiplier > 2 ?
-			ScalingError::XeSSMfgMultiplierUnsupported :
-			ScalingError::ScalingFailedGeneral;
-		return false;
-	}
-	const uint32_t interpolatedFrames = requestedInterpolations;
-	impl->multiplier = _requestedMultiplier;
-
-	DXGI_SWAP_CHAIN_DESC1 swapChainDesc{};
 	_VRRPathAvailable(true);
-	swapChainDesc.Width = impl->width;
-	swapChainDesc.Height = impl->height;
-	swapChainDesc.Format = ColorFormat(impl->hdrEnabled);
-	swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-	swapChainDesc.BufferCount = BUFFER_COUNT;
-	swapChainDesc.SampleDesc.Count = 1;
-	swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-	swapChainDesc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-	swapChainDesc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT |
-		_vrr.CreationFlags();
-
-	xefg_swapchain_d3d12_init_params_t initParams{};
-	initParams.maxInterpolatedFrames = interpolatedFrames;
-	initParams.uiMode = XEFG_SWAPCHAIN_UI_MODE_NONE;
-	result = xefgSwapChainD3D12InitFromSwapChainDesc(
-		impl->xefg, hwndAttach, &swapChainDesc, nullptr,
-		impl->queue12.get(), impl->factory, &initParams);
-	if (!XeFGSucceeded(result)) {
-		LogXeFGResult("proxy swap-chain initialization failed", result);
-		return false;
-	}
-	result = xefgSwapChainD3D12GetSwapChainPtr(
-		impl->xefg, IID_PPV_ARGS(impl->swapChain.put()));
-	if (!XeFGSucceeded(result) || !impl->swapChain) {
-		LogXeFGResult("get proxy swap chain failed", result);
-		return false;
-	}
-	// Validate the proxy's actual descriptor; preserve it for every resize.
+	impl->worker = std::make_unique<XeSSFGWorker>();
+	XeSSFGWorker::InitParams initParams{
+		.adapter = _deviceResources->GetGraphicsAdapter(),
+		.factory = impl->factory,
+		.hwndAttach = impl->hwndAttach,
+		.hwndHost = impl->hwndHost,
+		.width = impl->width,
+		.height = impl->height,
+		.variant = _variant,
+		.requestedMultiplier = _requestedMultiplier,
+		.useExternalMotion = _useExternalMotion,
+		.hdrEnabled = impl->hdrEnabled,
+		.benchmarkMode = impl->benchmarkMode,
+		.displayRefreshRate = impl->displayRefreshRate,
+		.vrrEnabled = _vrr.PresentFlags() != 0,
+		.vrrCreationFlags = _vrr.CreationFlags(),
+		.sharedDoneFenceHandle = doneFenceHandle.get(),
+		.sharedInputFenceHandle = inputFenceHandle.get(),
+		.completePresent = &_CompleteWorkerPresent,
+		.completePresentContext = this
+	};
 	DXGI_SWAP_CHAIN_DESC1 actualDesc{};
-	const HRESULT descHr = impl->swapChain->GetDesc1(&actualDesc);
-	if (FAILED(descHr)) {
-		Logger::Get().ComError("Get XeSSFG proxy swap-chain descriptor failed", descHr);
+	if (!impl->worker->Initialize(
+		initParams, rawColorHandles, rawMotionHandles, actualDesc,
+		_initializationError, _initializationContext)) {
 		return false;
 	}
 	_vrr.Created(actualDesc.Flags);
-	_BindVRRSwapChain(impl->swapChain.get());
-	if (impl->hdrEnabled) {
-		HRESULT colorSpaceHr = impl->swapChain->SetColorSpace1(
-			DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
-		if (FAILED(colorSpaceHr)) {
-			Logger::Get().ComError("Set XeSSFG HDR10/BT.2100 color space failed", colorSpaceHr);
-			return false;
-		}
-		Logger::Get().Info("XeSSFG endpoint: format=R10G10B10A2_UNORM colorSpace=HDR10/BT.2100");
-	}
-	impl->swapChain->SetMaximumFrameLatency(1);
-	impl->frameLatencyWaitableObject.reset(
-		impl->swapChain->GetFrameLatencyWaitableObject());
-	if (!impl->frameLatencyWaitableObject) {
-		Logger::Get().Error("Get XeSSFG frame latency object failed");
-		return false;
-	}
-	const HRESULT associationHr = impl->factory->MakeWindowAssociation(hwndAttach, DXGI_MWA_NO_ALT_ENTER);
-	_vrr.AltEnterDisabled(SUCCEEDED(associationHr));
+	_BindVRRSwapChain(impl->worker->SwapChain());
+	const HRESULT assocHr = impl->factory->MakeWindowAssociation(hwndAttach, DXGI_MWA_NO_ALT_ENTER);
+	_vrr.AltEnterDisabled(SUCCEEDED(assocHr));
 	_UpdateForegroundCompatibility();
-	if (FAILED(associationHr)) Logger::Get().ComWarn("XeSSFG MakeWindowAssociation failed", associationHr);
+	if (FAILED(assocHr)) {
+		Logger::Get().ComWarn("XeSSFG MakeWindowAssociation failed", assocHr);
+	}
 
-	result = xefgSwapChainSetNumInterpolatedFrames(impl->xefg, interpolatedFrames);
-	if (!XeFGSucceeded(result)) {
-		LogXeFGResult("set requested interpolation count failed", result);
+	if (!impl->overlay.InitializeOrResize(
+		*_deviceResources, impl->hwndHost, impl->width, impl->height, impl->hdrEnabled, "XeSSFG")) {
 		return false;
 	}
-	result = xefgSwapChainSetEnabled(impl->xefg, true);
-	if (!XeFGSucceeded(result)) {
-		LogXeFGResult("enable failed", result);
-		return false;
-	}
-	impl->frameGenerationEnabled = true;
-
-	if (!CreateSizeDependentResources(*impl)) {
+	if (!impl->worker->StartThread()) {
+		impl->overlay.Destroy();
 		return false;
 	}
 
-	_impl = std::move(impl);
-	if (!_ResizeOverlaySurface()) {
-		_impl.reset();
-		return false;
-	}
 	Logger::Get().Info(fmt::format(
 		"XeSSFG initialized: {}x{}, multiplier={}x, motion={}, flat depth, "
-		"XeLL enabled, independent UI layer, overlayLazyDetach={}",
-		_impl->width, _impl->height, _impl->multiplier,
-		_impl->externalMotionEnabled ? "external optical flow" : "Zero-MV",
-		_impl->overlayLazyDetachEnabled));
+		"XeLL enabled, independent UI layer (composition swap chain, buffers={}), asyncWorker=true, displayHz={:.2f}",
+		impl->width, impl->height, impl->worker->Multiplier(),
+		impl->externalMotionEnabled ? "external optical flow" : "Zero-MV",
+		IndependentOverlayLayer::OVERLAY_BUFFER_COUNT,
+		impl->displayRefreshRate));
+	_impl = std::move(impl);
 	return true;
+}
+
+bool XeSSFGPresenter::_CheckFrameCapacity() noexcept {
+	_ConsumeWorkerFeedback();
+	if (!_impl || !_impl->worker) {
+		return false;
+	}
+	Impl& impl = *_impl;
+	impl.capacityBusy = false;
+	if (HasFatalError()) {
+		return false;
+	}
+
+	const uint64_t completed11 = impl.fence11->GetCompletedValue();
+	if (completed11 == UINT64_MAX) {
+		const HRESULT reason = impl.device11->GetDeviceRemovedReason();
+		return impl.FailUi("XeSSFG D3D11 fence device removed",
+			FAILED(reason) ? reason : DXGI_ERROR_DEVICE_REMOVED);
+	}
+
+	const uint32_t slot = impl.activeSlot;
+	const uint64_t requiredFence = impl.worker->SlotDoneFence(slot);
+	const bool workerBusy = impl.worker->IsJobPending();
+	const bool slotBusy = impl.worker->IsSlotInUse(slot) ||
+		(requiredFence > 0 && completed11 < requiredFence);
+	if (!workerBusy && !slotBusy) {
+		impl.capacityWaitStarted = {};
+		impl.lastCapacityWarn = {};
+		return true;
+	}
+
+	// Verify D3D11/D3D12 device health before treating backpressure as busy.
+	if (const HRESULT reason11 = impl.device11->GetDeviceRemovedReason(); FAILED(reason11)) {
+		return impl.FailUi("XeSSFG D3D11 device lost while waiting for capacity", reason11);
+	}
+	if (const HRESULT reason12 = impl.worker->CheckDevice12Health(); FAILED(reason12)) {
+		return impl.FailUi("XeSSFG D3D12 device lost while waiting for capacity", reason12);
+	}
+
+	impl.capacityBusy = true;
+	impl.worker->NotifyUiWaitingForCapacity();
+	const auto now = std::chrono::steady_clock::now();
+	if (impl.capacityWaitStarted == std::chrono::steady_clock::time_point{}) {
+		impl.capacityWaitStarted = now;
+	} else if (now - impl.capacityWaitStarted >= std::chrono::seconds(2) &&
+		(impl.lastCapacityWarn == std::chrono::steady_clock::time_point{} ||
+			now - impl.lastCapacityWarn >= std::chrono::seconds(5))) {
+		impl.lastCapacityWarn = now;
+		Logger::Get().Warn(fmt::format(
+			"XeSSFG frame capacity busy for {:.1f}s (GPU device healthy; workerBusy={} slot={} completed11={} required={})",
+			std::chrono::duration<double>(now - impl.capacityWaitStarted).count(),
+			workerBusy, slot, completed11, requiredFence));
+	}
+	return false;
+}
+
+bool XeSSFGPresenter::PrepareFrame() noexcept {
+	return _CheckFrameCapacity();
+}
+
+bool XeSSFGPresenter::BeginFrame(
+	winrt::com_ptr<ID3D11Texture2D>& frameTex,
+	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
+	POINT& drawOffset
+) noexcept {
+	return _BeginFrame(frameTex, frameRtv, drawOffset, false);
+}
+
+bool XeSSFGPresenter::BeginIdleFrame(
+	winrt::com_ptr<ID3D11Texture2D>& frameTex,
+	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
+	POINT& drawOffset
+) noexcept {
+	return _BeginFrame(frameTex, frameRtv, drawOffset, true);
+}
+
+bool XeSSFGPresenter::_BeginFrame(
+	winrt::com_ptr<ID3D11Texture2D>& frameTex,
+	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
+	POINT& drawOffset,
+	bool idle
+) noexcept {
+	if (!_CheckFrameCapacity()) {
+		return false;
+	}
+	Impl& impl = *_impl;
+	const uint32_t slot = impl.activeSlot;
+	const uint64_t requiredFence = impl.worker->SlotDoneFence(slot);
+	if (requiredFence > 0) {
+		const HRESULT waitHr = impl.context11->Wait(impl.fence11.get(), requiredFence);
+		if (FAILED(waitHr)) {
+			const HRESULT reason = impl.device11->GetDeviceRemovedReason();
+			return impl.FailUi("XeSSFG slot fence wait failed", FAILED(reason) ? reason : waitHr);
+		}
+		impl.worker->ClearSlotDoneFenceIfMatches(slot, requiredFence);
+	}
+	frameTex = impl.color11[slot];
+	frameRtv = impl.colorRtv11[slot];
+	drawOffset = {};
+	impl.framePending = true;
+	impl.requestedIdle = idle;
+	impl.externalMotionValid = false;
+	impl.externalMotionReset = true;
+	impl.pendingGuidanceFrameId = 0;
+	return true;
+}
+
+void XeSSFGPresenter::SetSourceTiming(
+	uint64_t frameId,
+	uint64_t sequence,
+	uint64_t generation,
+	int64_t timestamp100ns
+) noexcept {
+	if (!_impl) return;
+	if (sequence != _impl->sourceSample.sequence || generation != _impl->sourceSample.generation) {
+		XeSSFGCompatibility::Pacing::outputProfiler.Reset(false);
+	}
+	if (frameId != _impl->sourceSample.frameId || generation != _impl->sourceSample.generation) {
+		const double now = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now().time_since_epoch()).count();
+		_impl->sourceReceiveIntervalMs = _impl->sourceReceivedAtMs > 0.0
+			? (now - _impl->sourceReceivedAtMs) : 0.0;
+		_impl->sourceReceivedAtMs = now;
+	}
+	_impl->sourceSample = { frameId, sequence, generation, timestamp100ns };
 }
 
 void XeSSFGPresenter::SetFrameGuidance(
@@ -776,29 +492,29 @@ void XeSSFGPresenter::SetFrameGuidance(
 	bool requiresHistoryReset,
 	const RECT& destinationRect
 ) noexcept {
-	if (!_impl || !_impl->externalMotionEnabled) {
+	if (!_impl || !_impl->externalMotionEnabled || HasFatalError()) {
 		return;
 	}
 	Impl& impl = *_impl;
-	impl.guidanceFrameId = frameId;
+	impl.pendingGuidanceFrameId = frameId;
 	impl.externalMotionValid = false;
 	impl.externalMotionReset = true;
 	const uint32_t slot = impl.activeSlot;
-	if (!motion || !impl.motion11[slot] || !impl.motionUav11[slot] || frameId == 0 ||
-		frameId <= impl.lastSubmittedGuidanceFrameId) {
+	if (!motion || !impl.motion11[slot] || !impl.motionUav11[slot] ||
+		frameId == 0 || frameId <= impl.lastSubmittedGuidanceFrameId) {
 		return;
 	}
 
 	D3D11_TEXTURE2D_DESC sourceDesc{};
 	motion->GetDesc(&sourceDesc);
-	const LONG destinationWidth = destinationRect.right - destinationRect.left;
-	const LONG destinationHeight = destinationRect.bottom - destinationRect.top;
+	const LONG destW = destinationRect.right - destinationRect.left;
+	const LONG destH = destinationRect.bottom - destinationRect.top;
 	if (sourceDesc.Format != DXGI_FORMAT_R16G16_FLOAT ||
 		destinationRect.left < 0 || destinationRect.top < 0 ||
 		destinationRect.right > static_cast<LONG>(impl.width) ||
 		destinationRect.bottom > static_cast<LONG>(impl.height) ||
-		destinationWidth != static_cast<LONG>(sourceDesc.Width) ||
-		destinationHeight != static_cast<LONG>(sourceDesc.Height)) {
+		destW != static_cast<LONG>(sourceDesc.Width) ||
+		destH != static_cast<LONG>(sourceDesc.Height)) {
 		Logger::Get().Warn(fmt::format(
 			"XeSSFG motion frame mismatch: frameId={}, motion={}x{} format={}, "
 			"destination={},{},{},{}; using Zero Motion",
@@ -809,11 +525,15 @@ void XeSSFGPresenter::SetFrameGuidance(
 		return;
 	}
 
-	if (impl.slotFenceValues[slot] > 0) {
-		if (FAILED(impl.context11->Wait(impl.fence11.get(), impl.slotFenceValues[slot]))) {
+	const uint64_t slotFence = impl.worker->SlotDoneFence(slot);
+	if (slotFence > 0) {
+		const HRESULT waitHr = impl.context11->Wait(impl.fence11.get(), slotFence);
+		if (FAILED(waitHr)) {
+			const HRESULT reason = impl.device11->GetDeviceRemovedReason();
+			impl.FailUi("XeSSFG motion slot fence wait failed", FAILED(reason) ? reason : waitHr);
 			return;
 		}
-		impl.slotFenceValues[slot] = 0;
+		impl.worker->ClearSlotDoneFenceIfMatches(slot, slotFence);
 	}
 	if (destinationRect.left != 0 || destinationRect.top != 0 ||
 		static_cast<UINT>(destinationRect.right) != impl.width ||
@@ -829,191 +549,202 @@ void XeSSFGPresenter::SetFrameGuidance(
 	impl.externalMotionValid = true;
 	impl.externalMotionReset = requiresHistoryReset ||
 		(impl.lastSubmittedGuidanceFrameId != 0 && frameId != impl.lastSubmittedGuidanceFrameId + 1);
+}
 
+bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
+	if (!_impl || !_impl->worker || !_impl->framePending || HasFatalError()) {
+		return false;
+	}
+	Impl& impl = *_impl;
+	impl.framePending = false;
+
+	if (impl.displayRefreshRateDirty) {
+		impl.displayRefreshRate = QueryDisplayRefreshRate(impl.hwndHost);
+		impl.displayRefreshRateDirty = false;
+	}
+
+	const uint32_t slot = impl.activeSlot;
+	const uint64_t inputReady = ++impl.inputFenceValue;
+	const HRESULT hr = impl.context11->Signal(impl.inputFence11.get(), inputReady);
+	if (FAILED(hr)) {
+		const HRESULT reason = impl.device11->GetDeviceRemovedReason();
+		return impl.FailUi("XeSSFG frame resource command failed", FAILED(reason) ? reason : hr);
+	}
+	impl.context11->Flush();
+
+	const AsyncVRRPresentPlan vrrPlan = _PrepareAsyncVRRPresent();
+	XeSSFGWorker::PresentJob job{
+		.slot = slot,
+		.inputFence = inputReady,
+		.requestedIdle = impl.requestedIdle,
+		.waitForGpu = waitForGpu,
+		.externalMotionValid = impl.externalMotionValid,
+		.externalMotionReset = impl.externalMotionReset,
+		.profilerEnabled = impl.profilerEnabled,
+		.vrrEnabled = _vrr.PresentFlags() != 0,
+		.displayRefreshRate = impl.displayRefreshRate,
+		.requestedBaseFrameRateLimit = impl.requestedBaseFPS,
+		.sourceReceiveIntervalMs = impl.sourceReceiveIntervalMs,
+		.sourceReceivedAtMs = impl.sourceReceivedAtMs,
+		.sourceSample = impl.sourceSample,
+		.vrrPlan = vrrPlan
+	};
+
+	if (impl.externalMotionValid && impl.pendingGuidanceFrameId != 0) {
+		impl.lastSubmittedGuidanceFrameId = impl.pendingGuidanceFrameId;
+	}
+	if (!impl.worker->SubmitJob(job)) {
+		return false;
+	}
+	impl.activeSlot = (slot + 1u) % BUFFER_COUNT;
+
+	if (!impl.hasCompletedWorkerPresent) {
+		_lastPresentedFrameCount = impl.requestedIdle ? 1u : impl.worker->Multiplier();
+		_lastSubmissionTime = std::chrono::steady_clock::now();
+	}
+
+	if (waitForGpu) {
+		// Worker executes the abortable post-present fence wait itself when waitForGpu=true.
+		impl.worker->WaitForIdle();
+		_ConsumeWorkerFeedback();
+		if (HasFatalError()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool XeSSFGPresenter::OnResize() noexcept {
+	if (!_impl || !_impl->worker || HasFatalError()) {
+		return false;
+	}
+	Impl& impl = *_impl;
+	const SIZE size = Win32Helper::GetSizeOfRect(ScalingWindow::Get().RendererRect());
+	if (size.cx <= 0 || size.cy <= 0) {
+		return false;
+	}
+	if (static_cast<uint32_t>(size.cx) == impl.width &&
+		static_cast<uint32_t>(size.cy) == impl.height) {
+		return true;
+	}
+
+	XeSSFGWorker::PauseGuard pause(*impl.worker);
+	_ConsumeWorkerFeedback();
+	if (HasFatalError()) {
+		return false;
+	}
+
+	// Health-checked frontend D3D11 drain (up to 8s in 1s slices while GPU alive).
+	static constexpr DWORD RESIZE_DRAIN_SLICE_MS = 1000;
+	static constexpr DWORD RESIZE_DRAIN_MAX_MS = 8000;
+	const ULONGLONG drainStart = GetTickCount64();
+	for (;;) {
+		const HRESULT waitHr = _WaitForGpu(RESIZE_DRAIN_SLICE_MS);
+		if (SUCCEEDED(waitHr)) {
+			break;
+		}
+		if (waitHr != HRESULT_FROM_WIN32(ERROR_TIMEOUT) ||
+			FAILED(impl.device11->GetDeviceRemovedReason()) ||
+			GetTickCount64() - drainStart >= RESIZE_DRAIN_MAX_MS) {
+			return impl.FailUi("XeSSFG resize frontend GPU drain failed", waitHr);
+		}
+		Logger::Get().Warn("XeSSFG resize frontend GPU drain still waiting (device healthy)");
+	}
+
+	const uint64_t flushValue = ++impl.inputFenceValue;
+	const HRESULT signalHr = impl.context11->Signal(impl.inputFence11.get(), flushValue);
+	if (FAILED(signalHr)) {
+		const HRESULT reason = impl.device11->GetDeviceRemovedReason();
+		return impl.FailUi("XeSSFG resize input fence signal failed", FAILED(reason) ? reason : signalHr);
+	}
+	impl.context11->Flush();
+
+	_RefreshVRREnvironment(true);
+	impl.displayRefreshRate = QueryDisplayRefreshRate(impl.hwndHost);
+	impl.displayRefreshRateDirty = false;
+	impl.width = static_cast<uint32_t>(size.cx);
+	impl.height = static_cast<uint32_t>(size.cy);
+	impl.lastSubmittedGuidanceFrameId = 0;
+	impl.capacityBusy = false;
+	impl.capacityWaitStarted = {};
+	impl.lastCapacityWarn = {};
+
+	ReleaseSharedD3D11Interop(impl);
+	std::array<wil::unique_handle, BUFFER_COUNT> colorHandles;
+	std::array<wil::unique_handle, BUFFER_COUNT> motionHandles;
+	if (!CreateSharedD3D11Interop(impl, colorHandles, motionHandles)) {
+		return impl.FailUi("Create XeSSFG D3D11 interop resources after resize failed");
+	}
+	std::array<HANDLE, BUFFER_COUNT> rawColorHandles{};
+	std::array<HANDLE, BUFFER_COUNT> rawMotionHandles{};
+	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
+		rawColorHandles[i] = colorHandles[i].get();
+		rawMotionHandles[i] = motionHandles[i].get();
+	}
+
+	if (!impl.worker->Resize(
+		flushValue, impl.width, impl.height, _vrr.ResizeFlags(),
+		impl.displayRefreshRate, _vrr.PresentFlags() != 0,
+		rawColorHandles, rawMotionHandles)) {
+		return false;
+	}
+	if (!impl.overlay.InitializeOrResize(
+		*_deviceResources, impl.hwndHost, impl.width, impl.height, impl.hdrEnabled, "XeSSFG")) {
+		return impl.FailUi("Resize XeSSFG independent UI surface failed");
+	}
+	return true;
+}
+
+bool XeSSFGPresenter::SetBaseFrameRateLimit(double baseFPS) noexcept {
+	if (!_impl || HasFatalError()) {
+		return false;
+	}
+	_impl->requestedBaseFPS = baseFPS;
+	return !HasFatalError();
+}
+
+void XeSSFGPresenter::SetProfilerEnabled(bool enabled) noexcept {
+	if (!_impl) return;
+	_impl->profilerEnabled = enabled;
+	if (_impl->worker) {
+		_impl->worker->SetProfilerEnabled(enabled);
+	}
+}
+
+PresentationIntervals XeSSFGPresenter::TakePresentationIntervals() noexcept {
+	return (_impl && _impl->worker) ? _impl->worker->TakePresentationIntervals() : PresentationIntervals{};
+}
+
+float XeSSFGPresenter::LastFrameGenGpuMilliseconds() const noexcept {
+	return (_impl && _impl->worker) ? _impl->worker->LastFrameGenGpuMilliseconds() : 0.0f;
+}
+
+uint32_t XeSSFGPresenter::LastFrameGenSubFrames() const noexcept {
+	return (_impl && _impl->worker) ? _impl->worker->LastFrameGenSubFrames() : 1u;
+}
+
+bool XeSSFGPresenter::HasFatalError() const noexcept {
+	return _impl && (_impl->uiFatal || (_impl->worker && _impl->worker->HasFatalError()));
+}
+
+const PresenterFailure* XeSSFGPresenter::GetFailure() const noexcept {
+	if (!_impl) return nullptr;
+	if (_impl->uiFatal && !_impl->uiFailure.context.empty()) {
+		return &_impl->uiFailure;
+	}
+	return _impl->worker ? _impl->worker->GetFailure() : nullptr;
+}
+
+bool XeSSFGPresenter::WaitForFrameCapacity(DWORD) noexcept {
+	return false;
 }
 
 bool XeSSFGPresenter::WasFrameCapacityBusy() const noexcept {
 	return _impl && _impl->capacityBusy;
 }
 
-bool XeSSFGPresenter::SetBaseFrameRateLimit(double baseFPS) noexcept {
-	return _ApplyBaseFrameRateLimit(baseFPS, false);
-}
-
-bool XeSSFGPresenter::_ApplyBaseFrameRateLimit(double baseFPS, bool alreadyDrained) noexcept {
-	if (!_impl) return false;
-	auto& impl = *_impl;
-	impl.baseFrameRateLimit = baseFPS;
-	const double outputFPS = impl.idleGenerationSuspended ? 0 :
-		baseFPS * (impl.frameGenerationEnabled ? impl.multiplier : 1u);
-	const uint32_t intervalUs = outputFPS > 0 ?
-		static_cast<uint32_t>(std::max(1.0, std::round(1'000'000.0 / outputFPS))) : 0;
-	if (intervalUs == impl.limiterIntervalUs && impl.limiterEnabled == !impl.idleGenerationSuspended) return true;
-	// Only configuration changes drain outstanding work, never every frame.
-	if (!alreadyDrained) {
-		const HRESULT frontendWait = _WaitForGpu();
-		if (FAILED(frontendWait)) return impl.Fail("XeSSFG frame limit render fence failed", frontendWait);
-		if (!WaitForQueue(impl)) return false;
-	}
-	xell_sleep_params_t params{};
-	params.bLowLatencyMode = !impl.idleGenerationSuspended;
-	params.minimumIntervalUs = intervalUs;
-	const auto result = xellSetSleepMode(impl.xell, &params);
-	if (!XeLLSucceeded(result)) {
-		Logger::Get().Error(fmt::format("XeLL input frame limit failed ({})", static_cast<int32_t>(result)));
-		return false;
-	}
-	impl.limiterIntervalUs = intervalUs;
-	impl.limiterEnabled = !impl.idleGenerationSuspended;
-	Logger::Get().Info(fmt::format("XeLL input pacing: baseTarget={:.3f} outputTarget={:.3f} intervalUs={} VRR={}",
-		baseFPS, outputFPS, intervalUs, ScalingWindow::Get().Options().isVRREnabled));
-	return true;
-}
-
-void XeSSFGPresenter::SetSourceTiming(uint64_t frameId, uint64_t sequence,
-	uint64_t generation, int64_t timestamp100ns) noexcept {
-	if (!_impl) return;
-	if (sequence != _impl->sourceSample.sequence || generation != _impl->sourceSample.generation)
-		XeSSFGCompatibility::Pacing::outputProfiler.Reset(false);
-	if (frameId != _impl->sourceSample.frameId || generation != _impl->sourceSample.generation) {
-		const double now = std::chrono::duration<double, std::milli>(
-			std::chrono::steady_clock::now().time_since_epoch()).count();
-		_impl->sourceReceiveIntervalMs = _impl->sourceReceivedAtMs > 0 ? now - _impl->sourceReceivedAtMs : 0;
-		_impl->sourceReceivedAtMs = now;
-	}
-	_impl->sourceSample = {frameId, sequence, generation, timestamp100ns};
-}
-
-static bool CheckFrameCapacity(XeSSFGPresenter::Impl& impl) noexcept {
-	impl.capacityBusy = false;
-	const DWORD capacity = impl.frameLatencyGate.TryAcquire(impl.frameLatencyWaitableObject.get());
-	if (capacity == WAIT_TIMEOUT) {
-		impl.capacityBusy = true;
-		FrameTrace::Mark(FrameTrace::Event::CapacityBusy);
-		const auto now = std::chrono::steady_clock::now();
-		if (impl.capacityWaitStarted == std::chrono::steady_clock::time_point{}) impl.capacityWaitStarted = now;
-		if (now - impl.capacityWaitStarted >= std::chrono::seconds(3)) return impl.Fail("XeSSFG frame capacity stalled for 3 seconds");
-		return false;
-	}
-	impl.capacityWaitStarted = {};
-	if (capacity != WAIT_OBJECT_0) {
-		Logger::Get().Win32Error("XeSSFG frame latency wait failed");
-		return impl.Fail("XeSSFG frame capacity wait failed");
-	}
-	return true;
-}
-
-bool XeSSFGPresenter::PrepareFrame() noexcept {
-	if (!_impl || _impl->fatal || !_impl->color11[0] || !_impl->colorRtv11[0]) {
-		return false;
-	}
-	return CheckFrameCapacity(*_impl);
-}
-
-bool XeSSFGPresenter::BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
-	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept {
-	return _BeginFrame(frameTex, frameRtv, drawOffset, false);
-}
-
-bool XeSSFGPresenter::BeginIdleFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
-	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept {
-	return _BeginFrame(frameTex, frameRtv, drawOffset, true);
-}
-
-bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
-	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset, bool idle) noexcept {
-	if (!_impl || _impl->fatal || !_impl->color11[0] || !_impl->colorRtv11[0]) {
-		return false;
-	}
-	Impl& impl = *_impl;
-	if (idle) XeSSFGCompatibility::Pacing::outputProfiler.SetActive(false);
-	if (impl.frameGenerationEnabled && idle != impl.idleGenerationSuspended) {
-		// Toggle only on entering/leaving idle, never on every cached present.
-		const HRESULT frontendWait = _WaitForGpu();
-		if (FAILED(frontendWait)) return impl.Fail("XeSSFG idle transition render fence failed", frontendWait);
-		if (!WaitForQueue(impl)) return impl.Fail("XeSSFG idle transition queue timed out");
-		// XeLL must be enabled before enabling FG. When entering idle,
-		// disable FG first, then remove XeLL low-latency/limiter pacing.
-		if (!idle) {
-			impl.idleGenerationSuspended = false;
-			if (!_ApplyBaseFrameRateLimit(impl.baseFrameRateLimit, true)) return impl.Fail("XeLL resume failed");
-		}
-		const auto result = xefgSwapChainSetEnabled(impl.xefg, !idle);
-		if (!XeFGSucceeded(result)) { LogXeFGResult("idle transition failed", result); return impl.Fail("XeSSFG idle transition failed"); }
-		impl.idleGenerationSuspended = idle;
-		if (idle && !_ApplyBaseFrameRateLimit(impl.baseFrameRateLimit, true)) return impl.Fail("XeLL idle configuration failed");
-		impl.resetHistory = true;
-		impl.timing.Reset();
-		if (impl.compatibility.Patched()) impl.compatibility.Reset();
-	}
-	impl.idlePresentation = idle;
-	if (!CheckFrameCapacity(impl)) return false;
-	const auto sleepStart = std::chrono::steady_clock::now();
-	// Keep the SDK marker lifecycle even with XeLL pacing disabled.
-	xellSleep(impl.xell, impl.frameId);
-	impl.xellWaitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - sleepStart).count();
-	xellAddMarkerData(impl.xell, impl.frameId, XELL_INPUT_SAMPLE);
-	xellAddMarkerData(impl.xell, impl.frameId, XELL_SIMULATION_START);
-	const uint32_t slot = impl.activeSlot;
-	if (impl.slotFenceValues[slot] > 0) {
-		const HRESULT waitHr = impl.context11->Wait(impl.fence11.get(), impl.slotFenceValues[slot]);
-		if (FAILED(waitHr)) {
-			return impl.Fail("XeSSFG slot fence wait failed", waitHr);
-		}
-		impl.slotFenceValues[slot] = 0;
-	}
-	impl.context11->DiscardView(impl.colorRtv11[slot].get());
-	drawOffset = {};
-	frameTex = impl.color11[slot];
-	frameRtv = impl.colorRtv11[slot];
-	return true;
-}
-
-bool XeSSFGPresenter::HasFatalError() const noexcept { return _impl && _impl->fatal; }
-void XeSSFGPresenter::SetProfilerEnabled(bool enabled) noexcept {
-	if (!_impl) return;
-	if (enabled != _impl->profilerEnabled) _impl->outputTimingLogged = false;
-	_impl->profilerEnabled = enabled;
-	XeSSFGCompatibility::Pacing::outputProfiler.SetActive(enabled && _impl->compatibility.ObservesOutput() &&
-		!_impl->idlePresentation && !_impl->idleGenerationSuspended);
-}
-PresentationIntervals XeSSFGPresenter::TakePresentationIntervals() noexcept {
-	if (!_impl || !_impl->profilerEnabled || !_impl->compatibility.ObservesOutput()) return {};
-	auto intervals = XeSSFGCompatibility::Pacing::outputProfiler.Take();
-	if (intervals.count && !_impl->outputTimingLogged) {
-		double total = 0, peak = 0;
-		for (size_t i = 0; i < intervals.count; ++i) {
-			const auto& sample = intervals.samples[i];
-			const double ms = std::chrono::duration<double, std::milli>(sample.end - sample.begin).count();
-			total += ms; peak = std::max(peak, ms);
-		}
-		Logger::Get().Info(fmt::format("XeSSFG profiler output intervals: samples={} meanMs={:.3f} peakMs={:.3f} (native submissions)",
-			intervals.count, total / static_cast<double>(intervals.count), peak));
-		_impl->outputTimingLogged = true;
-	}
-	return intervals;
-}
-float XeSSFGPresenter::LastFrameGenGpuMilliseconds() const noexcept {
-	return _impl ? _impl->lastFgGpuMs.load(std::memory_order_relaxed) : 0.0f;
-}
-uint32_t XeSSFGPresenter::LastFrameGenSubFrames() const noexcept {
-	return _impl && _impl->multiplier > 1 ? (_impl->multiplier - 1u) : 1u;
-}
-const PresenterFailure* XeSSFGPresenter::GetFailure() const noexcept { return _impl ? &_impl->failure : nullptr; }
-
-bool XeSSFGPresenter::WaitForFrameCapacity(DWORD timeout) noexcept {
-	if (!_impl) return false;
-	DWORD result = WAIT_TIMEOUT;
-	if (!_impl->frameLatencyGate.Wait(_impl->frameLatencyWaitableObject.get(), timeout, result)) return false;
-	if (result == WAIT_FAILED) {
-		Logger::Get().Win32Error("XeSSFG capacity event wait failed");
-		return _impl->Fail("XeSSFG capacity event wait failed");
-	}
-	return true;
-}
-
 bool XeSSFGPresenter::HasIndependentOverlay() const noexcept {
-	return _impl && _impl->overlayDCompSurface;
+	return _impl && _impl->overlay.IsActive();
 }
 
 bool XeSSFGPresenter::BeginOverlayFrame(
@@ -1021,450 +752,63 @@ bool XeSSFGPresenter::BeginOverlayFrame(
 	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
 	POINT& drawOffset
 ) noexcept {
-	if (!_impl || !_impl->overlayDCompSurface || _impl->overlayDrawActive) {
-		return false;
-	}
-	Impl& impl = *_impl;
-	HRESULT hr = impl.overlayDCompSurface->BeginDraw(
-		nullptr, IID_PPV_ARGS(&frameTex), &drawOffset);
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Begin XeSSFG independent UI draw failed", hr);
-		return false;
-	}
-	impl.overlayDrawActive = true;
-	if (impl.overlayCachedTex != frameTex.get() || !impl.overlayCachedRtv) {
-		impl.overlayCachedTex = nullptr;
-		impl.overlayCachedRtv = nullptr;
-		hr = impl.device11->CreateRenderTargetView(
-			frameTex.get(), nullptr, impl.overlayCachedRtv.put());
-		if (FAILED(hr)) {
-			impl.overlayDCompSurface->EndDraw();
-			impl.overlayDrawActive = false;
-			Logger::Get().ComError("Create XeSSFG independent UI RTV failed", hr);
-			return false;
-		}
-		impl.overlayCachedTex = frameTex.get();
-	}
-	frameRtv = impl.overlayCachedRtv;
-	return true;
-}
-
-void XeSSFGPresenter::SetOverlayContentVisible(bool visible) noexcept {
-	if (_impl) {
-		_impl->overlayPendingVisible = visible;
-	}
+	return _impl && _impl->overlay.BeginFrame(frameTex, frameRtv, drawOffset);
 }
 
 bool XeSSFGPresenter::EndOverlayFrame() noexcept {
-	if (!_impl || !_impl->overlayDrawActive) {
-		return false;
-	}
-	Impl& impl = *_impl;
-	impl.overlayDrawActive = false;
-	HRESULT hr = impl.overlayDCompSurface->EndDraw();
-	const bool desiredAttached = !impl.overlayLazyDetachEnabled || impl.overlayPendingVisible;
-	const bool attachmentChanged = impl.overlayLazyDetachEnabled &&
-		desiredAttached != impl.overlaySurfaceAttached;
-	if (SUCCEEDED(hr) && attachmentChanged) {
-		hr = impl.overlayDCompVisual->SetContent(
-			desiredAttached ? impl.overlayDCompSurface.get() : nullptr);
-	}
-	if (SUCCEEDED(hr)) {
-		hr = impl.overlayDCompDevice->Commit();
-		if (SUCCEEDED(hr) && attachmentChanged) {
-			impl.overlaySurfaceAttached = desiredAttached;
-		}
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Commit XeSSFG independent UI frame failed", hr);
-		return false;
-	}
-	return true;
+	return _impl && _impl->overlay.EndFrame();
 }
 
-static void SetIdentity(float matrix[16]) noexcept {
-	for (uint32_t row = 0; row < 4; ++row) {
-		for (uint32_t column = 0; column < 4; ++column) {
-			matrix[row * 4 + column] = row == column ? 1.0f : 0.0f;
-		}
+void XeSSFGPresenter::SyncOverlayWindow() noexcept {
+	if (_impl) {
+		_impl->overlay.SyncWindow();
 	}
 }
 
-bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
-	if (!_impl) {
-		return false;
-	}
-	Impl& impl = *_impl;
-	impl.frameLatencyGate.Reset();
-	xellAddMarkerData(impl.xell, impl.frameId, XELL_SIMULATION_END);
-	xellAddMarkerData(impl.xell, impl.frameId, XELL_RENDERSUBMIT_START);
-
-	const uint64_t inputReady = ++impl.fenceValue;
-	HRESULT hr = impl.context11->Signal(impl.fence11.get(), inputReady);
-	if (FAILED(hr)) return impl.Fail("XeSSFG frame resource command failed", hr);
-	impl.context11->Flush();
-	if (impl.frameGenerationEnabled && !impl.idlePresentation) {
-		if (!WaitForFence(impl, inputReady)) return impl.Fail("XeSSFG input ready wait timed out");
-	}
-	hr = impl.queue12->Wait(impl.fence12.get(), inputReady);
-	if (FAILED(hr)) return impl.Fail("XeSSFG input fence handoff failed", hr);
-
-	const uint32_t bufferIndex = impl.swapChain->GetCurrentBackBufferIndex();
-	if (bufferIndex >= BUFFER_COUNT) return impl.Fail("XeSSFG invalid back buffer index");
-	if (!WaitForFence(impl, impl.allocatorFenceValues[bufferIndex])) {
-		return impl.Fail("XeSSFG command allocator wait timed out");
-	}
-	if (impl.slotHasTs[bufferIndex] && impl.timestampMapped && impl.timestampFrequency > 0) {
-		const uint32_t base = bufferIndex * 2u;
-		const uint64_t t0 = impl.timestampMapped[base + 0];
-		const uint64_t t1 = impl.timestampMapped[base + 1];
-		if (t1 >= t0) {
-			const double ms = double(t1 - t0) * 1000.0 / double(impl.timestampFrequency);
-			if (ms >= 0.0 && ms < 250.0) {
-				impl.lastFgGpuMs.store(static_cast<float>(ms), std::memory_order_relaxed);
-			}
-		}
-		impl.slotHasTs[bufferIndex] = 0;
-	}
-	hr = impl.allocators12[bufferIndex]->Reset();
-	if (SUCCEEDED(hr)) {
-		hr = impl.commandList12->Reset(impl.allocators12[bufferIndex].get(), nullptr);
-	}
-	if (FAILED(hr)) return impl.Fail("XeSSFG frame resource command failed", hr);
-
-	const uint32_t slot = impl.activeSlot;
-	D3D12_RESOURCE_BARRIER barriers[2]{};
-	barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-	barriers[0].Transition = {
-		impl.color12[slot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-		D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE
-	};
-	barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-	barriers[1].Transition = {
-		impl.backBuffers[bufferIndex].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-		D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST
-	};
-	impl.commandList12->ResourceBarrier(2, barriers);
-	impl.commandList12->CopyResource(
-		impl.backBuffers[bufferIndex].get(), impl.color12[slot].get());
-	for (D3D12_RESOURCE_BARRIER& barrier : barriers) {
-		std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
-	}
-	impl.commandList12->ResourceBarrier(2, barriers);
-	const bool recordQueueTs = impl.profilerEnabled && !impl.idlePresentation && impl.frameGenerationEnabled &&
-		impl.timestampHeap12 && impl.timestampReadback12 && impl.timestampMapped &&
-		impl.timestampFrequency > 0 && impl.postCommandList12 && impl.postAllocators12[bufferIndex];
-	if (recordQueueTs) {
-		impl.commandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, bufferIndex * 2u);
-	}
-	hr = impl.commandList12->Close();
-	if (FAILED(hr)) return impl.Fail("XeSSFG frame resource command failed", hr);
-	ID3D12CommandList* lists[]{ impl.commandList12.get() };
-	impl.queue12->ExecuteCommandLists(1, lists);
-
-	if (impl.frameGenerationEnabled && !impl.idlePresentation) {
-		xefg_swapchain_d3d12_resource_data_t motion{};
-		motion.type = XEFG_SWAPCHAIN_RES_MOTION_VECTOR;
-		motion.validity = XEFG_SWAPCHAIN_RV_UNTIL_NEXT_PRESENT;
-		motion.resourceSize = { impl.width, impl.height };
-		motion.pResource = impl.externalMotionValid ?
-			impl.motion12[slot].get() : impl.zeroMotion12.get();
-		motion.incomingState = impl.externalMotionValid ?
-			D3D12_RESOURCE_STATE_COMMON :
-			D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-		xefg_swapchain_result_t result = xefgSwapChainD3D12TagFrameResource(
-			impl.xefg, nullptr, impl.frameId, &motion);
-
-		xefg_swapchain_d3d12_resource_data_t depth{};
-		depth.type = XEFG_SWAPCHAIN_RES_DEPTH;
-		depth.validity = XEFG_SWAPCHAIN_RV_UNTIL_NEXT_PRESENT;
-		depth.resourceSize = { impl.width, impl.height };
-		depth.pResource = impl.flatDepth12.get();
-		depth.incomingState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-		if (XeFGSucceeded(result)) {
-			result = xefgSwapChainD3D12TagFrameResource(
-				impl.xefg, nullptr, impl.frameId, &depth);
-		}
-
-		xefg_swapchain_frame_constant_data_t constants{};
-		SetIdentity(constants.viewMatrix);
-		SetIdentity(constants.projectionMatrix);
-		constants.motionVectorScaleX = 1.0f;
-		constants.motionVectorScaleY = 1.0f;
-		constants.resetHistory =
-			(impl.resetHistory || (impl.externalMotionEnabled && impl.externalMotionReset)) ? 1u : 0u;
-		const auto now = std::chrono::steady_clock::now();
-		if (impl.lastPresent.time_since_epoch().count() != 0) {
-			if (now - impl.lastPresent >= std::chrono::milliseconds(500)) constants.resetHistory = 1;
-			constants.frameRenderTime = static_cast<float>(
-				std::chrono::duration<double, std::milli>(now - impl.lastPresent).count());
-		}
-		impl.sourceQueueMs = impl.sourceReceivedAtMs > 0 ?
-			std::chrono::duration<double, std::milli>(now.time_since_epoch()).count() - impl.sourceReceivedAtMs : 0;
-		const double minPeriodMs = impl.limiterEnabled && impl.baseFrameRateLimit > 0.0 ?
-			1000.0 / impl.baseFrameRateLimit : 0.0;
-		impl.timingEstimate = impl.timing.Submit(impl.sourceSample,
-			std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(), impl.extraWaitMs, minPeriodMs);
-		if (impl.compatibility.Patched() && (impl.timingEstimate.reset || constants.resetHistory)) {
-			impl.compatibility.Reset();
-		}
-		constants.resetHistory |= impl.timingEstimate.reset ? 1u : 0u;
-		constants.frameRenderTime = static_cast<float>(impl.timingEstimate.fedMs);
-		if (impl.compatibility.Patched()) {
-			XeSSFGCompatibility::Pacing::sourcePeriodNs.store(
-				static_cast<int64_t>(impl.timingEstimate.fedMs * 1000000),
-				std::memory_order_relaxed);
-		}
-		if (XeFGSucceeded(result)) {
-			result = xefgSwapChainTagFrameConstants(
-				impl.xefg, impl.frameId, &constants);
-		}
-		if (XeFGSucceeded(result)) {
-			result = xefgSwapChainSetPresentId(impl.xefg, impl.frameId);
-		}
-		if (!XeFGSucceeded(result)) {
-			LogXeFGResult("frame resource tagging failed", result);
-			impl.resetHistory = true;
-		} else {
-			impl.resetHistory = false;
-		}
-	}
-
-	if (impl.idlePresentation) {
-		const auto result = xefgSwapChainSetPresentId(impl.xefg, impl.frameId);
-		if (!XeFGSucceeded(result)) { LogXeFGResult("idle present ID failed", result); return impl.Fail("XeSSFG idle present ID failed"); }
-	}
-
-	xellAddMarkerData(impl.xell, impl.frameId, XELL_RENDERSUBMIT_END);
-	xellAddMarkerData(impl.xell, impl.frameId, XELL_PRESENT_START);
-	const auto presentStart = std::chrono::steady_clock::now();
-	const auto tracePresent = FrameTrace::Tick();
-	const auto extraBefore = XeSSFGCompatibility::Pacing::extraWaitNs.load(std::memory_order_relaxed);
-	SetProfilerEnabled(impl.profilerEnabled);
-	hr = _PresentWithVRR(impl.swapChain.get(), false);
-	impl.presentMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - presentStart).count();
-	impl.extraWaitMs = static_cast<double>(XeSSFGCompatibility::Pacing::extraWaitNs.load(std::memory_order_relaxed) - extraBefore) / 1000000.0;
-	FrameTrace::Presentation(tracePresent, FrameTrace::Tick(), hr,
-		reinterpret_cast<uintptr_t>(impl.swapChain.get()));
-	_lastPresentedFrameCount = hr == S_OK ? std::optional<uint32_t>(1) : std::optional<uint32_t>(0);
-	xellAddMarkerData(impl.xell, impl.frameId, XELL_PRESENT_END);
-	if (!impl.idlePresentation) impl.lastPresent = presentStart;
-	if (SUCCEEDED(hr)) _lastSubmissionTime = std::chrono::steady_clock::now();
-
-	if (FAILED(hr)) {
-		Logger::Get().ComError("XeSSFG proxy Present failed", hr);
-		impl.resetHistory = true;
-	} else if (hr == S_OK && impl.frameGenerationEnabled && !impl.idlePresentation) {
-		xefg_swapchain_present_status_t status{};
-		const xefg_swapchain_result_t statusResult =
-			xefgSwapChainGetLastPresentStatus(impl.xefg, &status);
-		_lastPresentedFrameCount = statusResult == XEFG_SWAPCHAIN_RESULT_SUCCESS ?
-			std::optional<uint32_t>(status.framesPresented) : std::nullopt;
-		if (statusResult == XEFG_SWAPCHAIN_RESULT_SUCCESS) {
-			impl.sdkFrames += status.framesPresented;
-			++impl.sdkSamples;
-			impl.sdkMotionSamples += impl.externalMotionValid && !impl.externalMotionReset;
-			impl.partialBursts += status.framesPresented != impl.multiplier;
-		}
-		const bool traceStartup = impl.startupTrace && impl.frameId <= 240;
-		if (traceStartup) {
-			Logger::Get().Info(fmt::format("XeSSFG startup: frame={} rtss={} medianNs={} unitNs={} deadlineShiftNs={} (latest worker snapshot)",
-				impl.frameId, GetModuleHandleW(L"RTSSHooks64.dll") != nullptr,
-				XeSSFGCompatibility::Pacing::diagnosticMedianNs.load(), XeSSFGCompatibility::Pacing::diagnosticUnitNs.load(),
-				XeSSFGCompatibility::Pacing::diagnosticDeadlineShiftNs.load()));
-		}
-		if (traceStartup || impl.frameId % 120 == 0) {
-			Logger::Get().Info(fmt::format(
-				"XeSSFG SDK output: requested={}x frames={} submissions={} partialBursts={} lastFrames={} lastFGResult={} motionFrames={} (not display events)",
-				impl.multiplier, impl.sdkFrames, impl.sdkSamples, impl.partialBursts,
-				status.framesPresented, static_cast<int>(status.frameGenResult), impl.sdkMotionSamples));
-		}
-		if (impl.compatibility.Patched() && (traceStartup || impl.frameId % 120 == 0)) {
-			const auto outputs = XeSSFGCompatibility::Pacing::ReadOutputStats();
-			Logger::Get().Info(fmt::format("XeSSFG provider submission gaps: samples={} P50={:.3f} P95={:.3f} P99={:.3f} ms; receiveIntervalMs={:.3f} frontendQueueMs={:.3f} (not display events)",
-				outputs.count, outputs.p50, outputs.p95, outputs.p99, impl.sourceReceiveIntervalMs, impl.sourceQueueMs));
-			Logger::Get().Info(fmt::format(
-				"XeSSFG experimental: sourceFrame={} captureSeq={} generation={} timingReset={} sourceMs={:.3f} submitMs={:.3f} fedEstimateMs={:.3f} captureEstimate={} XeLLms={:.3f} PresentMs={:.3f} extraWaitMs={:.3f} SDKframes={}/{} partialBursts={} providerCalls={} schedulerCalls={} (not display events)",
-				impl.sourceSample.frameId, impl.sourceSample.sequence, impl.sourceSample.generation,
-				impl.timingEstimate.reset, impl.timingEstimate.sourceMs, impl.timingEstimate.submitMs,
-				impl.timingEstimate.fedMs, impl.timingEstimate.captured, impl.xellWaitMs, impl.presentMs,
-				impl.extraWaitMs, impl.sdkFrames, impl.sdkSamples, impl.partialBursts,
-				XeSSFGCompatibility::Pacing::outputCalls.load(), XeSSFGCompatibility::Pacing::schedulerCalls.load()));
-		}
-		if (!XeFGSucceeded(statusResult) || status.frameGenResult < 0) {
-			++impl.consecutiveFailures;
-			if (impl.consecutiveFailures == 1 || impl.consecutiveFailures == 3) {
-				LogXeFGResult("frame generation failed", !XeFGSucceeded(statusResult) ? statusResult : status.frameGenResult);
-			}
-			impl.resetHistory = true;
-			if (impl.consecutiveFailures >= 3) {
-				xefgSwapChainSetEnabled(impl.xefg, false);
-				impl.frameGenerationEnabled = false;
-				Logger::Get().Error(
-					"XeSSFG disabled for this scaling session after repeated failures");
-			}
-		} else {
-			impl.consecutiveFailures = 0;
-		}
-	}
-
-	if (recordQueueTs && SUCCEEDED(hr)) {
-		if (SUCCEEDED(impl.postAllocators12[bufferIndex]->Reset()) &&
-			SUCCEEDED(impl.postCommandList12->Reset(impl.postAllocators12[bufferIndex].get(), nullptr))) {
-			const uint32_t base = bufferIndex * 2u;
-			impl.postCommandList12->EndQuery(impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, base + 1);
-			impl.postCommandList12->ResolveQueryData(
-				impl.timestampHeap12.get(), D3D12_QUERY_TYPE_TIMESTAMP, base, 2,
-				impl.timestampReadback12.get(), base * sizeof(uint64_t));
-			if (SUCCEEDED(impl.postCommandList12->Close())) {
-				ID3D12CommandList* postLists[]{ impl.postCommandList12.get() };
-				impl.queue12->ExecuteCommandLists(1, postLists);
-				impl.slotHasTs[bufferIndex] = 1;
-			}
-		}
-	}
-	const uint64_t copyDone = ++impl.fenceValue;
-	HRESULT syncResult = impl.queue12->Signal(impl.fence12.get(), copyDone);
-	if (FAILED(syncResult)) {
-		Logger::Get().ComError("XeSSFG post-present input synchronization failed", syncResult);
-		impl.resetHistory = true;
-		return impl.Fail("XeSSFG post-present synchronization failed", syncResult);
-	}
-	impl.slotFenceValues[slot] = copyDone;
-	impl.allocatorFenceValues[bufferIndex] = copyDone;
-
-	if (waitForGpu && !WaitForFence(impl, copyDone)) return impl.Fail("XeSSFG post-present fence timed out");
-	impl.activeSlot = (slot + 1) % BUFFER_COUNT;
-	if (!impl.idlePresentation && impl.externalMotionValid) {
-		impl.lastSubmittedGuidanceFrameId = impl.guidanceFrameId;
-	}
-	impl.externalMotionValid = false;
-	impl.externalMotionReset = true;
-	++impl.frameId;
-	return SUCCEEDED(hr) || impl.Fail("XeSSFG proxy Present failed", hr);
 }
-
-bool XeSSFGPresenter::OnResize() noexcept {
-	if (!_impl) {
-		return false;
-	}
-	Impl& impl = *_impl;
-	const SIZE size = Win32Helper::GetSizeOfRect(ScalingWindow::Get().RendererRect());
-	const uint32_t width = static_cast<uint32_t>(size.cx);
-	const uint32_t height = static_cast<uint32_t>(size.cy);
-	if (width == impl.width && height == impl.height) {
-		return true;
-	}
-
-	XeSSFGCompatibility::Pacing::outputProfiler.SetActive(false);
-	xefgSwapChainSetEnabled(impl.xefg, false);
-	impl.frameGenerationEnabled = false;
-	impl.timing.Reset();
-	if (impl.compatibility.Patched()) impl.compatibility.Reset();
-	if (FAILED(_WaitForGpu()) || !WaitForQueue(impl)) {
-		return false;
-	}
-	ReleaseSizeDependentResources(impl);
-	impl.frameLatencyGate.ClearWaiting();
-	impl.capacityBusy = false;
-	impl.capacityWaitStarted = {};
-	impl.frameLatencyWaitableObject.reset();
-	_RefreshVRREnvironment(true);
-	const UINT flags = _vrr.ResizeFlags();
-	HRESULT hr = impl.swapChain->ResizeBuffers(
-		BUFFER_COUNT, width, height, ColorFormat(impl.hdrEnabled), flags);
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Resize XeSSFG proxy swap chain failed", hr);
-		return false;
-	}
-	if (impl.hdrEnabled) {
-		hr = impl.swapChain->SetColorSpace1(
-			DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
-		if (FAILED(hr)) {
-			Logger::Get().ComError(
-				"Restore XeSSFG HDR10/BT.2100 color space after resize failed", hr);
-			return false;
-		}
-	}
-	impl.width = width;
-	impl.height = height;
-	impl.frameLatencyWaitableObject.reset(
-		impl.swapChain->GetFrameLatencyWaitableObject());
-	if (!impl.frameLatencyWaitableObject || !CreateSizeDependentResources(impl)) {
-		return false;
-	}
-	impl.idleGenerationSuspended = false;
-	if (!SetBaseFrameRateLimit(impl.baseFrameRateLimit)) return impl.Fail("XeLL resize resume failed");
-	const xefg_swapchain_result_t result = xefgSwapChainSetEnabled(impl.xefg, true);
-	if (!XeFGSucceeded(result)) {
-		LogXeFGResult("re-enable after resize failed", result);
-		return false;
-	}
-	impl.frameGenerationEnabled = true;
-	impl.idleGenerationSuspended = impl.idlePresentation = false;
-	impl.resetHistory = true;
-	impl.consecutiveFailures = 0;
-	return _ResizeOverlaySurface();
-}
-
-}
-
 #else
 
 namespace Magpie {
 
 struct XeSSFGPresenter::Impl {};
-XeSSFGPresenter::XeSSFGPresenter(
-	XeSSFGVariant variant,
-	uint32_t requestedMultiplier,
-	bool useExternalMotion
-) :
+
+XeSSFGPresenter::XeSSFGPresenter(XeSSFGVariant variant, uint32_t requestedMultiplier, bool useExternalMotion) :
 	_variant(variant),
 	_requestedMultiplier(requestedMultiplier),
-	_useExternalMotion(useExternalMotion),
-	_initializationError(requestedMultiplier > 2 ?
-		ScalingError::XeSSMfgUnsupported : ScalingError::ScalingFailedGeneral) {}
+	_useExternalMotion(useExternalMotion) {}
+
 XeSSFGPresenter::~XeSSFGPresenter() noexcept = default;
 bool XeSSFGPresenter::_Initialize(HWND) noexcept {
-	_initializationContext = "XeSS Frame Generation is disabled in this build";
-	Logger::Get().Error(_initializationContext);
+	Logger::Get().Error("XeSSFG is unavailable in this build (EnableXeSSFrameGeneration=false)");
 	return false;
 }
-void XeSSFGPresenter::SetSourceTiming(uint64_t, uint64_t, uint64_t, int64_t) noexcept {}
-
+void XeSSFGPresenter::_OnOutputEnvironmentChanged() noexcept {}
 bool XeSSFGPresenter::PrepareFrame() noexcept { return false; }
-
-bool XeSSFGPresenter::BeginFrame(
-	winrt::com_ptr<ID3D11Texture2D>&,
-	winrt::com_ptr<ID3D11RenderTargetView>&,
-	POINT&) noexcept {
-	return false;
-}
+bool XeSSFGPresenter::BeginFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
 bool XeSSFGPresenter::BeginIdleFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
 bool XeSSFGPresenter::_BeginFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&, bool) noexcept { return false; }
 bool XeSSFGPresenter::EndFrame(bool) noexcept { return false; }
 void XeSSFGPresenter::SetProfilerEnabled(bool) noexcept {}
 PresentationIntervals XeSSFGPresenter::TakePresentationIntervals() noexcept { return {}; }
 float XeSSFGPresenter::LastFrameGenGpuMilliseconds() const noexcept { return 0.0f; }
-uint32_t XeSSFGPresenter::LastFrameGenSubFrames() const noexcept { return 1; }
+uint32_t XeSSFGPresenter::LastFrameGenSubFrames() const noexcept { return 1u; }
 bool XeSSFGPresenter::SetBaseFrameRateLimit(double) noexcept { return false; }
-bool XeSSFGPresenter::_ApplyBaseFrameRateLimit(double, bool) noexcept { return false; }
 bool XeSSFGPresenter::HasFatalError() const noexcept { return false; }
 const PresenterFailure* XeSSFGPresenter::GetFailure() const noexcept { return nullptr; }
 bool XeSSFGPresenter::WaitForFrameCapacity(DWORD) noexcept { return false; }
 bool XeSSFGPresenter::WasFrameCapacityBusy() const noexcept { return false; }
-void XeSSFGPresenter::SetFrameGuidance(
-	ID3D11Texture2D*, FrameGuidanceFrameId, bool, const RECT&) noexcept {}
+void XeSSFGPresenter::SetSourceTiming(uint64_t, uint64_t, uint64_t, int64_t) noexcept {}
+void XeSSFGPresenter::SetFrameGuidance(ID3D11Texture2D*, FrameGuidanceFrameId, bool, const RECT&) noexcept {}
 bool XeSSFGPresenter::HasIndependentOverlay() const noexcept { return false; }
-bool XeSSFGPresenter::BeginOverlayFrame(
-	winrt::com_ptr<ID3D11Texture2D>&,
-	winrt::com_ptr<ID3D11RenderTargetView>&,
-	POINT&) noexcept { return false; }
+bool XeSSFGPresenter::BeginOverlayFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
 bool XeSSFGPresenter::EndOverlayFrame() noexcept { return false; }
-void XeSSFGPresenter::SetOverlayContentVisible(bool) noexcept {}
+void XeSSFGPresenter::SyncOverlayWindow() noexcept {}
 bool XeSSFGPresenter::OnResize() noexcept { return false; }
-bool XeSSFGPresenter::_ResizeOverlaySurface() noexcept { return false; }
+void XeSSFGPresenter::BeginShutdown() noexcept {}
+void XeSSFGPresenter::StopWorker() noexcept {}
+bool XeSSFGPresenter::_CheckFrameCapacity() noexcept { return false; }
+void XeSSFGPresenter::_ConsumeWorkerFeedback() noexcept {}
+HRESULT XeSSFGPresenter::_CompleteWorkerPresent(void*, IDXGISwapChain4*, const AsyncVRRPresentPlan&, bool&) noexcept { return E_NOTIMPL; }
 
 }
-
 #endif

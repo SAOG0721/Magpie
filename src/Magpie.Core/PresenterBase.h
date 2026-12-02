@@ -110,6 +110,11 @@ public:
 		return false;
 	}
 
+	struct AsyncVRRPresentPlan {
+		UINT syncInterval = 0;
+		UINT flags = 0;
+	};
+
 	virtual bool OnResize() noexcept = 0;
 
 	virtual void OnEndResize(bool& shouldRedraw) noexcept {
@@ -121,17 +126,13 @@ protected:
 
 	virtual UINT _PresentSyncInterval(UINT) const noexcept { return 0; }
 	virtual void _OnOutputEnvironmentChanged() noexcept {}
-	HRESULT _WaitForGpu() noexcept;
+	HRESULT _WaitForGpu(DWORD timeoutMs = 1000) noexcept;
 	void _RefreshVRREnvironment(bool force = false) noexcept;
 	void _LogVRRState(std::string_view event) noexcept;
 	void _VRRPathAvailable(bool available) noexcept;
 	void _UpdateForegroundCompatibility() noexcept;
 	void _BindVRRSwapChain(IDXGISwapChain4* swapChain) noexcept;
 	HRESULT _PresentWithVRR(IDXGISwapChain4* swapChain, bool retryWithoutTearing) noexcept;
-	struct AsyncVRRPresentPlan {
-		UINT syncInterval = 0;
-		UINT flags = 0;
-	};
 	AsyncVRRPresentPlan _PrepareAsyncVRRPresent() noexcept;
 	HRESULT _CompleteAsyncVRRPresent(
 		IDXGISwapChain4* swapChain,

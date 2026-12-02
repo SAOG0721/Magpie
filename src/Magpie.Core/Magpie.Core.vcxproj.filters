@@ -222,6 +222,12 @@
     <ClInclude Include="IndependentOverlayLayer.h">
       <Filter>Presenter</Filter>
     </ClInclude>
+    <ClInclude Include="XeSSFGStateMachine.h">
+      <Filter>Presenter</Filter>
+    </ClInclude>
+    <ClInclude Include="XeSSFGWorker.h">
+      <Filter>Presenter</Filter>
+    </ClInclude>
     <ClInclude Include="ForegroundCompatibilityState.h" />
     <ClInclude Include="VRRPerformance.h" />
     <ClInclude Include="VRROutputProbe.h" />
@@ -363,6 +369,9 @@
       <Filter>Presenter</Filter>
     </ClCompile>
     <ClCompile Include="IndependentOverlayLayer.cpp">
+      <Filter>Presenter</Filter>
+    </ClCompile>
+    <ClCompile Include="XeSSFGWorker.cpp">
       <Filter>Presenter</Filter>
     </ClCompile>
     <ClCompile Include="ScreenshotHelper.cpp">

@@ -273,7 +273,7 @@ uint32_t PresenterBase::_CalcBufferCount() noexcept {
 	return ScalingWindow::Get().Options().Is3DGameMode() ? 4 : 8;
 }
 
-HRESULT PresenterBase::_WaitForGpu() noexcept {
+HRESULT PresenterBase::_WaitForGpu(DWORD timeoutMs) noexcept {
 	ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
 
 	// 等待渲染完成
@@ -282,8 +282,8 @@ HRESULT PresenterBase::_WaitForGpu() noexcept {
 	if (FAILED(hr)) return hr;
 
 	d3dDC->Flush();
-	const HRESULT completion = WaitForGpuFence(_fence.get(), _fenceValue, _fenceEvent.get(), 1000);
-	if (completion == DXGI_ERROR_DEVICE_REMOVED) {
+	const HRESULT completion = WaitForGpuFence(_fence.get(), _fenceValue, _fenceEvent.get(), timeoutMs);
+	if (completion == DXGI_ERROR_DEVICE_REMOVED || completion == HRESULT_FROM_WIN32(ERROR_TIMEOUT)) {
 		const HRESULT reason = _deviceResources->GetD3DDevice()->GetDeviceRemovedReason();
 		if (FAILED(reason)) return reason;
 	}
