@@ -463,6 +463,7 @@ private:
 	OverlayDrawer _overlayDrawer;
 	bool _hasHeavyGpuWorkload = false;
 	bool _hasDlssNrAdaptive = false;
+	bool _hasNvidiaVfxBackend = false;
 	void _SyncGpuTelemetryState() noexcept;
 	void _SyncBackendProfilingState() noexcept;
 	PassThroughFrames _passThroughFrames;
@@ -559,6 +560,7 @@ private:
 	std::vector<PendingEffectParameterUpdate> _pendingEffectParameterUpdates;
 	bool _forceNextRender = false;
 	std::vector<std::unique_ptr<class NativeEffectBackend>> _nativeEffectBackends;
+	std::vector<bool> _effectCudaOutputNeedsD3D11Export;
 	std::unique_ptr<class DLSSFrameGenerator> _dlssFrameGenerator;
 	std::unique_ptr<class NvidiaVfxFrameGenerator> _nvidiaVfxFrameGenerator;
 	NvidiaVfxExecutionPlan _vfxExecutionPlan;

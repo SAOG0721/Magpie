@@ -518,7 +518,14 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 	_presenterFailureReported = false;
 	_hasHeavyGpuWorkload = false;
 	_hasDlssNrAdaptive = false;
+	_hasNvidiaVfxBackend = false;
 	for (const EffectOption& effect : ScalingWindow::Get().Options().effects) {
+		if (effect.name == NVIDIA_VFX_VSR_ID ||
+			effect.name == NVIDIA_VFX_UPSCALE_ID ||
+			effect.name == NVIDIA_VFX_TRUE_HDR_ID ||
+			effect.name == NVIDIA_VFX_VFG_ID) {
+			_hasNvidiaVfxBackend = true;
+		}
 		if (effect.name == "DLSSNR\\DLSSNR_AI_Filter") {
 			_hasHeavyGpuWorkload = true;
 			const auto it = effect.parameters.find("resolutionControl");
@@ -3119,7 +3126,8 @@ bool Renderer::OnResize() noexcept {
 		return stopResize("Backend rejected resize request");
 	}
 
-	if (!_WaitForBackendTextures(5000, "Wait for backend resize"))
+	const DWORD resizeTimeoutMs = _hasNvidiaVfxBackend ? 20000 : 5000;
+	if (!_WaitForBackendTextures(resizeTimeoutMs, "Wait for backend resize"))
 		return stopResize(_backendHandshakeFailure.context, _backendHandshakeFailure.code);
 	if (!_backendTexturesReady.load(std::memory_order_acquire)) return stopResize("Rebuild backend effect chain for resize");
 
@@ -3679,6 +3687,7 @@ ID3D11Texture2D* Renderer::_BuildEffects() noexcept {
 	_UpdateNvidiaVfxDescriptions();
 	_effectFrameStates.assign(_effectDrawers.size(), {});
 	_effectOutputFrames.assign(_effectDrawers.size(), {});
+	_effectCudaOutputNeedsD3D11Export.assign(_effectDrawers.size(), false);
 
 	// 初始化所有效果共用的动态常量缓冲区
 	for (const EffectDesc& effectDesc : _effectDescs) {
@@ -4177,10 +4186,27 @@ bool Renderer::_AppendBicubic(ID3D11Texture2D** inOutTexture) noexcept {
 }
 
 ID3D11Texture2D* Renderer::_ResizeEffects() noexcept {
+	auto syncVfxPostProfiler = [this]() noexcept {
+		if (_nvidiaVfxFrameGenerator && _vfxExecutionPlan.postStart < _activeEffectDescs.size()) {
+			uint32_t postPasses = 0;
+			for (size_t i = _vfxExecutionPlan.postStart; i < _activeEffectDescs.size(); ++i) {
+				postPasses += static_cast<uint32_t>(_activeEffectDescs[i]->passes.size());
+			}
+			if (postPasses > 0) {
+				if (_vfxPostProfiler.IsProfiling()) {
+					_vfxPostProfiler.SetPassCount(_backendResources.GetD3DDevice(), postPasses, false);
+				} else {
+					_vfxPostProfiler.Start(_backendResources.GetD3DDevice(), postPasses, false);
+				}
+				return;
+			}
+		}
+		_vfxPostProfiler.Stop();
+	};
 	if (_nvidiaVfxFrameGenerator || std::ranges::any_of(_runtimeEffectOptions, [](const auto& effect) { return effect.name == NVIDIA_VFX_UPSCALE_ID; })) {
 		if (!_DrainNgxConsumers()) return nullptr;
 		if (!_ReleaseNgxConsumers()) return nullptr;
-		_effectDrawers.clear(); _effectFrameStates.clear(); _effectOutputFrames.clear();
+		_effectDrawers.clear(); _effectFrameStates.clear(); _effectOutputFrames.clear(); _effectCudaOutputNeedsD3D11Export.clear();
 		ID3D11Texture2D* result = _BuildEffects();
 		if (result) {
 			_overlayDrawer.UpdateAfterActiveEffectsChanged();
@@ -4191,6 +4217,7 @@ ID3D11Texture2D* Renderer::_ResizeEffects() noexcept {
 				_effectsProfiler.SetPassCount(_backendResources.GetD3DDevice(), passes,
 					std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); }),
 					static_cast<uint32_t>(_activeEffectDescs.size()));
+				syncVfxPostProfiler();
 			}
 		}
 		return result;
@@ -4328,6 +4355,7 @@ ID3D11Texture2D* Renderer::_ResizeEffects() noexcept {
 		_effectsProfiler.SetPassCount(_backendResources.GetD3DDevice(), passCount,
 			std::ranges::any_of(_nativeEffectBackends, [](const auto& backend) { return bool(backend); }),
 			static_cast<uint32_t>(_activeEffectDescs.size()));
+		syncVfxPostProfiler();
 	}
 	_UpdateHdrEffectBoundaryContexts();
 
@@ -4341,6 +4369,7 @@ ID3D11Texture2D* Renderer::_ResizeEffects() noexcept {
 
 	_effectFrameStates.resize(_effectDrawers.size());
 	_effectOutputFrames.resize(_effectDrawers.size());
+	_effectCudaOutputNeedsD3D11Export.assign(_effectDrawers.size(), false);
 	_UpdateNvidiaVfxDescriptions();
 	return inOutTexture;
 }
@@ -4744,6 +4773,7 @@ bool Renderer::_ReleaseNgxConsumers() noexcept {
 			_DrainBackendPublication();
 		}
 		_nativeEffectBackends.clear();
+		_effectCudaOutputNeedsD3D11Export.clear();
 		return true;
 	}
 	Logger::Get().Info(fmt::format("Native consumer drain enter: run={} thread={}", ScalingWindow::RunId(), GetCurrentThreadId()));
@@ -4756,6 +4786,7 @@ bool Renderer::_ReleaseNgxConsumers() noexcept {
 	_nvidiaVfxFrameGenerator.reset();
 	_vfxSourceTexture = nullptr; _vfxPostInput = nullptr;
 	_nativeEffectBackends.clear();
+	_effectCudaOutputNeedsD3D11Export.clear();
 	Logger::Get().Info(fmt::format("Native consumer release complete: run={} thread={}", ScalingWindow::RunId(), GetCurrentThreadId()));
 	return drained;
 }
@@ -5968,6 +5999,9 @@ void Renderer::_BackendRender(
 			_FailColorPipeline(_activeEffectDescs[prodIdx]->name, ScalingError::EffectResourceFailed);
 			return false;
 		}
+		if (prodIdx < _effectCudaOutputNeedsD3D11Export.size()) {
+			_effectCudaOutputNeedsD3D11Export[prodIdx] = false;
+		}
 		return true;
 	};
 	auto flushPendingCudaOutput = [&](bool requireD3D11) noexcept -> bool {
@@ -6013,13 +6047,16 @@ void Renderer::_BackendRender(
 		const bool native = i < _nativeEffectBackends.size() && _nativeEffectBackends[i];
 		const bool renderClock = !native && (desc.flags & EffectFlags::UseDynamic) && !captureClock;
 		if (!frameState.NeedsDraw(key, renderClock) && !(native && _nativeEffectBackends[i]->HasReadyOutput())) {
-			if (!flushPendingCudaOutput(false)) return;
+			const bool isVfxFgMarker = _nvidiaVfxFrameGenerator &&
+				ClassifyFrameGenerationEffect(desc.name) == FrameGenerationEffectKind::NvidiaVfx;
+			if (!isVfxFgMarker && !flushPendingCudaOutput(false)) return;
 			if (native) {
 				NvidiaVfxCudaFrame reusedCuda{};
 				if (_nativeEffectBackends[i]->TryGetLastCudaOutput(reusedCuda)) {
 					activeCudaFrame = reusedCuda;
 					activeCudaProducerIdx = i;
-					activeCudaNeedsExport = false;
+					activeCudaNeedsExport = i < _effectCudaOutputNeedsD3D11Export.size() &&
+						_effectCudaOutputNeedsD3D11Export[i];
 				}
 			}
 			FrameTrace::Mark(FrameTrace::Event::EffectReuse, i, inputRevision);
@@ -6181,6 +6218,9 @@ void Renderer::_BackendRender(
 			} else {
 				nativeDrawSucceeded = _nativeEffectBackends[i]->Draw(drawContext);
 			}
+			if (i < _effectCudaOutputNeedsD3D11Export.size()) {
+				_effectCudaOutputNeedsD3D11Export[i] = producedDeferredCuda;
+			}
 			if (nativeDrawSucceeded) {
 				nativeContentVersion = _nativeEffectBackends[i]->OutputContentVersion();
 				if (nativeContentVersion) {
@@ -6297,14 +6337,22 @@ void Renderer::_BackendRender(
 	}
 	const bool newOutputContentCandidate = _processedFrame.newContent &&
 		_processedFrame.frameId != _lastPublishedProcessedFrameId;
-	const bool handoffCudaToVfg = _nvidiaVfxFrameGenerator &&
+	const bool canHandoffCudaToVfx = _nvidiaVfxFrameGenerator &&
 		activeCudaProducerIdx != SIZE_MAX &&
 		!_backendScreenshotRequest &&
-		newOutputContentCandidate &&
 		!(_frameSyncCaptureAheadEnabled && _backendMayDeferFG && _IsFrameSyncPublicationPending()) &&
-		_vfxSourceTexture.get() == _effectDrawers[activeCudaProducerIdx].GetOutputTexture() &&
+		_vfxSourceTexture.get() == _effectDrawers[activeCudaProducerIdx].GetOutputTexture();
+	const bool handoffCudaToVfg = canHandoffCudaToVfx &&
+		newOutputContentCandidate &&
 		_nvidiaVfxFrameGenerator->SupportsCudaInput(_vfxSourceTexture.get());
-	if (!handoffCudaToVfg && !flushPendingCudaOutput(false)) return;
+	const size_t firstVfxPost = _vfxExecutionPlan.postStart;
+	const bool handoffCudaToVfxPost = canHandoffCudaToVfx &&
+		!newOutputContentCandidate &&
+		firstVfxPost < _nativeEffectBackends.size() &&
+		_nativeEffectBackends[firstVfxPost] &&
+		_nativeEffectBackends[firstVfxPost]->SupportsNvidiaVfxCudaInput(_vfxSourceTexture.get());
+	const bool handoffCuda = handoffCudaToVfg || handoffCudaToVfxPost;
+	if (!handoffCuda && !flushPendingCudaOutput(false)) return;
 
 	if (_nvidiaVfxFrameGenerator) {
 		_vfxUpstreamHistoryRevision = inputHistoryRevision;
@@ -6342,7 +6390,7 @@ void Renderer::_BackendRender(
 	}
 	if (_StageFrameSyncOutput(effectsOutput, isNewCaptureFrame)) return;
 	_CompleteBackendFrame(effectsOutput, isNewCaptureFrame, _captureSequence,
-		handoffCudaToVfg ? &activeCudaFrame : nullptr);
+		handoffCuda ? &activeCudaFrame : nullptr);
 }
 
 bool Renderer::_StageFrameSyncOutput(ID3D11Texture2D* output, bool isNewCaptureFrame) noexcept {
@@ -6448,7 +6496,7 @@ void Renderer::_CompleteBackendFrame(
 			// Re-run the existing post chain with a same-capture context, while
 			// bypassing the generator and preserving all temporal input IDs.
 			if (!_DrawNvidiaVfxPostEffects(effectsOutput, _SoftwareFrameMultiplier(),
-				_SoftwareFrameMultiplier(), nullptr, false) && !_sessionLifetime->IsStopping())
+				_SoftwareFrameMultiplier(), vfxInputCuda, false) && !_sessionLifetime->IsStopping())
 				_FailColorPipeline("Nvidia VFX same-capture post-processing", ScalingError::EffectResourceFailed);
 			_effectsProfiler.QueryTimings(d3dDC);
 			return;
@@ -7196,6 +7244,25 @@ winrt::IAsyncOperation<bool> Renderer::_TakeScreenshotImpl(
 					break;
 				}
 			}
+		}
+	}
+
+	if (!displayed && sourceTex) {
+		for (size_t prodIdx = 0; prodIdx < _effectCudaOutputNeedsD3D11Export.size(); ++prodIdx) {
+			if (!_effectCudaOutputNeedsD3D11Export[prodIdx] ||
+				prodIdx >= _effectDrawers.size() ||
+				prodIdx >= _nativeEffectBackends.size() ||
+				!_nativeEffectBackends[prodIdx] ||
+				_effectDrawers[prodIdx].GetOutputTexture() != sourceTex) {
+				continue;
+			}
+			if (!_nativeEffectBackends[prodIdx]->ExportLastCudaOutput(sourceTex) ||
+				!_effectDrawers[prodIdx].CompleteHdrOutput()) {
+				fail(ScalingError::ScreenshotReadbackFailed, "Export deferred CUDA output");
+				co_return false;
+			}
+			_effectCudaOutputNeedsD3D11Export[prodIdx] = false;
+			break;
 		}
 	}
 
