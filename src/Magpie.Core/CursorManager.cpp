@@ -649,8 +649,12 @@ winrt::fire_and_forget CursorManager::_SrcHitTestAsync(POINT screenPos) noexcept
 		if (!_nextSrcHitTestPos) {
 			break;
 		}
-		screenPos = *_nextSrcHitTestPos;
+		const POINT nextPos = *_nextSrcHitTestPos;
 		_nextSrcHitTestPos.reset();
+		if (nextPos == _lastCompletedHitTestPos) {
+			break;
+		}
+		screenPos = nextPos;
 	}
 	_isSrcHitTestInFlight = false;
 }
@@ -1698,7 +1702,7 @@ void CursorManager::_ClipCursorOnSrcMoving() noexcept {
 bool CursorManager::IsNativeHardwareCursorActive() const noexcept {
 	auto& scalingWindow = ScalingWindow::Get();
 	const Renderer* rendererPtr = scalingWindow.TryGetRenderer();
-	if (!rendererPtr || !rendererPtr->HasIndependentOverlay()) {
+	if (!rendererPtr || (!rendererPtr->HasIndependentOverlay() && !rendererPtr->HasNativeUiComposition())) {
 		return false;
 	}
 	const Renderer& renderer = *rendererPtr;

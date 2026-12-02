@@ -45,9 +45,15 @@ for lang in ("en-US", "zh-Hans", "zh-Hant"):
                 "FrameRefresh_VRR_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name"):
         assert values[key], (lang, key)
 
+def strip_cpp_comments(text):
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    return re.sub(r"//[^\n]*", "", text)
+
+
 for name in ("AdaptivePresenter", "XeSSFGPresenter"):
     source = read(f"src/Magpie.Core/{name}.cpp")
     combined = source if name == "AdaptivePresenter" else (source + "\n" + read("src/Magpie.Core/XeSSFGWorker.cpp"))
+    combined_code = strip_cpp_comments(combined)
     assert "_vrr.CreationFlags()" in combined and "_vrr.ResizeFlags()" in combined
     assert ("_PresentWithVRR(" in combined or
             ("_PrepareAsyncVRRPresent(" in combined and "_CompleteAsyncVRRPresent(" in combined))
@@ -56,12 +62,14 @@ for name in ("AdaptivePresenter", "XeSSFGPresenter"):
     if name == "AdaptivePresenter":
         assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" in source
     else:
-        # XeSS-FG main proxy swap chain intentionally omits WaitLat1 to avoid DWM contention;
-        # the independent overlay swap chain holds the frame-latency waitable object instead.
-        assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" not in combined
+        # XeSS-FG uses single-swapchain native UI composition (no IndependentOverlayLayer)
+        # and intentionally omits WaitLat1 on its proxy swap chain to avoid DWM contention.
+        # IndependentOverlayLayer (used by FSR3-FG) retains its WaitLat1 swap chain.
+        assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" not in combined_code
+        assert "IndependentOverlayLayer" not in combined_code
         assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" in read("src/Magpie.Core/IndependentOverlayLayer.cpp")
-    assert "DXGI_PRESENT_ALLOW_TEARING" not in combined, "Presenter bypasses shared policy"
-    assert not re.search(r"\.Flags\s*=.*isVRREnabled", combined), "Mutable request used as immutable swap-chain flags"
+    assert "DXGI_PRESENT_ALLOW_TEARING" not in combined_code, "Presenter bypasses shared policy"
+    assert not re.search(r"\.Flags\s*=.*isVRREnabled", combined_code), "Mutable request used as immutable swap-chain flags"
 base = read("src/Magpie.Core/PresenterBase.cpp")
 assert "flags && hr == DXGI_ERROR_INVALID_CALL" in base
 assert "_vrr.RejectPresent();" in base

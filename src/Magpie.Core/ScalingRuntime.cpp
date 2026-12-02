@@ -572,8 +572,10 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 			// One render attempt per pass. Prefer content, which includes the same
 			// input, over submitting an old background and then the new frame.
 			const bool contentDeferredOnIndependentOverlay =
-				scalingWindow.Renderer().HasIndependentOverlay() &&
-				(scalingWindow.Renderer().IsContentCapacityBusy() ||
+				(scalingWindow.Renderer().HasIndependentOverlay() &&
+					(scalingWindow.Renderer().IsContentCapacityBusy() ||
+						scalingWindow.Renderer().IsWaitingOnBackendGpu())) ||
+				(scalingWindow.Renderer().HasNativeUiComposition() &&
 					scalingWindow.Renderer().IsWaitingOnBackendGpu());
 			bool didDispatch = false;
 			bool rendered = false;
@@ -613,8 +615,11 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 				MsgWaitForMultipleObjectsEx(0, nullptr, 8, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 				continue;
 			}
-			const bool deferredIndependentContent = scalingWindow.Renderer().HasIndependentOverlay() &&
-				(scalingWindow.Renderer().IsContentCapacityBusy() ||
+			const bool deferredIndependentContent =
+				(scalingWindow.Renderer().HasIndependentOverlay() &&
+					(scalingWindow.Renderer().IsContentCapacityBusy() ||
+						scalingWindow.Renderer().IsWaitingOnBackendGpu())) ||
+				(scalingWindow.Renderer().HasNativeUiComposition() &&
 					scalingWindow.Renderer().IsWaitingOnBackendGpu());
 			const bool hasPendingWork = scalingWindow.HasPendingDLSSFGFrame() ||
 				(scalingWindow.Renderer().HasPendingContent() && !deferredIndependentContent) ||

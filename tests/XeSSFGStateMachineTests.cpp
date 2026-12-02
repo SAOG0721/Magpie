@@ -123,7 +123,53 @@ int main() try {
 		Require(sm.IsFatal(), "Resize cannot clear FatalDeviceLost");
 	}
 
-	std::puts("PASS XeSSFGStateMachine: 15-20fps stability, 500ms reset without drain, explicit idle deferral, 20s watchdog, SDK degradation, device loss.");
+	// 7. Consecutive stationary IdlePassthrough frames (high-Hz native UI / cursor redraws)
+	// require zero drain / zero FG toggle, and resuming on fresh content re-enables FG cleanly
+	// with a history reset.
+	{
+		XeSSFGStateMachine sm;
+		const auto first = sm.PlanFrame({});
+		Require(first.shouldRunFG && first.resetHistory, "Initial content frame runs FG");
+		sm.OnFrameTagged(true);
+
+		// Enter IdlePassthrough once after >= 500ms stationary.
+		const auto enterIdle = sm.PlanFrame({ .explicitIdleFrame = true, .gapSinceLastContentMs = 550.0 });
+		Require(!enterIdle.shouldRunFG && enterIdle.transitionToIdle && !enterIdle.transitionToActive &&
+			!enterIdle.resetHistory && enterIdle.skipTimingAndTagging,
+			"First idle redraw transitions ActiveFG -> IdlePassthrough");
+		sm.CommitIdleTransition(true);
+		Require(sm.State() == XeSSFGState::IdlePassthrough, "State must be IdlePassthrough");
+
+		// 300 consecutive high-Hz cursor/UI redraws must require zero drain (transitionToIdle == false),
+		// zero FG toggle (shouldRunFG == false, transitionToActive == false), and zero history reset.
+		for (int i = 0; i < 300; ++i) {
+			const auto idleUi = sm.PlanFrame({
+				.explicitIdleFrame = true,
+				.gapSinceLastContentMs = 550.0 + (i + 1) * 3.33
+			});
+			Require(!idleUi.shouldRunFG && !idleUi.transitionToIdle && !idleUi.transitionToActive &&
+				!idleUi.resetHistory && idleUi.skipTimingAndTagging,
+				"Consecutive IdlePassthrough frames must require zero drain and zero FG toggle");
+			Require(sm.State() == XeSSFGState::IdlePassthrough, "Must remain in IdlePassthrough");
+		}
+
+		// Real content frame arrives -> cleanly transitions back to ActiveFG with resetHistory = true.
+		const auto resume = sm.PlanFrame({ .explicitIdleFrame = false, .gapSinceLastContentMs = 16.0 });
+		Require(resume.shouldRunFG && resume.transitionToActive && !resume.transitionToIdle &&
+			resume.resetHistory && !resume.skipTimingAndTagging,
+			"Real content frame must re-enable FG with resetHistory");
+		sm.CommitIdleTransition(false);
+		sm.OnFrameTagged(true);
+		Require(sm.State() == XeSSFGState::ActiveFG, "State must return to ActiveFG");
+
+		// Subsequent normal content frame runs FG without transition or spurious reset.
+		const auto steady = sm.PlanFrame({ .explicitIdleFrame = false, .gapSinceLastContentMs = 16.6 });
+		Require(steady.shouldRunFG && !steady.transitionToActive && !steady.transitionToIdle &&
+			!steady.resetHistory && !steady.skipTimingAndTagging,
+			"Post-resume content frame must run steady ActiveFG");
+	}
+
+	std::puts("PASS XeSSFGStateMachine: 15-20fps stability, 500ms reset without drain, explicit idle deferral, stationary high-Hz idle passthrough, 20s watchdog, SDK degradation, device loss.");
 	return 0;
 } catch (const std::exception& e) {
 	std::fprintf(stderr, "FAIL XeSSFGStateMachineTests: %s\n", e.what());

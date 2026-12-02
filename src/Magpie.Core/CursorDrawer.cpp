@@ -14,10 +14,15 @@
 #include "shaders/SimpleVS.h"
 #include "Win32Helper.h"
 #include <DirectXMath.h>
+#include <DirectXPackedVector.h>
 
 using namespace DirectX;
 
 namespace Magpie {
+
+static float DecodeSrgbCursorChannel(float value) noexcept {
+	return value <= 0.04045f ? value / 12.92f : std::pow(std::max((value + 0.055f) / 1.055f, 0.0f), 2.4f);
+}
 
 struct VertexPositionTexture {
 	VertexPositionTexture() = default;
@@ -88,20 +93,41 @@ bool CursorDrawer::Initialize(DeviceResources& deviceResources) noexcept {
 }
 
 void CursorDrawer::Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
-	ID3D11Texture2D* sceneTexture) noexcept {
+	ID3D11Texture2D* sceneTexture, float hdrWhiteScale) noexcept {
 	_lastDrawRenderedCursor = false;
 	if (!_refreshPolicy.IsEnabled() || !_deviceResources) {
 		_drawSucceeded = false;
 		_isBackgroundDependent = false;
 		return;
 	}
-	_drawSucceeded = _Draw(backBuffer, drawOffset, sceneTexture);
+	_drawSucceeded = _Draw(backBuffer, drawOffset, sceneTexture, hdrWhiteScale);
+}
+
+void CursorDrawer::SkipDraw() noexcept {
+	_lastDrawRenderedCursor = false;
+	_isBackgroundDependent = false;
+	if (!_refreshPolicy.IsEnabled()) {
+		_drawSucceeded = false;
+		return;
+	}
+	_pendingCursorState = _refreshPolicy.Prepare(_SampleCursorState(), std::chrono::steady_clock::now());
+	_drawSucceeded = true;
+}
+
+bool CursorDrawer::HasVisibleCursor() const noexcept {
+	if (!_refreshPolicy.IsEnabled() || !_isCursorVisible) {
+		return false;
+	}
+	return CalcCurrentRect(POINT{ 0, 0 }).has_value();
 }
 
 bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
-	ID3D11Texture2D* sceneTexture) noexcept {
+	ID3D11Texture2D* sceneTexture, float hdrWhiteScale) noexcept {
 	_isBackgroundDependent = false;
 	_lastDrawRenderedCursor = false;
+	if (!backBuffer) {
+		return false;
+	}
 	const ScalingWindow& scalingWindow = ScalingWindow::Get();
 	const auto state = _refreshPolicy.Prepare(_SampleCursorState(), std::chrono::steady_clock::now());
 	_pendingCursorState = state;
@@ -112,7 +138,7 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 		return true;
 	}
 
-	const _CursorInfo* cursorInfo = _ResolveCursor(cursorHandle);
+	_CursorInfo* cursorInfo = _ResolveCursor(cursorHandle);
 	if (!cursorInfo) {
 		return false;
 	}
@@ -213,6 +239,9 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 		d3dDC->RSSetState(nullptr);
 	}
 
+	D3D11_TEXTURE2D_DESC backBufferDesc{};
+	backBuffer->GetDesc(&backBufferDesc);
+
 	if (cursorInfo->type == _CursorType::Color) {
 		// 配置像素着色器
 		if (!_simplePS) {
@@ -226,7 +255,10 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 
 		d3dDC->PSSetShader(_simplePS.get(), nullptr, 0);
 		d3dDC->PSSetConstantBuffers(0, 0, nullptr);
-		ID3D11ShaderResourceView* cursorSrv = cursorInfo->textureSrv.get();
+		const float effectiveHdrScale =
+			(backBufferDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && hdrWhiteScale > 0.0f)
+				? hdrWhiteScale : 0.0f;
+		ID3D11ShaderResourceView* cursorSrv = _GetColorCursorSrv(*cursorInfo, effectiveHdrScale);
 		d3dDC->PSSetShaderResources(0, 1, &cursorSrv);
 
 		const bool useBilinear = options.cursorInterpolationMode == CursorInterpolationMode::Bilinear &&
@@ -246,18 +278,21 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 		// These shaders resolve the final cursor pixel themselves; never inherit
 		// the color cursor or Overlay blend state.
 		d3dDC->OMSetBlendState(nullptr, nullptr, 0xffffffff);
-		if (_tempCursorTextureSize != cursorSize) {
+		if (_tempCursorTextureSize != cursorSize ||
+			_tempCursorTextureFormat != backBufferDesc.Format ||
+			!_tempCursorTextureRtv) {
 			_tempCursorTexture = nullptr;
 			_tempCursorTextureRtv = nullptr;
-			_tempSceneTexture = nullptr;
-			_tempSceneSrv = nullptr;
+			_tempCursorTextureSize = {};
+			_tempCursorTextureFormat = DXGI_FORMAT_UNKNOWN;
 
 			ID3D11Device* d3dDevice = _deviceResources->GetD3DDevice();
 
-			// 创建临时纹理，如果光标尺寸变了则重新创建
+			// Match backBuffer format (e.g. R16G16B16A16_FLOAT in HDR, R8G8B8A8_UNORM in SDR)
+			// so CopySubresourceRegion never silently fails due to format mismatch.
 			_tempCursorTexture = DirectXHelper::CreateTexture2D(
 				d3dDevice,
-				DXGI_FORMAT_R8G8B8A8_UNORM,
+				backBufferDesc.Format,
 				cursorSize.cx,
 				cursorSize.cy,
 				D3D11_BIND_SHADER_RESOURCE
@@ -276,50 +311,79 @@ bool CursorDrawer::_Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
 			}
 
 			_tempCursorTextureSize = cursorSize;
+			_tempCursorTextureFormat = backBufferDesc.Format;
 		}
-		if (sceneTexture && !_tempSceneSrv) {
-			_tempSceneTexture = DirectXHelper::CreateTexture2D(
-				_deviceResources->GetD3DDevice(), DXGI_FORMAT_R8G8B8A8_UNORM,
-				cursorSize.cx, cursorSize.cy, D3D11_BIND_SHADER_RESOURCE);
-			if (!_tempSceneTexture) {
-				return false;
-			}
-			HRESULT hr = _deviceResources->GetD3DDevice()->CreateShaderResourceView(
-				_tempSceneTexture.get(), nullptr, _tempSceneSrv.put());
-			if (FAILED(hr)) {
-				Logger::Get().ComError("Create cursor scene SRV failed", hr);
-				return false;
+		D3D11_TEXTURE2D_DESC sceneDesc{};
+		if (sceneTexture) {
+			sceneTexture->GetDesc(&sceneDesc);
+			if (_tempSceneTextureSize != cursorSize ||
+				_tempSceneTextureFormat != sceneDesc.Format ||
+				!_tempSceneSrv) {
+				_tempSceneTexture = nullptr;
+				_tempSceneSrv = nullptr;
+				_tempSceneTextureSize = {};
+				_tempSceneTextureFormat = DXGI_FORMAT_UNKNOWN;
+
+				// Match sceneTexture format (e.g. R10G10B10A2_UNORM for XeSS-FG HDR,
+				// R16G16B16A16_FLOAT for FSR3/regular HDR, R8G8B8A8_UNORM for SDR).
+				_tempSceneTexture = DirectXHelper::CreateTexture2D(
+					_deviceResources->GetD3DDevice(), sceneDesc.Format,
+					cursorSize.cx, cursorSize.cy, D3D11_BIND_SHADER_RESOURCE);
+				if (!_tempSceneTexture) {
+					return false;
+				}
+				HRESULT hr = _deviceResources->GetD3DDevice()->CreateShaderResourceView(
+					_tempSceneTexture.get(), nullptr, _tempSceneSrv.put());
+				if (FAILED(hr)) {
+					Logger::Get().ComError("Create cursor scene SRV failed", hr);
+					_tempSceneTexture = nullptr;
+					return false;
+				}
+				_tempSceneTextureSize = cursorSize;
+				_tempSceneTextureFormat = sceneDesc.Format;
 			}
 		}
 
 		{
-			D3D11_BOX srcBox{
-				UINT(std::max(cursorRect.left, viewportRect.left) + drawOffset.x),
-				UINT(std::max(cursorRect.top, viewportRect.top) + drawOffset.y),
-				0,
-				UINT(std::min(cursorRect.right, viewportRect.right) + drawOffset.x),
-				UINT(std::min(cursorRect.bottom, viewportRect.bottom) + drawOffset.y),
-				1
-			};
+			const LONG srcLeft = std::max(cursorRect.left, viewportRect.left) + drawOffset.x;
+			const LONG srcTop = std::max(cursorRect.top, viewportRect.top) + drawOffset.y;
+			const LONG srcRight = std::min(cursorRect.right, viewportRect.right) + drawOffset.x;
+			const LONG srcBottom = std::min(cursorRect.bottom, viewportRect.bottom) + drawOffset.y;
 			UINT destLeft = UINT(std::max(0l, viewportRect.left - cursorRect.left));
 			UINT destTop = UINT(std::max(0l, viewportRect.top - cursorRect.top));
 
-			assert(LONG(destLeft + srcBox.right - srcBox.left) <= cursorSize.cx);
-			assert(LONG(destTop + srcBox.bottom - srcBox.top) <= cursorSize.cy);
-
-			d3dDC->CopySubresourceRegion(_tempCursorTexture.get(),
-				0, destLeft, destTop, 0, backBuffer, 0, &srcBox);
+			if (srcLeft >= 0 && srcTop >= 0 &&
+				srcRight > srcLeft && srcBottom > srcTop &&
+				UINT(srcRight) <= backBufferDesc.Width && UINT(srcBottom) <= backBufferDesc.Height) {
+				D3D11_BOX srcBox{
+					UINT(srcLeft),
+					UINT(srcTop),
+					0,
+					UINT(srcRight),
+					UINT(srcBottom),
+					1
+				};
+				assert(LONG(destLeft + srcBox.right - srcBox.left) <= cursorSize.cx);
+				assert(LONG(destTop + srcBox.bottom - srcBox.top) <= cursorSize.cy);
+				d3dDC->CopySubresourceRegion(_tempCursorTexture.get(),
+					0, destLeft, destTop, 0, backBuffer, 0, &srcBox);
+			}
 			if (sceneTexture) {
 				// Unlike the DComp atlas, sceneTexture starts at the destination's
 				// top-left. Preserve clipping and cursor-local offsets at all edges.
-				D3D11_BOX sceneBox{
-					UINT(std::max(cursorRect.left, viewportRect.left) - viewportRect.left),
-					UINT(std::max(cursorRect.top, viewportRect.top) - viewportRect.top), 0,
+				const UINT sceneLeft = UINT(std::max(cursorRect.left, viewportRect.left) - viewportRect.left);
+				const UINT sceneTop = UINT(std::max(cursorRect.top, viewportRect.top) - viewportRect.top);
+				const UINT sceneRight = std::min<UINT>(
 					UINT(std::min(cursorRect.right, viewportRect.right) - viewportRect.left),
-					UINT(std::min(cursorRect.bottom, viewportRect.bottom) - viewportRect.top), 1
-				};
-				d3dDC->CopySubresourceRegion(_tempSceneTexture.get(),
-					0, destLeft, destTop, 0, sceneTexture, 0, &sceneBox);
+					sceneDesc.Width);
+				const UINT sceneBottom = std::min<UINT>(
+					UINT(std::min(cursorRect.bottom, viewportRect.bottom) - viewportRect.top),
+					sceneDesc.Height);
+				if (sceneRight > sceneLeft && sceneBottom > sceneTop) {
+					D3D11_BOX sceneBox{ sceneLeft, sceneTop, 0, sceneRight, sceneBottom, 1 };
+					d3dDC->CopySubresourceRegion(_tempSceneTexture.get(),
+						0, destLeft, destTop, 0, sceneTexture, 0, &sceneBox);
+				}
 			}
 		}
 
@@ -661,7 +725,7 @@ CursorVisualState CursorDrawer::_SampleCursorState() noexcept {
 		captured, toolbarMove, !_isCursorVisible, interactive };
 }
 
-const CursorDrawer::_CursorInfo* CursorDrawer::_ResolveCursor(HCURSOR hCursor) noexcept {
+CursorDrawer::_CursorInfo* CursorDrawer::_ResolveCursor(HCURSOR hCursor) noexcept {
 	if (auto it = _cursorInfos.find(hCursor); it != _cursorInfos.end()) {
 		return &it->second;
 	}
@@ -727,8 +791,15 @@ const CursorDrawer::_CursorInfo* CursorDrawer::_ResolveCursor(HCURSOR hCursor) n
 		if (hasAlpha) {
 			// 彩色光标
 			cursorInfo.type = _CursorType::Color;
+			cursorInfo.colorSrgbPixels.resize(bi.bmiHeader.biSizeImage);
 
 			for (uint32_t i = 0; i < bi.bmiHeader.biSizeImage; i += 4) {
+				// Preserve unpremultiplied RGBA8 sRGB for HDR linear scRGB conversion.
+				cursorInfo.colorSrgbPixels[i] = pixels[size_t(i + 2)];
+				cursorInfo.colorSrgbPixels[size_t(i + 1)] = pixels[size_t(i + 1)];
+				cursorInfo.colorSrgbPixels[size_t(i + 2)] = pixels[i];
+				cursorInfo.colorSrgbPixels[size_t(i + 3)] = pixels[size_t(i + 3)];
+
 				// 预乘 Alpha 通道
 				double alpha = pixels[size_t(i + 3)] / 255.0f;
 
@@ -774,6 +845,7 @@ const CursorDrawer::_CursorInfo* CursorDrawer::_ResolveCursor(HCURSOR hCursor) n
 						pixels[size_t(i + 3)] = 0;
 					}
 				}
+				cursorInfo.colorSrgbPixels.assign(pixels.get(), pixels.get() + bi.bmiHeader.biSizeImage);
 			} else {
 				cursorInfo.type = _CursorType::MaskedColor;
 
@@ -822,6 +894,7 @@ const CursorDrawer::_CursorInfo* CursorDrawer::_ResolveCursor(HCURSOR hCursor) n
 					pixels[size_t(i + 3)] = 0;
 				}
 			}
+			cursorInfo.colorSrgbPixels.assign(pixels.get(), pixels.get() + halfSize);
 		} else {
 			cursorInfo.type = _CursorType::Monochrome;
 
@@ -869,6 +942,62 @@ const CursorDrawer::_CursorInfo* CursorDrawer::_ResolveCursor(HCURSOR hCursor) n
 	}
 
 	return &_cursorInfos.emplace(hCursor, std::move(cursorInfo)).first->second;
+}
+
+ID3D11ShaderResourceView* CursorDrawer::_GetColorCursorSrv(_CursorInfo& cursorInfo, float hdrWhiteScale) noexcept {
+	if (hdrWhiteScale <= 0.0f || cursorInfo.colorSrgbPixels.empty() ||
+		cursorInfo.size.cx <= 0 || cursorInfo.size.cy <= 0) {
+		return cursorInfo.textureSrv.get();
+	}
+	if (cursorInfo.hdrTextureSrv && std::abs(cursorInfo.hdrTextureWhiteScale - hdrWhiteScale) <= 1e-4f) {
+		return cursorInfo.hdrTextureSrv.get();
+	}
+
+	const size_t pixelCount = size_t(cursorInfo.size.cx) * size_t(cursorInfo.size.cy);
+	if (cursorInfo.colorSrgbPixels.size() < pixelCount * 4) {
+		return cursorInfo.textureSrv.get();
+	}
+
+	std::vector<PackedVector::HALF> halfPixels(pixelCount * 4);
+	for (size_t i = 0; i < pixelCount; ++i) {
+		const size_t base = i * 4;
+		const float a = cursorInfo.colorSrgbPixels[base + 3] / 255.0f;
+		const float r = DecodeSrgbCursorChannel(cursorInfo.colorSrgbPixels[base] / 255.0f) * hdrWhiteScale * a;
+		const float g = DecodeSrgbCursorChannel(cursorInfo.colorSrgbPixels[base + 1] / 255.0f) * hdrWhiteScale * a;
+		const float b = DecodeSrgbCursorChannel(cursorInfo.colorSrgbPixels[base + 2] / 255.0f) * hdrWhiteScale * a;
+		halfPixels[base] = PackedVector::XMConvertFloatToHalf(r);
+		halfPixels[base + 1] = PackedVector::XMConvertFloatToHalf(g);
+		halfPixels[base + 2] = PackedVector::XMConvertFloatToHalf(b);
+		halfPixels[base + 3] = PackedVector::XMConvertFloatToHalf(a);
+	}
+
+	const D3D11_SUBRESOURCE_DATA initData{
+		.pSysMem = halfPixels.data(),
+		.SysMemPitch = UINT(cursorInfo.size.cx * 8)
+	};
+	ID3D11Device* d3dDevice = _deviceResources->GetD3DDevice();
+	winrt::com_ptr<ID3D11Texture2D> hdrTexture = DirectXHelper::CreateTexture2D(
+		d3dDevice,
+		DXGI_FORMAT_R16G16B16A16_FLOAT,
+		cursorInfo.size.cx,
+		cursorInfo.size.cy,
+		D3D11_BIND_SHADER_RESOURCE,
+		D3D11_USAGE_IMMUTABLE,
+		0,
+		&initData
+	);
+	if (!hdrTexture) {
+		return cursorInfo.textureSrv.get();
+	}
+	winrt::com_ptr<ID3D11ShaderResourceView> hdrSrv;
+	HRESULT hr = d3dDevice->CreateShaderResourceView(hdrTexture.get(), nullptr, hdrSrv.put());
+	if (FAILED(hr)) {
+		Logger::Get().ComError("Create HDR cursor SRV failed", hr);
+		return cursorInfo.textureSrv.get();
+	}
+	cursorInfo.hdrTextureSrv = std::move(hdrSrv);
+	cursorInfo.hdrTextureWhiteScale = hdrWhiteScale;
+	return cursorInfo.hdrTextureSrv.get();
 }
 
 bool CursorDrawer::_SetPremultipliedAlphaBlend() noexcept {

@@ -109,6 +109,17 @@ public:
 	virtual void SetOverlayContentVisible(bool /*visible*/) noexcept {}
 	virtual void SyncOverlayWindow() noexcept {}
 
+	// Single-swapchain SDK-native UI composition: the frontend renders UI into a
+	// shared D3D11 UI target and the presenter composites + tags HUDLESS/UI on
+	// its own swap chain.
+	virtual bool HasNativeUiComposition() const noexcept { return false; }
+	virtual bool BeginNativeUiTarget(
+		winrt::com_ptr<ID3D11Texture2D>& /*uiTex*/,
+		winrt::com_ptr<ID3D11RenderTargetView>& /*uiRtv*/
+	) noexcept { return false; }
+	virtual void SetNativeUiActive(bool /*active*/) noexcept {}
+	virtual bool IsInIdlePassthrough() const noexcept { return false; }
+
 	// A presenter with a frame-latency waitable object already provides queue
 	// capacity pacing in BeginFrame. DLSSFG must not add a DWM wait on top of it.
 	virtual bool UsesFrameLatencyWaitableObject() const noexcept {

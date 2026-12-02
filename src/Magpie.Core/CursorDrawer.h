@@ -43,10 +43,14 @@ public:
 	bool HasVisibilityTransition() noexcept;
 	bool HasOriginalRefreshPending() noexcept { return _refreshPolicy.HasNewOriginal() && NeedRedraw(); }
 
-	// sceneTexture is the destination-sized scene underneath an independent UI surface.
+	// sceneTexture is the destination-sized scene underneath an independent or native UI surface.
 	void Draw(ID3D11Texture2D* backBuffer, POINT drawOffset,
-		ID3D11Texture2D* sceneTexture = nullptr) noexcept;
+		ID3D11Texture2D* sceneTexture = nullptr, float hdrWhiteScale = 0.0f) noexcept;
+	// Record that no software cursor needed to draw on this frame so OnPresent(true)
+	// still commits hidden/off-viewport cursor state without leaving Transition() stuck.
+	void SkipDraw() noexcept;
 
+	bool HasVisibleCursor() const noexcept;
 	std::optional<RECT> CalcCurrentRect(POINT drawOffset) const noexcept;
 
 	bool IsBackgroundDependent() const noexcept { return _isBackgroundDependent; }
@@ -65,7 +69,7 @@ public:
 private:
 	CursorVisualState _SampleVisualState() const noexcept;
 	CursorVisualState _SampleCursorState() noexcept;
-	bool _Draw(ID3D11Texture2D* backBuffer, POINT drawOffset, ID3D11Texture2D* sceneTexture) noexcept;
+	bool _Draw(ID3D11Texture2D* backBuffer, POINT drawOffset, ID3D11Texture2D* sceneTexture, float hdrWhiteScale) noexcept;
 	CursorRefreshPolicy _refreshPolicy;
 	CursorVisualState _pendingCursorState{};
 	CursorVisualState _publishedCursorState{};
@@ -93,10 +97,15 @@ private:
 		POINT hotSpot{};
 		SIZE size{};
 		winrt::com_ptr<ID3D11ShaderResourceView> textureSrv = nullptr;
+		winrt::com_ptr<ID3D11ShaderResourceView> hdrTextureSrv = nullptr;
+		float hdrTextureWhiteScale = 0.0f;
+		// Unpremultiplied RGBA8 sRGB pixels for building an FP16 linear scRGB SRV in HDR.
+		std::vector<uint8_t> colorSrgbPixels;
 		_CursorType type = _CursorType::Color;
 	};
 
-	const _CursorInfo* _ResolveCursor(HCURSOR hCursor) noexcept;
+	_CursorInfo* _ResolveCursor(HCURSOR hCursor) noexcept;
+	ID3D11ShaderResourceView* _GetColorCursorSrv(_CursorInfo& cursorInfo, float hdrWhiteScale) noexcept;
 
 	bool _SetPremultipliedAlphaBlend() noexcept;
 
@@ -116,8 +125,11 @@ private:
 	winrt::com_ptr<ID3D11Texture2D> _tempCursorTexture;
 	winrt::com_ptr<ID3D11ShaderResourceView> _tempCursorTextureRtv;
 	SIZE _tempCursorTextureSize{};
+	DXGI_FORMAT _tempCursorTextureFormat = DXGI_FORMAT_UNKNOWN;
 	winrt::com_ptr<ID3D11Texture2D> _tempSceneTexture;
 	winrt::com_ptr<ID3D11ShaderResourceView> _tempSceneSrv;
+	SIZE _tempSceneTextureSize{};
+	DXGI_FORMAT _tempSceneTextureFormat = DXGI_FORMAT_UNKNOWN;
 	bool _isBackgroundDependent = false;
 
 	// 这两个成员用于检查自动隐藏光标

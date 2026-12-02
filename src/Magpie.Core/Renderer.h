@@ -59,6 +59,7 @@ public:
 	bool RenderOverlay() noexcept;
 	bool HasFrameGeneration() const noexcept { return _hasFrameGeneration; }
 	bool HasIndependentOverlay() const noexcept;
+	bool HasNativeUiComposition() const noexcept { return _presenter && _presenter->HasNativeUiComposition(); }
 	double PresentationRefreshRate() const noexcept { return _presentationRefreshRate.load(std::memory_order_acquire); }
 	PresentationRateSnapshot PresentationRate() const noexcept { return _presentationRate.Get(); }
 	PresentationProfilerSnapshot PresentationProfile(ProfilerHistory::Time now) const noexcept {
@@ -310,6 +311,7 @@ private:
 	bool _TryIdleRedraw() noexcept;
 	bool _UsesVrrCaptureRefresh() const noexcept;
 	bool _IsVrrCaptureBridgeActive(std::chrono::steady_clock::time_point now) const noexcept;
+	bool _IsNativeUiSourceStationary(std::chrono::steady_clock::time_point now) const noexcept;
 	bool _gpuOrderedPureHlsl = false;
 	std::atomic<uint32_t> _frontendPinnedSlot = std::numeric_limits<uint32_t>::max();
 	std::chrono::steady_clock::time_point _lastFreshContentSubmission{};

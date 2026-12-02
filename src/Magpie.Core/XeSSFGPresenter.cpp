@@ -1,7 +1,6 @@
 #include "pch.h"
 #include "XeSSFGPresenter.h"
 #include "DeviceResources.h"
-#include "IndependentOverlayLayer.h"
 #include "Logger.h"
 #include "ScalingWindow.h"
 #include "Win32Helper.h"
@@ -50,6 +49,8 @@ struct XeSSFGPresenter::Impl {
 	// UI-thread D3D11 interop ring (3 slots)
 	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> color11;
 	std::array<winrt::com_ptr<ID3D11RenderTargetView>, BUFFER_COUNT> colorRtv11;
+	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> ui11;
+	std::array<winrt::com_ptr<ID3D11RenderTargetView>, BUFFER_COUNT> uiRtv11;
 	std::array<winrt::com_ptr<ID3D11Texture2D>, BUFFER_COUNT> motion11;
 	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, BUFFER_COUNT> motionUav11;
 	winrt::com_ptr<ID3D11Fence> fence11;       // D3D12 -> D3D11 completion
@@ -60,6 +61,7 @@ struct XeSSFGPresenter::Impl {
 	// Per-frame UI-thread staging
 	bool framePending = false;
 	bool requestedIdle = false;
+	bool uiActive = false;
 	bool capacityBusy = false;
 	bool profilerEnabled = false;
 	bool hasCompletedWorkerPresent = false;
@@ -78,8 +80,6 @@ struct XeSSFGPresenter::Impl {
 	bool uiFatal = false;
 	PresenterFailure uiFailure{};
 
-	// Shared deep modules: overlay is destroyed BEFORE worker (proxy swapchain / SDK)
-	IndependentOverlayLayer overlay;
 	std::unique_ptr<XeSSFGWorker> worker;
 
 	bool FailUi(std::string_view context, HRESULT hr = E_FAIL) noexcept {
@@ -93,6 +93,7 @@ struct XeSSFGPresenter::Impl {
 static bool CreateSharedD3D11Interop(
 	XeSSFGPresenter::Impl& impl,
 	std::array<wil::unique_handle, BUFFER_COUNT>& outColorHandles,
+	std::array<wil::unique_handle, BUFFER_COUNT>& outUiHandles,
 	std::array<wil::unique_handle, BUFFER_COUNT>& outMotionHandles
 ) noexcept {
 	D3D11_TEXTURE2D_DESC colorDesc{};
@@ -127,6 +128,40 @@ static bool CreateSharedD3D11Interop(
 		outColorHandles[i].reset(rawHandle);
 	}
 
+	D3D11_TEXTURE2D_DESC uiDesc{};
+	uiDesc.Width = impl.width;
+	uiDesc.Height = impl.height;
+	uiDesc.MipLevels = 1;
+	uiDesc.ArraySize = 1;
+	uiDesc.Format = XeSSFGWorker::UiFormat(impl.hdrEnabled);
+	uiDesc.SampleDesc.Count = 1;
+	uiDesc.Usage = D3D11_USAGE_DEFAULT;
+	uiDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+	uiDesc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
+	static constexpr float ZERO[4]{};
+
+	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
+		HRESULT hr = impl.device11->CreateTexture2D(&uiDesc, nullptr, impl.ui11[i].put());
+		if (SUCCEEDED(hr)) {
+			hr = impl.device11->CreateRenderTargetView(
+				impl.ui11[i].get(), nullptr, impl.uiRtv11[i].put());
+		}
+		winrt::com_ptr<IDXGIResource1> dxgiRes;
+		if (SUCCEEDED(hr)) {
+			hr = impl.ui11[i]->QueryInterface(IID_PPV_ARGS(dxgiRes.put()));
+		}
+		HANDLE rawHandle = nullptr;
+		if (SUCCEEDED(hr)) {
+			hr = dxgiRes->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &rawHandle);
+		}
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Create XeSSFG D3D11 shared UI failed", hr);
+			return false;
+		}
+		outUiHandles[i].reset(rawHandle);
+		impl.context11->ClearRenderTargetView(impl.uiRtv11[i].get(), ZERO);
+	}
+
 	if (!impl.externalMotionEnabled) {
 		return true;
 	}
@@ -141,7 +176,6 @@ static bool CreateSharedD3D11Interop(
 	motionDesc.Usage = D3D11_USAGE_DEFAULT;
 	motionDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	motionDesc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
-	static constexpr float ZERO[4]{};
 
 	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
 		HRESULT hr = impl.device11->CreateTexture2D(&motionDesc, nullptr, impl.motion11[i].put());
@@ -170,6 +204,8 @@ static bool CreateSharedD3D11Interop(
 static void ReleaseSharedD3D11Interop(XeSSFGPresenter::Impl& impl) noexcept {
 	impl.colorRtv11 = {};
 	impl.color11 = {};
+	impl.uiRtv11 = {};
+	impl.ui11 = {};
 	impl.motionUav11 = {};
 	impl.motion11 = {};
 	impl.activeSlot = 0;
@@ -189,8 +225,6 @@ XeSSFGPresenter::XeSSFGPresenter(
 XeSSFGPresenter::~XeSSFGPresenter() noexcept {
 	StopWorker();
 	if (_impl) {
-		// Canonical teardown order: overlay destroyed BEFORE worker / proxy swap chain / SDK.
-		_impl->overlay.Destroy();
 		_impl->worker.reset();
 	}
 }
@@ -203,7 +237,6 @@ void XeSSFGPresenter::_OnOutputEnvironmentChanged() noexcept {
 
 void XeSSFGPresenter::BeginShutdown() noexcept {
 	if (!_impl) return;
-	_impl->overlay.BeginShutdown();
 	if (_impl->worker) {
 		_impl->worker->BeginShutdown();
 	}
@@ -293,14 +326,17 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	}
 
 	std::array<wil::unique_handle, BUFFER_COUNT> colorHandles;
+	std::array<wil::unique_handle, BUFFER_COUNT> uiHandles;
 	std::array<wil::unique_handle, BUFFER_COUNT> motionHandles;
-	if (!CreateSharedD3D11Interop(*impl, colorHandles, motionHandles)) {
+	if (!CreateSharedD3D11Interop(*impl, colorHandles, uiHandles, motionHandles)) {
 		return false;
 	}
 	std::array<HANDLE, BUFFER_COUNT> rawColorHandles{};
+	std::array<HANDLE, BUFFER_COUNT> rawUiHandles{};
 	std::array<HANDLE, BUFFER_COUNT> rawMotionHandles{};
 	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
 		rawColorHandles[i] = colorHandles[i].get();
+		rawUiHandles[i] = uiHandles[i].get();
 		rawMotionHandles[i] = motionHandles[i].get();
 	}
 
@@ -328,7 +364,7 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	};
 	DXGI_SWAP_CHAIN_DESC1 actualDesc{};
 	if (!impl->worker->Initialize(
-		initParams, rawColorHandles, rawMotionHandles, actualDesc,
+		initParams, rawColorHandles, rawUiHandles, rawMotionHandles, actualDesc,
 		_initializationError, _initializationContext)) {
 		return false;
 	}
@@ -341,21 +377,16 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		Logger::Get().ComWarn("XeSSFG MakeWindowAssociation failed", assocHr);
 	}
 
-	if (!impl->overlay.InitializeOrResize(
-		*_deviceResources, impl->hwndHost, impl->width, impl->height, impl->hdrEnabled, "XeSSFG")) {
-		return false;
-	}
 	if (!impl->worker->StartThread()) {
-		impl->overlay.Destroy();
 		return false;
 	}
 
 	Logger::Get().Info(fmt::format(
 		"XeSSFG initialized: {}x{}, multiplier={}x, motion={}, flat depth, "
-		"XeLL enabled, independent UI layer (composition swap chain, buffers={}), asyncWorker=true, displayHz={:.2f}",
+		"XeLL enabled, native UI composition (uiMode={}), asyncWorker=true, displayHz={:.2f}",
 		impl->width, impl->height, impl->worker->Multiplier(),
 		impl->externalMotionEnabled ? "external optical flow" : "Zero-MV",
-		IndependentOverlayLayer::OVERLAY_BUFFER_COUNT,
+		impl->hdrEnabled ? "BACKBUFFER_HUDLESS_UITEXTURE" : "AUTO",
 		impl->displayRefreshRate));
 	_impl = std::move(impl);
 	return true;
@@ -460,6 +491,7 @@ bool XeSSFGPresenter::_BeginFrame(
 	drawOffset = {};
 	impl.framePending = true;
 	impl.requestedIdle = idle;
+	impl.uiActive = false;
 	impl.externalMotionValid = false;
 	impl.externalMotionReset = true;
 	impl.pendingGuidanceFrameId = 0;
@@ -578,6 +610,7 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 		.inputFence = inputReady,
 		.requestedIdle = impl.requestedIdle,
 		.waitForGpu = waitForGpu,
+		.uiActive = impl.uiActive,
 		.externalMotionValid = impl.externalMotionValid,
 		.externalMotionReset = impl.externalMotionReset,
 		.profilerEnabled = impl.profilerEnabled,
@@ -589,6 +622,7 @@ bool XeSSFGPresenter::EndFrame(bool waitForGpu) noexcept {
 		.sourceSample = impl.sourceSample,
 		.vrrPlan = vrrPlan
 	};
+	impl.uiActive = false;
 
 	if (impl.externalMotionValid && impl.pendingGuidanceFrameId != 0) {
 		impl.lastSubmittedGuidanceFrameId = impl.pendingGuidanceFrameId;
@@ -671,26 +705,25 @@ bool XeSSFGPresenter::OnResize() noexcept {
 
 	ReleaseSharedD3D11Interop(impl);
 	std::array<wil::unique_handle, BUFFER_COUNT> colorHandles;
+	std::array<wil::unique_handle, BUFFER_COUNT> uiHandles;
 	std::array<wil::unique_handle, BUFFER_COUNT> motionHandles;
-	if (!CreateSharedD3D11Interop(impl, colorHandles, motionHandles)) {
+	if (!CreateSharedD3D11Interop(impl, colorHandles, uiHandles, motionHandles)) {
 		return impl.FailUi("Create XeSSFG D3D11 interop resources after resize failed");
 	}
 	std::array<HANDLE, BUFFER_COUNT> rawColorHandles{};
+	std::array<HANDLE, BUFFER_COUNT> rawUiHandles{};
 	std::array<HANDLE, BUFFER_COUNT> rawMotionHandles{};
 	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
 		rawColorHandles[i] = colorHandles[i].get();
+		rawUiHandles[i] = uiHandles[i].get();
 		rawMotionHandles[i] = motionHandles[i].get();
 	}
 
 	if (!impl.worker->Resize(
 		flushValue, impl.width, impl.height, _vrr.ResizeFlags(),
 		impl.displayRefreshRate, _vrr.PresentFlags() != 0,
-		rawColorHandles, rawMotionHandles)) {
+		rawColorHandles, rawUiHandles, rawMotionHandles)) {
 		return false;
-	}
-	if (!impl.overlay.InitializeOrResize(
-		*_deviceResources, impl.hwndHost, impl.width, impl.height, impl.hdrEnabled, "XeSSFG")) {
-		return impl.FailUi("Resize XeSSFG independent UI surface failed");
 	}
 	return true;
 }
@@ -743,41 +776,31 @@ bool XeSSFGPresenter::WasFrameCapacityBusy() const noexcept {
 	return _impl && _impl->capacityBusy;
 }
 
-bool XeSSFGPresenter::HasIndependentOverlay() const noexcept {
-	return _impl && _impl->overlay.IsActive();
+bool XeSSFGPresenter::HasNativeUiComposition() const noexcept {
+	return _impl != nullptr;
 }
 
-bool XeSSFGPresenter::BeginOverlayFrame(
-	winrt::com_ptr<ID3D11Texture2D>& frameTex,
-	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
-	POINT& drawOffset
+bool XeSSFGPresenter::BeginNativeUiTarget(
+	winrt::com_ptr<ID3D11Texture2D>& uiTex,
+	winrt::com_ptr<ID3D11RenderTargetView>& uiRtv
 ) noexcept {
-	return _impl && _impl->overlay.BeginFrame(frameTex, frameRtv, drawOffset);
+	if (!_impl || !_impl->framePending) {
+		return false;
+	}
+	const uint32_t slot = _impl->activeSlot;
+	uiTex = _impl->ui11[slot];
+	uiRtv = _impl->uiRtv11[slot];
+	return uiTex && uiRtv;
 }
 
-void XeSSFGPresenter::PrepareOverlayDirtyClear(
-	std::span<const RECT> currentRects,
-	bool forceFull
-) noexcept {
+void XeSSFGPresenter::SetNativeUiActive(bool active) noexcept {
 	if (_impl) {
-		_impl->overlay.PrepareDirtyClear(currentRects, forceFull);
+		_impl->uiActive = active;
 	}
 }
 
-bool XeSSFGPresenter::EndOverlayFrame() noexcept {
-	return _impl && _impl->overlay.EndFrame();
-}
-
-void XeSSFGPresenter::SetOverlayContentVisible(bool visible) noexcept {
-	if (_impl) {
-		_impl->overlay.SetContentVisible(visible);
-	}
-}
-
-void XeSSFGPresenter::SyncOverlayWindow() noexcept {
-	if (_impl) {
-		_impl->overlay.SyncWindow();
-	}
+bool XeSSFGPresenter::IsInIdlePassthrough() const noexcept {
+	return _impl && _impl->worker && _impl->worker->IsInIdlePassthrough();
 }
 
 }
@@ -814,12 +837,10 @@ bool XeSSFGPresenter::WaitForFrameCapacity(DWORD) noexcept { return false; }
 bool XeSSFGPresenter::WasFrameCapacityBusy() const noexcept { return false; }
 void XeSSFGPresenter::SetSourceTiming(uint64_t, uint64_t, uint64_t, int64_t) noexcept {}
 void XeSSFGPresenter::SetFrameGuidance(ID3D11Texture2D*, FrameGuidanceFrameId, bool, const RECT&) noexcept {}
-bool XeSSFGPresenter::HasIndependentOverlay() const noexcept { return false; }
-bool XeSSFGPresenter::BeginOverlayFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
-void XeSSFGPresenter::PrepareOverlayDirtyClear(std::span<const RECT>, bool) noexcept {}
-bool XeSSFGPresenter::EndOverlayFrame() noexcept { return false; }
-void XeSSFGPresenter::SetOverlayContentVisible(bool) noexcept {}
-void XeSSFGPresenter::SyncOverlayWindow() noexcept {}
+bool XeSSFGPresenter::HasNativeUiComposition() const noexcept { return false; }
+bool XeSSFGPresenter::BeginNativeUiTarget(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&) noexcept { return false; }
+void XeSSFGPresenter::SetNativeUiActive(bool) noexcept {}
+bool XeSSFGPresenter::IsInIdlePassthrough() const noexcept { return false; }
 bool XeSSFGPresenter::OnResize() noexcept { return false; }
 void XeSSFGPresenter::BeginShutdown() noexcept {}
 void XeSSFGPresenter::StopWorker() noexcept {}

@@ -103,8 +103,16 @@ int main() {
 	renderer.Submit(true);
 	assert(renderer.overlayDraws==4); // Identical capped result, no pumping with scene peaks.
 	renderer._frontendFrameMetadata.overlayReferenceWhiteNits=160;
-	renderer.Submit(true,false,false);
-	assert(renderer.overlayDraws==4); // Main-surface path already drew UI with that frame.
+	renderer._frontendBaseIsPresented=false;
+	*renderer._frontendBaseTexture=73;
+	renderer.Submit(false,false,false); // Failed single-swapchain/native-UI submit keeps previous presented metadata.
+	assert(renderer.overlayDraws==4 && !renderer._HasPendingOverlayAction());
+	assert(renderer._frontendPresentedFrameMetadata.overlayReferenceWhiteNits==4000);
+	assert(!renderer._frontendBaseIsPresented && *renderer._frontendPresentedBaseTexture==41);
+	renderer.Submit(true,false,false); // Main-surface / native-UI path already drew UI with that frame.
+	assert(renderer.overlayDraws==4 && !renderer._HasPendingOverlayAction());
+	assert(renderer._frontendPresentedFrameMetadata.overlayReferenceWhiteNits==160);
+	assert(renderer._frontendBaseIsPresented && *renderer._frontendPresentedBaseTexture==73);
 	renderer._frontendFrameMetadata.overlayReferenceWhiteNits=240;
 	renderer.overlayAvailable=false;
 	renderer.Submit(true);
@@ -112,5 +120,5 @@ int main() {
 	renderer.overlayAvailable=true;
 	renderer.Submit(true); // Same scene metadata, retry retained after independent target failure.
 	assert(renderer.overlayDraws==5 && renderer.visibleScale==3 && !renderer._HasPendingOverlayAction());
-	std::cout << "PASS submitted color snapshots: failed submit, stable replay, live edit/reset, same/capped white and main-surface path\n";
+	std::cout << "PASS submitted color snapshots: failed submit, stable replay, live edit/reset, same/capped white and main-surface/native-UI path\n";
 }
