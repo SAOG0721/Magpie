@@ -8,9 +8,6 @@
 #include "GpuFenceWait.h"
 #include "Logger.h"
 #include "XeSSFGPresenter.h"
-#include "shaders/XeSSFGCompositeHdrPS.h"
-#include "shaders/XeSSFGCompositeSdrPS.h"
-#include "shaders/XeSSFGCompositeVS.h"
 #include <algorithm>
 #include <cmath>
 
@@ -129,9 +126,6 @@ XeSSFGWorker::~XeSSFGWorker() noexcept {
 	}
 	_timestampReadback12 = nullptr;
 	_timestampHeap12 = nullptr;
-	_compositeHdrPso = nullptr;
-	_compositeSdrPso = nullptr;
-	_compositeRootSig = nullptr;
 	_postCommandList12 = nullptr;
 	_postAllocators12 = {};
 	_commandList12 = nullptr;
@@ -363,107 +357,14 @@ bool XeSSFGWorker::_CreateFlatResource(
 	return true;
 }
 
-bool XeSSFGWorker::_CreateCompositePipeline() noexcept {
-	D3D12_DESCRIPTOR_RANGE srvRange{};
-	srvRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-	srvRange.NumDescriptors = 2;
-	srvRange.BaseShaderRegister = 0;
-	srvRange.RegisterSpace = 0;
-	srvRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-	D3D12_ROOT_PARAMETER rootParam{};
-	rootParam.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-	rootParam.DescriptorTable.NumDescriptorRanges = 1;
-	rootParam.DescriptorTable.pDescriptorRanges = &srvRange;
-	rootParam.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-	D3D12_ROOT_SIGNATURE_DESC rsDesc{};
-	rsDesc.NumParameters = 1;
-	rsDesc.pParameters = &rootParam;
-	rsDesc.Flags =
-		D3D12_ROOT_SIGNATURE_FLAG_DENY_VERTEX_SHADER_ROOT_ACCESS |
-		D3D12_ROOT_SIGNATURE_FLAG_DENY_HULL_SHADER_ROOT_ACCESS |
-		D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
-		D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
-
-	winrt::com_ptr<ID3DBlob> serialized;
-	winrt::com_ptr<ID3DBlob> errorBlob;
-	HRESULT hr = D3D12SerializeRootSignature(
-		&rsDesc, D3D_ROOT_SIGNATURE_VERSION_1, serialized.put(), errorBlob.put());
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Serialize XeSSFG composite root signature failed", hr);
-		return false;
-	}
-	hr = _device12->CreateRootSignature(
-		0, serialized->GetBufferPointer(), serialized->GetBufferSize(),
-		IID_PPV_ARGS(_compositeRootSig.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG composite root signature failed", hr);
-		return false;
-	}
-
-	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc{};
-	psoDesc.pRootSignature = _compositeRootSig.get();
-	psoDesc.VS = { XeSSFGCompositeVS, sizeof(XeSSFGCompositeVS) };
-	psoDesc.BlendState.AlphaToCoverageEnable = FALSE;
-	psoDesc.BlendState.IndependentBlendEnable = FALSE;
-	psoDesc.BlendState.RenderTarget[0].BlendEnable = FALSE;
-	psoDesc.BlendState.RenderTarget[0].LogicOpEnable = FALSE;
-	psoDesc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-	psoDesc.SampleMask = UINT_MAX;
-	psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-	psoDesc.RasterizerState.FrontCounterClockwise = FALSE;
-	psoDesc.RasterizerState.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
-	psoDesc.RasterizerState.DepthBiasClamp = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
-	psoDesc.RasterizerState.SlopeScaledDepthBias = D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS;
-	psoDesc.RasterizerState.DepthClipEnable = FALSE;
-	psoDesc.RasterizerState.MultisampleEnable = FALSE;
-	psoDesc.RasterizerState.AntialiasedLineEnable = FALSE;
-	psoDesc.RasterizerState.ForcedSampleCount = 0;
-	psoDesc.RasterizerState.ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
-	psoDesc.DepthStencilState.DepthEnable = FALSE;
-	psoDesc.DepthStencilState.StencilEnable = FALSE;
-	psoDesc.InputLayout = { nullptr, 0 };
-	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-	psoDesc.SampleDesc.Count = 1;
-	psoDesc.SampleDesc.Quality = 0;
-
-	psoDesc.PS = { XeSSFGCompositeSdrPS, sizeof(XeSSFGCompositeSdrPS) };
-	psoDesc.NumRenderTargets = 1;
-	psoDesc.RTVFormats[0] = LDR_COLOR_FORMAT;
-	hr = _device12->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(_compositeSdrPso.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG SDR composite PSO failed", hr);
-		return false;
-	}
-
-	psoDesc.PS = { XeSSFGCompositeHdrPS, sizeof(XeSSFGCompositeHdrPS) };
-	psoDesc.NumRenderTargets = 2;
-	psoDesc.RTVFormats[0] = HDR_COLOR_FORMAT;
-	psoDesc.RTVFormats[1] = HDR_COLOR_FORMAT;
-	hr = _device12->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(_compositeHdrPso.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG HDR composite PSO failed", hr);
-		return false;
-	}
-	return true;
-}
-
 bool XeSSFGWorker::_CreateSizeDependentResources(
 	const std::array<HANDLE, BUFFER_COUNT>& colorHandles,
-	const std::array<HANDLE, BUFFER_COUNT>& uiHandles,
 	const std::array<HANDLE, BUFFER_COUNT>& motionHandles
 ) noexcept {
 	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
 		HRESULT hr = _device12->OpenSharedHandle(colorHandles[i], IID_PPV_ARGS(_color12[i].put()));
 		if (FAILED(hr)) {
 			Logger::Get().ComError("Open XeSSFG shared output in D3D12 failed", hr);
-			return false;
-		}
-		hr = _device12->OpenSharedHandle(uiHandles[i], IID_PPV_ARGS(_ui12[i].put()));
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Open XeSSFG shared UI in D3D12 failed", hr);
 			return false;
 		}
 		if (_externalMotionEnabled) {
@@ -480,110 +381,12 @@ bool XeSSFGWorker::_CreateSizeDependentResources(
 		}
 	}
 
-	// Create RTV heap: [0..N-1]=backBuffers, HDR adds [N..2N-1]=_uiPq12, [2N]=_emptyUiPq12.
-	D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc{};
-	rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-	rtvHeapDesc.NumDescriptors = _hdrEnabled ? (BUFFER_COUNT * 2 + 1) : BUFFER_COUNT;
-	rtvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-	HRESULT hr = _device12->CreateDescriptorHeap(&rtvHeapDesc, IID_PPV_ARGS(_compositeRtvHeap.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG composite RTV heap failed", hr);
-		return false;
-	}
-	_rtvDescriptorSize = _device12->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-
-	// Create shader-visible SRV heap: slot i has [2i]=_color12[i], [2i+1]=_ui12[i].
-	D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc{};
-	srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-	srvHeapDesc.NumDescriptors = BUFFER_COUNT * 2;
-	srvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-	hr = _device12->CreateDescriptorHeap(&srvHeapDesc, IID_PPV_ARGS(_compositeSrvHeap.put()));
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create XeSSFG composite SRV heap failed", hr);
-		return false;
-	}
-	_srvDescriptorSize = _device12->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-	const D3D12_CPU_DESCRIPTOR_HANDLE rtvStart = _compositeRtvHeap->GetCPUDescriptorHandleForHeapStart();
-	const D3D12_CPU_DESCRIPTOR_HANDLE srvStart = _compositeSrvHeap->GetCPUDescriptorHandleForHeapStart();
-	D3D12_RENDER_TARGET_VIEW_DESC colorRtvDesc{};
-	colorRtvDesc.Format = ColorFormat(_hdrEnabled);
-	colorRtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-
-	D3D12_SHADER_RESOURCE_VIEW_DESC colorSrvDesc{};
-	colorSrvDesc.Format = ColorFormat(_hdrEnabled);
-	colorSrvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	colorSrvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	colorSrvDesc.Texture2D.MipLevels = 1;
-
-	D3D12_SHADER_RESOURCE_VIEW_DESC uiSrvDesc{};
-	uiSrvDesc.Format = UiFormat(_hdrEnabled);
-	uiSrvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	uiSrvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	uiSrvDesc.Texture2D.MipLevels = 1;
-
-	for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
-		D3D12_CPU_DESCRIPTOR_HANDLE bbRtv{ rtvStart.ptr + static_cast<SIZE_T>(i) * _rtvDescriptorSize };
-		_device12->CreateRenderTargetView(_backBuffers[i].get(), &colorRtvDesc, bbRtv);
-
-		D3D12_CPU_DESCRIPTOR_HANDLE colorSrv{ srvStart.ptr + static_cast<SIZE_T>(i * 2u) * _srvDescriptorSize };
-		_device12->CreateShaderResourceView(_color12[i].get(), &colorSrvDesc, colorSrv);
-
-		D3D12_CPU_DESCRIPTOR_HANDLE uiSrv{ srvStart.ptr + static_cast<SIZE_T>(i * 2u + 1u) * _srvDescriptorSize };
-		_device12->CreateShaderResourceView(_ui12[i].get(), &uiSrvDesc, uiSrv);
-	}
-
-	if (_hdrEnabled) {
-		D3D12_RESOURCE_DESC uiPqDesc{};
-		uiPqDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-		uiPqDesc.Width = _width;
-		uiPqDesc.Height = _height;
-		uiPqDesc.DepthOrArraySize = 1;
-		uiPqDesc.MipLevels = 1;
-		uiPqDesc.Format = HDR_COLOR_FORMAT;
-		uiPqDesc.SampleDesc.Count = 1;
-		uiPqDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-
-		D3D12_HEAP_PROPERTIES defaultHeap{};
-		defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
-		D3D12_CLEAR_VALUE clearVal{};
-		clearVal.Format = HDR_COLOR_FORMAT;
-
-		for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
-			hr = _device12->CreateCommittedResource(
-				&defaultHeap, D3D12_HEAP_FLAG_NONE, &uiPqDesc,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, &clearVal,
-				IID_PPV_ARGS(_uiPq12[i].put()));
-			if (FAILED(hr)) {
-				Logger::Get().ComError("Create XeSSFG HDR PQ UI texture failed", hr);
-				return false;
-			}
-			D3D12_CPU_DESCRIPTOR_HANDLE uiPqRtv{
-				rtvStart.ptr + static_cast<SIZE_T>(BUFFER_COUNT + i) * _rtvDescriptorSize
-			};
-			_device12->CreateRenderTargetView(_uiPq12[i].get(), &colorRtvDesc, uiPqRtv);
-		}
-
-		hr = _device12->CreateCommittedResource(
-			&defaultHeap, D3D12_HEAP_FLAG_NONE, &uiPqDesc,
-			D3D12_RESOURCE_STATE_RENDER_TARGET, &clearVal,
-			IID_PPV_ARGS(_emptyUiPq12.put()));
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Create XeSSFG HDR empty PQ UI texture failed", hr);
-			return false;
-		}
-		D3D12_CPU_DESCRIPTOR_HANDLE emptyUiRtv{
-			rtvStart.ptr + static_cast<SIZE_T>(BUFFER_COUNT * 2u) * _rtvDescriptorSize
-		};
-		_device12->CreateRenderTargetView(_emptyUiPq12.get(), &colorRtvDesc, emptyUiRtv);
-	}
-
-	hr = _clearHeaps12.Initialize(_device12.get(), 2);
+	HRESULT hr = _clearHeaps12.Initialize(_device12.get(), 2);
 	if (FAILED(hr)) {
 		return false;
 	}
 	// Caller has already ensured the queue is idle (init or post-drain resize);
-	// record and submit the flat virtual-input clears (and HDR empty UI clear) once.
+	// record and submit the flat virtual-input clears once.
 	hr = _allocators12[0]->Reset();
 	if (SUCCEEDED(hr)) {
 		hr = _commandList12->Reset(_allocators12[0].get(), nullptr);
@@ -591,28 +394,14 @@ bool XeSSFGWorker::_CreateSizeDependentResources(
 	if (FAILED(hr) || !_clearHeaps12.Bind(_commandList12.get())) {
 		return false;
 	}
-	D3D12_RESOURCE_BARRIER barriers[3]{};
-	UINT barrierCount = 2;
+	D3D12_RESOURCE_BARRIER barriers[2]{};
 	static constexpr float ZERO[4]{};
 	static constexpr float FLAT_DEPTH[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
 	if (!_CreateFlatResource(DXGI_FORMAT_R16G16_FLOAT, _zeroMotion12, 0, ZERO, barriers[0]) ||
 		!_CreateFlatResource(DXGI_FORMAT_R32_FLOAT, _flatDepth12, 1, FLAT_DEPTH, barriers[1])) {
 		return false;
 	}
-	if (_hdrEnabled) {
-		D3D12_CPU_DESCRIPTOR_HANDLE emptyUiRtv{
-			rtvStart.ptr + static_cast<SIZE_T>(BUFFER_COUNT * 2u) * _rtvDescriptorSize
-		};
-		_commandList12->ClearRenderTargetView(emptyUiRtv, ZERO, 0, nullptr);
-		barriers[barrierCount].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		barriers[barrierCount].Transition = {
-			_emptyUiPq12.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-			D3D12_RESOURCE_STATE_RENDER_TARGET,
-			D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
-		};
-		++barrierCount;
-	}
-	_commandList12->ResourceBarrier(barrierCount, barriers);
+	_commandList12->ResourceBarrier(2, barriers);
 	hr = _commandList12->Close();
 	if (FAILED(hr)) {
 		return false;
@@ -626,16 +415,9 @@ bool XeSSFGWorker::_CreateSizeDependentResources(
 void XeSSFGWorker::_ReleaseSizeDependentResources() noexcept {
 	_backBuffers = {};
 	_color12 = {};
-	_ui12 = {};
-	_uiPq12 = {};
-	_emptyUiPq12 = nullptr;
 	_motion12 = {};
 	_zeroMotion12 = nullptr;
 	_flatDepth12 = nullptr;
-	_compositeRtvHeap = nullptr;
-	_compositeSrvHeap = nullptr;
-	_rtvDescriptorSize = 0;
-	_srvDescriptorSize = 0;
 	_clearHeaps12.Reset();
 	_ResetSlotTracking();
 }
@@ -695,7 +477,6 @@ XeSSFGWorker::WaitOutcome XeSSFGWorker::_ApplyBaseFrameRateLimit(
 bool XeSSFGWorker::Initialize(
 	const InitParams& params,
 	const std::array<HANDLE, BUFFER_COUNT>& sharedColorHandles,
-	const std::array<HANDLE, BUFFER_COUNT>& sharedUiHandles,
 	const std::array<HANDLE, BUFFER_COUNT>& sharedMotionHandles,
 	DXGI_SWAP_CHAIN_DESC1& outActualSwapChainDesc,
 	ScalingError& outInitError,
@@ -739,10 +520,6 @@ bool XeSSFGWorker::Initialize(
 		return false;
 	}
 	_commandList12->Close();
-
-	if (!_CreateCompositePipeline()) {
-		return false;
-	}
 
 	// Optional GPU timestamp queries for EffectsProfiler
 	{
@@ -894,9 +671,7 @@ bool XeSSFGWorker::Initialize(
 
 	xefg_swapchain_d3d12_init_params_t initParams{};
 	initParams.maxInterpolatedFrames = requestedInterpolations;
-	initParams.uiMode = _hdrEnabled
-		? XEFG_SWAPCHAIN_UI_MODE_BACKBUFFER_HUDLESS_UITEXTURE
-		: XEFG_SWAPCHAIN_UI_MODE_AUTO;
+	initParams.uiMode = XEFG_SWAPCHAIN_UI_MODE_AUTO;
 	result = xefgSwapChainD3D12InitFromSwapChainDesc(
 		_xefg, _hwndAttach, &swapChainDesc, nullptr,
 		_queue12.get(), _factory, &initParams);
@@ -929,14 +704,6 @@ bool XeSSFGWorker::Initialize(
 		LogXeFGResult("set requested interpolation count failed", result);
 		return false;
 	}
-	// Enable native UI composition ONCE at init; never live-toggle it during
-	// presentation (live toggles trigger SDK errors on libxess_fg 1.3.1.78).
-	result = xefgSwapChainSetUiCompositionState(
-		_xefg, XEFG_SWAPCHAIN_UI_COMPOSITION_STATE_ENABLED);
-	if (!XeFGSucceeded(result)) {
-		LogXeFGResult("enable UI composition failed", result);
-		return false;
-	}
 	_UpdateFgSubFramesAtomic();
 	if (_ApplyBaseFrameRateLimit(
 		0.0, params.displayRefreshRate, params.vrrEnabled, false, true, true) != WaitOutcome::Ready) {
@@ -947,7 +714,7 @@ bool XeSSFGWorker::Initialize(
 		LogXeFGResult("enable failed", result);
 		return false;
 	}
-	if (!_CreateSizeDependentResources(sharedColorHandles, sharedUiHandles, sharedMotionHandles)) {
+	if (!_CreateSizeDependentResources(sharedColorHandles, sharedMotionHandles)) {
 		return false;
 	}
 	_queueDrainedCleanly = true;
@@ -1030,7 +797,6 @@ bool XeSSFGWorker::Resize(
 	double displayRefreshRate,
 	bool vrrEnabled,
 	const std::array<HANDLE, BUFFER_COUNT>& newColorHandles,
-	const std::array<HANDLE, BUFFER_COUNT>& newUiHandles,
 	const std::array<HANDLE, BUFFER_COUNT>& newMotionHandles
 ) noexcept {
 	if (!_swapChain || !_queue12 || !_inputFence12) {
@@ -1068,7 +834,7 @@ bool XeSSFGWorker::Resize(
 	}
 	_width = newWidth;
 	_height = newHeight;
-	if (!_CreateSizeDependentResources(newColorHandles, newUiHandles, newMotionHandles)) {
+	if (!_CreateSizeDependentResources(newColorHandles, newMotionHandles)) {
 		_Fail("Create XeSSFG size-dependent resources after resize failed", E_FAIL, FAILED(CheckDevice12Health()));
 		return false;
 	}
@@ -1352,70 +1118,7 @@ void XeSSFGWorker::_ProcessJob(const PresentJob& job) noexcept {
 		return;
 	}
 
-	if (job.uiActive) {
-		D3D12_RESOURCE_BARRIER barriers[4]{};
-		UINT barrierCount = 3;
-		barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		barriers[0].Transition = {
-			_color12[job.slot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-			D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
-		};
-		barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		barriers[1].Transition = {
-			_ui12[job.slot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-			D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
-		};
-		barriers[2].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		barriers[2].Transition = {
-			_backBuffers[bufferIndex].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-			D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET
-		};
-		if (_hdrEnabled) {
-			barriers[3].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-			barriers[3].Transition = {
-				_uiPq12[job.slot].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET
-			};
-			barrierCount = 4;
-		}
-		_commandList12->ResourceBarrier(barrierCount, barriers);
-
-		D3D12_VIEWPORT viewport{};
-		viewport.TopLeftX = 0.0f;
-		viewport.TopLeftY = 0.0f;
-		viewport.Width = static_cast<float>(_width);
-		viewport.Height = static_cast<float>(_height);
-		viewport.MinDepth = 0.0f;
-		viewport.MaxDepth = 1.0f;
-		const D3D12_RECT scissor{ 0, 0, static_cast<LONG>(_width), static_cast<LONG>(_height) };
-		_commandList12->RSSetViewports(1, &viewport);
-		_commandList12->RSSetScissorRects(1, &scissor);
-
-		const D3D12_CPU_DESCRIPTOR_HANDLE rtvStart = _compositeRtvHeap->GetCPUDescriptorHandleForHeapStart();
-		D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2]{};
-		rtvs[0].ptr = rtvStart.ptr + static_cast<SIZE_T>(bufferIndex) * _rtvDescriptorSize;
-		if (_hdrEnabled) {
-			rtvs[1].ptr = rtvStart.ptr + static_cast<SIZE_T>(BUFFER_COUNT + job.slot) * _rtvDescriptorSize;
-			_commandList12->OMSetRenderTargets(2, rtvs, FALSE, nullptr);
-		} else {
-			_commandList12->OMSetRenderTargets(1, rtvs, FALSE, nullptr);
-		}
-
-		_commandList12->SetPipelineState(_hdrEnabled ? _compositeHdrPso.get() : _compositeSdrPso.get());
-		_commandList12->SetGraphicsRootSignature(_compositeRootSig.get());
-		ID3D12DescriptorHeap* srvHeaps[]{ _compositeSrvHeap.get() };
-		_commandList12->SetDescriptorHeaps(1, srvHeaps);
-		D3D12_GPU_DESCRIPTOR_HANDLE srvHandle = _compositeSrvHeap->GetGPUDescriptorHandleForHeapStart();
-		srvHandle.ptr += static_cast<UINT64>(job.slot * 2u) * _srvDescriptorSize;
-		_commandList12->SetGraphicsRootDescriptorTable(0, srvHandle);
-		_commandList12->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-		_commandList12->DrawInstanced(3, 1, 0, 0);
-
-		for (UINT i = 0; i < barrierCount; ++i) {
-			std::swap(barriers[i].Transition.StateBefore, barriers[i].Transition.StateAfter);
-		}
-		_commandList12->ResourceBarrier(barrierCount, barriers);
-	} else {
+	{
 		D3D12_RESOURCE_BARRIER barriers[2]{};
 		barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		barriers[0].Transition = {
@@ -1472,37 +1175,6 @@ void XeSSFGWorker::_ProcessJob(const PresentJob& job) noexcept {
 		depth.incomingState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 		if (XeFGSucceeded(tagResult)) {
 			tagResult = xefgSwapChainD3D12TagFrameResource(_xefg, nullptr, _frameId, &depth);
-		}
-
-		// Native UI composition tagging:
-		// - SDR (UI_MODE_AUTO): tag HUDLESS + UI only when uiActive; omit both when inactive.
-		// - HDR (UI_MODE_BACKBUFFER_HUDLESS_UITEXTURE): always tag HUDLESS + PQ UI (using
-		//   persistent transparent _emptyUiPq12 when inactive so SDK never returns -12).
-		if (_hdrEnabled || job.uiActive) {
-			xefg_swapchain_d3d12_resource_data_t hudless{};
-			hudless.type = XEFG_SWAPCHAIN_RES_HUDLESS_COLOR;
-			hudless.validity = XEFG_SWAPCHAIN_RV_UNTIL_NEXT_PRESENT;
-			hudless.resourceSize = { _width, _height };
-			hudless.pResource = _color12[job.slot].get();
-			hudless.incomingState = D3D12_RESOURCE_STATE_COMMON;
-			if (XeFGSucceeded(tagResult)) {
-				tagResult = xefgSwapChainD3D12TagFrameResource(_xefg, nullptr, _frameId, &hudless);
-			}
-
-			xefg_swapchain_d3d12_resource_data_t uiRes{};
-			uiRes.type = XEFG_SWAPCHAIN_RES_UI;
-			uiRes.validity = XEFG_SWAPCHAIN_RV_UNTIL_NEXT_PRESENT;
-			uiRes.resourceSize = { _width, _height };
-			if (_hdrEnabled) {
-				uiRes.pResource = job.uiActive ? _uiPq12[job.slot].get() : _emptyUiPq12.get();
-				uiRes.incomingState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-			} else {
-				uiRes.pResource = _ui12[job.slot].get();
-				uiRes.incomingState = D3D12_RESOURCE_STATE_COMMON;
-			}
-			if (XeFGSucceeded(tagResult)) {
-				tagResult = xefgSwapChainD3D12TagFrameResource(_xefg, nullptr, _frameId, &uiRes);
-			}
 		}
 
 		xefg_swapchain_frame_constant_data_t constants{};

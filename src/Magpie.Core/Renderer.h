@@ -10,7 +10,6 @@
 #include "NgxD3D12Core.h"
 #include "OverlayDrawer.h"
 #include "IdlePresentationClock.h"
-#include "NativeUiIdlePolicy.h"
 #include "PassThroughFrames.h"
 #include "PresenterBase.h"
 #include "ReflexController.h"
@@ -60,7 +59,6 @@ public:
 	bool RenderOverlay() noexcept;
 	bool HasFrameGeneration() const noexcept { return _hasFrameGeneration; }
 	bool HasIndependentOverlay() const noexcept;
-	bool HasNativeUiComposition() const noexcept { return _presenter && _presenter->HasNativeUiComposition(); }
 	double PresentationRefreshRate() const noexcept { return _presentationRefreshRate.load(std::memory_order_acquire); }
 	PresentationRateSnapshot PresentationRate() const noexcept { return _presentationRate.Get(); }
 	PresentationProfilerSnapshot PresentationProfile(ProfilerHistory::Time now) const noexcept {
@@ -299,7 +297,6 @@ private:
 		bool waitForGpu = false;
 		bool paced = false;
 		bool idleRedraw = false;
-		bool nativeUiPassthroughContent = false;
 		bool overlayDrawn = false;
 		bool directContent = false;
 		uint64_t overlayRevision = 0;
@@ -313,10 +310,6 @@ private:
 	bool _TryIdleRedraw() noexcept;
 	bool _UsesVrrCaptureRefresh() const noexcept;
 	bool _IsVrrCaptureBridgeActive(std::chrono::steady_clock::time_point now) const noexcept;
-	bool _IsNativeUiSourceStationary(std::chrono::steady_clock::time_point now) const noexcept;
-	bool _HasUrgentNativeUiInteraction() const noexcept;
-	bool _HasNativeUiDemand(std::chrono::steady_clock::time_point now) const noexcept;
-	NativeUiIdlePolicy _nativeUiIdlePolicy;
 	bool _gpuOrderedPureHlsl = false;
 	std::atomic<uint32_t> _frontendPinnedSlot = std::numeric_limits<uint32_t>::max();
 	std::chrono::steady_clock::time_point _lastFreshContentSubmission{};
@@ -335,6 +328,8 @@ private:
 	float _overlayMonitorSdrWhiteNits = 0;
 	uint64_t _overlayActionRevision = 0;
 	uint64_t _presentedOverlayActionRevision = 0;
+	uint64_t _cursorPresentSequence = 0;
+	bool _inFrontEdgeGapRedraw = false;
 	bool _HasPendingOverlayAction() const noexcept {
 		return _overlayActionRevision != _presentedOverlayActionRevision;
 	}
@@ -355,7 +350,7 @@ private:
 		bool* droppedFrame = nullptr,
 		bool idleRedraw = false
 	) noexcept;
-	bool _FrontendOverlayRender(bool contentChanged = false) noexcept;
+	bool _FrontendOverlayRender(bool contentChanged = false, bool fromContent = false) noexcept;
 	float _ResolveOverlayHdrWhiteScale(ID3D11Texture2D* target, const HdrFrameMetadata& frame) noexcept;
 	void _DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& frame, POINT drawOffset) noexcept;
 	enum class FrontendBaseResult { Ready, Retry, Dropped };

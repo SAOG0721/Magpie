@@ -720,18 +720,18 @@ bool OverlayDrawer::NeedRedraw(uint32_t fps) const noexcept {
 	}
 	const auto& scalingWindow = ScalingWindow::Get();
 	const auto& renderer = scalingWindow.Renderer();
-	static constexpr auto INTERACTIVE_OVERLAY_INTERVAL = std::chrono::microseconds(8333);
 	if (_isProfilerVisible) {
 		const bool graphsVisible = _overlayOptions &&
 			!_overlayOptions->profiler.compactHud &&
 			_overlayOptions->profiler.graphsExpanded;
-		const auto profilerInterval = graphsVisible
-			? (renderer.HasIndependentOverlay()
-				? std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::milliseconds(33))
-				: INTERACTIVE_OVERLAY_INTERVAL)
-			: std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::milliseconds(250));
+		if (graphsVisible) {
+			// Unified across all presenters: OverlayPresentationClock paces expanded
+			// graphs at the >= 60 Hz floor on <60 FPS sources and piggybacks on >=60 FPS.
+			return true;
+		}
+		static constexpr auto COMPACT_PROFILER_INTERVAL = std::chrono::milliseconds(250);
 		if (_lastDrawTime == steady_clock::time_point{} ||
-			now - _lastDrawTime >= profilerInterval) {
+			now - _lastDrawTime >= COMPACT_PROFILER_INTERVAL) {
 			return true;
 		}
 	}

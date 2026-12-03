@@ -28,10 +28,11 @@ public:
 	void ObserveContent(CursorContentIdentity identity, bool generated) noexcept {
 		_refreshPolicy.ObserveContent(identity, generated);
 	}
+	void AcknowledgeUnchangedOriginal() noexcept;
 	void OnContentPresented(CursorContentIdentity identity, bool generated) noexcept;
 	void OnPresent(bool success, bool independentLayer = false) noexcept;
 	bool IsMinimumRefreshDue() noexcept;
-	bool HasVisibilityTransition() noexcept;
+	bool HasVisibilityTransition() const noexcept;
 	bool HasOriginalRefreshPending() noexcept { return _refreshPolicy.HasNewOriginal() && NeedRedraw(); }
 
 	// sceneTexture is the destination-sized scene underneath an independent or native UI surface.

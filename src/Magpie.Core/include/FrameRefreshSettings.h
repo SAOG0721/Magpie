@@ -141,13 +141,15 @@ void ApplyFrameRefreshSettings(Options& options, const FrameRefreshSettings& set
 	options.frontEdgeSyncFrameRate = sync.frameRate;
 	options.frameSyncMode = sync.mode;
 	options.maxFrameRate = effective.ContentLimit();
-	// Idle redraw and cursor refresh are managed automatically by the renderer/cursor policy.
+	// Idle redraw and cursor refresh are managed automatically by the unified
+	// 60 Hz floor / follow-source presentation policy.
 	options.minFrameRate = 0.0f;
 	options.cursorRefresh = CursorRefreshSettings{
 		.preferOriginalFrames = true,
 		.minimumRefreshEnabled = true,
 		.minimumRefreshRate = 60.0f,
-		.automaticRefreshRate = true
+		.automaticRefreshRate = false,
+		.allowGeneratedFrames = true
 	};
 }
 

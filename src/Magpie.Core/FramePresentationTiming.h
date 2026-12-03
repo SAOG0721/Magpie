@@ -69,44 +69,82 @@ private:
 	bool _started = false;
 };
 
-// Limit repeats of the last content image, not delivery of new content. Every
-// successful shared-layer content frame also carries the current overlay.
+// Unified frontend presentation policy for UI controls and software cursor:
+// - Piggyback first: every content frame carries fresh UI/cursor at content rate
+//   (60..240+ Hz) with zero extra standalone Presents.
+// - 60 Hz floor: when content is < 60 FPS (0..59 FPS) and UI/cursor has pending
+//   visual changes, standalone redraws fill gaps at min(displayRate, 60 Hz)
+//   (16.667 ms) with phase-anchoring.
+// - Anti-jitter first-fallback grace (18.5 ms): right after a content frame,
+//   wait max(floorInterval, 18.5 ms) before firing the first standalone redraw
+//   so steady 60.0 FPS sources (with ~16-18 ms WGC/DWM jitter) never trigger
+//   spurious double-presents or VRR spikes.
+// - Immediate edges (clicks, wheel, keys, cursor visibility transitions, resize)
+//   bypass the floor clock immediately.
 class OverlayPresentationClock {
 public:
 	using Clock = std::chrono::steady_clock;
 	using Duration = std::chrono::nanoseconds;
+	static constexpr double FLOOR_HZ = 60.0;
+	static constexpr Duration CONTENT_PIGGYBACK_GRACE = std::chrono::microseconds(18500);
+
 	void SetRefreshRate(double refreshRate) noexcept {
 		if (!(refreshRate >= 10.0 && refreshRate <= 1000.0)) refreshRate = 60.0;
-		_interval = std::chrono::duration_cast<std::chrono::nanoseconds>(
+		_displayInterval = std::chrono::duration_cast<Duration>(
 			std::chrono::duration<double>(1.0 / refreshRate));
+		const double floorRate = std::min(refreshRate, FLOOR_HZ);
+		_floorInterval = std::chrono::duration_cast<Duration>(
+			std::chrono::duration<double>(1.0 / floorRate));
+		_piggybackGrace = std::max(_floorInterval, CONTENT_PIGGYBACK_GRACE);
 	}
-	bool IsDue(Clock::time_point now, bool immediate) const noexcept {
-		return immediate || !_started || now - _last >= _interval;
+	void Reset() noexcept {
+		_last = {};
+		_started = false;
+		_inStandaloneFloor = false;
+	}
+	void ContentPresented(Clock::time_point now) noexcept {
+		_last = now;
+		_started = true;
+		_inStandaloneFloor = false;
 	}
 	void Presented(Clock::time_point now) noexcept {
-		if (_started && _interval > std::chrono::nanoseconds::zero() &&
-			now >= _last + _interval && now - _last < _interval * 2) {
-			_last += _interval;
+		if (_started && _inStandaloneFloor && _floorInterval > Duration::zero() &&
+			now >= _last + _floorInterval && now - _last < _floorInterval * 2) {
+			_last += _floorInterval;
 		} else {
 			_last = now;
 		}
 		_started = true;
+		_inStandaloneFloor = true;
+	}
+	Duration CurrentInterval() const noexcept {
+		return _inStandaloneFloor ? _floorInterval : _piggybackGrace;
+	}
+	bool IsDue(Clock::time_point now, bool immediate) const noexcept {
+		return immediate || !_started || now - _last >= CurrentInterval();
 	}
 	Duration Remaining(Clock::time_point now) const noexcept {
-		if (!_started || _interval <= Duration::zero()) {
+		if (!_started || CurrentInterval() <= Duration::zero()) {
 			return Duration::zero();
 		}
-		const auto due = _last + _interval;
+		const auto due = _last + CurrentInterval();
 		return now >= due ? Duration::zero() : std::chrono::duration_cast<Duration>(due - now);
 	}
-	std::chrono::nanoseconds PollInterval() const noexcept {
-		return std::min(_interval, std::chrono::nanoseconds(std::chrono::milliseconds(8)));
+	bool InStandaloneFloor() const noexcept { return _inStandaloneFloor; }
+	// Decoupled CPU detection poll interval stays prompt (<= 4 ms) while the
+	// GPU standalone presentation floor remains 60 Hz.
+	Duration PollInterval() const noexcept {
+		return std::min(_floorInterval, Duration(std::chrono::milliseconds(4)));
 	}
-	std::chrono::nanoseconds Interval() const noexcept { return _interval; }
+	Duration Interval() const noexcept { return _floorInterval; }
+	Duration DisplayInterval() const noexcept { return _displayInterval; }
 private:
 	Clock::time_point _last{};
-	std::chrono::nanoseconds _interval{ 16'666'666 };
+	Duration _displayInterval{ 16'666'666 };
+	Duration _floorInterval{ 16'666'666 };
+	Duration _piggybackGrace{ 18'500'000 };
 	bool _started = false;
+	bool _inStandaloneFloor = false;
 };
 
 // Estimate pacing without feeding downstream queue waits back into the next

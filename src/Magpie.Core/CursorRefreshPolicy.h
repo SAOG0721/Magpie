@@ -11,6 +11,7 @@ struct CursorContentIdentity {
 	uint64_t frameId = 0;
 	uint64_t captureSequence = 0;
 	uint64_t resourceGeneration = 0;
+	uint64_t presentSequence = 0;
 	bool operator==(const CursorContentIdentity&) const noexcept = default;
 };
 
@@ -57,11 +58,6 @@ public:
 	void SetIndependentOverlay(bool value) noexcept {
 		if (!_enabled) return;
 		_independentOverlay = value;
-		if (value) {
-			_availableOriginal = {};
-			_committedOriginal = {};
-			_pendingOriginal = {};
-		}
 	}
 	void ResetVisual() noexcept {
 		if (!_enabled) return;
@@ -69,15 +65,18 @@ public:
 		_published = {};
 	}
 	void ObserveContent(CursorContentIdentity identity, bool generated) noexcept {
-		if (!_enabled || _independentOverlay) return;
-		// Generated images may carry the same capture ID as the later original.
-		if (!generated && identity.frameId) {
+		if (!_enabled) return;
+		// Software FG generated subframes can carry cursor updates when enabled,
+		// using distinct presentSequence values to avoid colliding with originals.
+		if ((!generated || _settings.allowGeneratedFrames) &&
+			(identity.frameId || identity.presentSequence)) {
 			_availableOriginal = identity;
 		}
 	}
 	bool HasNewOriginal() const noexcept {
-		if (!_enabled || _independentOverlay) return false;
-		return _availableOriginal.frameId && _availableOriginal != _committedOriginal;
+		if (!_enabled) return false;
+		return (_availableOriginal.frameId || _availableOriginal.presentSequence) &&
+			_availableOriginal != _committedOriginal;
 	}
 	bool NeedsRedraw(const CursorVisualState& state, Clock::time_point now) const noexcept {
 		if (!_enabled) return false;
@@ -140,7 +139,7 @@ public:
 		if (Transition(current) || MinimumDue(current, now)) {
 			return Duration::zero();
 		}
-		if (!_independentOverlay && HasNewOriginal()) {
+		if (HasNewOriginal()) {
 			return Duration::zero();
 		}
 		if (!_settings.minimumRefreshEnabled) {
@@ -154,7 +153,7 @@ public:
 	}
 	std::chrono::nanoseconds PollInterval(Clock::time_point now) const noexcept {
 		if (!_enabled) return std::chrono::nanoseconds::max();
-		auto interval = std::min(_smoothInterval, std::chrono::nanoseconds(std::chrono::milliseconds(8)));
+		auto interval = std::min(_smoothInterval, std::chrono::nanoseconds(std::chrono::milliseconds(4)));
 		if (_settings.minimumRefreshEnabled && _started) {
 			const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
 				_lastPublished + _smoothInterval - now);
@@ -167,10 +166,6 @@ public:
 	}
 private:
 	bool CanPublish(const CursorVisualState& state, Clock::time_point now) const noexcept {
-		if (_independentOverlay) {
-			return state.interactive || Transition(state) || MinimumDue(state, now) ||
-				(!_settings.minimumRefreshEnabled && !_settings.preferOriginalFrames);
-		}
 		return state.interactive || Transition(state) || !_settings.preferOriginalFrames || HasNewOriginal() ||
 			MinimumDue(state, now);
 	}

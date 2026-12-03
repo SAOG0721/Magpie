@@ -1702,7 +1702,7 @@ void CursorManager::_ClipCursorOnSrcMoving() noexcept {
 bool CursorManager::IsNativeHardwareCursorActive() const noexcept {
 	auto& scalingWindow = ScalingWindow::Get();
 	const Renderer* rendererPtr = scalingWindow.TryGetRenderer();
-	if (!rendererPtr || (!rendererPtr->HasIndependentOverlay() && !rendererPtr->HasNativeUiComposition())) {
+	if (!rendererPtr || !rendererPtr->HasIndependentOverlay()) {
 		return false;
 	}
 	const Renderer& renderer = *rendererPtr;

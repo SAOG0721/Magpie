@@ -62,11 +62,12 @@ for name in ("AdaptivePresenter", "XeSSFGPresenter"):
     if name == "AdaptivePresenter":
         assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" in source
     else:
-        # XeSS-FG uses single-swapchain native UI composition (no IndependentOverlayLayer)
-        # and intentionally omits WaitLat1 on its proxy swap chain to avoid DWM contention.
-        # IndependentOverlayLayer (used by FSR3-FG) retains its WaitLat1 swap chain.
-        assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" not in combined_code
-        assert "IndependentOverlayLayer" not in combined_code
+        # XeSS-FG proxy swap chain in XeSSFGWorker.cpp intentionally omits WaitLat1
+        # to avoid DWM throughput halving on libxess_fg 1.3.1.78, while
+        # XeSSFGPresenter delegates UI/cursor to True-Dormant IndependentOverlayLayer.
+        worker_code = strip_cpp_comments(read("src/Magpie.Core/XeSSFGWorker.cpp"))
+        assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" not in worker_code
+        assert "IndependentOverlayLayer" in strip_cpp_comments(source)
         assert "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT" in read("src/Magpie.Core/IndependentOverlayLayer.cpp")
     assert "DXGI_PRESENT_ALLOW_TEARING" not in combined_code, "Presenter bypasses shared policy"
     assert not re.search(r"\.Flags\s*=.*isVRREnabled", combined_code), "Mutable request used as immutable swap-chain flags"

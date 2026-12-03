@@ -226,7 +226,6 @@
     <ClInclude Include="FSR3FGPolicy.h" />
     <ClInclude Include="FrameGuidanceAvailability.h" />
     <ClInclude Include="IdlePresentationClock.h" />
-    <ClInclude Include="NativeUiIdlePolicy.h" />
     <ClInclude Include="include\FrameGenerationParameters.h" />
     <ClInclude Include="FSR3FGMotion.h" />
     <ClInclude Include="FrontendMotionTexture.h" />
@@ -394,15 +393,6 @@
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
     <FxCompile Include="shaders\SimpleVS.hlsl">
-      <ShaderType>Vertex</ShaderType>
-    </FxCompile>
-    <FxCompile Include="shaders\XeSSFGCompositeHdrPS.hlsl">
-      <ShaderType>Pixel</ShaderType>
-    </FxCompile>
-    <FxCompile Include="shaders\XeSSFGCompositeSdrPS.hlsl">
-      <ShaderType>Pixel</ShaderType>
-    </FxCompile>
-    <FxCompile Include="shaders\XeSSFGCompositeVS.hlsl">
       <ShaderType>Vertex</ShaderType>
     </FxCompile>
   </ItemGroup>

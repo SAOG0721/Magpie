@@ -513,7 +513,7 @@ std::chrono::nanoseconds CursorDrawer::PollInterval() const noexcept {
 	}
 	return std::min(
 		_refreshPolicy.SmoothInterval(),
-		std::chrono::nanoseconds(std::chrono::milliseconds(8))
+		std::chrono::nanoseconds(std::chrono::milliseconds(4))
 	);
 }
 
@@ -545,9 +545,14 @@ bool CursorDrawer::IsMinimumRefreshDue() noexcept {
 	return _refreshPolicy.MinimumDue(_SampleCursorState(), std::chrono::steady_clock::now());
 }
 
-bool CursorDrawer::HasVisibilityTransition() noexcept {
+bool CursorDrawer::HasVisibilityTransition() const noexcept {
 	if (!_refreshPolicy.IsEnabled()) return false;
-	return _refreshPolicy.Transition(_SampleCursorState());
+	return _refreshPolicy.Transition(_SampleVisualState());
+}
+
+void CursorDrawer::AcknowledgeUnchangedOriginal() noexcept {
+	if (!_refreshPolicy.IsEnabled()) return;
+	_refreshPolicy.AcknowledgeUnchangedOriginal(_SampleVisualState());
 }
 
 void CursorDrawer::OnContentPresented(CursorContentIdentity identity, bool generated) noexcept {

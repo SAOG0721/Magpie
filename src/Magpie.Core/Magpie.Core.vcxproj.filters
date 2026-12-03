@@ -225,9 +225,6 @@
     <ClInclude Include="XeSSFGStateMachine.h">
       <Filter>Presenter</Filter>
     </ClInclude>
-    <ClInclude Include="NativeUiIdlePolicy.h">
-      <Filter>Presenter</Filter>
-    </ClInclude>
     <ClInclude Include="XeSSFGWorker.h">
       <Filter>Presenter</Filter>
     </ClInclude>
@@ -408,15 +405,6 @@
       <Filter>Shaders</Filter>
     </FxCompile>
     <FxCompile Include="shaders\ImGuiImplPS.hlsl">
-      <Filter>Shaders</Filter>
-    </FxCompile>
-    <FxCompile Include="shaders\XeSSFGCompositeHdrPS.hlsl">
-      <Filter>Shaders</Filter>
-    </FxCompile>
-    <FxCompile Include="shaders\XeSSFGCompositeSdrPS.hlsl">
-      <Filter>Shaders</Filter>
-    </FxCompile>
-    <FxCompile Include="shaders\XeSSFGCompositeVS.hlsl">
       <Filter>Shaders</Filter>
     </FxCompile>
   </ItemGroup>

@@ -1,3 +1,6 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include "OverlayColor.h"
 #include <atomic>
@@ -20,6 +23,7 @@ struct Cursor {
 	bool HasOriginalRefreshPending() const { return false; }
 	bool IsMinimumRefreshDue() const { return false; }
 	bool HasVisibilityTransition() const { return false; }
+	void AcknowledgeUnchangedOriginal() {}
 };
 struct Overlay {
 	bool NeedRedraw(int) const { return false; }
@@ -27,6 +31,7 @@ struct Overlay {
 };
 struct OverlayClock {
 	bool IsDue(std::chrono::steady_clock::time_point, bool) const { return true; }
+	void ContentPresented(std::chrono::steady_clock::time_point) {}
 };
 struct Timer { int FPS() const { return 60; } };
 struct Reference { void OnPresented() {} };
@@ -58,7 +63,7 @@ struct Renderer {
 	bool overlayAvailable=true;
 	bool _HasProxyFrameGenerator() const { return false; }
 	bool _HasPendingOverlayAction() const { return _overlayActionRevision!=_presentedOverlayActionRevision; }
-	bool _FrontendOverlayRender(bool) {
+	bool _FrontendOverlayRender(bool, bool = false) {
 		if (!overlayAvailable) return false;
 		++overlayDraws;
 		visibleScale=ResolveOverlayWhiteScale(true,DXGI_FORMAT_R16G16B16A16_FLOAT,_frontendPresentedFrameMetadata,_overlayMonitorSdrWhiteNits);
@@ -67,6 +72,8 @@ struct Renderer {
 	}
 	void Submit(bool submitted, bool stableBaseOnly=false, bool uiInIndependentLayer=true) {
 		const bool directContent = false;
+		const bool contentFrame = !stableBaseOnly;
+		const bool hasCursorDrawer = false;
 #include "OverlaySubmitProduction.inc"
 	}
 };

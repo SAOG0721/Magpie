@@ -12,8 +12,8 @@ enum class XeSSFGVariant : uint8_t {
 };
 
 // XeSS-FG is exposed as an effect, but Intel's API generates frames inside a
-// D3D12 proxy swap chain. This presenter owns the UI-thread D3D11 handoff
-// (scene color + native UI target) and delegates D3D12/XeLL/XeFG to XeSSFGWorker.
+// D3D12 proxy swap chain. This presenter owns the UI-thread D3D11 handoff and
+// True-Dormant IndependentOverlayLayer, delegating D3D12/XeLL/XeFG to XeSSFGWorker.
 class XeSSFGPresenter final : public PresenterBase {
 public:
 	struct Impl;
@@ -57,13 +57,15 @@ public:
 		bool requiresHistoryReset,
 		const RECT& destinationRect
 	) noexcept override;
-	bool HasNativeUiComposition() const noexcept override;
-	bool BeginNativeUiTarget(
-		winrt::com_ptr<ID3D11Texture2D>& uiTex,
-		winrt::com_ptr<ID3D11RenderTargetView>& uiRtv
+	bool HasIndependentOverlay() const noexcept override;
+	bool BeginOverlayFrame(
+		winrt::com_ptr<ID3D11Texture2D>& frameTex,
+		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
+		POINT& drawOffset
 	) noexcept override;
-	void SetNativeUiActive(bool active) noexcept override;
-	bool IsInIdlePassthrough() const noexcept override;
+	bool EndOverlayFrame() noexcept override;
+	void SetOverlayContentVisible(bool visible) noexcept override;
+	void SyncOverlayWindow() noexcept override;
 
 	bool UsesFrameLatencyWaitableObject() const noexcept override {
 		return false;

@@ -36,14 +36,9 @@ public:
 	static constexpr uint32_t BUFFER_COUNT = 3;
 	static constexpr DXGI_FORMAT HDR_COLOR_FORMAT = DXGI_FORMAT_R10G10B10A2_UNORM;
 	static constexpr DXGI_FORMAT LDR_COLOR_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
-	static constexpr DXGI_FORMAT HDR_UI_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
-	static constexpr DXGI_FORMAT LDR_UI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
 
 	static DXGI_FORMAT ColorFormat(bool hdr) noexcept {
 		return hdr ? HDR_COLOR_FORMAT : LDR_COLOR_FORMAT;
-	}
-	static DXGI_FORMAT UiFormat(bool hdr) noexcept {
-		return hdr ? HDR_UI_FORMAT : LDR_UI_FORMAT;
 	}
 
 	using CompletePresentFn = HRESULT(*)(
@@ -79,7 +74,6 @@ public:
 		uint64_t inputFence = 0;
 		bool requestedIdle = false;
 		bool waitForGpu = false;
-		bool uiActive = false;
 		bool externalMotionValid = false;
 		bool externalMotionReset = true;
 		bool profilerEnabled = false;
@@ -120,7 +114,6 @@ public:
 	bool Initialize(
 		const InitParams& params,
 		const std::array<HANDLE, BUFFER_COUNT>& sharedColorHandles,
-		const std::array<HANDLE, BUFFER_COUNT>& sharedUiHandles,
 		const std::array<HANDLE, BUFFER_COUNT>& sharedMotionHandles,
 		DXGI_SWAP_CHAIN_DESC1& outActualSwapChainDesc,
 		ScalingError& outInitError,
@@ -142,7 +135,6 @@ public:
 		double displayRefreshRate,
 		bool vrrEnabled,
 		const std::array<HANDLE, BUFFER_COUNT>& newColorHandles,
-		const std::array<HANDLE, BUFFER_COUNT>& newUiHandles,
 		const std::array<HANDLE, BUFFER_COUNT>& newMotionHandles
 	) noexcept;
 
@@ -182,10 +174,8 @@ private:
 
 	void _Fail(std::string_view context, HRESULT hr = E_FAIL, bool deviceLost = false) noexcept;
 	void _PostFrontendWakeup() const noexcept;
-	bool _CreateCompositePipeline() noexcept;
 	bool _CreateSizeDependentResources(
 		const std::array<HANDLE, BUFFER_COUNT>& colorHandles,
-		const std::array<HANDLE, BUFFER_COUNT>& uiHandles,
 		const std::array<HANDLE, BUFFER_COUNT>& motionHandles
 	) noexcept;
 	void _ReleaseSizeDependentResources() noexcept;
@@ -281,21 +271,10 @@ private:
 	winrt::com_ptr<IDXGISwapChain4> _swapChain;
 	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> _backBuffers;
 	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> _color12;
-	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> _ui12;
-	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> _uiPq12;
-	winrt::com_ptr<ID3D12Resource> _emptyUiPq12;
 	std::array<winrt::com_ptr<ID3D12Resource>, BUFFER_COUNT> _motion12;
 	winrt::com_ptr<ID3D12Resource> _zeroMotion12;
 	winrt::com_ptr<ID3D12Resource> _flatDepth12;
 	D3D12UavClearHeaps _clearHeaps12;
-
-	winrt::com_ptr<ID3D12RootSignature> _compositeRootSig;
-	winrt::com_ptr<ID3D12PipelineState> _compositeSdrPso;
-	winrt::com_ptr<ID3D12PipelineState> _compositeHdrPso;
-	winrt::com_ptr<ID3D12DescriptorHeap> _compositeRtvHeap;
-	winrt::com_ptr<ID3D12DescriptorHeap> _compositeSrvHeap;
-	UINT _rtvDescriptorSize = 0;
-	UINT _srvDescriptorSize = 0;
 
 	xell_context_handle_t _xell = nullptr;
 	xefg_swapchain_handle_t _xefg = nullptr;
