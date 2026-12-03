@@ -1571,6 +1571,13 @@ bool Renderer::_FrontendRender(
 	const auto& sourceMetadata = stableBaseOnly ? _frontendPresentedFrameMetadata :
 		(useDirectContent ? directMetadata : _frontendFrameMetadata);
 	FrameTrace::SetFrame(sourceMetadata.frameId);
+	// Proxy FG two-way hysteresis: while in IdlePassthrough, present the 1st
+	// isolated content pulse immediately via BeginIdleFrame without draining or
+	// toggling SDK FG; only a 2nd content frame within 500 ms resumes ActiveFG.
+	const bool passthroughResumeProbe = !stableBaseOnly && !idleRedraw &&
+		_HasProxyFrameGenerator() && IsContentUpdate(sourceMetadata.updateReason) &&
+		_idlePresentationClock.ShouldPresentContentAsPassthrough(std::chrono::steady_clock::now());
+	idleRedraw |= passthroughResumeProbe;
 	// A live parameter edit can publish new color for the same captured frame.
 	// FSR3 rejects duplicate capture IDs so route it through BeginIdleFrame;
 	// XeSS accepts monotonic present IDs with history reset without tearing down XeFG/XeLL.
@@ -1747,6 +1754,7 @@ bool Renderer::_FrontendRender(
 		.stableBaseOnly = stableBaseOnly, .contentFrame = contentFrame,
 		.generatedFrame = generatedFrame, .independentOverlay = uiInIndependentLayer,
 		.waitForGpu = waitForGpu, .paced = paced, .idleRedraw = idleRedraw,
+		.passthroughContent = passthroughResumeProbe,
 		.overlayDrawn = overlayDrawn, .directContent = useDirectContent,
 		.overlayRevision = overlayActionRevision,
 		.contentKey = _lastAccessMutexKeys[sharedTextureSlot],
@@ -1809,7 +1817,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	}
 	_frontendPacingDeadline.reset();
 	const auto [stableBaseOnly, contentFrame, generatedFrame, uiInIndependentLayer,
-		waitForGpu, paced, idleRedraw, overlayDrawn, directContent, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
+		waitForGpu, paced, idleRedraw, passthroughContent, overlayDrawn, directContent, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
 	const auto& traceSource = stableBaseOnly ? _frontendPresentedFrameMetadata : _frontendFrameMetadata;
 	FrameTrace::SetFrame(traceSource.frameId);
 	const bool submitted = _presenter->EndFrame(waitForGpu);
@@ -1883,7 +1891,8 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 		contentFrame ? static_cast<int64_t>(generatedFrame) : (idleRedraw ? 2 : 0),
 		_presenter->LastPresentedFrameCount() ? int64_t(*_presenter->LastPresentedFrameCount()) : -1);
 	if (submitted) {
-		_idlePresentationClock.Presented(std::chrono::steady_clock::now(), contentFrame);
+		_idlePresentationClock.Presented(std::chrono::steady_clock::now(),
+			contentFrame || passthroughContent, passthroughContent);
 		if (idleRedraw && _hasFrameGeneration) _presentationRate.RecordIdleSubmission();
 	}
 	if (submitted && contentFrame && _frontendCaptureFrameId != 0 &&
@@ -1958,7 +1967,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	}
 
 	if (!windowOverlay) return submitted;
-	if (submitted && contentFrame && uiInIndependentLayer && hasCursorDrawer) {
+	if (submitted && (contentFrame || passthroughContent) && uiInIndependentLayer && hasCursorDrawer) {
 		_cursorDrawer.ObserveContent({ _frontendFrameMetadata.frameId,
 			_frontendFrameMetadata.captureSequence, _frontendFrameMetadata.resourceGeneration,
 			++_cursorPresentSequence }, false);
@@ -2334,6 +2343,12 @@ bool Renderer::RenderOverlay() noexcept {
 
 bool Renderer::_TryIdleRedraw() noexcept {
 	_idlePresentationClock.SetRate(_idleRedrawRate.load(std::memory_order_acquire));
+	_idlePresentationClock.SetEnterDelay(_HasProxyFrameGenerator()
+		? std::chrono::milliseconds(2000)
+		: std::chrono::milliseconds(500));
+	_idlePresentationClock.SetResumeConfirmWindow(_HasProxyFrameGenerator()
+		? std::chrono::milliseconds(500)
+		: std::chrono::milliseconds::zero());
 	const auto remaining = TimeUntilIdleRedraw();
 	if (!remaining || *remaining > std::chrono::nanoseconds::zero()) return false;
 	const auto now = std::chrono::steady_clock::now();
@@ -2588,6 +2603,15 @@ void Renderer::_UpdateOverlayRefreshRate() noexcept {
 	}
 	_presentationRefreshRate.store(refreshRate, std::memory_order_release);
 	_overlayPresentationClock.SetRefreshRate(refreshRate);
+	const float userMinRate = ScalingWindow::Get().Options().minFrameRate;
+	const double initialIdleRate = std::min(userMinRate > 0.0f ? double(userMinRate) : 60.0, refreshRate);
+	_idlePresentationClock.SetRate(initialIdleRate);
+	_idlePresentationClock.SetEnterDelay(_HasProxyFrameGenerator()
+		? std::chrono::milliseconds(2000)
+		: std::chrono::milliseconds(500));
+	_idlePresentationClock.SetResumeConfirmWindow(_HasProxyFrameGenerator()
+		? std::chrono::milliseconds(500)
+		: std::chrono::milliseconds::zero());
 	_cursorDrawer.SetDisplayRate(refreshRate);
 	_cursorDrawer.ResetVisual();
 	_frontEdgeClock.Reset();
@@ -2646,10 +2670,6 @@ std::optional<std::chrono::nanoseconds> Renderer::TimeUntilIdleRedraw() const no
 		_backendContentInFlight.load(std::memory_order_acquire) || !_captureAllowsIdle.load(std::memory_order_acquire) ||
 		_sessionLifetime->IsStopping() || ScalingWindow::Get().IsResizingOrMoving() || _presenter->HasFatalError())
 		return std::nullopt;
-	if (_presenter->HasIndependentOverlay() &&
-		ScalingWindow::Get().Options().minFrameRate <= 0.0f) {
-		return std::nullopt;
-	}
 	const auto now = std::chrono::steady_clock::now();
 	if (vrrCaptureRefresh && _lastFreshContentSubmission != std::chrono::steady_clock::time_point{} &&
 		now - _lastFreshContentSubmission < std::chrono::milliseconds(250)) {
@@ -5479,13 +5499,9 @@ void Renderer::_UpdateFrameRateLimits() noexcept {
 	const std::optional<float> fallbackLimit = _frameSyncEnabled ?
 		std::optional<float>(float(_FrameSyncFrameRate())) : maxFrameRate;
 	// Idle presentation floor belongs to frontend presentation, never capture/effects.
-	// Keep 0 Hz when completely stationary unless the user explicitly requested a
-	// minimum frame rate or VRR is active on a shared swapchain (prevents LFC flicker).
-	const bool needsVrrKeepalive = options.isVRREnabled && _presenter &&
-		_presenter->IsVRREligible() && !_presenter->HasIndependentOverlay();
-	const double targetIdleRate = options.minFrameRate > 0.0f
-		? double(options.minFrameRate)
-		: (needsVrrKeepalive ? 15.0 : 0.0);
+	// When completely stationary, keep a lightweight frontend cached replay at
+	// min(displayHz, 60 Hz) across all presenters without re-running backend effects.
+	const double targetIdleRate = options.minFrameRate > 0.0f ? double(options.minFrameRate) : 60.0;
 	_idleRedrawRate.store(std::min(targetIdleRate,
 		_presentationRefreshRate.load(std::memory_order_acquire)), std::memory_order_release);
 	_stepTimer.Initialize(useFrameGeneration ? 0.0f : benchmarkMinRate, consumerPacing ? std::nullopt : fallbackLimit,

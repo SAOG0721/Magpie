@@ -297,6 +297,7 @@ private:
 		bool waitForGpu = false;
 		bool paced = false;
 		bool idleRedraw = false;
+		bool passthroughContent = false;
 		bool overlayDrawn = false;
 		bool directContent = false;
 		uint64_t overlayRevision = 0;

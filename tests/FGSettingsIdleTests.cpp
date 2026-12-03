@@ -98,6 +98,57 @@ int main() {
 	clock.Reset(); clock.SetRate(1); clock.Presented(start, true);
 	Check(*clock.Remaining(start + 500ms) > 0ns && *clock.Remaining(start + 1s) == 0ns, "low idle rate respected");
 
+	// Proxy-FG two-way hysteresis: 2000 ms slow-enter + 500 ms 2-frame resume confirm window.
+	{
+		IdlePresentationClock proxyClock;
+		proxyClock.SetRate(60);
+		proxyClock.SetEnterDelay(2000ms);
+		proxyClock.SetResumeConfirmWindow(500ms);
+		proxyClock.Presented(start, true);
+		Check(!proxyClock.IsIdle() && !proxyClock.ShouldPresentContentAsPassthrough(start + 100ms),
+			"active FG never forces passthrough");
+		// 1 FPS (1000 ms gap) and 2 FPS (500 ms gap) must stay in ActiveFG (< 2000 ms enter delay).
+		for (int i = 1; i <= 5; ++i) {
+			const auto t = start + std::chrono::milliseconds(i * 1000);
+			Check(*proxyClock.Remaining(t) > 0ns && !proxyClock.IsIdle(),
+				"1 FPS sparse content never enters proxy-FG idle passthrough");
+			proxyClock.Presented(t, true);
+		}
+		const auto lastSparse = start + 5000ms;
+		Check(*proxyClock.Remaining(lastSparse + 1999ms) > 0ns, "1999 ms silence stays in ActiveFG");
+		Check(*proxyClock.Remaining(lastSparse + 2000ms) == 0ns, "2000 ms silence enters proxy-FG IdlePassthrough");
+		proxyClock.Attempted(lastSparse + 2000ms);
+		Check(proxyClock.IsIdle(), "Attempted marks proxy-FG idle");
+		proxyClock.Presented(lastSparse + 2017ms, false);
+		Check(*proxyClock.Remaining(lastSparse + 2018ms) > 14ms && *proxyClock.Remaining(lastSparse + 2034ms) == 0ns,
+			"phase-anchored 60 Hz idle passthrough cadence");
+		// Single isolated pulse during idle renders in passthrough without toggling FG.
+		const auto pulse1 = lastSparse + 2500ms;
+		Check(proxyClock.ShouldPresentContentAsPassthrough(pulse1),
+			"1st isolated pulse renders immediately in passthrough");
+		proxyClock.Presented(pulse1, true, true);
+		Check(proxyClock.IsIdle(), "1st isolated pulse keeps IdlePassthrough without FG toggle");
+		// Another isolated pulse > 500 ms later (1 FPS background noise) also stays in passthrough.
+		const auto pulse2 = pulse1 + 600ms;
+		Check(proxyClock.ShouldPresentContentAsPassthrough(pulse2),
+			"isolated pulse > 500 ms later still stays in passthrough");
+		proxyClock.Presented(pulse2, true, true);
+		Check(proxyClock.IsIdle(), "slow 1 FPS noise never flaps proxy FG");
+		// Continuous motion resumes: 2nd content frame within 500 ms exits IdlePassthrough!
+		const auto pulse3 = pulse2 + 300ms;
+		Check(!proxyClock.ShouldPresentContentAsPassthrough(pulse3),
+			"2nd content frame within 500 ms confirms motion and resumes ActiveFG");
+		proxyClock.Presented(pulse3, true, false);
+		Check(!proxyClock.IsIdle() && *proxyClock.Remaining(pulse3 + 1000ms) > 0ns,
+			"resumed ActiveFG restores full 2000 ms slow-enter delay");
+		// Reset clears transient state but preserves configured 2000 ms / 500 ms policy.
+		proxyClock.Reset();
+		proxyClock.Presented(pulse3 + 100ms, true);
+		Check(!proxyClock.IsIdle() && *proxyClock.Remaining(pulse3 + 2099ms) > 0ns &&
+			*proxyClock.Remaining(pulse3 + 2100ms) == 0ns,
+			"Reset preserves configured enterDelay and rate");
+	}
+
 	FSR3FGHistory history;
 	const FSR3FGSourceSample first{1, 7, 3, 10000000};
 	history.Submitted(first);
