@@ -10,6 +10,7 @@
 #include "NgxD3D12Core.h"
 #include "OverlayDrawer.h"
 #include "IdlePresentationClock.h"
+#include "NativeUiIdlePolicy.h"
 #include "PassThroughFrames.h"
 #include "PresenterBase.h"
 #include "ReflexController.h"
@@ -298,6 +299,7 @@ private:
 		bool waitForGpu = false;
 		bool paced = false;
 		bool idleRedraw = false;
+		bool nativeUiPassthroughContent = false;
 		bool overlayDrawn = false;
 		bool directContent = false;
 		uint64_t overlayRevision = 0;
@@ -312,6 +314,9 @@ private:
 	bool _UsesVrrCaptureRefresh() const noexcept;
 	bool _IsVrrCaptureBridgeActive(std::chrono::steady_clock::time_point now) const noexcept;
 	bool _IsNativeUiSourceStationary(std::chrono::steady_clock::time_point now) const noexcept;
+	bool _HasUrgentNativeUiInteraction() const noexcept;
+	bool _HasNativeUiDemand(std::chrono::steady_clock::time_point now) const noexcept;
+	NativeUiIdlePolicy _nativeUiIdlePolicy;
 	bool _gpuOrderedPureHlsl = false;
 	std::atomic<uint32_t> _frontendPinnedSlot = std::numeric_limits<uint32_t>::max();
 	std::chrono::steady_clock::time_point _lastFreshContentSubmission{};

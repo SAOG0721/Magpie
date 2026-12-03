@@ -1574,7 +1574,12 @@ bool Renderer::_FrontendRender(
 	// FSR3 rejects duplicate capture IDs so route it through BeginIdleFrame;
 	// XeSS accepts monotonic present IDs with history reset without tearing down XeFG/XeLL.
 	idleRedraw |= !stableBaseOnly && _HasProxyFrameGenerator() && !_isXeSSFrameGenerationActive && sourceMetadata.contentRedraw;
-	const bool shouldSubmitTiming = !stableBaseOnly && !idleRedraw && (IsContentUpdate(sourceMetadata.updateReason) ||
+	const bool nativeUiPassthroughContent = !stableBaseOnly && !idleRedraw && nativeUi &&
+		IsContentUpdate(sourceMetadata.updateReason) &&
+		!_nativeUiIdlePolicy.PeekShouldRunActiveFgForContent(
+			std::chrono::steady_clock::now(), _HasUrgentNativeUiInteraction());
+	const bool useIdlePresenterPath = idleRedraw || nativeUiPassthroughContent;
+	const bool shouldSubmitTiming = !stableBaseOnly && !useIdlePresenterPath && (IsContentUpdate(sourceMetadata.updateReason) ||
 		(_isXeSSFrameGenerationActive && sourceMetadata.contentRedraw));
 	if (shouldSubmitTiming) {
 		_presenter->SetSourceTiming(sourceMetadata.frameId,
@@ -1591,7 +1596,7 @@ bool Renderer::_FrontendRender(
 	const uint32_t diagnosticReasons = reflexContent ? 0 : _FrontendDiagnosticReasons();
 	_presenter->SetReflexFrame(reflexContent ? _frontendReflexIds.first : 0,
 		reflexContent ? _frontendReflexIds.second : 0, sourceMetadata.generated);
-	const bool traceBegan = idleRedraw ? _presenter->BeginIdleFrame(frameTex, frameRtv, drawOffset) :
+	const bool traceBegan = useIdlePresenterPath ? _presenter->BeginIdleFrame(frameTex, frameRtv, drawOffset) :
 		_presenter->BeginFrame(frameTex, frameRtv, drawOffset);
 	traceBegin.Data(traceBegan);
 	traceBegin.End();
@@ -1862,6 +1867,7 @@ bool Renderer::_FrontendRender(
 		.stableBaseOnly = stableBaseOnly, .contentFrame = contentFrame,
 		.generatedFrame = generatedFrame, .independentOverlay = uiInIndependentLayer,
 		.waitForGpu = waitForGpu, .paced = paced, .idleRedraw = idleRedraw,
+		.nativeUiPassthroughContent = nativeUiPassthroughContent,
 		.overlayDrawn = overlayDrawn, .directContent = useDirectContent,
 		.overlayRevision = overlayActionRevision,
 		.contentKey = _lastAccessMutexKeys[sharedTextureSlot],
@@ -1924,7 +1930,7 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 	}
 	_frontendPacingDeadline.reset();
 	const auto [stableBaseOnly, contentFrame, generatedFrame, uiInIndependentLayer,
-		waitForGpu, paced, idleRedraw, overlayDrawn, directContent, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
+		waitForGpu, paced, idleRedraw, nativeUiPassthroughContent, overlayDrawn, directContent, overlayActionRevision, contentKey, sharedTextureSlot, diagnosticReasons, updateReason] = frame;
 	const auto& traceSource = stableBaseOnly ? _frontendPresentedFrameMetadata : _frontendFrameMetadata;
 	FrameTrace::SetFrame(traceSource.frameId);
 	const bool submitted = _presenter->EndFrame(waitForGpu);
@@ -1970,11 +1976,22 @@ bool Renderer::_SubmitFrontendFrame() noexcept {
 			_presenter->LastSubmissionTime());
 	}
 	if (submitted) {
+		const auto submittedNow = std::chrono::steady_clock::now();
 		const auto presentedCount = _presenter->LastPresentedFrameCount();
-		if (presentedCount && *presentedCount > 0u &&
+		const bool freshContentSubmitted = presentedCount && *presentedCount > 0u &&
 			((contentFrame && updateReason == FrameUpdateReason::NewCapture) ||
-				(!idleRedraw && !stableBaseOnly && _presenter->HasNativeUiComposition()))) {
-			_lastFreshContentSubmission = std::chrono::steady_clock::now();
+				(!idleRedraw && !stableBaseOnly && _presenter->HasNativeUiComposition()));
+		if (freshContentSubmitted) {
+			_lastFreshContentSubmission = submittedNow;
+		}
+		if (_presenter->HasNativeUiComposition()) {
+			const bool urgent = _HasUrgentNativeUiInteraction();
+			if (idleRedraw || stableBaseOnly) {
+				_nativeUiIdlePolicy.OnIdleSubmitted(submittedNow, urgent);
+			} else if (freshContentSubmitted) {
+				_nativeUiIdlePolicy.ObserveContentSubmitted(
+					submittedNow, !nativeUiPassthroughContent, urgent);
+			}
 		}
 	}
 	if (submitted) {
@@ -2169,7 +2186,9 @@ void Renderer::_DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& fra
 
 bool Renderer::_FrontendOverlayRender(bool contentChanged) noexcept {
 	if (_presenter->HasNativeUiComposition()) {
-		if (!_frontendPresentedBaseValid || !_IsNativeUiSourceStationary(std::chrono::steady_clock::now())) {
+		const auto now = std::chrono::steady_clock::now();
+		if (!_frontendPresentedBaseValid ||
+			!_nativeUiIdlePolicy.CanRenderStandaloneOverlay(now, true, _HasUrgentNativeUiInteraction())) {
 			return false;
 		}
 		if (!contentChanged && !_CanRenderOverlay()) {
@@ -2469,15 +2488,31 @@ bool Renderer::_IsVrrCaptureBridgeActive(std::chrono::steady_clock::time_point n
 		now - _lastFreshContentSubmission < std::chrono::milliseconds(250);
 }
 
+bool Renderer::_HasUrgentNativeUiInteraction() const noexcept {
+	return _HasPendingOverlayAction() || _overlayDrawer.HasCriticalInput() || _overlayDrawer.HasUrgentInput();
+}
+
+bool Renderer::_HasNativeUiDemand(std::chrono::steady_clock::time_point now) const noexcept {
+	if (_HasUrgentNativeUiInteraction() || _overlayDrawer.NeedRedraw(_stepTimer.FPS())) {
+		return true;
+	}
+	const auto& window = ScalingWindow::Get();
+	if (window.IsMonitorCapture()) {
+		return false;
+	}
+	if (_cursorDrawer.TimeUntilRedraw(now).has_value()) {
+		return true;
+	}
+	const CursorManager* cm = window.TryGetCursorManager();
+	return cm && !cm->IsNativeHardwareCursorActive() && !cm->IsCursorStationary(std::chrono::milliseconds(100));
+}
+
 bool Renderer::_IsNativeUiSourceStationary(std::chrono::steady_clock::time_point now) const noexcept {
 	if (!_presenter || !_presenter->HasNativeUiComposition()) {
 		return false;
 	}
-	if (_presenter->IsInIdlePassthrough()) {
-		return true;
-	}
-	return _lastFreshContentSubmission != std::chrono::steady_clock::time_point{} &&
-		now - _lastFreshContentSubmission >= std::chrono::milliseconds(500);
+	return _nativeUiIdlePolicy.CanRenderStandaloneOverlay(
+		now, _HasNativeUiDemand(now), _HasUrgentNativeUiInteraction());
 }
 
 std::chrono::nanoseconds Renderer::FrontendPollInterval() const noexcept {
@@ -2485,17 +2520,21 @@ std::chrono::nanoseconds Renderer::FrontendPollInterval() const noexcept {
 	if (cursorPoll <= std::chrono::nanoseconds::zero()) {
 		return std::chrono::nanoseconds::zero();
 	}
+	const auto now = std::chrono::steady_clock::now();
 	const auto base = std::min(_overlayPresentationClock.PollInterval(), cursorPoll);
 	const auto& window = ScalingWindow::Get();
 	const CursorManager* cm = window.TryGetCursorManager();
 	const bool nativeHardwareCursor = cm && cm->IsNativeHardwareCursorActive();
 	const bool highHzUiLayer = _presenter &&
-		(_presenter->HasIndependentOverlay() || _IsNativeUiSourceStationary(std::chrono::steady_clock::now()));
-	if (highHzUiLayer &&
+		(_presenter->HasIndependentOverlay() || _IsNativeUiSourceStationary(now));
+	const bool standaloneCursorCanPresent = _presenter &&
+		(!_presenter->HasNativeUiComposition() || _IsNativeUiSourceStationary(now));
+	if (standaloneCursorCanPresent &&
 		!nativeHardwareCursor &&
 		cm && !cm->IsCursorStationary(std::chrono::milliseconds(100))) {
-		// Oversample active software cursor motion on high-Hz overlay/idle-passthrough
-		// paths so 3.33ms OS timer wakeup jitter never aliases across a 300 Hz interval.
+		// Oversample active software cursor motion whenever standalone cursor
+		// presentation is active (AdaptivePresenter, DLSS/VFX FG, FSR3 overlay,
+		// or XeSS-FG IdlePassthrough) so OS timer jitter never aliases 300 Hz -> 150 Hz.
 		return std::min(base, std::max(base / 2,
 			std::chrono::nanoseconds(std::chrono::microseconds(1000))));
 	}
@@ -2673,7 +2712,9 @@ bool Renderer::_CanRenderOverlay() noexcept {
 	// Continuous dragging is urgent to the input queue, but can be coalesced
 	// for presentation without dropping its latest position or button edges.
 	const auto now = std::chrono::steady_clock::now();
-	const bool contentActive = _backendContentInFlight.load(std::memory_order_acquire) || HasPendingContent();
+	const bool contentActive = HasPendingContent() || _frontendWaitingOnBackendGpu ||
+		(_frameSyncEnabled && ActiveFrameSyncBackend() == FrameSyncBackend::FrontEdge &&
+			_backendContentInFlight.load(std::memory_order_acquire));
 	const bool immediate = _HasPendingOverlayAction() || _overlayDrawer.HasCriticalInput() ||
 		_presenter->NeedsRedraw() ||
 		ScalingWindow::Get().IsResizingOrMoving() ||
@@ -2746,17 +2787,16 @@ std::optional<std::chrono::nanoseconds> Renderer::TimeUntilOverlayRedraw() const
 		: _cursorDrawer.TimeUntilRedraw(now);
 	const bool overlayNeedsRedraw = _overlayDrawer.NeedRedraw(_stepTimer.FPS());
 	const bool immediateAction = _HasPendingOverlayAction() || _overlayDrawer.HasCriticalInput();
-	if (_presenter->HasNativeUiComposition() && !_IsNativeUiSourceStationary(now)) {
-		if (!immediateAction && !cursorRemaining && !overlayNeedsRedraw) {
+	if (_presenter->HasNativeUiComposition()) {
+		const bool urgent = immediateAction || _overlayDrawer.HasUrgentInput();
+		const bool hasUiDemand = urgent || cursorRemaining.has_value() || overlayNeedsRedraw;
+		if (!hasUiDemand) {
 			return std::nullopt;
 		}
-		if (_lastFreshContentSubmission == std::chrono::steady_clock::time_point{}) {
-			return std::nullopt;
+		const auto gateWait = _nativeUiIdlePolicy.TimeUntilStandaloneOverlay(now, hasUiDemand, urgent);
+		if (gateWait > std::chrono::nanoseconds::zero()) {
+			return gateWait;
 		}
-		const auto stationaryAt = _lastFreshContentSubmission + std::chrono::milliseconds(500);
-		return now >= stationaryAt
-			? std::chrono::nanoseconds::zero()
-			: std::chrono::duration_cast<std::chrono::nanoseconds>(stationaryAt - now);
 	}
 	if (immediateAction) {
 		return std::chrono::nanoseconds::zero();
@@ -2838,10 +2878,22 @@ bool Renderer::WaitForFrontendWork(std::chrono::nanoseconds maximumWait) noexcep
 	}
 	if (_frontendPacingDeadline) {
 		traceWait.Data(static_cast<int64_t>(FrameTrace::FrontendWaitReason::Deadline));
-		const auto remaining = *_frontendPacingDeadline - std::chrono::steady_clock::now();
+		const auto now = std::chrono::steady_clock::now();
+		const auto remaining = *_frontendPacingDeadline - now;
 		if (remaining <= std::chrono::nanoseconds::zero()) return false;
-		WaitForFramePacing(std::min(remaining, std::max(maximumWait,
-			std::chrono::nanoseconds(std::chrono::milliseconds(8)))), _frontendPacingTimer);
+		auto waitLimit = std::min(remaining, std::max(maximumWait,
+			std::chrono::nanoseconds(std::chrono::milliseconds(8))));
+		if (remaining >= std::chrono::milliseconds(4)) {
+			if (const auto overlayWait = TimeUntilOverlayRedraw();
+				overlayWait && *overlayWait < remaining) {
+				const bool immediateAction = _HasPendingOverlayAction() || _overlayDrawer.HasCriticalInput();
+				const auto effectiveOverlayWait = immediateAction
+					? *overlayWait
+					: std::max(*overlayWait, _overlayPresentationClock.Remaining(now));
+				waitLimit = std::min(waitLimit, std::max(std::chrono::nanoseconds::zero(), effectiveOverlayWait));
+			}
+		}
+		WaitForFramePacing(waitLimit, _frontendPacingTimer);
 		return false;
 	}
 	const bool independentOverlay = _presenter && _presenter->HasIndependentOverlay();
@@ -3013,6 +3065,18 @@ DLSSFGFrameRenderResult Renderer::RenderDLSSFGFrame(
 	if (presentInterval.count() > 0 && pacingStart < targetTime) {
 		// The scheduler will wake on either input or the next short deadline. Do
 		// not sleep in a FIFO job and make already queued input wait behind it.
+		// When enough headroom remains (>= 4 ms, e.g. 15-30 FPS software FG),
+		// allow a changed cursor/overlay to redraw on the last presented base
+		// without consuming the FIFO slot or altering the pacing deadline.
+		if (targetTime - pacingStart >= std::chrono::milliseconds(4) &&
+			_frontendPresentedBaseValid && !_pendingFrontendFrame) {
+			const bool overlayPending = _HasPendingOverlayAction() ||
+				(!ScalingWindow::Get().IsMonitorCapture() && _cursorDrawer.NeedRedraw()) ||
+				_overlayDrawer.NeedRedraw(_stepTimer.FPS());
+			if (overlayPending && _CanRenderOverlay()) {
+				(void)_FrontendRender(false, std::numeric_limits<uint32_t>::max(), nullptr, true);
+			}
+		}
 		retry = true;
 		waitReason = PresentationJobTiming::Wait::Deadline;
 		_frontendPacingDeadline = targetTime;
@@ -3071,6 +3135,7 @@ bool Renderer::OnResize() noexcept {
 	_frontendPacingDeadline.reset();
 	_frontEdgeClock.Reset();
 	_outputRefreshClock.Reset();
+	_nativeUiIdlePolicy.Reset();
 	_lastFreshContentSubmission = {};
 	_vrrCaptureRefreshRetry = {};
 	_UpdateOverlayRefreshRate();

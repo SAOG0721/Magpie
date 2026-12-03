@@ -225,6 +225,9 @@
     <ClInclude Include="XeSSFGStateMachine.h">
       <Filter>Presenter</Filter>
     </ClInclude>
+    <ClInclude Include="NativeUiIdlePolicy.h">
+      <Filter>Presenter</Filter>
+    </ClInclude>
     <ClInclude Include="XeSSFGWorker.h">
       <Filter>Presenter</Filter>
     </ClInclude>

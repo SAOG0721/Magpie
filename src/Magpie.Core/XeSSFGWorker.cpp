@@ -1004,6 +1004,9 @@ bool XeSSFGWorker::SubmitJob(const PresentJob& job) noexcept {
 			_slotInUseByWorker[job.slot].store(false, std::memory_order_release);
 			return false;
 		}
+		if (_pendingJob.has_value() && _pendingJob->slot != job.slot) {
+			_slotInUseByWorker[_pendingJob->slot].store(false, std::memory_order_release);
+		}
 		_pendingJob = job;
 	}
 	_workerCv.notify_one();
@@ -1149,6 +1152,10 @@ const PresenterFailure* XeSSFGWorker::GetFailure() const noexcept {
 
 void XeSSFGWorker::_WorkerMain() noexcept {
 	SetThreadDescription(GetCurrentThread(), L"Magpie XeSS-FG Present Worker");
+	FrameTrace::BindPresenterThread();
+	auto unbindTrace = wil::scope_exit([] {
+		FrameTrace::UnbindPresenter();
+	});
 	for (;;) {
 		PresentJob job{};
 		{

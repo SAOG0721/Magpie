@@ -226,6 +226,7 @@
     <ClInclude Include="FSR3FGPolicy.h" />
     <ClInclude Include="FrameGuidanceAvailability.h" />
     <ClInclude Include="IdlePresentationClock.h" />
+    <ClInclude Include="NativeUiIdlePolicy.h" />
     <ClInclude Include="include\FrameGenerationParameters.h" />
     <ClInclude Include="FSR3FGMotion.h" />
     <ClInclude Include="FrontendMotionTexture.h" />
