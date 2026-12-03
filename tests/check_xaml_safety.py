@@ -144,6 +144,21 @@ def check_no_orphan_locale_keys() -> None:
     assert not orphans, f"Orphan locale keys found (causes PRI263 runtime crash): {orphans[:10]}"
 
 
+def check_textbox_context_flyout() -> None:
+    """Every XAML <TextBox> must override ContextFlyout (GH#1070 multi-XAML-Island crash)."""
+    for xaml_path in sorted((REPO / "src/Magpie").glob("*.xaml")):
+        root = ET.fromstring(xaml_path.read_text(encoding="utf-8-sig"))
+        for elem in root.iter():
+            tag = elem.tag.split("}")[-1]
+            if tag != "TextBox":
+                continue
+            has_attr = "ContextFlyout" in elem.attrib
+            has_child = any(child.tag.split("}")[-1] == "TextBox.ContextFlyout" for child in elem)
+            assert has_attr or has_child, (
+                f"{xaml_path.name}: <TextBox> missing ContextFlyout (must use local:TextMenuFlyout per GH#1070)"
+            )
+
+
 if __name__ == "__main__":
     check_header_action_xload()
     check_unsafe_resource_lookups()
@@ -151,4 +166,5 @@ if __name__ == "__main__":
     check_xuid_property_types()
     check_resw_parity_and_timer_keys()
     check_no_orphan_locale_keys()
+    check_textbox_context_flyout()
     print("OK: check_xaml_safety.py passed")

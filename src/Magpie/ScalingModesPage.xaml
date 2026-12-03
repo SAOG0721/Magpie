@@ -730,6 +730,9 @@
                                                                          Visibility="{x:Bind IsPreciseInput, Mode=OneTime}"
                                                                          KeyDown="ParameterValue_KeyDown"
                                                                          Text="{x:Bind EditableValue, Mode=TwoWay}">
+                                                                    <TextBox.ContextFlyout>
+                                                                        <local:TextMenuFlyout />
+                                                                    </TextBox.ContextFlyout>
                                                                     <TextBox.Resources>
                                                                         <Style TargetType="Button">
                                                                             <Setter Property="Visibility" Value="Collapsed" />
@@ -791,6 +794,9 @@
                                                                          Visibility="{x:Bind IsPreciseInput, Mode=OneTime}"
                                                                          KeyDown="ParameterValue_KeyDown"
                                                                          Text="{x:Bind EditableValue, Mode=TwoWay}">
+                                                                    <TextBox.ContextFlyout>
+                                                                        <local:TextMenuFlyout />
+                                                                    </TextBox.ContextFlyout>
                                                                     <TextBox.Resources>
                                                                         <Style TargetType="Button">
                                                                             <Setter Property="Visibility" Value="Collapsed" />
@@ -991,6 +997,9 @@
                                  Visibility="{x:Bind IsPreciseInput, Mode=OneTime}"
                                  KeyDown="ParameterValue_KeyDown"
                                  Text="{x:Bind EditableValue, Mode=TwoWay}">
+                            <TextBox.ContextFlyout>
+                                <local:TextMenuFlyout />
+                            </TextBox.ContextFlyout>
                             <TextBox.Resources>
                                 <Style TargetType="Button">
                                     <Setter Property="Visibility" Value="Collapsed" />

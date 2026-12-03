@@ -424,6 +424,7 @@ void ScalingModesPage::_BuildEffectPicker() {
 	_pickerListPane.Child(right);
 	_pickerSearch = TextBox();
 	_pickerSearch.FontSize(13);
+	_pickerSearch.ContextFlyout(winrt::Magpie::TextMenuFlyout());
 	_pickerSearch.PlaceholderText(PickerString(L"EffectPicker_SearchPlaceholder"));
 	AutomationProperties::SetName(_pickerSearch, PickerString(L"EffectPicker_SearchAutomationName"));
 	right.Children().Append(_pickerSearch);

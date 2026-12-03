@@ -231,9 +231,13 @@ void ScalingModesPage::_RefreshParameterSliderHint(Slider const& slider) {
 	if (auto parameter = slider.DataContext().try_as<Magpie::ScalingModeParameter>()) {
 		const auto loader = ResourceLoader::GetForCurrentView(
 			CommonSharedConstants::APP_RESOURCE_MAP_ID);
-		const auto text = fmt::format(fmt::runtime(std::wstring_view(loader.GetString(
+		const hstring text(fmt::format(fmt::runtime(std::wstring_view(loader.GetString(
 			L"Overlay_EffectParameters_ResetDefault"))),
-			fmt::format(L"{:.7g}", get_self<ScalingModeParameter>(parameter)->DefaultValue()));
+			fmt::format(L"{:.7g}", get_self<ScalingModeParameter>(parameter)->DefaultValue())));
+		if (const auto existing = ToolTipService::GetToolTip(slider);
+			existing && existing.try_as<hstring>() == text) {
+			return;
+		}
 		ToolTipService::SetToolTip(slider, box_value(text));
 	}
 }
@@ -259,6 +263,9 @@ void ScalingModesPage::ParameterSlider_Loaded(IInspectable const& sender, Routed
 
 void ScalingModesPage::ParameterSlider_Unloaded(IInspectable const& sender, RoutedEventArgs const&) {
 	const auto slider = sender.as<Slider>();
+	if (ToolTipService::GetToolTip(slider) != nullptr) {
+		ToolTipService::SetToolTip(slider, nullptr);
+	}
 	if (_parameterSliders.erase(reinterpret_cast<uintptr_t>(get_abi(slider)))) {
 		slider.RemoveHandler(UIElement::PointerPressedEvent(), _parameterSliderPressed);
 		slider.RemoveHandler(UIElement::PointerMovedEvent(), _parameterSliderMoved);
@@ -519,11 +526,25 @@ void ScalingModesPage::EffectParametersFlyout_Opened(IInspectable const& sender,
 
 void ScalingModesPage::EffectParametersFlyout_Closing(IInspectable const& sender, IInspectable const&) {
 	TraceParameterFlyout("parent.Closing", uintptr_t(get_abi(sender)));
+	if (const auto root = XamlRoot()) {
+		for (const auto& popup : VisualTreeHelper::GetOpenPopupsForXamlRoot(root)) {
+			if (const auto tip = popup.Child().try_as<ToolTip>()) {
+				tip.IsOpen(false);
+			}
+		}
+	}
 }
 
 void ScalingModesPage::EffectParametersFlyout_Closed(IInspectable const& sender, IInspectable const&) {
 	TraceParameterFlyout("parent.Closed", uintptr_t(get_abi(sender)));
 	_CancelActiveSliderDrag();
+	if (const auto root = XamlRoot()) {
+		for (const auto& popup : VisualTreeHelper::GetOpenPopupsForXamlRoot(root)) {
+			if (const auto tip = popup.Child().try_as<ToolTip>()) {
+				tip.IsOpen(false);
+			}
+		}
+	}
 	// Keep the model (including edits, presets and undo), but do not reuse an
 	// unloaded selector tree whose cached selection can write back on reattach.
 	if (const auto content = sender.as<Flyout>().Content().try_as<ContentControl>()) {
@@ -562,6 +583,15 @@ void ScalingModesPage::ParameterChoice_DropDownOpened(IInspectable const& sender
 }
 
 void ScalingModesPage::ParameterChoice_DropDownClosed(IInspectable const& sender, IInspectable const&) {
+	if (const auto combo = sender.try_as<ComboBox>()) {
+		for (uint32_t i = 0; i < combo.Items().Size(); ++i) {
+			if (const auto container = combo.ContainerFromIndex(i).try_as<ComboBoxItem>()) {
+				if (ToolTipService::GetToolTip(container) != nullptr) {
+					ToolTipService::SetToolTip(container, nullptr);
+				}
+			}
+		}
+	}
 	if (!IsParameterFlyoutTraceEnabled()) return;
 	TraceParameterFlyout("child.DropDownClosed", uintptr_t(get_abi(sender)), sender.as<ComboBox>().SelectedIndex());
 }

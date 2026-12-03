@@ -646,6 +646,7 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 
 		TextBox searchBox;
 		searchBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+		searchBox.ContextFlyout(winrt::Magpie::TextMenuFlyout());
 
 		auto updateTabHeaderState = [&]() {
 			styleSegmentedTab(windowsTab, !isDisplayTab);
@@ -1027,6 +1028,20 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 			}
 		};
 
+		auto setTextToolTipIfChanged = [](DependencyObject const& target, std::optional<hstring> text) {
+			const winrt::IInspectable existing = ToolTipService::GetToolTip(target);
+			if (!text || text->empty()) {
+				if (existing != nullptr) {
+					ToolTipService::SetToolTip(target, nullptr);
+				}
+				return;
+			}
+			if (existing && existing.try_as<hstring>() == *text) {
+				return;
+			}
+			ToolTipService::SetToolTip(target, box_value(*text));
+		};
+
 		auto updatePreview = [&]() {
 			const ManualCaptureSource* source = currentSource();
 			optionsGrid.Visibility(source ? Visibility::Visible : Visibility::Collapsed);
@@ -1040,23 +1055,23 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 					if (!chain.empty()) {
 						effectChainPreviewText.Text(hstring(chain));
 						effectChainPreviewText.Visibility(Visibility::Visible);
-						ToolTipService::SetToolTip(effectGroupButton, box_value(hstring(scalingModes[modeIdx].name + L"\n" + chain)));
+						setTextToolTipIfChanged(effectGroupButton, hstring(scalingModes[modeIdx].name + L"\n" + chain));
 					} else {
 						effectChainPreviewText.Text(emptyModeText);
 						effectChainPreviewText.Visibility(Visibility::Visible);
-						ToolTipService::SetToolTip(effectGroupButton, box_value(hstring(scalingModes[modeIdx].name + L"\n" + std::wstring(emptyModeText))));
+						setTextToolTipIfChanged(effectGroupButton, hstring(scalingModes[modeIdx].name + L"\n" + std::wstring(emptyModeText)));
 					}
 				} else {
 					effectChainPreviewText.Visibility(Visibility::Collapsed);
-					ToolTipService::SetToolTip(effectGroupButton, nullptr);
+					setTextToolTipIfChanged(effectGroupButton, std::nullopt);
 				}
 
 				if (isDisplayTab) {
 					const int outIdx = outputCombo.SelectedIndex();
 					if (outIdx >= 0 && size_t(outIdx) < allDisplays.size()) {
-						ToolTipService::SetToolTip(outputCombo, box_value(hstring(formatFullDisplayLabel(allDisplays[outIdx]))));
+						setTextToolTipIfChanged(outputCombo, hstring(formatFullDisplayLabel(allDisplays[outIdx])));
 					} else {
-						ToolTipService::SetToolTip(outputCombo, nullptr);
+						setTextToolTipIfChanged(outputCombo, std::nullopt);
 					}
 				}
 			} else {
@@ -1099,18 +1114,32 @@ fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedE
 					const hstring fullOutput(fmt::format(L"{}: {}",
 						std::wstring_view(loader.GetString(L"Home_CaptureSource_Output")), outputText));
 					windowOutputText.Text(fullOutput);
-					ToolTipService::SetToolTip(windowOutputText, box_value(fullOutput));
+					setTextToolTipIfChanged(windowOutputText, fullOutput);
 					windowOutputText.Visibility(Visibility::Visible);
 				}
 			}
 			updateListHeight();
 		};
 
-		auto clearListItems = wil::scope_exit([&listView] { listView.Items().Clear(); });
+		auto clearListTooltips = [&listView]() {
+			for (const auto& entry : listView.Items()) {
+				if (const auto dep = entry.try_as<DependencyObject>()) {
+					if (ToolTipService::GetToolTip(dep) != nullptr) {
+						ToolTipService::SetToolTip(dep, nullptr);
+					}
+				}
+			}
+		};
+
+		auto clearListItems = wil::scope_exit([&listView, &clearListTooltips] {
+			clearListTooltips();
+			listView.Items().Clear();
+		});
 
 		auto rebuildList = [&]() {
 			suppressSelection = true;
 			const uint32_t gen = ++(*generation);
+			clearListTooltips();
 			listView.Items().Clear();
 			filteredRows.clear();
 
