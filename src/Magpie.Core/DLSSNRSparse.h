@@ -14,6 +14,14 @@ struct DLSSNRFilter::Sparse {
 			return texture && SUCCEEDED(device->CreateShaderResourceView(texture.get(), nullptr, srv.put())) &&
 				(!writable || SUCCEEDED(device->CreateUnorderedAccessView(texture.get(), nullptr, uav.put())));
 		}
+		bool CreateRenderTarget(ID3D11Device5* device, uint32_t w, uint32_t h, DXGI_FORMAT format,
+			ID3D11RenderTargetView** rtv, bool shared = false) noexcept {
+			constexpr UINT bind = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+			texture = shared ? DirectXHelper::CreateSharedTexture2D(device, format, w, h, bind, "DLSSNR sparse snapshot")
+				: DirectXHelper::CreateTexture2D(device, format, w, h, bind);
+			return texture && SUCCEEDED(device->CreateShaderResourceView(texture.get(), nullptr, srv.put())) &&
+				SUCCEEDED(device->CreateRenderTargetView(texture.get(), nullptr, rtv));
+		}
 	};
 	struct Frame {
 		Texture input, motion, depth, confidence;
@@ -25,7 +33,7 @@ struct DLSSNRFilter::Sparse {
 		bool reset = false, pairValid = false;
 		bool Create(ID3D11Device5* device, uint32_t w, uint32_t h, DXGI_FORMAT format) noexcept {
 			return input.Create(device,w,h,format,false) && motion.Create(device,w,h,DXGI_FORMAT_R16G16_FLOAT,true,true) &&
-				depth.Create(device,w,h,DXGI_FORMAT_R32_FLOAT,true,true) && confidence.Create(device,w,h,DXGI_FORMAT_R8_UNORM,true,true);
+				depth.Create(device,w,h,DXGI_FORMAT_R32_FLOAT,true,true) && confidence.Create(device,w,h,DXGI_FORMAT_R8_UNORM,true,false);
 		}
 	};
 	struct Result {

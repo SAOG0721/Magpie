@@ -32,6 +32,7 @@ static void Check(HRESULT result, const char* operation) {
 struct ObservedContext {
     ID3D11DeviceContext* raw = nullptr;
     ID3D11UnorderedAccessView* confidence = nullptr;
+    ID3D11RenderTargetView* confidenceRtv = nullptr;
     uint32_t confidenceClears = 0;
 #define FORWARD_CONTEXT(name) template<class... Args> decltype(auto) name(Args&&... args) { \
     return raw->name(std::forward<Args>(args)...); }
@@ -41,6 +42,7 @@ struct ObservedContext {
     FORWARD_CONTEXT(CSSetShaderResources)
     FORWARD_CONTEXT(CSSetConstantBuffers)
     FORWARD_CONTEXT(Dispatch)
+    FORWARD_CONTEXT(End)
 #undef FORWARD_CONTEXT
     void CSSetUnorderedAccessViews(UINT start, size_t count, ID3D11UnorderedAccessView* const* views, const UINT* counts) {
         raw->CSSetUnorderedAccessViews(start, static_cast<UINT>(count), views, counts);
@@ -49,10 +51,22 @@ struct ObservedContext {
         if (view == confidence) ++confidenceClears;
         raw->ClearUnorderedAccessViewFloat(view, color);
     }
+    void ClearRenderTargetView(ID3D11RenderTargetView* view, const FLOAT color[4]) {
+        if (view == confidenceRtv) ++confidenceClears;
+        raw->ClearRenderTargetView(view, color);
+    }
 };
 
 struct Extent { uint32_t width = 0, height = 0; };
 enum class FrameGuidanceResetReason { ProviderFailure };
+
+struct SlotSrv {
+    winrt::com_ptr<ID3D11ShaderResourceView> srv;
+    ID3D11ShaderResourceView* get() const noexcept { return srv.get(); }
+    ID3D11ShaderResourceView** put() noexcept { return srv.put(); }
+    SlotSrv& operator=(std::nullptr_t) noexcept { srv = nullptr; return *this; }
+    const winrt::com_ptr<ID3D11ShaderResourceView>& operator[](uint32_t) const noexcept { return srv; }
+};
 
 struct Resources {
     ID3D11Device* device = nullptr;
@@ -60,10 +74,12 @@ struct Resources {
     ObservedContext* context11 = &observed;
     Extent extent, opticalFlowExtent, sparseExtent;
     winrt::com_ptr<ID3D11Texture2D> sparse, motion, confidence;
-    winrt::com_ptr<ID3D11ShaderResourceView> sparseFlowSrv;
+    SlotSrv sparseFlowSrv;
     winrt::com_ptr<ID3D11UnorderedAccessView> denseMotionUav, denseConfidenceUav;
+    winrt::com_ptr<ID3D11RenderTargetView> denseConfidenceRtv;
     winrt::com_ptr<ID3D11Buffer> densifyParams;
     winrt::com_ptr<ID3D11ComputeShader> densifyShader;
+    bool densifyParamsValid = false;
     bool historyValid = false;
     FrameGuidanceResetReason resetReason = FrameGuidanceResetReason::ProviderFailure;
 
@@ -80,21 +96,30 @@ struct Resources {
         return result;
     }
 
-    void Recreate(Extent size, bool performance, const char* shader) {
+    void Recreate(Extent size, bool performance, const char* shader, bool useRtvConfidence) {
         observed.raw->ClearState();
-        sparseFlowSrv = nullptr; denseMotionUav = nullptr; denseConfidenceUav = nullptr;
+        sparseFlowSrv = nullptr; denseMotionUav = nullptr; denseConfidenceUav = nullptr; denseConfidenceRtv = nullptr;
         sparse = nullptr; motion = nullptr; confidence = nullptr;
         densifyParams = nullptr; densifyShader = nullptr;
+        densifyParamsValid = false;
         extent = size;
         opticalFlowExtent = performance ? Extent{(size.width + 1) / 2, (size.height + 1) / 2} : size;
         sparseExtent = {(opticalFlowExtent.width + 7) / 8, (opticalFlowExtent.height + 7) / 8};
         sparse = Texture(sparseExtent, DXGI_FORMAT_R16G16_SINT, D3D11_BIND_SHADER_RESOURCE);
         motion = Texture(extent, DXGI_FORMAT_R16G16_FLOAT, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE);
-        confidence = Texture(extent, DXGI_FORMAT_R8_UNORM, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE);
         Check(device->CreateShaderResourceView(sparse.get(), nullptr, sparseFlowSrv.put()), "Sparse flow SRV");
         Check(device->CreateUnorderedAccessView(motion.get(), nullptr, denseMotionUav.put()), "Dense motion UAV");
-        Check(device->CreateUnorderedAccessView(confidence.get(), nullptr, denseConfidenceUav.put()), "Confidence UAV");
-        observed.confidence = denseConfidenceUav.get();
+        if (useRtvConfidence) {
+            confidence = Texture(extent, DXGI_FORMAT_R8_UNORM, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+            Check(device->CreateRenderTargetView(confidence.get(), nullptr, denseConfidenceRtv.put()), "Confidence RTV");
+            observed.confidence = nullptr;
+            observed.confidenceRtv = denseConfidenceRtv.get();
+        } else {
+            confidence = Texture(extent, DXGI_FORMAT_R8_UNORM, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE);
+            Check(device->CreateUnorderedAccessView(confidence.get(), nullptr, denseConfidenceUav.put()), "Confidence UAV");
+            observed.confidence = denseConfidenceUav.get();
+            observed.confidenceRtv = nullptr;
+        }
         observed.confidenceClears = 0;
         D3D11_BUFFER_DESC buffer{};
         buffer.ByteWidth = 32; buffer.Usage = D3D11_USAGE_DYNAMIC;
@@ -152,6 +177,11 @@ struct Candidate : Resources {
     }
     bool Frame(bool resetFrame) {
         auto& impl = *this;
+        constexpr uint32_t slot = 0;
+        struct DummyTiming {
+            winrt::com_ptr<ID3D11Query> postDisjoint;
+        };
+        DummyTiming* d3d11Timing = nullptr;
         const auto fail = [&impl] {
             impl.historyValid = false;
             impl.resetReason = FrameGuidanceResetReason::ProviderFailure;
@@ -203,9 +233,9 @@ static void Run(D3D_DRIVER_TYPE driver) {
     // The same provider state is reused through three real texture rebuilds.
     for (const auto size : {Extent{128, 128}, Extent{129, 131}, Extent{257, 193}}) {
         for (bool performance : {true, false}) {
-            candidate.Recreate(size, performance, AMD_CONFIDENCE_CANDIDATE_SHADER);
+            candidate.Recreate(size, performance, AMD_CONFIDENCE_CANDIDATE_SHADER, true);
             candidate.ResetAfterResourceDestroy();
-            reference.Recreate(size, performance, AMD_CONFIDENCE_REFERENCE_SHADER);
+            reference.Recreate(size, performance, AMD_CONFIDENCE_REFERENCE_SHADER, false);
             uint32_t expectedClears = 0;
             bool wasValid = false;
             for (bool reset : {true, true, false, false, false, false, false, true, false, false,

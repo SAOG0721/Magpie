@@ -50,13 +50,9 @@ private:
 	[[maybe_unused]] void* _getDevice = nullptr;
 	[[maybe_unused]] void* _getResource = nullptr;
 	[[maybe_unused]] winrt::com_ptr<ID3D11Texture2D> _zeroMotion;
-	[[maybe_unused]] winrt::com_ptr<ID3D11UnorderedAccessView> _zeroMotionUav;
 	[[maybe_unused]] winrt::com_ptr<ID3D11Texture2D> _zeroDepth;
-	[[maybe_unused]] winrt::com_ptr<ID3D11UnorderedAccessView> _zeroDepthUav;
 	[[maybe_unused]] winrt::com_ptr<ID3D11Texture2D> _reactive;
-	[[maybe_unused]] winrt::com_ptr<ID3D11UnorderedAccessView> _reactiveUav;
 	[[maybe_unused]] winrt::com_ptr<ID3D11Texture2D> _exposure;
-	[[maybe_unused]] winrt::com_ptr<ID3D11UnorderedAccessView> _exposureUav;
 	[[maybe_unused]] bool _resetHistory = true;
 	[[maybe_unused]] FrameGuidanceFrameId _lastGuidanceResetFrameId = std::numeric_limits<FrameGuidanceFrameId>::max();
 	[[maybe_unused]] bool _enableOpticalFlow = false;

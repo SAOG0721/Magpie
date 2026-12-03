@@ -715,8 +715,6 @@ struct DLSSNRFilter::Impl {
 	winrt::com_ptr<ID3D11Texture2D> reducedDepth11;
 	winrt::com_ptr<ID3D11Texture2D> reducedConfidence11;
 	winrt::com_ptr<ID3D11UnorderedAccessView> reducedMotionUav11;
-	winrt::com_ptr<ID3D11UnorderedAccessView> reducedDepthUav11;
-	winrt::com_ptr<ID3D11UnorderedAccessView> reducedConfidenceUav11;
 	winrt::com_ptr<ID3D11ShaderResourceView> guidanceMotionSrv11;
 	winrt::com_ptr<ID3D11ShaderResourceView> guidanceConfidenceSrv11;
 	ID3D11Texture2D* guidanceMotion11 = nullptr;
@@ -864,6 +862,14 @@ struct DLSSNRFilter::Performance {
 				shared ? D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE : 0);
 			return texture && SUCCEEDED(device->CreateShaderResourceView(texture.get(), nullptr, srv.put())) &&
 				SUCCEEDED(device->CreateUnorderedAccessView(texture.get(), nullptr, uav.put()));
+		}
+		bool CreateRenderTarget(ID3D11Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format,
+			ID3D11RenderTargetView** rtv, bool shared = false) noexcept {
+			texture = DirectXHelper::CreateTexture2D(device, format, width, height,
+				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, D3D11_USAGE_DEFAULT,
+				shared ? D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE : 0);
+			return texture && SUCCEEDED(device->CreateShaderResourceView(texture.get(), nullptr, srv.put())) &&
+				SUCCEEDED(device->CreateRenderTargetView(texture.get(), nullptr, rtv));
 		}
 	};
 	struct MotionStep {
@@ -2009,6 +2015,8 @@ static bool CreateResolutionScalingResources(
 		return false;
 	}
 	if (reduced) {
+		constexpr UINT GUIDANCE_RTV_BIND_FLAGS =
+			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 		constexpr UINT GUIDANCE_MISC_FLAGS =
 			D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 		impl.reducedMotion11 = DirectXHelper::CreateTexture2D(
@@ -2016,36 +2024,38 @@ static bool CreateResolutionScalingResources(
 			GUIDANCE_BIND_FLAGS, D3D11_USAGE_DEFAULT, GUIDANCE_MISC_FLAGS);
 		impl.reducedDepth11 = DirectXHelper::CreateTexture2D(
 			impl.device11, DXGI_FORMAT_R32_FLOAT, impl.width, impl.height,
-			GUIDANCE_BIND_FLAGS, D3D11_USAGE_DEFAULT, GUIDANCE_MISC_FLAGS);
+			GUIDANCE_RTV_BIND_FLAGS, D3D11_USAGE_DEFAULT, GUIDANCE_MISC_FLAGS);
 		impl.reducedConfidence11 = DirectXHelper::CreateTexture2D(
 			impl.device11, DXGI_FORMAT_R8_UNORM, impl.width, impl.height,
-			GUIDANCE_BIND_FLAGS, D3D11_USAGE_DEFAULT, GUIDANCE_MISC_FLAGS);
+			GUIDANCE_RTV_BIND_FLAGS, D3D11_USAGE_DEFAULT, GUIDANCE_MISC_FLAGS);
 		if (!impl.reducedMotion11 || !impl.reducedDepth11 ||
 			!impl.reducedConfidence11) {
 			Logger::Get().Error(
 				"Create DLSSNR reduced Frame Guidance textures failed");
 			return false;
 		}
+		winrt::com_ptr<ID3D11RenderTargetView> reducedDepthRtv11;
+		winrt::com_ptr<ID3D11RenderTargetView> reducedConfidenceRtv11;
 		hr = impl.device11->CreateUnorderedAccessView(
 			impl.reducedMotion11.get(), nullptr, impl.reducedMotionUav11.put());
 		if (SUCCEEDED(hr)) {
-			hr = impl.device11->CreateUnorderedAccessView(
-				impl.reducedDepth11.get(), nullptr, impl.reducedDepthUav11.put());
+			hr = impl.device11->CreateRenderTargetView(
+				impl.reducedDepth11.get(), nullptr, reducedDepthRtv11.put());
 		}
 		if (SUCCEEDED(hr)) {
-			hr = impl.device11->CreateUnorderedAccessView(
+			hr = impl.device11->CreateRenderTargetView(
 				impl.reducedConfidence11.get(), nullptr,
-				impl.reducedConfidenceUav11.put());
+				reducedConfidenceRtv11.put());
 		}
 		if (FAILED(hr)) {
-			impl.failure = DlssNrApiFailure(DlssNrStage::Initialize, DlssNrCodeKind::HResult, static_cast<uint32_t>(hr), "Create DLSSNR reduced Frame Guidance UAVs failed");
-			Logger::Get().ComError("Create DLSSNR reduced Frame Guidance UAVs failed", hr);
+			impl.failure = DlssNrApiFailure(DlssNrStage::Initialize, DlssNrCodeKind::HResult, static_cast<uint32_t>(hr), "Create DLSSNR reduced Frame Guidance views failed");
+			Logger::Get().ComError("Create DLSSNR reduced Frame Guidance views failed", hr);
 			return false;
 		}
 		static constexpr float ZERO[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
 		static constexpr float ONE[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-		impl.context11->ClearUnorderedAccessViewFloat(impl.reducedDepthUav11.get(), ZERO);
-		impl.context11->ClearUnorderedAccessViewFloat(impl.reducedConfidenceUav11.get(), ONE);
+		impl.context11->ClearRenderTargetView(reducedDepthRtv11.get(), ZERO);
+		impl.context11->ClearRenderTargetView(reducedConfidenceRtv11.get(), ONE);
 
 		// Precompute 1D Lanczos2 LUT over |x| in [0, 2] to avoid per-tap sin()/div in downsample shaders.
 		constexpr uint32_t LANCZOS_LUT_SIZE = 257;

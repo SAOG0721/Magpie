@@ -377,7 +377,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		motion = nullptr;
 		confidence = nullptr;
 		motionUav = nullptr;
-		confidenceUav = nullptr;
+		confidenceRtv = nullptr;
 		densifyShader = nullptr;
 		paramsBuffer = nullptr;
 		hdrToNvofShader = nullptr;
@@ -714,17 +714,32 @@ struct NvidiaOpticalFlowProvider::Impl {
 
 		constexpr UINT GUIDE_BIND =
 			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		constexpr UINT CONFIDENCE_BIND =
+			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 		motion = DirectXHelper::CreateSharedTexture2D(
 			device, DXGI_FORMAT_R16G16_FLOAT, extent.width, extent.height,
 			GUIDE_BIND, "NVOF/Motion");
 		confidence = DirectXHelper::CreateSharedTexture2D(
 			device, DXGI_FORMAT_R8_UNORM, extent.width, extent.height,
-			GUIDE_BIND, "NVOF/Confidence");
-		if (!motion || !confidence ||
-			FAILED(device->CreateUnorderedAccessView(
-				motion.get(), nullptr, motionUav.put())) ||
-			FAILED(device->CreateUnorderedAccessView(
-				confidence.get(), nullptr, confidenceUav.put()))) {
+			CONFIDENCE_BIND, "NVOF/Confidence");
+		const HRESULT motionHr = motion
+			? device->CreateUnorderedAccessView(motion.get(), nullptr, motionUav.put())
+			: E_FAIL;
+		if (FAILED(motionHr)) {
+			Logger::Get().ComError(fmt::format(
+				"Create NVOF resource failed: role=NVOF/Motion format={} extent={}x{}",
+				static_cast<uint32_t>(DXGI_FORMAT_R16G16_FLOAT),
+				extent.width, extent.height), motionHr);
+			return false;
+		}
+		const HRESULT confidenceHr = confidence
+			? device->CreateRenderTargetView(confidence.get(), nullptr, confidenceRtv.put())
+			: E_FAIL;
+		if (FAILED(confidenceHr)) {
+			Logger::Get().ComError(fmt::format(
+				"Create NVOF resource failed: role=NVOF/Confidence format={} extent={}x{}",
+				static_cast<uint32_t>(DXGI_FORMAT_R8_UNORM),
+				extent.width, extent.height), confidenceHr);
 			return false;
 		}
 
@@ -873,7 +888,22 @@ struct NvidiaOpticalFlowProvider::Impl {
 		}
 		const bool hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled() ||
 			ScalingWindow::Get().Options().hdrComponents.captureHdr;
+		bool r8UnormTypedUavStore = false;
 		if (hdrEnabled && HasFormat(inputFormats, DXGI_FORMAT_R8_UNORM)) {
+			UINT formatSupport = 0;
+			D3D11_FEATURE_DATA_FORMAT_SUPPORT2 formatSupport2{ .InFormat = DXGI_FORMAT_R8_UNORM };
+			r8UnormTypedUavStore =
+				SUCCEEDED(device->CheckFormatSupport(DXGI_FORMAT_R8_UNORM, &formatSupport)) &&
+				(formatSupport & D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW) != 0 &&
+				SUCCEEDED(device->CheckFeatureSupport(
+					D3D11_FEATURE_FORMAT_SUPPORT2, &formatSupport2, sizeof(formatSupport2))) &&
+				(formatSupport2.OutFormatSupport2 & D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE) != 0;
+			if (!r8UnormTypedUavStore) {
+				Logger::Get().Info(
+					"NVOF HDR GRAYSCALE8 skipped: D3D11 R8_UNORM typed UAV store unsupported; falling back to ABGR8");
+			}
+		}
+		if (r8UnormTypedUavStore) {
 			inputDxgiFormat = DXGI_FORMAT_R8_UNORM;
 			inputBufferFormat = NV_OF_BUFFER_FORMAT_GRAYSCALE8;
 		} else if (HasFormat(inputFormats, DXGI_FORMAT_B8G8R8A8_UNORM)) {
@@ -957,7 +987,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 	void ClearDenseOutput() noexcept {
 		static constexpr float ZERO[4]{};
 		context->ClearUnorderedAccessViewFloat(motionUav.get(), ZERO);
-		context->ClearUnorderedAccessViewFloat(confidenceUav.get(), ZERO);
+		context->ClearRenderTargetView(confidenceRtv.get(), ZERO);
 		confidenceIsNormal = false;
 	}
 
@@ -987,7 +1017,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 		}
 		if (!confidenceIsNormal) {
 			static constexpr float ONE[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-			context->ClearUnorderedAccessViewFloat(confidenceUav.get(), ONE);
+			context->ClearRenderTargetView(confidenceRtv.get(), ONE);
 			confidenceIsNormal = true;
 		}
 
@@ -1034,7 +1064,7 @@ struct NvidiaOpticalFlowProvider::Impl {
 	winrt::com_ptr<ID3D11Texture2D> motion;
 	winrt::com_ptr<ID3D11Texture2D> confidence;
 	winrt::com_ptr<ID3D11UnorderedAccessView> motionUav;
-	winrt::com_ptr<ID3D11UnorderedAccessView> confidenceUav;
+	winrt::com_ptr<ID3D11RenderTargetView> confidenceRtv;
 	winrt::com_ptr<ID3D11ComputeShader> densifyShader;
 	winrt::com_ptr<ID3D11Buffer> paramsBuffer;
 	struct TrimmedMean8 {

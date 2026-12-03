@@ -185,7 +185,7 @@ struct AmdOpticalFlowProvider::Impl {
 		sparseFlowSrv = {};
 		scdSrv = {};
 		denseMotionUav = nullptr;
-		denseConfidenceUav = nullptr;
+		denseConfidenceRtv = nullptr;
 		prepareShader = nullptr;
 		densifyShader = nullptr;
 		linearClampSampler = nullptr;
@@ -501,19 +501,21 @@ struct AmdOpticalFlowProvider::Impl {
 
 		const UINT guideBind =
 			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		const UINT confidenceBind =
+			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 		const UINT guideMisc = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 		denseMotion = DirectXHelper::CreateTexture2D(
 			device11, DXGI_FORMAT_R16G16_FLOAT, extent.width, extent.height,
 			guideBind, D3D11_USAGE_DEFAULT, guideMisc);
 		denseConfidence = DirectXHelper::CreateTexture2D(
 			device11, DXGI_FORMAT_R8_UNORM, extent.width, extent.height,
-			guideBind, D3D11_USAGE_DEFAULT, guideMisc);
+			confidenceBind, D3D11_USAGE_DEFAULT, guideMisc);
 		if (!denseMotion || !denseConfidence) {
 			Logger::Get().Error("Create AMD OF dense output textures failed");
 			return false;
 		}
 		hr = device11->CreateUnorderedAccessView(denseMotion.get(), nullptr, denseMotionUav.put());
-		if (SUCCEEDED(hr)) hr = device11->CreateUnorderedAccessView(denseConfidence.get(), nullptr, denseConfidenceUav.put());
+		if (SUCCEEDED(hr)) hr = device11->CreateRenderTargetView(denseConfidence.get(), nullptr, denseConfidenceRtv.put());
 		for (uint32_t i = 0; SUCCEEDED(hr) && i < RING_SIZE; ++i) {
 			hr = device11->CreateUnorderedAccessView(sharedInput11[i].get(), nullptr, sharedInputUav[i].put());
 			if (SUCCEEDED(hr)) hr = device11->CreateShaderResourceView(sparseFlow11[i].get(), nullptr, sparseFlowSrv[i].put());
@@ -638,7 +640,7 @@ struct AmdOpticalFlowProvider::Impl {
 		// this ordered D3D11 context before the next valid output is consumed.
 		if (!confidenceIsNormal) {
 			static constexpr float CONFIDENCE[4]{ 0.65f, 0.65f, 0.65f, 0.65f };
-			context11->ClearUnorderedAccessViewFloat(denseConfidenceUav.get(), CONFIDENCE);
+			context11->ClearRenderTargetView(denseConfidenceRtv.get(), CONFIDENCE);
 			confidenceIsNormal = true;
 		}
 		ID3D11ShaderResourceView* srv = sparseFlowSrv[slot].get();
@@ -835,7 +837,7 @@ struct AmdOpticalFlowProvider::Impl {
 	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, RING_SIZE> sparseFlowSrv;
 	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, RING_SIZE> scdSrv;
 	winrt::com_ptr<ID3D11UnorderedAccessView> denseMotionUav;
-	winrt::com_ptr<ID3D11UnorderedAccessView> denseConfidenceUav;
+	winrt::com_ptr<ID3D11RenderTargetView> denseConfidenceRtv;
 	winrt::com_ptr<ID3D11ComputeShader> prepareShader;
 	winrt::com_ptr<ID3D11ComputeShader> densifyShader;
 	winrt::com_ptr<ID3D11SamplerState> linearClampSampler;
@@ -1015,7 +1017,7 @@ bool AmdOpticalFlowProvider::BeginFrame(
 	}
 	if (impl.refinement && !impl.refinement->Evaluate(impl.context11, impl.sharedInputSrv[slot].get(),
 		impl.sparseFlowSrv[slot].get(), impl.scdSrv[slot].get(), impl.denseMotionUav.get(),
-		impl.denseConfidenceUav.get(), resetFrame)) {
+		resetFrame)) {
 		if (d3d11Timing) impl.context11->End(d3d11Timing->postDisjoint.get());
 		return fail();
 	}
@@ -1023,13 +1025,13 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		static constexpr float ZERO[4]{};
 		impl.context11->ClearUnorderedAccessViewFloat(
 			impl.denseMotionUav.get(), ZERO);
-		impl.context11->ClearUnorderedAccessViewFloat(
-			impl.denseConfidenceUav.get(), ZERO);
+		impl.context11->ClearRenderTargetView(
+			impl.denseConfidenceRtv.get(), ZERO);
 		impl.confidenceIsNormal = false;
 	} else if (impl.refinement) {
 		if (!impl.confidenceIsNormal) {
 			static constexpr float CONFIDENCE[4]{ 0.65f, 0.65f, 0.65f, 0.65f };
-			impl.context11->ClearUnorderedAccessViewFloat(impl.denseConfidenceUav.get(), CONFIDENCE);
+			impl.context11->ClearRenderTargetView(impl.denseConfidenceRtv.get(), CONFIDENCE);
 			impl.confidenceIsNormal = true;
 		}
 	} else if (!impl.Densify(slot)) {

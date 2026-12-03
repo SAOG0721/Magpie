@@ -16,13 +16,15 @@ bool DLSSNRFilter::InitializeSparse(DeviceResources& resources, NgxD3D12Core& co
 		!r.reference.Create(p.device,p.width,p.height,p.inputFormat,false)) return false;
 	for (auto* t:{&p.fullColor,&p.rawResidual})
 		if (!t->Create(p.device,p.width,p.height,DXGI_FORMAT_R16G16B16A16_FLOAT)) return false;
-	for (auto* t:{&p.rawValidity,&p.validity,&p.pastConfidence,&p.zeroConfidence})
-		if (!t->Create(p.device,p.width,p.height,DXGI_FORMAT_R8_UNORM,true,true)) return false;
-	for (auto* t:{&p.pastMotion,&p.zeroMotion})
-		if (!t->Create(p.device,p.width,p.height,DXGI_FORMAT_R16G16_FLOAT,true,true)) return false;
+	winrt::com_ptr<ID3D11RenderTargetView> zeroMotionRtv, zeroConfidenceRtv;
+	for (auto* t:{&p.rawValidity,&p.validity,&p.pastConfidence})
+		if (!t->Create(p.device,p.width,p.height,DXGI_FORMAT_R8_UNORM,true,false)) return false;
+	if (!p.zeroConfidence.CreateRenderTarget(p.device,p.width,p.height,DXGI_FORMAT_R8_UNORM,zeroConfidenceRtv.put(),false)) return false;
+	if (!p.pastMotion.Create(p.device,p.width,p.height,DXGI_FORMAT_R16G16_FLOAT,true,true)) return false;
+	if (!p.zeroMotion.CreateRenderTarget(p.device,p.width,p.height,DXGI_FORMAT_R16G16_FLOAT,zeroMotionRtv.put(),true)) return false;
 	if (!p.lastOutput.Create(p.device,p.width,p.height,p.outputFormat)) return false;
 	const float zero[4]{};
-	p.dc->ClearUnorderedAccessViewFloat(p.zeroMotion.uav.get(),zero); p.dc->ClearUnorderedAccessViewFloat(p.zeroConfidence.uav.get(),zero);
+	p.dc->ClearRenderTargetView(zeroMotionRtv.get(),zero); p.dc->ClearRenderTargetView(zeroConfidenceRtv.get(),zero);
 	std::vector<DLSSNRSettings> inner(passes.begin(),passes.end());
 	for (auto& setting:inner) setting.processingMode=DLSSNRProcessingMode::EveryFrame;
 	if (!InitializeChainResources(resources,core,p.pendingFrame.input.texture.get(),p.fullColor.texture.get(),inner,false)) return false;

@@ -36,11 +36,8 @@ private:
 	void* _getDevice = nullptr;
 	void* _getResource = nullptr;
 	winrt::com_ptr<ID3D11Texture2D> _zeroMotion;
-	winrt::com_ptr<ID3D11UnorderedAccessView> _zeroMotionUav;
 	winrt::com_ptr<ID3D11Texture2D> _zeroDepth;
-	winrt::com_ptr<ID3D11UnorderedAccessView> _zeroDepthUav;
 	winrt::com_ptr<ID3D11Texture2D> _reactive;
-	winrt::com_ptr<ID3D11UnorderedAccessView> _reactiveUav;
 	bool _resetHistory = true;
 	bool _enableOpticalFlow = false;
 	bool _enableJitter = false;

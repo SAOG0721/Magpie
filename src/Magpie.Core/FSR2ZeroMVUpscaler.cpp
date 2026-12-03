@@ -29,11 +29,8 @@ void FSR2ZeroMVUpscaler::_Reset() noexcept {
 	delete[] static_cast<char*>(_scratch);
 	_scratch = nullptr;
 	_scratchSize = 0;
-	_zeroMotionUav = nullptr;
 	_zeroMotion = nullptr;
-	_zeroDepthUav = nullptr;
 	_zeroDepth = nullptr;
-	_reactiveUav = nullptr;
 	_reactive = nullptr;
 	if (_backendModule) FreeLibrary(_backendModule);
 	if (_coreModule) FreeLibrary(_coreModule);
@@ -85,15 +82,22 @@ bool FSR2ZeroMVUpscaler::Initialize(
 		return false;
 	}
 
+	constexpr UINT AUX_BIND_FLAGS =
+		D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 	_zeroMotion = DirectXHelper::CreateTexture2D(_device, DXGI_FORMAT_R16G16_FLOAT,
-		inDesc.Width, inDesc.Height, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
+		inDesc.Width, inDesc.Height, AUX_BIND_FLAGS);
 	_zeroDepth = DirectXHelper::CreateTexture2D(_device, DXGI_FORMAT_R32_FLOAT,
-		inDesc.Width, inDesc.Height, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
+		inDesc.Width, inDesc.Height, AUX_BIND_FLAGS);
 	_reactive = DirectXHelper::CreateTexture2D(_device, DXGI_FORMAT_R8_UNORM,
-		inDesc.Width, inDesc.Height, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-	HRESULT hr = _device->CreateUnorderedAccessView(_zeroMotion.get(), nullptr, _zeroMotionUav.put());
-	if (SUCCEEDED(hr)) hr = _device->CreateUnorderedAccessView(_zeroDepth.get(), nullptr, _zeroDepthUav.put());
-	if (SUCCEEDED(hr)) hr = _device->CreateUnorderedAccessView(_reactive.get(), nullptr, _reactiveUav.put());
+		inDesc.Width, inDesc.Height, AUX_BIND_FLAGS);
+	winrt::com_ptr<ID3D11RenderTargetView> zeroMotionRtv;
+	winrt::com_ptr<ID3D11RenderTargetView> zeroDepthRtv;
+	winrt::com_ptr<ID3D11RenderTargetView> reactiveRtv;
+	HRESULT hr = (_zeroMotion && _zeroDepth && _reactive)
+		? _device->CreateRenderTargetView(_zeroMotion.get(), nullptr, zeroMotionRtv.put())
+		: E_FAIL;
+	if (SUCCEEDED(hr)) hr = _device->CreateRenderTargetView(_zeroDepth.get(), nullptr, zeroDepthRtv.put());
+	if (SUCCEEDED(hr)) hr = _device->CreateRenderTargetView(_reactive.get(), nullptr, reactiveRtv.put());
 	if (FAILED(hr)) {
 		Logger::Get().ComError("Create FSR2 Zero-MV auxiliary resources failed", hr);
 		_Reset();
@@ -127,9 +131,9 @@ bool FSR2ZeroMVUpscaler::Initialize(
 	static constexpr float ZERO[4]{};
 	static constexpr float REACTIVE_OF[4]{ 0.5f, 0.5f, 0.5f, 0.5f };
 	static constexpr float REACTIVE_ZEROMV[4]{ 0.9f, 0.9f, 0.9f, 0.9f };
-	_d3dDC->ClearUnorderedAccessViewFloat(_zeroDepthUav.get(), ZERO);
-	_d3dDC->ClearUnorderedAccessViewFloat(_zeroMotionUav.get(), ZERO);
-	_d3dDC->ClearUnorderedAccessViewFloat(_reactiveUav.get(),
+	_d3dDC->ClearRenderTargetView(zeroDepthRtv.get(), ZERO);
+	_d3dDC->ClearRenderTargetView(zeroMotionRtv.get(), ZERO);
+	_d3dDC->ClearRenderTargetView(reactiveRtv.get(),
 		_enableOpticalFlow ? REACTIVE_OF : REACTIVE_ZEROMV);
 	Logger::Get().Info(fmt::format("FSR2 D3D11 initialized (opticalFlow={}, jitter={}): {}x{} -> {}x{}",
 		_enableOpticalFlow, _enableJitter, inDesc.Width, inDesc.Height, outDesc.Width, outDesc.Height));
