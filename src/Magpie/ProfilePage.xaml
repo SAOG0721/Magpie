@@ -341,7 +341,11 @@
 						<FontIcon Glyph="&#xE7A8;"/>
 					</local:SettingsExpander.HeaderIcon>
 					<local:SettingsExpander.Content>
-						<ToggleSwitch x:Uid="ToggleSwitch" IsOn="{x:Bind ViewModel.IsCroppingEnabled, Mode=TwoWay}"/>
+						<StackPanel Orientation="Horizontal" Spacing="12">
+							<Button x:Uid="Profile_SourceWindow_CustomCropping_PickFromScreen"
+								Click="{x:Bind ViewModel.PickCroppingFromScreen}"/>
+							<ToggleSwitch x:Uid="ToggleSwitch" IsOn="{x:Bind ViewModel.IsCroppingEnabled, Mode=TwoWay}"/>
+						</StackPanel>
 					</local:SettingsExpander.Content>
 					<local:SettingsExpander.Items>
 						<local:SettingsCard HorizontalContentAlignment="Stretch"

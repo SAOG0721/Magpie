@@ -8,6 +8,7 @@
 #include "AppXReader.h"
 #include "IconHelper.h"
 #include "ProfileService.h"
+#include "RegionPickerService.h"
 #include "StrHelper.h"
 #include "Win32Helper.h"
 #include "AppSettings.h"
@@ -76,6 +77,14 @@ ProfileViewModel::ProfileViewModel(int profileIdx, bool initializePageData)
 		RaisePropertyChanged(L"OpenScalingModeTooltip");
 		RaisePropertyChanged(L"FrameRefreshNotice");
 		RaisePropertyChanged(L"ShowFrameRefreshNotice");
+	});
+	_croppingChangedRevoker = ProfileService::Get().CroppingChanged(auto_revoke, [this](const Profile& profile) {
+		if (!_data || profile.runtimeIdentity != _data->runtimeIdentity) return;
+		RaisePropertyChanged(L"IsCroppingEnabled");
+		RaisePropertyChanged(L"CroppingLeft");
+		RaisePropertyChanged(L"CroppingTop");
+		RaisePropertyChanged(L"CroppingRight");
+		RaisePropertyChanged(L"CroppingBottom");
 	});
 	_BuildMonitorOptions();
 	_BuildGraphicsCards();
@@ -1347,6 +1356,13 @@ void ProfileViewModel::CroppingBottom(double value) {
 	AppSettings::Get().SaveAsync();
 
 	RaisePropertyChanged(L"CroppingBottom");
+}
+
+void ProfileViewModel::PickCroppingFromScreen() noexcept {
+	if (!_data) {
+		return;
+	}
+	RegionPickerService::Get().StartPickForProfileCropping(_data->runtimeIdentity);
 }
 
 bool ProfileViewModel::IsAdjustCursorSpeed() const noexcept {

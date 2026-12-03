@@ -13,6 +13,8 @@
 #include "ScalingMode.h"
 #include "ScalingModesService.h"
 #include "ScalingService.h"
+#include "RegionPickerService.h"
+#include "SourceWindowGeometry.h"
 #include "SourceWindowRelations.h"
 #include "RtssService.h"
 #include "StrHelper.h"
@@ -21,6 +23,7 @@
 #include "TouchHelper.h"
 #include "Win32Helper.h"
 #include "WindowHelper.h"
+#include <dwmapi.h>
 
 using namespace winrt::Magpie::implementation;
 using namespace winrt;
@@ -255,7 +258,19 @@ static ManualCaptureResolution ResolveManualCapture(
 		sourceName = Win32Helper::GetWindowTitle(hwnd);
 		result.preview.profileName = profile.name;
 
-		const bool isMaximized = IsZoomed(hwnd);
+		bool isMaximized = IsZoomed(hwnd);
+		if (!isMaximized) {
+			if (const HMONITOR hMon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL)) {
+				MONITORINFO mi{ .cbSize = sizeof(mi) };
+				RECT frameRect{}, clientRect{};
+				if (GetMonitorInfoW(hMon, &mi) &&
+					SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &frameRect, sizeof(frameRect))) &&
+					Win32Helper::GetClientScreenRect(hwnd, clientRect) &&
+					SourceWindowCoversMonitor(frameRect, clientRect, mi.rcMonitor)) {
+					isMaximized = true;
+				}
+			}
+		}
 		const bool blockedBy3d = profile.Is3DGameMode();
 		const bool blockedByDda = profile.captureMethod == CaptureMethod::DesktopDuplication;
 		result.preview.canUseWindowed = !isMaximized && !blockedBy3d && !blockedByDda;
@@ -402,6 +417,7 @@ bool ScalingService::StartManualCapture(const ManualCaptureSource& source, const
 	_isManualCaptureScalingModeOverridden = !_isManualMonitorCapture &&
 		options.scalingModeOverride.has_value() &&
 		*options.scalingModeOverride != request.profile->scalingMode;
+	_activeRegionCropOverride = _isManualMonitorCapture ? std::nullopt : options.regionOverride;
 	_activeManualCapture = ActiveManualCaptureInfo{
 		.active = true,
 		.stopping = false,
@@ -413,10 +429,12 @@ bool ScalingService::StartManualCapture(const ManualCaptureSource& source, const
 	};
 	StopTimer();
 	if (window) SetForegroundWindow(window);
-	if (!_StartScale(window, effectiveProfile, request.preview.windowed, false, std::move(request.monitorCapture))) {
+	if (!_StartScale(window, effectiveProfile, request.preview.windowed, false,
+		std::move(request.monitorCapture), {}, StartupReason::InitialStart, {}, _activeRegionCropOverride)) {
 		_isManualCaptureActive = false;
 		_isManualMonitorCapture = false;
 		_isManualCaptureScalingModeOverridden = false;
+		_activeRegionCropOverride.reset();
 		_activeManualCapture = {};
 		return false;
 	}
@@ -469,6 +487,7 @@ void ScalingService::OnTaskSwitch() {
 			.profileIdentity = _activeFrameSyncProfile,
 			.scalingModeOverride = (_isManualCaptureScalingModeOverridden && _activeSessionCurrentModeIdx >= 0)
 				? std::optional<int>(_activeSessionCurrentModeIdx) : std::nullopt,
+			.regionOverride = _activeRegionCropOverride,
 			.isWindowedMode = false,
 			.focusedSince = {}
 		};
@@ -521,6 +540,18 @@ void ScalingService::_ShortcutService_ShortcutPressed(ShortcutAction action) {
 	case ShortcutAction::Comparison:
 		_scalingRuntime->InvokeOverlayAction(OverlayAction::Comparison);
 		break;
+	case ShortcutAction::RegionScale:
+	{
+		auto& picker = RegionPickerService::Get();
+		if (picker.IsActive()) {
+			picker.Cancel();
+		} else if (_scalingRuntime && _scalingRuntime->State() == ScalingState::Idle && !_isManualCaptureActive) {
+			picker.StartPickForScaling();
+		} else {
+			Logger::Get().Info("RegionScale shortcut ignored while scaling is active");
+		}
+		break;
+	}
 	case ShortcutAction::Toolbar:
 	{
 		_scalingRuntime->SwitchToolbarState();
@@ -665,6 +696,7 @@ void ScalingService::_CheckForegroundTimer_Tick(winrt::DispatcherQueueTimer cons
 				const HWND resumeHwnd = target.hwnd;
 				const bool resumeWindowed = target.isWindowedMode;
 				const std::optional<int> resumeOverride = target.scalingModeOverride;
+				const std::optional<RegionCropOverride> resumeRegion = target.regionOverride;
 				_taskSwitchResumeTarget.reset();
 				if (profile) {
 					Logger::Get().Info("Task switch: source window regained focus; auto-resuming scaling");
@@ -674,7 +706,11 @@ void ScalingService::_CheckForegroundTimer_Tick(winrt::DispatcherQueueTimer cons
 						effectiveProfile.scalingMode = *resumeOverride;
 						_isManualCaptureScalingModeOverridden = true;
 					}
-					_StartScale(resumeHwnd, effectiveProfile, resumeWindowed, false);
+					_activeRegionCropOverride = resumeRegion;
+					if (!_StartScale(resumeHwnd, effectiveProfile, resumeWindowed, false,
+						{}, {}, StartupReason::InitialStart, {}, resumeRegion)) {
+						_activeRegionCropOverride.reset();
+					}
 				}
 				return;
 			}
@@ -768,6 +804,7 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 							_isManualMonitorCapture = rollback.isMonitorCapture;
 							_activeManualCapture = rollback.manualCaptureBackup;
 						}
+						_activeRegionCropOverride = rollback.regionOverride;
 						Profile prevProfile = *targetProfile;
 						prevProfile.scalingMode = resolvedPrevIdx;
 						Logger::Get().Warn(fmt::format(
@@ -777,7 +814,8 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 						if (_StartScale(rollback.isMonitorCapture ? nullptr : rollback.hwndSource,
 							prevProfile, rollback.windowedMode, true,
 							rollback.monitorCapture, rollback.overlayState,
-							StartupReason::SwitchRollback, rollback.previousScalingModeName)) {
+							StartupReason::SwitchRollback, rollback.previousScalingModeName,
+							rollback.regionOverride)) {
 							return;
 						}
 					}
@@ -802,6 +840,7 @@ void ScalingService::_ScalingRuntime_StateChanged(ScalingState value) {
 			_isManualCaptureActive = false;
 			_isManualMonitorCapture = false;
 			_isManualCaptureScalingModeOverridden = false;
+			_activeRegionCropOverride.reset();
 			_activeSessionRuntimeModeIdx = -1;
 			_activeSessionCurrentModeIdx = -1;
 			_activeManualCapture = {};
@@ -833,13 +872,14 @@ bool ScalingService::_StartScale(HWND hWnd, const Profile& profile, bool windowe
 	std::optional<MonitorCaptureTarget> monitorCapture,
 	std::optional<OverlaySessionState> initialOverlayState,
 	StartupReason startupReason,
-	std::wstring_view startupTargetLabel) {
+	std::wstring_view startupTargetLabel,
+	std::optional<RegionCropOverride> regionOverride) {
 	assert(bool(hWnd) != monitorCapture.has_value());
 
 	const bool isMonitorCapture = monitorCapture.has_value();
 	const ScalingError error = _StartScaleImpl(hWnd, profile, windowedMode, force,
 		std::move(monitorCapture), std::move(initialOverlayState),
-		startupReason, startupTargetLabel);
+		startupReason, startupTargetLabel, std::move(regionOverride));
 	if (error != ScalingError::NoError) {
 		std::string context;
 		const auto& modes = AppSettings::Get().ScalingModes();
@@ -931,7 +971,8 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 	std::optional<MonitorCaptureTarget> monitorCapture,
 	std::optional<OverlaySessionState> initialOverlayState,
 	StartupReason startupReason,
-	std::wstring_view startupTargetLabel) {
+	std::wstring_view startupTargetLabel,
+	std::optional<RegionCropOverride> regionOverride) {
 	// ScalingRuntime::Start 会检查是否正在缩放，这里提前检查以避免无效操作
 	if (!force && _scalingRuntime->State() == ScalingState::Scaling) {
 		return ScalingError::NoError;
@@ -1087,7 +1128,13 @@ ScalingError ScalingService::_StartScaleImpl(HWND hWnd, const Profile& profile, 
 		break;
 	}
 
-	if (hWnd && profile.isCroppingEnabled) {
+	if (hWnd && regionOverride.has_value()) {
+		options.cropping = regionOverride->cropping;
+		options.cropTargetChildHwnd = regionOverride->trackedChildHwnd;
+		if (!windowedMode) {
+			options.IsAllowScalingMaximized(true);
+		}
+	} else if (hWnd && profile.isCroppingEnabled) {
 		options.cropping = profile.cropping;
 	}
 
@@ -1607,7 +1654,7 @@ void ScalingService::_HandleEffectParametersRequest(
 				sessionOptions.monitorCapture, {}, StartupReason::ParameterRestart);
 		} else {
 			_StartScale(request.hwndSource, effectiveProfile, sessionOptions.IsWindowedMode(), true,
-				{}, {}, StartupReason::ParameterRestart);
+				{}, {}, StartupReason::ParameterRestart, {}, _activeRegionCropOverride);
 		}
 		return;
 	}
@@ -1664,7 +1711,8 @@ void ScalingService::_HandleSwitchScalingModeRequest(
 		.targetScalingModeIdx = resolvedTargetIdx,
 		.targetScalingModeName = request.targetScalingModeName,
 		.overlayState = request.overlayState,
-		.manualCaptureBackup = _activeManualCapture
+		.manualCaptureBackup = _activeManualCapture,
+		.regionOverride = _activeRegionCropOverride
 	};
 
 	if (!_StartScale(
@@ -1675,7 +1723,8 @@ void ScalingService::_HandleSwitchScalingModeRequest(
 		sessionOptions.monitorCapture,
 		request.overlayState,
 		StartupReason::SwitchEffectGroup,
-		request.targetScalingModeName)) {
+		request.targetScalingModeName,
+		_activeRegionCropOverride)) {
 		_pendingLiveModeSwitch = {};
 	}
 }

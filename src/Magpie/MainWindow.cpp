@@ -158,7 +158,9 @@ bool MainWindow::Create(bool startMinimized) noexcept {
 }
 
 void MainWindow::Show() const noexcept {
-	if (IsIconic(Handle())) {
+	if (!IsWindowVisible(Handle())) {
+		ShowWindow(Handle(), IsZoomed(Handle()) ? SW_SHOWMAXIMIZED : SW_SHOW);
+	} else if (IsIconic(Handle())) {
 		ShowWindow(Handle(), SW_RESTORE);
 	}
 

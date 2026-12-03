@@ -164,7 +164,7 @@ static void ConfigTests(const std::filesystem::path& output) {
 	AppSettings initial;
 	Require(Load(initial, "{}"), "Missing shortcut object needs defaults");
 	const auto defaults = initial._shortcuts;
-	constexpr char codes[] = { 'A', 'Q', 'D', 'P', 'E', 'S', 'F', 'C' };
+	constexpr char codes[] = { 'A', 'Q', 'D', 'P', 'E', 'S', 'F', 'C', 'X' };
 	for (size_t i = 0; i < ACTION_COUNT; ++i) {
 		Require(defaults[i].code == codes[i] && defaults[i].alt && defaults[i].shift, "Default bindings unchanged");
 	}

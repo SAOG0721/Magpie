@@ -8,6 +8,7 @@ namespace Magpie {
 		Screenshot,
 		ToolbarPin,
 		Comparison,
+		RegionScale,
 		COUNT_OR_NONE
 	};
 

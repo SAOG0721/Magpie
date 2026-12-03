@@ -38,11 +38,17 @@ enum class ManualCaptureBlockReason {
 	Busy
 };
 
+struct RegionCropOverride {
+	Cropping cropping{};
+	HWND trackedChildHwnd = nullptr;
+};
+
 struct ManualCaptureOptions {
 	std::wstring_view outputDisplayId;
 	std::optional<bool> windowedOverride;
 	std::optional<bool> preferredWindowed;
 	std::optional<int> scalingModeOverride;
+	std::optional<RegionCropOverride> regionOverride;
 };
 
 struct ManualCapturePreview {
@@ -143,13 +149,15 @@ private:
 		std::optional<MonitorCaptureTarget> monitorCapture = {},
 		std::optional<OverlaySessionState> initialOverlayState = {},
 		StartupReason startupReason = StartupReason::InitialStart,
-		std::wstring_view startupTargetLabel = {});
+		std::wstring_view startupTargetLabel = {},
+		std::optional<RegionCropOverride> regionOverride = {});
 
 	ScalingError _StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
 		std::optional<MonitorCaptureTarget> monitorCapture,
 		std::optional<OverlaySessionState> initialOverlayState = {},
 		StartupReason startupReason = StartupReason::InitialStart,
-		std::wstring_view startupTargetLabel = {});
+		std::wstring_view startupTargetLabel = {},
+		std::optional<RegionCropOverride> regionOverride = {});
 	uint64_t _BeginScalingLoading(
 		StartupReason reason,
 		const RECT& monitorRect,
@@ -182,6 +190,7 @@ private:
 		std::wstring targetScalingModeName;
 		OverlaySessionState overlayState;
 		ActiveManualCaptureInfo manualCaptureBackup;
+		std::optional<RegionCropOverride> regionOverride;
 	};
 	PendingLiveModeSwitch _pendingLiveModeSwitch;
 
@@ -211,6 +220,7 @@ private:
 	bool _isManualMonitorCapture = false;
 	bool _isManualCaptureScalingModeOverridden = false;
 	ActiveManualCaptureInfo _activeManualCapture;
+	std::optional<RegionCropOverride> _activeRegionCropOverride;
 	// Task switching requires an explicit user start, even for automatic profiles.
 	bool _isAutoScaleSuspended = false;
 	struct TaskSwitchResumeTarget {
@@ -218,6 +228,7 @@ private:
 		DWORD processId = 0;
 		std::weak_ptr<const uint8_t> profileIdentity;
 		std::optional<int> scalingModeOverride;
+		std::optional<RegionCropOverride> regionOverride;
 		bool isWindowedMode = false;
 		std::chrono::steady_clock::time_point focusedSince{};
 	};

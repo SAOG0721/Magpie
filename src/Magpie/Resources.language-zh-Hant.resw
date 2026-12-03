@@ -4093,4 +4093,67 @@
   <data name="Loading_SourceReposition_2" xml:space="preserve">
     <value>正在跟進來源視窗變動，重新校準縮放畫面…</value>
   </data>
+  <data name="Home_Activation_RegionScaling.Header" xml:space="preserve">
+    <value>框選控制項或區域</value>
+  </data>
+  <data name="Home_Activation_RegionScaling.Description" xml:space="preserve">
+    <value>懸停吸附控制項或拖曳框選局部畫面。</value>
+  </data>
+  <data name="Home_Activation_RegionScaling_Button.Text" xml:space="preserve">
+    <value>框選區域</value>
+  </data>
+  <data name="Home_Activation_RegionScaling_ShortcutControl.Title" xml:space="preserve">
+    <value>框選區域快速鍵</value>
+  </data>
+  <data name="NotifyIcon_RegionScale" xml:space="preserve">
+    <value>框選區域啟用效果組</value>
+  </data>
+  <data name="Profile_SourceWindow_CustomCropping_PickFromScreen.Content" xml:space="preserve">
+    <value>從螢幕選取</value>
+  </data>
+  <data name="RegionPicker_Hint_Hover" xml:space="preserve">
+    <value>按一下鎖定  ·  滾輪 / Tab 切換層級  ·  拖曳框選  ·  Esc 退出</value>
+  </data>
+  <data name="RegionPicker_Hint_Adjust" xml:space="preserve">
+    <value>拖曳邊緣或方向鍵微調  ·  Enter 啟動  ·  右鍵 / Esc 重選</value>
+  </data>
+  <data name="RegionPicker_Button_Start" xml:space="preserve">
+    <value>開始縮放</value>
+  </data>
+  <data name="RegionPicker_Button_ApplyCrop" xml:space="preserve">
+    <value>套用裁剪</value>
+  </data>
+  <data name="RegionPicker_Mode_Fullscreen" xml:space="preserve">
+    <value>全螢幕</value>
+  </data>
+  <data name="RegionPicker_Mode_Windowed" xml:space="preserve">
+    <value>視窗</value>
+  </data>
+  <data name="RegionPicker_Button_Reselect" xml:space="preserve">
+    <value>重選</value>
+  </data>
+  <data name="RegionPicker_NoEffectGroup" xml:space="preserve">
+    <value>未選擇效果組</value>
+  </data>
+  <data name="RegionPicker_Block_Forbidden" xml:space="preserve">
+    <value>系統視窗無法縮放</value>
+  </data>
+  <data name="RegionPicker_Block_HigherIL" xml:space="preserve">
+    <value>目標視窗權限較高，需以系統管理員執行 Magpie</value>
+  </data>
+  <data name="RegionPicker_Block_TooSmall" xml:space="preserve">
+    <value>選區尺寸至少需 64×64 像素</value>
+  </data>
+  <data name="RegionPicker_Block_NoWindow" xml:space="preserve">
+    <value>目前位置沒有可擷取的視窗</value>
+  </data>
+  <data name="RegionPicker_Block_WindowedUnavailable" xml:space="preserve">
+    <value>目前目標不支援視窗模式</value>
+  </data>
+  <data name="RegionPicker_Warn_ProfileMismatch" xml:space="preserve">
+    <value>所選視窗不屬於目前設定檔</value>
+  </data>
+  <data name="RegionPicker_CropInsets" xml:space="preserve">
+    <value>左 {}  上 {}  右 {}  下 {} px</value>
+  </data>
 </root>

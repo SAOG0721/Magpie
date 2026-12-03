@@ -58,6 +58,7 @@ void ScalingOptions::Log() const noexcept {
 	IsDirectFlipDisabled: {}
 	IsHdrCompatibilityEnabled: {}
 	cropping: {},{},{},{}
+	cropTargetChildHwnd: {:#x}
 	graphicsCardId:
 		idx: {}
 		venderId: {}
@@ -102,6 +103,7 @@ void ScalingOptions::Log() const noexcept {
 		IsDirectFlipDisabled(),
 		IsHdrCompatibilityEnabled(),
 		cropping.Left, cropping.Top, cropping.Right, cropping.Bottom,
+		reinterpret_cast<uintptr_t>(cropTargetChildHwnd),
 		graphicsCardId.idx,
 		graphicsCardId.vendorId,
 		graphicsCardId.deviceId,

@@ -582,6 +582,7 @@ struct ScalingOptions {
 	std::optional<OverlaySessionState> initialOverlayState;
 	uint32_t flags = ScalingFlags::AdjustCursorSpeed;
 	Cropping cropping{};
+	HWND cropTargetChildHwnd = nullptr;
 	GraphicsCardId graphicsCardId;
 	float minFrameRate = 0.0f;
 	std::optional<float> maxFrameRate;

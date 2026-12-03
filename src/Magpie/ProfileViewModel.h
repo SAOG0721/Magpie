@@ -196,6 +196,8 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	double CroppingBottom() const noexcept;
 	void CroppingBottom(double value);
 
+	void PickCroppingFromScreen() noexcept;
+
 	bool IsAdjustCursorSpeed() const noexcept;
 	void IsAdjustCursorSpeed(bool value);
 
@@ -255,6 +257,7 @@ private:
 	::Magpie::Event<>::EventRevoker _adaptersChangedRevoker;
 	::Magpie::Event<::Magpie::Profile&>::EventRevoker _frameSyncChangedRevoker;
 	::Magpie::Event<::Magpie::Profile&>::EventRevoker _scalingModeChangedRevoker;
+	::Magpie::Event<::Magpie::Profile&>::EventRevoker _croppingChangedRevoker;
 	::Magpie::Event<>::EventRevoker _rtssStatusRevoker;
 	::Magpie::Event<bool>::EventRevoker _scalingStatusRevoker;
 	::Magpie::RtssStatus _rtssPreview;

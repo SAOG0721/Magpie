@@ -13,6 +13,7 @@
 #include "MainWindow.h"
 #include "ProfileScalingModePicker.h"
 #include "ProfileService.h"
+#include "RegionPickerService.h"
 #include "RootPage.h"
 #include "ScalingMode.h"
 #include "ScalingService.h"
@@ -480,6 +481,8 @@ void HomePage::InitializeComponent() {
 	HomePageT::InitializeComponent();
 	_captureSourceStateChanged = ScalingService::Get().IsScalingChanged(auto_revoke,
 		[this](bool) { _UpdateCaptureSourceCard(); });
+	_regionPickerStateChanged = RegionPickerService::Get().IsActiveChanged(auto_revoke,
+		[this](bool) { _UpdateCaptureSourceCard(); });
 	_UpdateCaptureSourceCard();
 }
 
@@ -488,6 +491,10 @@ void HomePage::_UpdateCaptureSourceCard() {
 	const auto& service = ScalingService::Get();
 	const auto info = service.ManualCaptureInfo();
 	const bool busy = service.IsScaling();
+	const bool pickerActive = RegionPickerService::Get().IsActive();
+	if (auto regionBtn = RegionPickButton()) {
+		regionBtn.IsEnabled(!busy && !info.active && !pickerActive);
+	}
 	if (info.stopping) {
 		CaptureSourceButton().Content(box_value(loader.GetString(L"Home_CaptureSource_Stopping")));
 		CaptureSourceButton().IsEnabled(false);
@@ -509,6 +516,14 @@ void HomePage::_UpdateCaptureSourceCard() {
 		CaptureSourceCard().Description(box_value(loader.GetString(
 			busy ? L"Home_CaptureSource_Busy" : L"Home_CaptureSource_Description")));
 	}
+}
+
+void HomePage::RegionPickButton_Click(IInspectable const&, RoutedEventArgs const&) {
+	auto& service = ScalingService::Get();
+	if (service.IsScaling() || service.IsManualCaptureActive() || ContentDialogHelper::IsAnyDialogOpen()) {
+		return;
+	}
+	RegionPickerService::Get().StartPickForScaling();
 }
 
 fire_and_forget HomePage::CaptureSourceButton_Click(IInspectable const&, RoutedEventArgs const&) {

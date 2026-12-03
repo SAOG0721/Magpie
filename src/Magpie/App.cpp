@@ -32,6 +32,7 @@
 #include "Logger.h"
 #include "MainWindow.h"
 #include "NotifyIconService.h"
+#include "RegionPickerService.h"
 #include "ScalingService.h"
 #include "SettingsCard.h"
 #include "SettingsExpander.h"
@@ -200,6 +201,7 @@ bool App::Initialize(const wchar_t* arguments) {
 	}
 	ShortcutService::Get().Initialize();
 	ScalingService::Get().Initialize();
+	RegionPickerService::Get().Initialize();
 	UpdateService::Get().Initialize();
 	ThemeHelper::Initialize();
 
@@ -348,6 +350,7 @@ INumberFormatter2 App::IntegerFormatter() {
 void App::_Uninitialize() {
 	NotifyIconService::Get().Uninitialize();
 	UpdateService::Get().Uninitialize();
+	RegionPickerService::Get().Uninitialize();
 	ScalingService::Get().Uninitialize();
 	// 提前取消热键注册，这样关闭 Magpie 后立即重新打开不会注册热键失败
 	ShortcutService::Get().Uninitialize();

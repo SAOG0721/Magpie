@@ -119,7 +119,7 @@ inline Plan PrepareWithBackup(std::string_view source, ReadBackup&& readBackup,
 	for (const char* objectKey : { "shortcuts", "hotkeys" }) {
 		if (!doc.HasMember(objectKey)) continue;
 		for (const char* key : { "scale", "windowedModeScale", "toolbar", "overlay",
-			"profiler", "effectParameters", "screenshot", "toolbarPin", "comparison" }) {
+			"profiler", "effectParameters", "screenshot", "toolbarPin", "comparison", "regionScale" }) {
 			check(doc[objectKey], key, std::string("/") + objectKey, [](const auto& value) {
 				return value.IsUint() && value.GetUint() <= 0xfff;
 			});

@@ -25,6 +25,8 @@ std::string ShortcutHelper::ToString(ShortcutAction action) noexcept {
 		return "ToolbarPin";
 	case ShortcutAction::Comparison:
 		return "Comparison";
+	case ShortcutAction::RegionScale:
+		return "RegionScale";
 	case ShortcutAction::COUNT_OR_NONE:
 		return "None";
 	default:
@@ -154,6 +156,8 @@ hstring to_hstring(ShortcutAction action) {
 		return L"ToolbarPin";
 	case ShortcutAction::Comparison:
 		return L"Comparison";
+	case ShortcutAction::RegionScale:
+		return L"RegionScale";
 	case ShortcutAction::COUNT_OR_NONE:
 		return L"None";
 	default:

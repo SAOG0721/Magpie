@@ -225,7 +225,7 @@ LRESULT CALLBACK ShortcutService::_LowLevelKeyboardProc(int nCode, WPARAM wParam
 			// Parameter editing activates a window. Let Windows deliver the
 			// registered hotkey so this process receives the user-input activation
 			// permission; a swallowed low-level event only queues our callback.
-			if (action == ShortcutAction::EffectParameters)
+			if ((action == ShortcutAction::EffectParameters || action == ShortcutAction::RegionScale) && shortcut.code != 0)
 				return CallNextHookEx(NULL, nCode, wParam, lParam);
 			// 防止长按时重复触发热键
 			if (!that._keyboardHookShortcutActivated) {

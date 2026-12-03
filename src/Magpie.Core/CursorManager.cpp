@@ -957,7 +957,7 @@ void CursorManager::_UpdateCursorState() noexcept {
 
 		if (_shouldDrawCursor) {
 			// 缩放窗口未被遮挡
-			bool stopCapture = _isOnOverlay;
+			bool stopCapture = _isOnOverlay || (!options.Is3DGameMode() && !PtInRect(&srcRect, cursorPos));
 
 			if (!stopCapture) {
 				// 检查源窗口是否被遮挡

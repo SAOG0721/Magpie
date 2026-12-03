@@ -299,6 +299,10 @@
       <DependentUpon>ToastPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClInclude>
+    <ClInclude Include="ElementDetector.h" />
+    <ClInclude Include="RegionPickerGeometry.h" />
+    <ClInclude Include="RegionPickerOverlay.h" />
+    <ClInclude Include="RegionPickerService.h" />
     <ClInclude Include="ScalingLoadingOverlay.h" />
     <ClInclude Include="StartupProgressModel.h" />
     <ClInclude Include="ToastService.h" />
@@ -501,6 +505,9 @@
       <DependentUpon>ToastPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClCompile>
+    <ClCompile Include="ElementDetector.cpp" />
+    <ClCompile Include="RegionPickerOverlay.cpp" />
+    <ClCompile Include="RegionPickerService.cpp" />
     <ClCompile Include="ScalingLoadingOverlay.cpp" />
     <ClCompile Include="ToastService.cpp" />
     <ClCompile Include="TouchHelper.cpp" />

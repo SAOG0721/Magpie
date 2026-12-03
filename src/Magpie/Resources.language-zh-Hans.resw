@@ -4154,4 +4154,67 @@
   <data name="Loading_SourceReposition_2" xml:space="preserve">
     <value>正在跟进源窗口变动，重新校准缩放画面…</value>
   </data>
+  <data name="Home_Activation_RegionScaling.Header" xml:space="preserve">
+    <value>框选控件或区域</value>
+  </data>
+  <data name="Home_Activation_RegionScaling.Description" xml:space="preserve">
+    <value>悬停吸附控件或拖拽框选局部画面。</value>
+  </data>
+  <data name="Home_Activation_RegionScaling_Button.Text" xml:space="preserve">
+    <value>框选区域</value>
+  </data>
+  <data name="Home_Activation_RegionScaling_ShortcutControl.Title" xml:space="preserve">
+    <value>框选区域快捷键</value>
+  </data>
+  <data name="NotifyIcon_RegionScale" xml:space="preserve">
+    <value>框选区域启用效果组</value>
+  </data>
+  <data name="Profile_SourceWindow_CustomCropping_PickFromScreen.Content" xml:space="preserve">
+    <value>从屏幕选取</value>
+  </data>
+  <data name="RegionPicker_Hint_Hover" xml:space="preserve">
+    <value>单击锁定  ·  滚轮 / Tab 切换层级  ·  拖拽框选  ·  Esc 退出</value>
+  </data>
+  <data name="RegionPicker_Hint_Adjust" xml:space="preserve">
+    <value>拖拽边缘或方向键微调  ·  Enter 启动  ·  右键 / Esc 重选</value>
+  </data>
+  <data name="RegionPicker_Button_Start" xml:space="preserve">
+    <value>开始缩放</value>
+  </data>
+  <data name="RegionPicker_Button_ApplyCrop" xml:space="preserve">
+    <value>应用裁剪</value>
+  </data>
+  <data name="RegionPicker_Mode_Fullscreen" xml:space="preserve">
+    <value>全屏</value>
+  </data>
+  <data name="RegionPicker_Mode_Windowed" xml:space="preserve">
+    <value>窗口</value>
+  </data>
+  <data name="RegionPicker_Button_Reselect" xml:space="preserve">
+    <value>重选</value>
+  </data>
+  <data name="RegionPicker_NoEffectGroup" xml:space="preserve">
+    <value>未选择效果组</value>
+  </data>
+  <data name="RegionPicker_Block_Forbidden" xml:space="preserve">
+    <value>系统窗口无法缩放</value>
+  </data>
+  <data name="RegionPicker_Block_HigherIL" xml:space="preserve">
+    <value>目标窗口权限更高，需管理员运行 Magpie</value>
+  </data>
+  <data name="RegionPicker_Block_TooSmall" xml:space="preserve">
+    <value>选区尺寸至少需 64×64 像素</value>
+  </data>
+  <data name="RegionPicker_Block_NoWindow" xml:space="preserve">
+    <value>当前位置没有可捕获的窗口</value>
+  </data>
+  <data name="RegionPicker_Block_WindowedUnavailable" xml:space="preserve">
+    <value>当前目标不支持窗口模式</value>
+  </data>
+  <data name="RegionPicker_Warn_ProfileMismatch" xml:space="preserve">
+    <value>所选窗口不属于当前配置</value>
+  </data>
+  <data name="RegionPicker_CropInsets" xml:space="preserve">
+    <value>左 {}  上 {}  右 {}  下 {} px</value>
+  </data>
 </root>

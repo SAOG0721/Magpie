@@ -4154,4 +4154,67 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Loading_SourceReposition_2" xml:space="preserve">
     <value>Following source window changes and recalibrating…</value>
   </data>
+  <data name="Home_Activation_RegionScaling.Header" xml:space="preserve">
+    <value>Select control or region</value>
+  </data>
+  <data name="Home_Activation_RegionScaling.Description" xml:space="preserve">
+    <value>Snap to a window control or drag a region.</value>
+  </data>
+  <data name="Home_Activation_RegionScaling_Button.Text" xml:space="preserve">
+    <value>Pick region</value>
+  </data>
+  <data name="Home_Activation_RegionScaling_ShortcutControl.Title" xml:space="preserve">
+    <value>Region selection shortcut</value>
+  </data>
+  <data name="NotifyIcon_RegionScale" xml:space="preserve">
+    <value>Select region to enable effects</value>
+  </data>
+  <data name="Profile_SourceWindow_CustomCropping_PickFromScreen.Content" xml:space="preserve">
+    <value>Pick from screen</value>
+  </data>
+  <data name="RegionPicker_Hint_Hover" xml:space="preserve">
+    <value>Click to lock  ·  Wheel / Tab: level  ·  Drag: box  ·  Esc: exit</value>
+  </data>
+  <data name="RegionPicker_Hint_Adjust" xml:space="preserve">
+    <value>Drag handles or Arrow keys  ·  Enter: start  ·  Right-click / Esc: reselect</value>
+  </data>
+  <data name="RegionPicker_Button_Start" xml:space="preserve">
+    <value>Start scaling</value>
+  </data>
+  <data name="RegionPicker_Button_ApplyCrop" xml:space="preserve">
+    <value>Apply crop</value>
+  </data>
+  <data name="RegionPicker_Mode_Fullscreen" xml:space="preserve">
+    <value>Fullscreen</value>
+  </data>
+  <data name="RegionPicker_Mode_Windowed" xml:space="preserve">
+    <value>Windowed</value>
+  </data>
+  <data name="RegionPicker_Button_Reselect" xml:space="preserve">
+    <value>Reselect</value>
+  </data>
+  <data name="RegionPicker_NoEffectGroup" xml:space="preserve">
+    <value>No effect group</value>
+  </data>
+  <data name="RegionPicker_Block_Forbidden" xml:space="preserve">
+    <value>System window cannot be scaled</value>
+  </data>
+  <data name="RegionPicker_Block_HigherIL" xml:space="preserve">
+    <value>Requires administrator privileges</value>
+  </data>
+  <data name="RegionPicker_Block_TooSmall" xml:space="preserve">
+    <value>Region must be at least 64×64 px</value>
+  </data>
+  <data name="RegionPicker_Block_NoWindow" xml:space="preserve">
+    <value>No capturable window under cursor</value>
+  </data>
+  <data name="RegionPicker_Block_WindowedUnavailable" xml:space="preserve">
+    <value>Windowed mode unavailable</value>
+  </data>
+  <data name="RegionPicker_Warn_ProfileMismatch" xml:space="preserve">
+    <value>Selected window does not match the current profile</value>
+  </data>
+  <data name="RegionPicker_CropInsets" xml:space="preserve">
+    <value>L {}  T {}  R {}  B {} px</value>
+  </data>
 </root>

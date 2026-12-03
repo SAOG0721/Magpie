@@ -215,6 +215,7 @@ ScalingError ScalingWindow::_StartImpl(HWND hwndSrc, bool& rendererInitializatio
 			return ScalingError::ScalingWindowCreationFailed;
 		}
 	}
+	_sourceCoordinator.SetTrackedChildWindow(_options.cropTargetChildHwnd);
 	if (!_sourceCoordinator.Ready()) {
 		Logger::Get().Error("Source window identity changed before initialization");
 		return ScalingError::SourceWindowClosed;

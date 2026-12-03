@@ -10,6 +10,8 @@ struct HomePage : HomePageT<HomePage> {
 
 	fire_and_forget CaptureSourceButton_Click(IInspectable const&, RoutedEventArgs const&);
 
+	void RegionPickButton_Click(IInspectable const&, RoutedEventArgs const&);
+
 	void TimerSlider_Loaded(IInspectable const& sender, RoutedEventArgs const&) const;
 
 	winrt::Magpie::HomeViewModel ViewModel() const noexcept {
@@ -23,6 +25,7 @@ private:
 
 	com_ptr<HomeViewModel> _viewModel = make_self<HomeViewModel>();
 	::Magpie::Event<bool>::EventRevoker _captureSourceStateChanged;
+	::Magpie::Event<bool>::EventRevoker _regionPickerStateChanged;
 };
 
 }

@@ -99,6 +99,7 @@ namespace Magpie {
 		Double CroppingTop;
 		Double CroppingRight;
 		Double CroppingBottom;
+		void PickCroppingFromScreen();
 
 		Boolean IsAdjustCursorSpeed;
 		Int32 CursorScaling;

@@ -1,5 +1,7 @@
 #pragma once
 #include "Event.h"
+#include "ScalingOptions.h"
+#include <memory>
 
 namespace Magpie {
 
@@ -28,6 +30,14 @@ public:
 
 	const Profile* GetProfileForWindow(HWND hWnd, bool forAutoScale) noexcept;
 
+	Profile* FindProfileByIdentity(const std::weak_ptr<const uint8_t>& identity) noexcept;
+
+	bool ApplyProfileCropping(
+		const std::weak_ptr<const uint8_t>& profileIdentity,
+		const Cropping& cropping,
+		bool enable
+	) noexcept;
+
 	Profile& DefaultProfile() noexcept;
 
 	Profile& GetProfile(uint32_t idx) noexcept;
@@ -37,6 +47,7 @@ public:
 	Event<Profile&> FrameRefreshChanged;
 	Event<Profile&> ScalingModeChanged;
 	Event<Profile&> RtssSettingsChanged;
+	Event<Profile&> CroppingChanged;
 	Event<Profile&> ProfileAdded;
 	Event<uint32_t> ProfileRenamed;
 	Event<uint32_t> ProfileRemoved;
