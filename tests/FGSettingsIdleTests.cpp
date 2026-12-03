@@ -98,10 +98,10 @@ int main() {
 	clock.Reset(); clock.SetRate(1); clock.Presented(start, true);
 	Check(*clock.Remaining(start + 500ms) > 0ns && *clock.Remaining(start + 1s) == 0ns, "low idle rate respected");
 
-	// Proxy-FG two-way hysteresis: 2000 ms slow-enter + 500 ms 2-frame resume confirm window.
+	// Proxy-FG two-way hysteresis: 2000 ms slow-enter + 500 ms 2-frame resume confirm window at 30 Hz replay.
 	{
 		IdlePresentationClock proxyClock;
-		proxyClock.SetRate(60);
+		proxyClock.SetRate(30);
 		proxyClock.SetEnterDelay(2000ms);
 		proxyClock.SetResumeConfirmWindow(500ms);
 		proxyClock.Presented(start, true);
@@ -119,9 +119,9 @@ int main() {
 		Check(*proxyClock.Remaining(lastSparse + 2000ms) == 0ns, "2000 ms silence enters proxy-FG IdlePassthrough");
 		proxyClock.Attempted(lastSparse + 2000ms);
 		Check(proxyClock.IsIdle(), "Attempted marks proxy-FG idle");
-		proxyClock.Presented(lastSparse + 2017ms, false);
-		Check(*proxyClock.Remaining(lastSparse + 2018ms) > 14ms && *proxyClock.Remaining(lastSparse + 2034ms) == 0ns,
-			"phase-anchored 60 Hz idle passthrough cadence");
+		proxyClock.Presented(lastSparse + 2034ms, false);
+		Check(*proxyClock.Remaining(lastSparse + 2035ms) > 30ms && *proxyClock.Remaining(lastSparse + 2067ms) == 0ns,
+			"phase-anchored 30 Hz idle passthrough cadence");
 		// Single isolated pulse during idle renders in passthrough without toggling FG.
 		const auto pulse1 = lastSparse + 2500ms;
 		Check(proxyClock.ShouldPresentContentAsPassthrough(pulse1),

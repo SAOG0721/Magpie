@@ -2604,7 +2604,7 @@ void Renderer::_UpdateOverlayRefreshRate() noexcept {
 	_presentationRefreshRate.store(refreshRate, std::memory_order_release);
 	_overlayPresentationClock.SetRefreshRate(refreshRate);
 	const float userMinRate = ScalingWindow::Get().Options().minFrameRate;
-	const double initialIdleRate = std::min(userMinRate > 0.0f ? double(userMinRate) : 60.0, refreshRate);
+	const double initialIdleRate = std::min(userMinRate > 0.0f ? double(userMinRate) : 30.0, refreshRate);
 	_idlePresentationClock.SetRate(initialIdleRate);
 	_idlePresentationClock.SetEnterDelay(_HasProxyFrameGenerator()
 		? std::chrono::milliseconds(2000)
@@ -5500,8 +5500,8 @@ void Renderer::_UpdateFrameRateLimits() noexcept {
 		std::optional<float>(float(_FrameSyncFrameRate())) : maxFrameRate;
 	// Idle presentation floor belongs to frontend presentation, never capture/effects.
 	// When completely stationary, keep a lightweight frontend cached replay at
-	// min(displayHz, 60 Hz) across all presenters without re-running backend effects.
-	const double targetIdleRate = options.minFrameRate > 0.0f ? double(options.minFrameRate) : 60.0;
+	// min(displayHz, 30 Hz) across all presenters without re-running backend effects.
+	const double targetIdleRate = options.minFrameRate > 0.0f ? double(options.minFrameRate) : 30.0;
 	_idleRedrawRate.store(std::min(targetIdleRate,
 		_presentationRefreshRate.load(std::memory_order_acquire)), std::memory_order_release);
 	_stepTimer.Initialize(useFrameGeneration ? 0.0f : benchmarkMinRate, consumerPacing ? std::nullopt : fallbackLimit,
