@@ -3,6 +3,8 @@
 #include "ElementDetector.h"
 #include "ScalingOptions.h"
 #include "ScalingService.h"
+#include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -138,6 +140,8 @@ private:
 	static constexpr UINT WM_APP_LL_RBUTTONUP = WM_APP + 0x114;
 	static constexpr UINT WM_APP_LL_MOUSEWHEEL = WM_APP + 0x115;
 	static constexpr UINT WM_APP_LL_KEYDOWN = WM_APP + 0x116;
+	static constexpr UINT_PTR RENDER_TIMER_ID = 1;
+	static constexpr UINT RENDER_COALESCE_INTERVAL_MS = 16;
 
 	static LRESULT CALLBACK _OverlayWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
 	static LRESULT CALLBACK _LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) noexcept;
@@ -148,6 +152,7 @@ private:
 	bool _InitGraphics() noexcept;
 	void _ReleaseGraphics() noexcept;
 	bool _CreateMonitorOverlays() noexcept;
+	void _ShowMonitorOverlays() noexcept;
 	void _DestroyMonitorOverlays() noexcept;
 
 	bool _InstallLowLevelHooks() noexcept;
@@ -155,10 +160,12 @@ private:
 	void _SetOverlaysInteractive(bool interactive, HWND focusHwnd = nullptr) noexcept;
 
 	void _LoadLocalizedStrings() noexcept;
-	void _EnterHoverDetect() noexcept;
+	void _EnterHoverDetect(bool renderNow = true) noexcept;
 	void _EnterAdjustConfirm(HWND rootHwnd, RECT selectedRect, HWND childHwnd) noexcept;
 	void _Finish(RegionPickResult result) noexcept;
 
+	void _FlushPendingLowLevelMouseMove() noexcept;
+	void _UpdateDragRect(POINT pt) noexcept;
 	void _OnHoverMouseMove(POINT pt) noexcept;
 	void _OnHoverWheelOrTab(int delta) noexcept;
 	void _OnHoverLButtonDown(POINT pt) noexcept;
@@ -174,8 +181,15 @@ private:
 	bool _ExecuteToolbarAction(ToolbarButton btn, int dropdownIdx) noexcept;
 	void _TryConfirm() noexcept;
 
-	void _RenderAll() noexcept;
-	void _RenderMonitor(size_t monIdx) noexcept;
+	void _ComputeActiveRenderTarget(bool& outHasHighlight, RECT& outActiveRect, size_t& outActiveMonIdx) const noexcept;
+	void _RequestRenderAll(bool immediate = false) noexcept;
+	void _RequestRenderMonitor(size_t monIdx, bool immediate = false) noexcept;
+	void _ScheduleRender(bool immediate) noexcept;
+	void _FlushDirtyRenders() noexcept;
+	void _StartRenderTimer() noexcept;
+	void _StopRenderTimer() noexcept;
+	void _OnRenderTimer() noexcept;
+	bool _RenderMonitor(size_t monIdx) noexcept;
 	size_t _FindMonitorForRect(const RECT& r) const noexcept;
 	size_t _FindMonitorForHwnd(HWND hWnd) const noexcept;
 	bool _ComputeCurrentCropping(Cropping& outCropping, RECT* outClamped = nullptr) const noexcept;
@@ -217,11 +231,19 @@ private:
 	bool _hasConfirmHoverPt = false;
 	ToolbarButton _pressedToolbarBtn = ToolbarButton::None;
 	int _pressedDropdownIdx = -1;
+	ToolbarButton _lastHoveredToolbarBtn = ToolbarButton::None;
+	int _lastHoveredDropdownIdx = -1;
+	bool _lastHoveringDisabledWindowed = false;
 
 	DragHandle _activeDragHandle = DragHandle::None;
 	POINT _adjustDragStartPt{};
 	RECT _adjustDragStartRect{};
 	HWND _captureHwnd = nullptr;
+
+	std::atomic<bool> _llMouseMovePending{ false };
+	std::atomic<uint64_t> _llMouseMovePackedPt{ 0 };
+	bool _renderTimerActive = false;
+	std::chrono::steady_clock::time_point _lastRenderTime{};
 
 	wil::unique_hhook _mouseHook;
 	wil::unique_hhook _keyboardHook;

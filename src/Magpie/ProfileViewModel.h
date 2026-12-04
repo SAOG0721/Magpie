@@ -175,6 +175,16 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	void ResetFrameRefresh();
 	bool IsVRREnabled() const noexcept;
 	void IsVRREnabled(bool value);
+	int32_t SyncModeIndex() const noexcept;
+	void SyncModeIndex(int32_t value);
+	int32_t TargetFrameQueueIndex() const noexcept;
+	void TargetFrameQueueIndex(int32_t value);
+	int32_t GpuPriorityIndex() const noexcept;
+	void GpuPriorityIndex(int32_t value);
+	int32_t CpuPriorityIndex() const noexcept;
+	void CpuPriorityIndex(int32_t value);
+	int32_t PublicationBufferModeIndex() const noexcept;
+	void PublicationBufferModeIndex(int32_t value);
 
 	bool IsCaptureTitleBar() const noexcept;
 	void IsCaptureTitleBar(bool value);

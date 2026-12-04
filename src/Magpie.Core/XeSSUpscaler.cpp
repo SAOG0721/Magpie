@@ -264,7 +264,8 @@ bool XeSSUpscaler::Initialize(
 	}
 
 	hr = CreatePrioritizedD3D12CommandQueue(
-		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "XeSS");
+		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "XeSS",
+		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, nullptr, D3D12QueueRole::HeavyCompute);
 	if (SUCCEEDED(hr)) hr = impl->device12->CreateCommandAllocator(
 		D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocator12.put()));
 	if (SUCCEEDED(hr)) hr = impl->device12->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,

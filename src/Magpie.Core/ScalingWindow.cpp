@@ -56,7 +56,92 @@ static bool ShouldAvoidChromiumOcclusion(HWND hwndSrc) noexcept {
 ScalingWindow::ScalingWindow() noexcept :
 	_resourceLoader(winrt::ResourceLoader::GetForViewIndependentUse(CommonSharedConstants::APP_RESOURCE_MAP_ID)) {}
 
-ScalingWindow::~ScalingWindow() noexcept = default;
+ScalingWindow::~ScalingWindow() noexcept {
+	_RestoreSessionCpuPriority();
+}
+
+static int CpuPriorityRank(DWORD cls) noexcept {
+	switch (cls) {
+	case IDLE_PRIORITY_CLASS: return 1;
+	case BELOW_NORMAL_PRIORITY_CLASS: return 2;
+	case NORMAL_PRIORITY_CLASS: return 3;
+	case ABOVE_NORMAL_PRIORITY_CLASS: return 4;
+	case HIGH_PRIORITY_CLASS: return 5;
+	case REALTIME_PRIORITY_CLASS: return 6;
+	default: return 3;
+	}
+}
+
+void ScalingWindow::_ApplySessionCpuPriority() noexcept {
+	DWORD desired = 0;
+	const char* desiredName = "Normal";
+	switch (_options.cpuPriority) {
+	case CpuPriorityMode::AboveNormal:
+		desired = ABOVE_NORMAL_PRIORITY_CLASS;
+		desiredName = "AboveNormal";
+		break;
+	case CpuPriorityMode::High:
+		desired = HIGH_PRIORITY_CLASS;
+		desiredName = "High";
+		break;
+	case CpuPriorityMode::Normal:
+	default:
+		_RestoreSessionCpuPriority();
+		return;
+	}
+
+	const HANDLE process = GetCurrentProcess();
+	const DWORD current = GetPriorityClass(process);
+	if (current == 0) {
+		Logger::Get().Win32Warn("GetPriorityClass failed before applying session CPU priority");
+		return;
+	}
+	if (_savedCpuPriorityClass == 0) {
+		if (CpuPriorityRank(current) >= CpuPriorityRank(desired)) {
+			Logger::Get().Info(fmt::format(
+				"Session CPU priority unchanged: external=0x{:x} already >= requested {} (0x{:x})",
+				current, desiredName, desired));
+			return;
+		}
+		if (SetPriorityClass(process, desired)) {
+			_savedCpuPriorityClass = current;
+			Logger::Get().Info(fmt::format(
+				"Session CPU priority applied: previous=0x{:x} active={} (0x{:x})",
+				_savedCpuPriorityClass, desiredName, desired));
+		} else {
+			Logger::Get().Win32Warn(fmt::format(
+				"SetPriorityClass({}) failed; retaining current CPU priority", desiredName));
+		}
+		return;
+	}
+	if (CpuPriorityRank(_savedCpuPriorityClass) >= CpuPriorityRank(desired)) {
+		_RestoreSessionCpuPriority();
+		return;
+	}
+	if (current != desired) {
+		if (SetPriorityClass(process, desired)) {
+			Logger::Get().Info(fmt::format(
+				"Session CPU priority updated: saved=0x{:x} active={} (0x{:x})",
+				_savedCpuPriorityClass, desiredName, desired));
+		} else {
+			Logger::Get().Win32Warn(fmt::format(
+				"SetPriorityClass({}) failed; retaining current CPU priority", desiredName));
+		}
+	}
+}
+
+void ScalingWindow::_RestoreSessionCpuPriority() noexcept {
+	if (_savedCpuPriorityClass == 0) {
+		return;
+	}
+	const DWORD saved = _savedCpuPriorityClass;
+	_savedCpuPriorityClass = 0;
+	if (SetPriorityClass(GetCurrentProcess(), saved)) {
+		Logger::Get().Info(fmt::format("Session CPU priority restored: 0x{:x}", saved));
+	} else {
+		Logger::Get().Win32Warn(fmt::format("Restore SetPriorityClass(0x{:x}) failed", saved));
+	}
+}
 
 static void LogRects(const RECT& srcRect, const RECT& rendererRect, const RECT& windowRect) noexcept {
 	Logger::Get().Info(fmt::format("源矩形: {},{},{},{} ({}x{})",
@@ -722,6 +807,7 @@ void ScalingWindow::Start(HWND hwndSrc, ScalingOptions&& options) noexcept {
 	// Automatic and explicit parameter restarts pass our own options back in.
 	// Self move-assignment may clear vectors/maps and lose the session.
 	if (&options != &_options) _options = std::move(options);
+	_liveRequestedGpuPriority = _options.gpuPriority;
 	if (_options.startupSessionId != 0 && _options.reportStartupProgress) {
 		_startupProgressActive = true;
 		_options.reportStartupProgress(StartupProgressEvent{
@@ -828,6 +914,9 @@ static bool IsWindowAboveInZOrder(HWND target, HWND candidate) noexcept {
 }
 
 static bool IsMonitorCaptureShellOverlayWindow(HWND hwnd) noexcept {
+	if (WindowHelper::IsScreenCaptureOverlayWindow(hwnd)) {
+		return true;
+	}
 	wchar_t className[64]{};
 	const int len = GetClassNameW(hwnd, className, ARRAYSIZE(className));
 	if (len <= 0) return false;
@@ -1223,9 +1312,134 @@ bool ScalingWindow::HasCriticalOverlayInput() const noexcept {
 	return _renderer && _renderer->HasCriticalOverlayInput();
 }
 
+static RenderSyncMode ResolveEffectiveSyncMode(const FrameRefreshSettings& fr) noexcept {
+	RenderSyncMode mode = NormalizeRenderSyncMode(static_cast<uint32_t>(fr.syncMode));
+	if (fr.vrrEnabled && mode == RenderSyncMode::Default) {
+		mode = RenderSyncMode::VRR;
+	}
+	return mode;
+}
+
+SessionPerformanceSettings ScalingWindow::ApplyLivePerformanceChanges(
+	const SessionPerformanceSettings& desired
+) noexcept {
+	SessionPerformanceSettings currentFromOptions{
+		_options.frameRefresh,
+		_options.rtssContentSync,
+		_options.gpuPriority,
+		_options.cpuPriority,
+		_options.publicationBufferMode,
+		_options.duplicateFrameDetectionMode
+	};
+	const SessionPerformanceSettings applied = _options.parameterSession
+		? _options.parameterSession->AppliedPerformance()
+		: currentFromOptions;
+	SessionPerformanceSettings nextApplied = applied;
+
+	// RTSS content sync: always live
+	nextApplied.rtssContentSync = desired.rtssContentSync;
+	_options.rtssContentSync = desired.rtssContentSync;
+
+	// Duplicate frame detection: always live
+	nextApplied.duplicateFrameDetectionMode = desired.duplicateFrameDetectionMode;
+	_options.duplicateFrameDetectionMode = desired.duplicateFrameDetectionMode;
+	_options.IsStatisticsForDynamicDetectionEnabled(
+		_options.developerDynamicStatsAvailable &&
+		desired.duplicateFrameDetectionMode == DuplicateFrameDetectionMode::Dynamic);
+
+	// CPU priority: always live
+	if (nextApplied.cpuPriority != desired.cpuPriority ||
+		_options.cpuPriority != desired.cpuPriority) {
+		nextApplied.cpuPriority = desired.cpuPriority;
+		_options.cpuPriority = desired.cpuPriority;
+		_ApplySessionCpuPriority();
+	}
+
+	// GPU priority: WDDM process priority is always live; D3D12 queues require restart when present
+	const bool gpuChanged = (_liveRequestedGpuPriority != desired.gpuPriority);
+	if (gpuChanged) {
+		_liveRequestedGpuPriority = desired.gpuPriority;
+	}
+	if (!(_renderer && _renderer->HasD3D12Queues())) {
+		nextApplied.gpuPriority = desired.gpuPriority;
+		_options.gpuPriority = desired.gpuPriority;
+	}
+
+	// Sync mode: live between non-tearing modes (Default <-> VSync)
+	const RenderSyncMode appliedSync = ResolveEffectiveSyncMode(applied.frameRefresh);
+	const RenderSyncMode desiredSync = ResolveEffectiveSyncMode(desired.frameRefresh);
+	if (!IsTearingSyncMode(appliedSync) && !IsTearingSyncMode(desiredSync)) {
+		nextApplied.frameRefresh.SetSyncMode(desiredSync);
+		_options.syncMode = desiredSync;
+		_options.isVRREnabled = false;
+		_options.frameRefresh.SetSyncMode(desiredSync);
+	}
+
+	// Content rate: live when both applied & desired are Custom with the same pacing
+	if (applied.frameRefresh.contentMode == ContentFrameRateMode::Custom &&
+		desired.frameRefresh.contentMode == ContentFrameRateMode::Custom &&
+		desired.frameRefresh.pacing == applied.frameRefresh.pacing &&
+		desired.frameRefresh.legacyLimiterOnly == applied.frameRefresh.legacyLimiterOnly) {
+		nextApplied.frameRefresh.contentRate = desired.frameRefresh.contentRate;
+		nextApplied.frameRefresh.legacyContentLimit = desired.frameRefresh.legacyContentLimit;
+		nextApplied.frameRefresh.legacySourceTarget = desired.frameRefresh.legacySourceTarget;
+		_options.frameRefresh.contentRate = desired.frameRefresh.contentRate;
+		_options.frameRefresh.legacyContentLimit = desired.frameRefresh.legacyContentLimit;
+		_options.frameRefresh.legacySourceTarget = desired.frameRefresh.legacySourceTarget;
+		const auto effective = EffectiveFrameRefreshSettings(
+			nextApplied.frameRefresh, _options.isSimpleFrameRefresh);
+		_options.frontEdgeSyncFrameRate = effective.ContentSync().frameRate;
+		_options.maxFrameRate = effective.ContentLimit();
+	}
+
+	// Target frame queue: live unless Proxy FG DualSlot crosses 1 <-> {Auto,2,3}
+	const uint32_t appliedQueue = NormalizeTargetFrameQueue(applied.frameRefresh.targetFrameQueue);
+	const uint32_t desiredQueue = NormalizeTargetFrameQueue(desired.frameRefresh.targetFrameQueue);
+	const bool proxyFgSlotCountChanges =
+		_renderer && _renderer->UsesProxyFgDoubleBuffer() &&
+		applied.publicationBufferMode == PublicationBufferMode::DualSlot &&
+		((appliedQueue == 1u) != (desiredQueue == 1u));
+	if (!proxyFgSlotCountChanges) {
+		nextApplied.frameRefresh.targetFrameQueue = desiredQueue;
+		_options.targetFrameQueue = desiredQueue;
+		_options.frameRefresh.targetFrameQueue = desiredQueue;
+	}
+
+	// publicationBufferMode, contentMode, pacing: always RestartRequired
+
+	if (_renderer) {
+		_renderer->ApplyLivePerformanceSettings(applied, nextApplied, desired.gpuPriority, gpuChanged);
+	}
+	if (_options.parameterSession) {
+		_options.parameterSession->AppliedPerformance(nextApplied);
+	}
+	return nextApplied;
+}
+
 void ScalingWindow::RestartWithEffectParameters(
 	std::vector<EffectOption>&& effects,
 	FrameRefreshSettings frameRefresh
+) noexcept {
+	SessionPerformanceSettings perf{
+		frameRefresh,
+		_options.rtssContentSync,
+		_options.gpuPriority,
+		_options.cpuPriority,
+		_options.publicationBufferMode,
+		_options.duplicateFrameDetectionMode
+	};
+	if (_options.parameterSession) {
+		EffectParameterSessionState::Snapshot snap;
+		_options.parameterSession->ReadIfChanged(snap);
+		perf = snap.desiredPerformance;
+		perf.frameRefresh = frameRefresh;
+	}
+	RestartWithEffectParameters(std::move(effects), perf);
+}
+
+void ScalingWindow::RestartWithEffectParameters(
+	std::vector<EffectOption>&& effects,
+	const SessionPerformanceSettings& performance
 ) noexcept {
 	for (const auto& effect : effects) {
 		if (!IsDLSSNRPerformanceOptionValid(effect)) {
@@ -1241,7 +1455,7 @@ void ScalingWindow::RestartWithEffectParameters(
 		return;
 	}
 	if (HasHeldParameterInput()) {
-		_pendingManualParameterRestart.emplace(std::move(effects), frameRefresh);
+		_pendingManualParameterRestart.emplace(std::move(effects), performance);
 		return;
 	}
 
@@ -1254,9 +1468,23 @@ void ScalingWindow::RestartWithEffectParameters(
 	Destroy();
 	_isSrcRepositioning = false;
 	_options.effects = std::move(effects);
-	// The backend has joined: update the immutable pacing snapshot only now.
+	// The backend has joined: update the immutable pacing & performance snapshot only now.
+	const FrameRefreshSettings& frameRefresh = performance.frameRefresh;
 	ApplyFrameRefreshSettings(_options, frameRefresh, _options.isSimpleFrameRefresh);
-	_options.parameterSession->Desired(_options.effects);
+	_options.rtssContentSync = performance.rtssContentSync;
+	_options.gpuPriority = performance.gpuPriority;
+	_options.cpuPriority = performance.cpuPriority;
+	_options.publicationBufferMode = performance.publicationBufferMode;
+	_options.duplicateFrameDetectionMode = performance.duplicateFrameDetectionMode;
+	_options.IsStatisticsForDynamicDetectionEnabled(
+		_options.developerDynamicStatsAvailable &&
+		performance.duplicateFrameDetectionMode == DuplicateFrameDetectionMode::Dynamic);
+	_liveRequestedGpuPriority = performance.gpuPriority;
+	if (_options.parameterSession) {
+		_options.parameterSession->Desired(_options.effects);
+		_options.parameterSession->AppliedPerformance(performance);
+		_options.parameterSession->DesiredPerformance(performance, std::nullopt, false, true);
+	}
 	Start(hwndSource, std::move(_options));
 	if (Handle() && _renderer) _renderer->RestoreOverlayState(overlayState);
 }
@@ -1455,6 +1683,7 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 				return -1;
 			}
 			timeBeginPeriod(1);
+			_ApplySessionCpuPriority();
 			return 0;
 		case WM_DPICHANGED:
 			_currentDpi = HIWORD(wParam);
@@ -1608,6 +1837,7 @@ LRESULT ScalingWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) n
 
 		// 提高时钟精度，默认为 15.6ms。缩放结束时还原
 		timeBeginPeriod(1);
+		_ApplySessionCpuPriority();
 		break;
 	}
 	case CommonSharedConstants::WM_FRONTEND_RENDER:
@@ -2088,8 +2318,9 @@ void ScalingWindow::_FinishDestroy() noexcept {
 		CleanAfterSrcRepositioned();
 	}
 
-	// 还原时钟精度
+	// 还原时钟精度与会话 CPU 优先级
 	timeEndPeriod(1);
+	_RestoreSessionCpuPriority();
 
 
 	// 广播停止缩放
@@ -3280,74 +3511,78 @@ winrt::fire_and_forget ScalingWindow::_UpdateFocusStateAsync() const noexcept {
 					SetWindowPos(Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
 				}
 			} else {
-				const uint32_t runId = ScalingWindow::RunId();
-				bool isInBackground = false;
+				try {
+					const uint32_t runId = ScalingWindow::RunId();
+					bool isInBackground = false;
 
-				HWND hwndFore = Win32Helper::GetRealForegroundWindow();
-				if (!hwndFore) {
-					// 切换窗口时有一个瞬间无前台窗口，这里等待切换完成
-					co_await winrt::resume_after(1ms);
-					isInBackground = true;
-					hwndFore = Win32Helper::GetRealForegroundWindow();
-				}
-
-				bool isForeMovable = true;
-				if (hwndFore) {
-					DWORD windowIL;
-					isForeMovable = Win32Helper::GetWindowIntegrityLevel(hwndFore, windowIL) &&
-						windowIL <= Win32Helper::GetCurrentProcessIntegrityLevel();
-				}
-
-				if (!isForeMovable) {
-					if (!isInBackground) {
-						co_await winrt::resume_background();
+					HWND hwndFore = Win32Helper::GetRealForegroundWindow();
+					if (!hwndFore) {
+						// 切换窗口时有一个瞬间无前台窗口，这里等待切换完成
+						co_await winrt::resume_after(1ms);
 						isInBackground = true;
+						hwndFore = Win32Helper::GetRealForegroundWindow();
 					}
 
-					// 等待 DWM 开始合成新帧以避免显示中间状态
-					Win32Helper::WaitForDwmComposition();
-				}
-
-				if (isInBackground) {
-					co_await ScalingWindow::Get().Dispatcher();
-
-					// 等待时源窗口重新回到前台了应放弃后续操作
-					if (runId != ScalingWindow::RunId() || _isDestroying || !_sourceCoordinator.Ready() || IsSessionForeground(Win32Helper::GetRealForegroundWindow())) {
-						co_return;
+					bool isForeMovable = true;
+					if (hwndFore) {
+						DWORD windowIL;
+						isForeMovable = Win32Helper::GetWindowIntegrityLevel(hwndFore, windowIL) &&
+							windowIL <= Win32Helper::GetCurrentProcessIntegrityLevel();
 					}
-				}
 
-				for (int i = 0; i < 10; ++i) {
-					HDWP hDwp = BeginDeferWindowPos(isForeMovable ? 2 : 3);
+					if (!isForeMovable) {
+						if (!isInBackground) {
+							co_await winrt::resume_background();
+							isInBackground = true;
+						}
 
-					// 改变置顶状态
-					hDwp = DeferWindowPos(hDwp, Handle(), HWND_NOTOPMOST,
-						0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
+						// 等待 DWM 开始合成新帧以避免显示中间状态
+						Win32Helper::WaitForDwmComposition();
+					}
 
-					// 将缩放窗口恰好置于源窗口前
-					if (isForeMovable) {
-						// 这个方式没有中间状态，但会导致源窗口遮挡前台窗口，之后会手动将前台窗口移到顶部
-						hDwp = DeferWindowPos(hDwp, Handle(), SourceRoot(),
+					if (isInBackground) {
+						co_await ScalingWindow::Get().Dispatcher();
+
+						// 等待时源窗口重新回到前台了应放弃后续操作
+						if (runId != ScalingWindow::RunId() || _isDestroying || !_sourceCoordinator.Ready() || IsSessionForeground(Win32Helper::GetRealForegroundWindow())) {
+							co_return;
+						}
+					}
+
+					for (int i = 0; i < 10; ++i) {
+						HDWP hDwp = BeginDeferWindowPos(isForeMovable ? 2 : 3);
+
+						// 改变置顶状态
+						hDwp = DeferWindowPos(hDwp, Handle(), HWND_NOTOPMOST,
 							0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
-					} else {
-						// 这个方式不会移动源窗口，但有中间状态。如果前台窗口 IL 更高，这是唯一的办法
-						hDwp = DeferWindowPos(hDwp, Handle(), SourceRoot(),
-							0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE | SWP_NOOWNERZORDER);
-						hDwp = DeferWindowPos(hDwp, SourceRoot(), Handle(),
-							0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE | SWP_NOOWNERZORDER);
+
+						// 将缩放窗口恰好置于源窗口前
+						if (isForeMovable) {
+							// 这个方式没有中间状态，但会导致源窗口遮挡前台窗口，之后会手动将前台窗口移到顶部
+							hDwp = DeferWindowPos(hDwp, Handle(), SourceRoot(),
+								0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
+						} else {
+							// 这个方式不会移动源窗口，但有中间状态。如果前台窗口 IL 更高，这是唯一的办法
+							hDwp = DeferWindowPos(hDwp, Handle(), SourceRoot(),
+								0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE | SWP_NOOWNERZORDER);
+							hDwp = DeferWindowPos(hDwp, SourceRoot(), Handle(),
+								0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE | SWP_NOOWNERZORDER);
+						}
+
+						EndDeferWindowPos(hDwp);
+
+						// 确保缩放窗口刚好在源窗口前
+						if (IsTopmostWindow(Handle()) == newTopmost &&
+							GetWindow(SourceRoot(), GW_HWNDPREV) == Handle()) {
+							break;
+						}
 					}
 
-					EndDeferWindowPos(hDwp);
-
-					// 确保缩放窗口刚好在源窗口前
-					if (IsTopmostWindow(Handle()) == newTopmost &&
-						GetWindow(SourceRoot(), GW_HWNDPREV) == Handle()) {
-						break;
+					if (isForeMovable && hwndFore && Win32Helper::GetRealForegroundWindow() == hwndFore) {
+						SetWindowPos(hwndFore, HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
 					}
-				}
-
-				if (isForeMovable && hwndFore && Win32Helper::GetRealForegroundWindow() == hwndFore) {
-					SetWindowPos(hwndFore, HWND_TOP, 0, 0, 0, 0, SWP_NO_ACTIVATE_MOVE_SIZE);
+				} catch (...) {
+					co_return;
 				}
 			}
 		}

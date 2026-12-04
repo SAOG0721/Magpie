@@ -504,7 +504,8 @@ bool XeSSFGWorker::Initialize(
 
 	hr = CreatePrioritizedD3D12CommandQueue(
 		_device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, _queue12, "XeSSFG",
-		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_XESSFG");
+		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_XESSFG",
+		D3D12QueueRole::PresentationOrFG);
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < BUFFER_COUNT; ++i) {
 		hr = _device12->CreateCommandAllocator(
 			D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -1233,6 +1234,10 @@ void XeSSFGWorker::_ProcessJob(const PresentJob& job) noexcept {
 
 	bool rejectedPresentFlags = false;
 	hr = _completePresent(_completePresentContext, _swapChain.get(), job.vrrPlan, rejectedPresentFlags);
+	if (FAILED(hr) && rejectedPresentFlags) {
+		Logger::Get().ComWarn("XeSSFG proxy Present rejected tearing flags; retrying without tearing", hr);
+		hr = _swapChain->Present(0, 0);
+	}
 
 	const auto presentEnd = std::chrono::steady_clock::now();
 	_presentMs = std::chrono::duration<double, std::milli>(presentEnd - presentStart).count();

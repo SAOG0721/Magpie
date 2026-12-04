@@ -71,11 +71,24 @@ public:
 
 	const char* GetHoveredWindowId() const noexcept;
 
+	struct TooltipOptionEntry {
+		const char* label = nullptr;
+		const char* description = nullptr;
+		bool selected = false;
+	};
+
 	// 将提示窗口限制在屏幕内
 	void Tooltip(
 		const char* content,
 		float dpiScale,
 		const char* description = nullptr,
+		float maxWidth = -1.0f
+	) noexcept;
+
+	void OptionComparisonTooltip(
+		std::span<const TooltipOptionEntry> options,
+		float dpiScale,
+		const char* footerNote = nullptr,
 		float maxWidth = -1.0f
 	) noexcept;
 private:

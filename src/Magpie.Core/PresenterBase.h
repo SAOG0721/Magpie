@@ -50,6 +50,7 @@ public:
 	virtual bool SupportsDeferredPresent() const noexcept { return false; }
 	// SDK-owned frame generators implement their own input limiter.
 	virtual bool SetBaseFrameRateLimit(double) noexcept { return true; }
+	virtual void UpdateTargetFrameQueue(uint32_t /*targetFrameQueue*/) noexcept {}
 	virtual void SetReflexController(ReflexController*) noexcept {}
 	virtual void SetReflexFrame(uint64_t, uint64_t, bool) noexcept {}
 	virtual void BeginReflexRender() noexcept {}

@@ -10,8 +10,11 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 source = (root / 'src/Magpie.Core/HdrSurfaceAdapter.cpp').read_text(encoding='utf-8-sig')
+header = (root / 'src/Magpie.Core/HdrSurfaceAdapter.h').read_text(encoding='utf-8-sig')
 shader = re.search(r'constexpr char HLSL\[\] = R"\(.*?\)";', source, re.S)
-constants = re.search(r'struct AdapterConstants \{.*?\n\};', source, re.S)
+constants = re.search(r'struct AdapterConstants \{.*?\n\t\};', header, re.S)
+if not constants:
+    constants = re.search(r'struct AdapterConstants \{.*?\n\};', source, re.S)
 assert shader and constants, 'Production shader or constant layout was not found'
 output = Path(sys.argv[1]).resolve()
 output.mkdir(parents=True, exist_ok=True)

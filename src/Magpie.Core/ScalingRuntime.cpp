@@ -236,7 +236,29 @@ void ScalingRuntime::UpdateFrameRefreshSettings(FrameRefreshSettings settings, s
 		auto& window = ScalingWindow::Get();
 		if (auto session = window.Options().parameterSession) {
 			session->DesiredFrameRefresh(settings, simpleMode, policyChanged, rtssContentSync, true);
-			if (window) window.RenderOverlay();
+			if (window) {
+				EffectParameterSessionState::Snapshot snap;
+				session->ReadIfChanged(snap);
+				window.ApplyLivePerformanceChanges(snap.desiredPerformance);
+				window.RenderOverlay();
+			}
+		}
+	});
+}
+
+void ScalingRuntime::UpdateSessionPerformanceSettings(const SessionPerformanceSettings& settings,
+	std::optional<bool> simpleMode, bool policyChanged) {
+	if (State() == ScalingState::Idle || State() == ScalingState::Stopping) return;
+	const uint64_t generation = _commandGeneration.load(std::memory_order_acquire);
+	_Dispatcher().TryEnqueue([this, generation, settings, simpleMode, policyChanged]() {
+		if (_commandGeneration.load(std::memory_order_acquire) != generation) return;
+		auto& window = ScalingWindow::Get();
+		if (auto session = window.Options().parameterSession) {
+			session->DesiredPerformance(settings, simpleMode, policyChanged, true);
+			if (window) {
+				window.ApplyLivePerformanceChanges(settings);
+				window.RenderOverlay();
+			}
 		}
 	});
 }
@@ -338,6 +360,32 @@ bool ScalingRuntime::RestartWithEffectParameters(
 			return;
 		}
 		window.RestartWithEffectParameters(std::move(effects), frameRefresh);
+	});
+}
+
+bool ScalingRuntime::RestartWithEffectParameters(
+	HWND hwndSource,
+	HWND hwndScaling,
+	uint32_t scalingRunId,
+	std::vector<EffectOption>&& effects,
+	SessionPerformanceSettings performance
+) {
+	if (_quitting.load(std::memory_order_acquire)) return false;
+	const uint64_t generation = _commandGeneration.load(std::memory_order_acquire);
+	return _Dispatcher().TryEnqueue([
+		this, hwndSource, hwndScaling, scalingRunId, generation,
+		effects = std::move(effects), performance = std::move(performance)
+	]() mutable {
+		if (_quitting.load(std::memory_order_acquire) ||
+			_commandGeneration.load(std::memory_order_acquire) != generation ||
+			State() != ScalingState::Scaling) return;
+		ScalingWindow& window = ScalingWindow::Get();
+		if (!window || scalingRunId != ScalingWindow::RunId() ||
+			window.Handle() != hwndScaling ||
+			window.SrcTracker().Handle() != hwndSource) {
+			return;
+		}
+		window.RestartWithEffectParameters(std::move(effects), performance);
 	});
 }
 
@@ -571,10 +619,10 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 
 			// One render attempt per pass. Prefer content, which includes the same
 			// input, over submitting an old background and then the new frame.
-			const bool contentDeferredOnIndependentOverlay =
-				scalingWindow.Renderer().HasIndependentOverlay() &&
-				(scalingWindow.Renderer().IsContentCapacityBusy() ||
-					scalingWindow.Renderer().IsWaitingOnBackendGpu());
+			const bool contentDeferred =
+				scalingWindow.Renderer().IsWaitingOnBackendGpu() ||
+				(scalingWindow.Renderer().HasIndependentOverlay() &&
+					scalingWindow.Renderer().IsContentCapacityBusy());
 			bool didDispatch = false;
 			bool rendered = false;
 			bool periodicPoll = false;
@@ -583,7 +631,7 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 				capacityReady = false;
 				didDispatch = true;
 			} else if (scalingWindow.HasPendingFrontendRender() ||
-				(scalingWindow.Renderer().HasPendingContent() && !contentDeferredOnIndependentOverlay) ||
+				(scalingWindow.Renderer().HasPendingContent() && !contentDeferred) ||
 				scalingWindow.Renderer().HasPendingPassThrough()) {
 				rendered = scalingWindow.Render();
 				capacityReady = false;
@@ -613,12 +661,12 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 				MsgWaitForMultipleObjectsEx(0, nullptr, 8, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 				continue;
 			}
-			const bool deferredIndependentContent =
-				scalingWindow.Renderer().HasIndependentOverlay() &&
-				(scalingWindow.Renderer().IsContentCapacityBusy() ||
-					scalingWindow.Renderer().IsWaitingOnBackendGpu());
+			const bool deferredContent =
+				scalingWindow.Renderer().IsWaitingOnBackendGpu() ||
+				(scalingWindow.Renderer().HasIndependentOverlay() &&
+					scalingWindow.Renderer().IsContentCapacityBusy());
 			const bool hasPendingWork = scalingWindow.HasPendingDLSSFGFrame() ||
-				(scalingWindow.Renderer().HasPendingContent() && !deferredIndependentContent) ||
+				(scalingWindow.Renderer().HasPendingContent() && !deferredContent) ||
 				scalingWindow.Renderer().HasPendingPassThrough();
 			nanoseconds waitDuration;
 			if (hasPendingWork) {

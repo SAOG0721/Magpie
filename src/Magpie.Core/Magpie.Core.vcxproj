@@ -160,6 +160,7 @@
     <ClInclude Include="XeSSFGTiming.h" />
     <ClInclude Include="include\XeSSFGParameters.h" />
     <ClInclude Include="TextureHelper.h" />
+    <ClInclude Include="ClipboardHelper.h" />
     <ClInclude Include="YasHelper.h" />
     <ClInclude Include="DLSSSRUpscaler.h" />
     <ClInclude Include="include\DLSSSRParameters.h" />
@@ -308,6 +309,7 @@
     <ClCompile Include="XeSSFGPresenter.cpp" />
     <ClCompile Include="XeSSFGWorker.cpp" />
     <ClCompile Include="ScreenshotHelper.cpp" />
+    <ClCompile Include="ClipboardHelper.cpp" />
     <ClCompile Include="SrcTracker.cpp" />
     <ClCompile Include="StepTimer.cpp" />
     <ClCompile Include="AdaptivePresenter.cpp" />

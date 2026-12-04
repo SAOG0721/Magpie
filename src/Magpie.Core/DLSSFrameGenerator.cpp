@@ -80,6 +80,7 @@ struct DLSSFrameGenerator::Impl {
 	uint8_t lastGuidanceBinding = UINT8_MAX;
 	bool coreRegistered = false;
 	bool resetHistory = true;
+	bool colorBuffersHdr = false;
 };
 
 static bool NGXSucceeded(NVSDK_NGX_Result result) noexcept {
@@ -445,6 +446,7 @@ bool DLSSFrameGenerator::Initialize(
 	input->GetDesc(&inputDesc);
 	impl->width = inputDesc.Width;
 	impl->height = inputDesc.Height;
+	impl->colorBuffersHdr = (inputDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
 	const bool guidanceRequested = impl->settings.motionRequest.method !=
 		OpticalFlowMethod::None;
 	const bool compatibleGuidanceExtent =
@@ -471,7 +473,8 @@ bool DLSSFrameGenerator::Initialize(
 	impl->device12.copy_from(ngxCore.Device());
 	HRESULT hr = CreatePrioritizedD3D12CommandQueue(
 		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "DLSSFG",
-		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_DLSSFG");
+		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_DLSSFG",
+		D3D12QueueRole::PresentationOrFG);
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < Impl::SLOT_COUNT; ++i) {
 		hr = impl->device12->CreateCommandAllocator(
 			D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocators12[i].put()));
@@ -907,6 +910,7 @@ bool DLSSFrameGenerator::Draw(
 		optionalParams.cameraFOV = 1.04719755f;
 		optionalParams.cameraAspectRatio =
 			float(impl.renderWidth) / float(impl.renderHeight);
+		optionalParams.colorBuffersHDR = impl.colorBuffersHdr;
 		optionalParams.depthInverted = false;
 		optionalParams.cameraMotionIncluded = realMotion;
 		optionalParams.reset = resetThisFrame;

@@ -450,10 +450,9 @@ void ElementDetector::_WorkerLoop() noexcept {
 				const HWND anc = GetAncestor(nativeHwnd, GA_ROOT);
 				if (anc == expectedRoot) {
 					matchedExpectedRoot = true;
-				} else if (anc && anc != expectedRoot && depth == 0) {
-					// Hit a different top-level window (e.g. popup above or mismatch).
-					break;
 				} else if (anc && anc != expectedRoot) {
+					// Hit a different top-level window (e.g. popup above or mismatch).
+					uiaCandidates.clear();
 					break;
 				}
 			}
@@ -481,7 +480,11 @@ void ElementDetector::_WorkerLoop() noexcept {
 						if (label == snap->title || label == snap->exeName) {
 							label.clear();
 						} else if (label.size() > 28) {
-							label.resize(27);
+							size_t cut = 27;
+							if (cut > 0 && label[cut - 1] >= 0xD800 && label[cut - 1] <= 0xDBFF) {
+								--cut;
+							}
+							label.resize(cut);
 							label.push_back(L'\x2026');
 						}
 					} else {

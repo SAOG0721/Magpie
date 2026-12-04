@@ -1,5 +1,6 @@
 #include "HdrComponents.h"
 #include "HdrComponentRuntime.h"
+#include "HdrEffectCapability.h"
 #include "OverlayColor.h"
 #include "../src/RtxVideoBridge/RtxVideoBridge.h"
 #include <cassert>
@@ -125,6 +126,12 @@ int main() {
 		assert(ResolveOverlayWhiteScale(true, output.Format, frame, 240) == 3.5f);
 		frame.color.sdrWhiteNits = invalid;
 		assert(ResolveOverlayWhiteScale(true, output.Format, frame, 240) == 3);
+	}
+	for (const std::string_view nativeId : {
+		"DLSS\\DLSS_SR", "DLSS\\DLSS_ZeroMV", "DLSS\\DLSS_ZeroMV_Jitter",
+		"DLSS\\DLSS_OpticalFlow", "DLSSNR\\DLSSNR_AI_Filter",
+		"DLSSFG\\DLSS_FrameGeneration"}) {
+		assert(ClassifyEffectHdrCapability(nativeId) == EffectHdrCapability::NativeHdr);
 	}
 	std::cout << "PASS: HDR component domains, pairing, independent mapping, frame identity, invalid values, RTX SDK parameter bounds and direct BGRA/RGBA capture endpoints\n";
 }

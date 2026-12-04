@@ -86,6 +86,7 @@ bool OverlayDrawer::Initialize(DeviceResources& deviceResources, OverlayOptions&
 	_lastProfilerCompactHud = overlayOptions.profiler.compactHud;
 	_lastProfilerClickThrough = overlayOptions.profiler.clickThrough;
 	_lastProfilerLockedHeight = -1.0f;
+	_activeProfilerRunning = false;
 	_ResetGpuHeadroomHintStates();
 	_lastGpuToastAlpha = 0.0f;
 	_lastSyncedTelemetryNeeded.reset();
@@ -224,8 +225,6 @@ bool OverlayDrawer::BuildFrame(
 	_lastFrameRateText = _FormatFrameRate(fps);
 	const bool needsLayoutFollowUp = std::exchange(_isFirstFrame, false);
 
-	const bool oldProfilerVisible = _isProfilerVisible;
-
 	// Shift edge input inward for both docks. Free dragging uses the real pointer.
 	float fittsLawAdjustment = 0;
 	const char* hoveredWindowId = _imguiImpl.GetHoveredWindowId();
@@ -338,7 +337,6 @@ bool OverlayDrawer::BuildFrame(
 	_lastDrawHadGeometry = _imguiImpl.HasRenderedGeometry();
 	_preparedNeedRedraw = needRedraw;
 	_preparedNeedsLayoutFollowUp = needsLayoutFollowUp;
-	_preparedOldProfilerVisible = oldProfilerVisible;
 	_hasPreparedFrame = true;
 	return _lastDrawHadGeometry;
 }
@@ -360,7 +358,8 @@ void OverlayDrawer::RenderPrepared(
 	_overlayDirty = _preparedNeedRedraw || _preparedNeedsLayoutFollowUp ||
 		ImGui::IsAnyMouseDown() || ImGui::IsAnyItemActive();
 
-	if (_isProfilerVisible != _preparedOldProfilerVisible) {
+	if (_isProfilerVisible != _activeProfilerRunning) {
+		_activeProfilerRunning = _isProfilerVisible;
 		Renderer& renderer = ScalingWindow::Get().Renderer();
 		if (_isProfilerVisible) {
 			renderer.StartProfile();
@@ -518,6 +517,9 @@ void OverlayDrawer::OnPresentSucceeded() noexcept {
 }
 
 void OverlayDrawer::OnPresentFailed() noexcept {
+	if (_hasPreparedFrame && _preparedNeedsLayoutFollowUp) {
+		_isFirstFrame = true;
+	}
 	_overlayDirty = true;
 	_hasPreparedFrame = false;
 }
@@ -634,6 +636,7 @@ void OverlayDrawer::InvokeAction(OverlayAction action) noexcept {
         }
         _isProfilerVisible = !_isProfilerVisible;
         if (!_isProfilerVisible && _overlayOptions) _overlayOptions->profiler.clickThrough = false;
+        _activeProfilerRunning = _isProfilerVisible;
         if (_isProfilerVisible) ScalingWindow::Get().Renderer().StartProfile();
         else ScalingWindow::Get().Renderer().StopProfile();
         break;
@@ -1988,6 +1991,14 @@ static bool IsEffectParameterDescriptorValid(
 		maximumTick);
 }
 
+static RenderSyncMode ResolveOverlaySyncMode(const FrameRefreshSettings& fr) noexcept {
+	RenderSyncMode mode = NormalizeRenderSyncMode(static_cast<uint32_t>(fr.syncMode));
+	if (fr.vrrEnabled && mode == RenderSyncMode::Default) {
+		mode = RenderSyncMode::VRR;
+	}
+	return mode;
+}
+
 void OverlayDrawer::_InitEffectParameterValues() noexcept {
 	_oklabEditors.clear();
 	_hdrBridgeAdvancedExpanded.clear();
@@ -2043,10 +2054,17 @@ void OverlayDrawer::_InitEffectParameterValues() noexcept {
 	_submittedEffectParameterValues = _startupEffectParameterValues;
 	_submittedEffectOptions = options.effects;
 	_startupEffectOptions = options.effects;
-	_startupFrameRefresh = options.frameRefresh;
-	_draftFrameRefresh = _submittedFrameRefresh = _startupFrameRefresh;
-	_startupRtssContentSync = options.rtssContentSync;
-	_draftRtssContentSync = _submittedRtssContentSync = _startupRtssContentSync;
+	_startupPerformance = SessionPerformanceSettings{
+		.frameRefresh = options.frameRefresh,
+		.rtssContentSync = options.rtssContentSync,
+		.gpuPriority = options.gpuPriority,
+		.cpuPriority = options.cpuPriority,
+		.publicationBufferMode = options.publicationBufferMode,
+		.duplicateFrameDetectionMode = options.duplicateFrameDetectionMode
+	};
+	_appliedPerformance = _startupPerformance;
+	_draftPerformance = _startupPerformance;
+	_submittedPerformance = _startupPerformance;
 	_effectParametersInitialized = true;
 }
 
@@ -2054,26 +2072,34 @@ void OverlayDrawer::_InitEffectParameterValues() noexcept {
 void OverlayDrawer::_SyncEffectParameterValues() noexcept {
 	const auto& session = ScalingWindow::Get().Options().parameterSession;
 	if (!session || !session->ReadIfChanged(_parameterSessionSnapshot)) return;
-	const auto& refresh = _parameterSessionSnapshot.frameRefresh;
+	_appliedPerformance = _parameterSessionSnapshot.appliedPerformance;
+	const auto& desiredPerf = _parameterSessionSnapshot.desiredPerformance;
+	const auto& refresh = desiredPerf.frameRefresh;
 	// Bring only external changes into the draft. Unsubmitted local edits to
 	// other fields remain available for the transactional save below.
 	auto sync = [](auto& draft, auto& submitted, const auto& desired) {
 		if (desired != submitted) draft = submitted = desired;
 	};
-	sync(_draftFrameRefresh.contentMode, _submittedFrameRefresh.contentMode, refresh.contentMode);
-	sync(_draftFrameRefresh.contentRate, _submittedFrameRefresh.contentRate, refresh.contentRate);
-	sync(_draftFrameRefresh.pacing, _submittedFrameRefresh.pacing, refresh.pacing);
-	sync(_draftFrameRefresh.cursorMode, _submittedFrameRefresh.cursorMode, refresh.cursorMode);
-	sync(_draftFrameRefresh.cursorSupplement, _submittedFrameRefresh.cursorSupplement, refresh.cursorSupplement);
-	sync(_draftFrameRefresh.cursorRate, _submittedFrameRefresh.cursorRate, refresh.cursorRate);
-	sync(_draftFrameRefresh.idleEnabled, _submittedFrameRefresh.idleEnabled, refresh.idleEnabled);
-	sync(_draftFrameRefresh.idleRate, _submittedFrameRefresh.idleRate, refresh.idleRate);
-	sync(_draftFrameRefresh.vrrEnabled, _submittedFrameRefresh.vrrEnabled, refresh.vrrEnabled);
-	sync(_draftFrameRefresh.legacyContentLimit, _submittedFrameRefresh.legacyContentLimit, refresh.legacyContentLimit);
-	sync(_draftFrameRefresh.legacySourceTarget, _submittedFrameRefresh.legacySourceTarget, refresh.legacySourceTarget);
-	sync(_draftFrameRefresh.legacyLimiterOnly, _submittedFrameRefresh.legacyLimiterOnly, refresh.legacyLimiterOnly);
-	sync(_draftFrameRefresh.legacyResponsiveMinimum, _submittedFrameRefresh.legacyResponsiveMinimum, refresh.legacyResponsiveMinimum);
-	sync(_draftRtssContentSync, _submittedRtssContentSync, _parameterSessionSnapshot.rtssContentSync);
+	sync(_draftPerformance.frameRefresh.contentMode, _submittedPerformance.frameRefresh.contentMode, refresh.contentMode);
+	sync(_draftPerformance.frameRefresh.contentRate, _submittedPerformance.frameRefresh.contentRate, refresh.contentRate);
+	sync(_draftPerformance.frameRefresh.pacing, _submittedPerformance.frameRefresh.pacing, refresh.pacing);
+	sync(_draftPerformance.frameRefresh.cursorMode, _submittedPerformance.frameRefresh.cursorMode, refresh.cursorMode);
+	sync(_draftPerformance.frameRefresh.cursorSupplement, _submittedPerformance.frameRefresh.cursorSupplement, refresh.cursorSupplement);
+	sync(_draftPerformance.frameRefresh.cursorRate, _submittedPerformance.frameRefresh.cursorRate, refresh.cursorRate);
+	sync(_draftPerformance.frameRefresh.idleEnabled, _submittedPerformance.frameRefresh.idleEnabled, refresh.idleEnabled);
+	sync(_draftPerformance.frameRefresh.idleRate, _submittedPerformance.frameRefresh.idleRate, refresh.idleRate);
+	sync(_draftPerformance.frameRefresh.vrrEnabled, _submittedPerformance.frameRefresh.vrrEnabled, refresh.vrrEnabled);
+	sync(_draftPerformance.frameRefresh.syncMode, _submittedPerformance.frameRefresh.syncMode, refresh.syncMode);
+	sync(_draftPerformance.frameRefresh.targetFrameQueue, _submittedPerformance.frameRefresh.targetFrameQueue, refresh.targetFrameQueue);
+	sync(_draftPerformance.frameRefresh.legacyContentLimit, _submittedPerformance.frameRefresh.legacyContentLimit, refresh.legacyContentLimit);
+	sync(_draftPerformance.frameRefresh.legacySourceTarget, _submittedPerformance.frameRefresh.legacySourceTarget, refresh.legacySourceTarget);
+	sync(_draftPerformance.frameRefresh.legacyLimiterOnly, _submittedPerformance.frameRefresh.legacyLimiterOnly, refresh.legacyLimiterOnly);
+	sync(_draftPerformance.frameRefresh.legacyResponsiveMinimum, _submittedPerformance.frameRefresh.legacyResponsiveMinimum, refresh.legacyResponsiveMinimum);
+	sync(_draftPerformance.rtssContentSync, _submittedPerformance.rtssContentSync, desiredPerf.rtssContentSync);
+	sync(_draftPerformance.gpuPriority, _submittedPerformance.gpuPriority, desiredPerf.gpuPriority);
+	sync(_draftPerformance.cpuPriority, _submittedPerformance.cpuPriority, desiredPerf.cpuPriority);
+	sync(_draftPerformance.publicationBufferMode, _submittedPerformance.publicationBufferMode, desiredPerf.publicationBufferMode);
+	sync(_draftPerformance.duplicateFrameDetectionMode, _submittedPerformance.duplicateFrameDetectionMode, desiredPerf.duplicateFrameDetectionMode);
 	const auto& descriptions = ScalingWindow::Get().Renderer().ActiveEffectDescs();
 	for (size_t i = 0; i < _draftEffectParameterValues.size(); ++i) {
 		if (i >= _parameterSessionSnapshot.applied.size() ||
@@ -2160,10 +2186,22 @@ bool OverlayDrawer::_RequestEffectParameters(EffectParametersRequestKind kind, b
 			.kind = kind,
 			.effects = effects,
 			.previousEffects = _submittedEffectOptions,
-			.frameRefresh = _draftFrameRefresh,
-			.previousFrameRefresh = _submittedFrameRefresh,
-			.rtssContentSync = _draftRtssContentSync,
-			.previousRtssContentSync = _submittedRtssContentSync,
+			.frameRefresh = _draftPerformance.frameRefresh,
+			.previousFrameRefresh = _submittedPerformance.frameRefresh,
+			.rtssContentSync = _draftPerformance.rtssContentSync,
+			.previousRtssContentSync = _submittedPerformance.rtssContentSync,
+			.hasPerformanceFields = true,
+			.gpuPriority = _draftPerformance.gpuPriority,
+			.previousGpuPriority = _submittedPerformance.gpuPriority,
+			.cpuPriority = _draftPerformance.cpuPriority,
+			.previousCpuPriority = _submittedPerformance.cpuPriority,
+			.publicationBufferMode = _draftPerformance.publicationBufferMode,
+			.previousPublicationBufferMode = _submittedPerformance.publicationBufferMode,
+			.duplicateFrameDetectionMode = _draftPerformance.duplicateFrameDetectionMode,
+			.previousDuplicateFrameDetectionMode = _submittedPerformance.duplicateFrameDetectionMode,
+			.overlayState = kind == EffectParametersRequestKind::SaveAndRestart
+				? std::optional<OverlaySessionState>(CaptureSessionState())
+				: std::nullopt,
 			.saveState = _effectParametersSaveState,
 			.revision = revision,
 			.hwndSource = ScalingWindow::Get().SrcTracker().Handle(),
@@ -2173,11 +2211,8 @@ bool OverlayDrawer::_RequestEffectParameters(EffectParametersRequestKind kind, b
 		if (options.requestEffectParameters &&
 			options.requestEffectParameters(options, std::move(request))) {
 			options.parameterSession->Desired(effects);
-			options.parameterSession->DesiredFrameRefresh(
-				_draftFrameRefresh, std::nullopt,
-				_draftRtssContentSync != _submittedRtssContentSync, _draftRtssContentSync);
-			_submittedFrameRefresh = _draftFrameRefresh;
-			_submittedRtssContentSync = _draftRtssContentSync;
+			options.parameterSession->DesiredPerformance(_draftPerformance);
+			_submittedPerformance = _draftPerformance;
 			_submittedEffectOptions = std::move(effects);
 			_submittedEffectParameterValues = _draftEffectParameterValues;
 			return true;
@@ -2262,10 +2297,36 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 	const size_t configuredEffectCount = std::min(
 		ScalingWindow::Get().Options().effects.size(), descriptions.size());
 	auto frameSyncChangeCount = [&]() noexcept -> uint32_t {
-		const auto& options = ScalingWindow::Get().Options();
-		return uint32_t(_draftFrameRefresh != options.frameRefresh ||
-			_draftRtssContentSync != _startupRtssContentSync ||
-			_parameterSessionSnapshot.refreshPolicyChanged);
+		uint32_t count = 0;
+		const bool draftCustom = _draftPerformance.frameRefresh.contentMode == ContentFrameRateMode::Custom;
+		const bool appliedCustom = _appliedPerformance.frameRefresh.contentMode == ContentFrameRateMode::Custom;
+		if (draftCustom != appliedCustom) ++count;
+		if (draftCustom &&
+			(std::abs(_draftPerformance.frameRefresh.contentRate - _appliedPerformance.frameRefresh.contentRate) > 1e-4f ||
+			 _draftPerformance.frameRefresh.legacyLimiterOnly != _appliedPerformance.frameRefresh.legacyLimiterOnly)) {
+			++count;
+		}
+		if (draftCustom && _draftPerformance.frameRefresh.pacing != _appliedPerformance.frameRefresh.pacing) {
+			++count;
+		}
+		if (_draftPerformance.rtssContentSync != _appliedPerformance.rtssContentSync) ++count;
+		if (ResolveOverlaySyncMode(_draftPerformance.frameRefresh) !=
+			ResolveOverlaySyncMode(_appliedPerformance.frameRefresh)) {
+			++count;
+		}
+		if (NormalizeTargetFrameQueue(_draftPerformance.frameRefresh.targetFrameQueue) !=
+			NormalizeTargetFrameQueue(_appliedPerformance.frameRefresh.targetFrameQueue)) {
+			++count;
+		}
+		if (_draftPerformance.duplicateFrameDetectionMode != _appliedPerformance.duplicateFrameDetectionMode) ++count;
+		if (!renderer.HasSoftwareFrameGenerator() &&
+			_draftPerformance.publicationBufferMode != _appliedPerformance.publicationBufferMode) {
+			++count;
+		}
+		if (_draftPerformance.gpuPriority != _appliedPerformance.gpuPriority) ++count;
+		if (_draftPerformance.cpuPriority != _appliedPerformance.cpuPriority) ++count;
+		if (_parameterSessionSnapshot.refreshPolicyChanged) ++count;
+		return count;
 	};
 	auto countRestartChanges = [&]() noexcept -> uint32_t {
 		uint32_t count = frameSyncChangeCount();
@@ -2554,8 +2615,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					}
 					if (clicked && opt.valid && !isSelected && !_scalingModeSwitchPending) {
 						if (_draftEffectParameterValues != _submittedEffectParameterValues ||
-							_draftFrameRefresh != _submittedFrameRefresh ||
-							_draftRtssContentSync != _submittedRtssContentSync) {
+							_draftPerformance != _submittedPerformance) {
 							_RequestEffectParameters(EffectParametersRequestKind::AutoSave, false);
 						}
 						OverlaySessionState state = CaptureSessionState();
@@ -2629,7 +2689,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			}
 		}
 		{
-			std::string tabText = _GetResourceString(L"FrameRefresh/Header");
+			std::string tabText = _GetResourceString(L"Overlay_Tab_FrameAndPerformance");
 			if (frameSyncChangeCount() > 0) tabText += " \xE2\x97\x8F";
 			const std::string tabId = "frame_refresh";
 			const std::string tabLabel = StrHelper::Concat(tabText, "###", tabId);
@@ -2720,27 +2780,102 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 
 	auto drawFrameRefreshTab = [&]() {
 		ImGui::PushID("frameRefresh");
-		layout.Section("header");
-		ParameterHeading(_GetResourceString(L"FrameRefresh/Header").c_str());
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_RestartNotice").c_str());
-		ImGui::PopStyleColor();
-		auto refreshChoice = [&](const char* id, const wchar_t* label, auto& value, const auto& keys) {
+		bool perfEdited = false;
+
+		auto drawAccentBar = [&](bool pendingRestart, bool modifiedFromDefault) {
+			if (!pendingRestart && !modifiedFromDefault) return;
+			const ImVec2 pMin = ImGui::GetCursorScreenPos();
+			ImGui::GetWindowDrawList()->AddRectFilled(
+				{ pMin.x - 5.5f * parameterScale, pMin.y + 2.0f * parameterScale },
+				{ pMin.x - 3.0f * parameterScale, pMin.y + ImGui::GetFrameHeight() - 2.0f * parameterScale },
+				pendingRestart ? IM_COL32(242, 180, 56, 235) : IM_COL32(76, 194, 255, 220),
+				1.5f * parameterScale);
+		};
+
+		auto drawHeaderWithBadge = [&](const wchar_t* labelKey, bool isLive, bool pendingRestart,
+			const wchar_t* extraNoteKey = nullptr) {
+			const std::string& labelStr = _GetResourceString(labelKey);
+			ImGui::TextWrapped("%s", labelStr.c_str());
+			bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+			if (!isLive || pendingRestart) {
+				const std::string badge = "[" + _GetResourceString(L"Overlay_EffectParameters_RestartRequired") + "]";
+				const float remaining = ImGui::GetContentRegionAvail().x -
+					(ImGui::GetItemRectMax().x - ImGui::GetCursorScreenPos().x) - style.ItemSpacing.x;
+				if (ImGui::CalcTextSize(badge.c_str()).x <= remaining) {
+					ImGui::SameLine();
+				}
+				if (pendingRestart) {
+					ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.22f, 1.0f), "%s", badge.c_str());
+				} else {
+					ImGui::TextDisabled("%s", badge.c_str());
+				}
+				hovered |= ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+			}
+			if (hovered && extraNoteKey) {
+				const std::string& noteStr = _GetResourceString(extraNoteKey);
+				if (!noteStr.empty()) {
+					_imguiImpl.Tooltip(labelStr.c_str(), parameterScale, noteStr.c_str());
+				}
+			}
+		};
+
+		auto perfChoice = [&](const char* id, const wchar_t* labelKey, auto& value,
+			const auto& choiceKeys, const auto& tipKeys,
+			bool isLive, bool pendingRestart, bool modifiedFromDefault,
+			bool disabled = false, const wchar_t* extraNoteKey = nullptr) {
 			layout.Item(id);
-			ImGui::TextWrapped("%s", _GetResourceString(label).c_str());
+			drawAccentBar(pendingRestart, modifiedFromDefault);
+			drawHeaderWithBadge(labelKey, isLive, pendingRestart, extraNoteKey);
+			ImGui::BeginDisabled(disabled);
 			ImGui::SetNextItemWidth(-1.0f);
 			bool changed = false;
-			if (ImGui::BeginCombo(id, _GetResourceString(keys[uint32_t(value)]).c_str())) {
-				for (uint32_t i = 0; i < std::size(keys); ++i) {
-					if (ImGui::Selectable(_GetResourceString(keys[i]).c_str(), i == uint32_t(value))) {
-						value = static_cast<std::remove_reference_t<decltype(value)>>(i);
-						changed = parameterEdited = needRedraw = true;
+			const uint32_t currentIdx = static_cast<uint32_t>(value);
+			const uint32_t safeIdx = currentIdx < std::size(choiceKeys) ? currentIdx : 0u;
+			if (ImGui::BeginCombo(id, _GetResourceString(choiceKeys[safeIdx]).c_str())) {
+				for (uint32_t i = 0; i < std::size(choiceKeys); ++i) {
+					const std::string& choiceLabel = _GetResourceString(choiceKeys[i]);
+					const bool isSelected = (i == safeIdx);
+					if (ImGui::Selectable(choiceLabel.c_str(), isSelected)) {
+						if (!isSelected) {
+							value = static_cast<std::remove_reference_t<decltype(value)>>(i);
+							changed = perfEdited = parameterEdited = needRedraw = true;
+						}
+					}
+					if (isSelected) ImGui::SetItemDefaultFocus();
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+						const std::string& choiceTip = _GetResourceString(tipKeys[i]);
+						if (!choiceTip.empty()) {
+							_imguiImpl.Tooltip(choiceLabel.c_str(), parameterScale, choiceTip.c_str());
+						}
 					}
 				}
 				ImGui::EndCombo();
 			}
+			ImGui::EndDisabled();
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) &&
+				!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+				constexpr size_t N = std::size(choiceKeys);
+				std::array<std::string, N> labels;
+				std::array<std::string, N> descs;
+				std::array<ImGuiImpl::TooltipOptionEntry, N> entries;
+				for (size_t i = 0; i < N; ++i) {
+					labels[i] = _GetResourceString(choiceKeys[i]);
+					descs[i] = _GetResourceString(tipKeys[i]);
+					entries[i] = ImGuiImpl::TooltipOptionEntry{
+						.label = labels[i].c_str(),
+						.description = descs[i].c_str(),
+						.selected = (i == safeIdx)
+					};
+				}
+				const std::string footer = extraNoteKey ? _GetResourceString(extraNoteKey) : std::string{};
+				_imguiImpl.OptionComparisonTooltip(
+					entries,
+					parameterScale,
+					footer.empty() ? nullptr : footer.c_str());
+			}
 			return changed;
 		};
+
 		auto rate = [&](const char* id, const wchar_t* label, float& value) {
 			layout.Item(id);
 			ImGui::TextWrapped("%s", _GetResourceString(label).c_str());
@@ -2756,42 +2891,221 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			}
 			return changed;
 		};
+
+		// Section 1: Frame Rate & Synchronization
+		layout.Section("frameAndSync");
+		ParameterHeading(_GetResourceString(L"Overlay_Section_FrameAndSync").c_str());
+
 		static constexpr const wchar_t* contentKeys[]{ L"FrameRefresh_Source/Content", L"FrameRefresh_Custom/Content" };
-		static constexpr const wchar_t* pacingKeys[]{ L"FrameSync_Mode_FrontEdge/Content", L"FrameSync_Mode_Async/Content", L"FrameSync_Mode_Reflex/Content" };
-		int contentMode = _draftFrameRefresh.contentMode == ContentFrameRateMode::Custom ? 1 : 0;
-		if (refreshChoice("##contentMode", L"FrameRefresh_Content/Header", contentMode, contentKeys)) {
-			_draftFrameRefresh.contentMode = contentMode == 1 ? ContentFrameRateMode::Custom : ContentFrameRateMode::Source;
-			_draftFrameRefresh.ContentEdited();
+		static constexpr const wchar_t* contentTips[]{ L"Overlay_Tip_Content_Source", L"Overlay_Tip_Content_Custom" };
+		int contentMode = _draftPerformance.frameRefresh.contentMode == ContentFrameRateMode::Custom ? 1 : 0;
+		const bool appliedCustom = _appliedPerformance.frameRefresh.contentMode == ContentFrameRateMode::Custom;
+		const bool contentModePending = (contentMode == 1) != appliedCustom;
+		if (perfChoice("##contentMode", L"FrameRefresh_Content/Header", contentMode, contentKeys, contentTips,
+			false, contentModePending, contentMode == 1)) {
+			_draftPerformance.frameRefresh.contentMode = contentMode == 1
+				? ContentFrameRateMode::Custom : ContentFrameRateMode::Source;
+			_draftPerformance.frameRefresh.ContentEdited();
 		}
-		ImGui::BeginDisabled(_draftFrameRefresh.contentMode == ContentFrameRateMode::Source);
-		if (refreshChoice("##pacing", L"FrameRefresh_Pacing/Header", _draftFrameRefresh.pacing, pacingKeys))
-			_draftFrameRefresh.ContentEdited();
-		ImGui::EndDisabled();
-		if (_draftFrameRefresh.contentMode == ContentFrameRateMode::Custom &&
-			rate("##contentRate", L"FrameRefresh_ContentRate/Header", _draftFrameRefresh.contentRate))
-			_draftFrameRefresh.ContentEdited();
+
+		if (_draftPerformance.frameRefresh.contentMode == ContentFrameRateMode::Custom) {
+			const bool ratePending = std::abs(_draftPerformance.frameRefresh.contentRate -
+				_appliedPerformance.frameRefresh.contentRate) > 1e-4f ||
+				_draftPerformance.frameRefresh.legacyLimiterOnly != _appliedPerformance.frameRefresh.legacyLimiterOnly;
+			const bool rateModified = std::abs(_draftPerformance.frameRefresh.contentRate - 60.0f) > 1e-4f;
+			if (rate("##contentRate", L"FrameRefresh_ContentRate/Header", _draftPerformance.frameRefresh.contentRate)) {
+				_draftPerformance.frameRefresh.ContentEdited();
+				perfEdited = true;
+			}
+			if (ratePending || rateModified) {
+				const ImVec2 rMin = ImGui::GetItemRectMin();
+				const ImVec2 rMax = ImGui::GetItemRectMax();
+				ImGui::GetWindowDrawList()->AddRectFilled(
+					{ rMin.x - 5.5f * parameterScale, rMin.y + 2.0f * parameterScale },
+					{ rMin.x - 3.0f * parameterScale, rMax.y - 2.0f * parameterScale },
+					ratePending ? IM_COL32(242, 180, 56, 235) : IM_COL32(76, 194, 255, 220),
+					1.5f * parameterScale);
+			}
+		}
+
 		if (!ScalingWindow::Get().IsMonitorCapture()) {
 			layout.Item("rtssSync");
-			ImGui::BeginDisabled(_draftFrameRefresh.contentMode == ContentFrameRateMode::Source);
-			if (ParameterCheckbox(_GetResourceString(L"Overlay_FrameRefresh_RtssSync").c_str(), &_draftRtssContentSync))
-				parameterEdited = needRedraw = true;
+			const bool rtssPending = _draftPerformance.rtssContentSync != _appliedPerformance.rtssContentSync;
+			drawAccentBar(rtssPending, _draftPerformance.rtssContentSync);
+			ImGui::BeginDisabled(_draftPerformance.frameRefresh.contentMode == ContentFrameRateMode::Source);
+			const std::string& rtssLabel = _GetResourceString(L"Overlay_FrameRefresh_RtssSync");
+			if (ParameterCheckbox(rtssLabel.c_str(), &_draftPerformance.rtssContentSync)) {
+				perfEdited = parameterEdited = needRedraw = true;
+			}
 			ImGui::EndDisabled();
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+				const std::string& rtssTip = _GetResourceString(L"Overlay_RtssSync_Tip");
+				if (!rtssTip.empty()) {
+					_imguiImpl.Tooltip(rtssLabel.c_str(), parameterScale, rtssTip.c_str());
+				}
+			}
+		}
+
+		static constexpr const wchar_t* syncModeKeys[]{
+			L"FrameRefresh_SyncMode_Default/Content",
+			L"FrameRefresh_SyncMode_VSync/Content",
+			L"FrameRefresh_SyncMode_AllowTearing/Content",
+			L"FrameRefresh_SyncMode_VRR/Content"
+		};
+		static constexpr const wchar_t* syncModeTips[]{
+			L"Overlay_Tip_Sync_Default",
+			L"Overlay_Tip_Sync_VSync",
+			L"Overlay_Tip_Sync_AllowTearing",
+			L"Overlay_Tip_Sync_VRR"
+		};
+		RenderSyncMode syncMode = ResolveOverlaySyncMode(_draftPerformance.frameRefresh);
+		const RenderSyncMode appliedSyncMode = ResolveOverlaySyncMode(_appliedPerformance.frameRefresh);
+		const bool syncLive = !IsTearingSyncMode(appliedSyncMode) && !IsTearingSyncMode(syncMode);
+		const bool syncPending = syncMode != appliedSyncMode;
+		if (perfChoice("##syncMode", L"FrameRefresh_SyncMode/Header", syncMode, syncModeKeys, syncModeTips,
+			syncLive, syncPending, syncMode != RenderSyncMode::Default)) {
+			_draftPerformance.frameRefresh.SetSyncMode(syncMode);
+		}
+
+		static constexpr const wchar_t* frameQueueKeys[]{
+			L"FrameRefresh_TargetFrameQueue_Auto/Content",
+			L"FrameRefresh_TargetFrameQueue_1/Content",
+			L"FrameRefresh_TargetFrameQueue_2/Content",
+			L"FrameRefresh_TargetFrameQueue_3/Content"
+		};
+		static constexpr const wchar_t* frameQueueTips[]{
+			L"Overlay_Tip_Queue_Auto",
+			L"Overlay_Tip_Queue_1",
+			L"Overlay_Tip_Queue_2",
+			L"Overlay_Tip_Queue_3"
+		};
+		uint32_t targetFrameQueue = NormalizeTargetFrameQueue(_draftPerformance.frameRefresh.targetFrameQueue);
+		const uint32_t appliedFrameQueue = NormalizeTargetFrameQueue(_appliedPerformance.frameRefresh.targetFrameQueue);
+		const bool proxyFgSlotBoundary = renderer.UsesProxyFgDoubleBuffer() &&
+			_appliedPerformance.publicationBufferMode == PublicationBufferMode::DualSlot &&
+			((appliedFrameQueue == 1u) != (targetFrameQueue == 1u));
+		const bool queueLive = !proxyFgSlotBoundary;
+		const bool queuePending = targetFrameQueue != appliedFrameQueue;
+		if (perfChoice("##targetFrameQueue", L"FrameRefresh_TargetFrameQueue/Header", targetFrameQueue,
+			frameQueueKeys, frameQueueTips, queueLive, queuePending, targetFrameQueue != 0u)) {
+			_draftPerformance.frameRefresh.targetFrameQueue = targetFrameQueue;
+		}
+
+		if (_draftPerformance.frameRefresh.contentMode == ContentFrameRateMode::Custom) {
+			static constexpr const wchar_t* pacingKeys[]{
+				L"FrameSync_Mode_FrontEdge/Content",
+				L"FrameSync_Mode_Async/Content",
+				L"FrameSync_Mode_Reflex/Content"
+			};
+			static constexpr const wchar_t* pacingTips[]{
+				L"Overlay_Tip_Pacing_FrontEdge",
+				L"Overlay_Tip_Pacing_Async",
+				L"Overlay_Tip_Pacing_Reflex"
+			};
+			const bool pacingPending = _draftPerformance.frameRefresh.pacing != _appliedPerformance.frameRefresh.pacing;
+			if (perfChoice("##pacing", L"FrameRefresh_Pacing/Header", _draftPerformance.frameRefresh.pacing,
+				pacingKeys, pacingTips, false, pacingPending,
+				_draftPerformance.frameRefresh.pacing != FrameSyncMode::FrontEdge)) {
+				_draftPerformance.frameRefresh.ContentEdited();
+			}
+		}
+
+		static constexpr const wchar_t* dupKeys[]{
+			L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Always/Content",
+			L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Dynamic/Content",
+			L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Never/Content"
+		};
+		static constexpr const wchar_t* dupTips[]{
+			L"Overlay_Tip_Dup_Always",
+			L"Overlay_Tip_Dup_Dynamic",
+			L"Overlay_Tip_Dup_Never"
+		};
+		const bool dupPending = _draftPerformance.duplicateFrameDetectionMode != _appliedPerformance.duplicateFrameDetectionMode;
+		perfChoice("##dupFrameDetection", L"Home_Advanced_DeveloperOptions_DuplicateFrameDetection/Header",
+			_draftPerformance.duplicateFrameDetectionMode, dupKeys, dupTips,
+			true, dupPending, _draftPerformance.duplicateFrameDetectionMode != DuplicateFrameDetectionMode::Dynamic);
+
+		// Section 2: Performance & Scheduling
+		layout.Section("performanceAndScheduling");
+		ParameterHeading(_GetResourceString(L"Overlay_Section_PerformanceAndScheduling").c_str());
+
+		static constexpr const wchar_t* pubBufKeys[]{
+			L"Profile_RenderPerformance_PublicationBuffer_DualSlot/Content",
+			L"Profile_RenderPerformance_PublicationBuffer_SingleSlot/Content"
+		};
+		static constexpr const wchar_t* pubBufTips[]{
+			L"Overlay_Tip_PubBuf_DualSlot",
+			L"Overlay_Tip_PubBuf_SingleSlot"
+		};
+		const bool hasSoftwareFg = renderer.HasSoftwareFrameGenerator();
+		const bool pubBufPending = !hasSoftwareFg &&
+			_draftPerformance.publicationBufferMode != _appliedPerformance.publicationBufferMode;
+		perfChoice("##publicationBuffer", L"Profile_RenderPerformance_PublicationBuffer/Header",
+			_draftPerformance.publicationBufferMode, pubBufKeys, pubBufTips,
+			hasSoftwareFg, pubBufPending,
+			_draftPerformance.publicationBufferMode != PublicationBufferMode::DualSlot,
+			hasSoftwareFg, hasSoftwareFg ? L"Overlay_PublicationBuffer_SoftwareFgNote" : nullptr);
+		if (hasSoftwareFg) {
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-			ImGui::TextWrapped("%s", _GetResourceString(L"Rtss_TargetLimit/Description").c_str());
+			ImGui::TextWrapped("%s", _GetResourceString(L"Overlay_PublicationBuffer_SoftwareFgNote").c_str());
 			ImGui::PopStyleColor();
 		}
-		layout.Item("vrr");
-		if (ParameterCheckbox(_GetResourceString(L"FrameRefresh_VRR/Header").c_str(), &_draftFrameRefresh.vrrEnabled))
-			parameterEdited = needRedraw = true;
+
+		static constexpr const wchar_t* gpuPrioKeys[]{
+			L"Profile_RenderPerformance_GpuPriority_Normal/Content",
+			L"Profile_RenderPerformance_GpuPriority_High/Content",
+			L"Profile_RenderPerformance_GpuPriority_Realtime/Content"
+		};
+		static constexpr const wchar_t* gpuPrioTips[]{
+			L"Overlay_Tip_GpuPrio_Normal",
+			L"Overlay_Tip_GpuPrio_High",
+			L"Overlay_Tip_GpuPrio_Realtime"
+		};
+		const bool hasD3D12Queues = renderer.HasD3D12Queues();
+		const bool gpuPrioPending = _draftPerformance.gpuPriority != _appliedPerformance.gpuPriority;
+		perfChoice("##gpuPriority", L"Profile_RenderPerformance_GpuPriority/Header",
+			_draftPerformance.gpuPriority, gpuPrioKeys, gpuPrioTips,
+			!hasD3D12Queues, gpuPrioPending,
+			_draftPerformance.gpuPriority != GpuPriorityMode::High,
+			false, hasD3D12Queues ? L"Overlay_GpuPriority_D3D12QueueNote" : nullptr);
+
+		static constexpr const wchar_t* cpuPrioKeys[]{
+			L"Profile_RenderPerformance_CpuPriority_Normal/Content",
+			L"Profile_RenderPerformance_CpuPriority_AboveNormal/Content",
+			L"Profile_RenderPerformance_CpuPriority_High/Content"
+		};
+		static constexpr const wchar_t* cpuPrioTips[]{
+			L"Overlay_Tip_CpuPrio_Normal",
+			L"Overlay_Tip_CpuPrio_AboveNormal",
+			L"Overlay_Tip_CpuPrio_High"
+		};
+		const bool cpuPrioPending = _draftPerformance.cpuPriority != _appliedPerformance.cpuPriority;
+		perfChoice("##cpuPriority", L"Profile_RenderPerformance_CpuPriority/Header",
+			_draftPerformance.cpuPriority, cpuPrioKeys, cpuPrioTips,
+			true, cpuPrioPending, _draftPerformance.cpuPriority != CpuPriorityMode::Normal);
+
 		layout.Group("legacy");
-		if (_draftFrameRefresh.legacyContentLimit > 0 || _draftFrameRefresh.legacySourceTarget >= 0 || _draftFrameRefresh.legacyLimiterOnly)
+		if (_draftPerformance.frameRefresh.legacyContentLimit > 0 ||
+			_draftPerformance.frameRefresh.legacySourceTarget >= 0 ||
+			_draftPerformance.frameRefresh.legacyLimiterOnly) {
 			ImGui::TextWrapped("%s", _GetResourceString(L"FrameRefresh_LegacyNotice").c_str());
-		if (_draftFrameRefresh.legacyContentLimit > 0) ImGui::TextWrapped("%s", fmt::format(
-			fmt::runtime(_GetResourceString(L"FrameRefresh_LegacyCapNotice")), _draftFrameRefresh.legacyContentLimit).c_str());
+		}
+		if (_draftPerformance.frameRefresh.legacyContentLimit > 0) {
+			ImGui::TextWrapped("%s", fmt::format(
+				fmt::runtime(_GetResourceString(L"FrameRefresh_LegacyCapNotice")),
+				_draftPerformance.frameRefresh.legacyContentLimit).c_str());
+		}
 		if (ParameterButton(_GetResourceString(L"FrameRefresh_ResetButton/Content").c_str(), ImGui::GetContentRegionAvail().x)) {
-			_draftFrameRefresh = {};
-			_draftRtssContentSync = false;
-			parameterEdited = needRedraw = true;
+			const PublicationBufferMode keptPubBuf = _appliedPerformance.publicationBufferMode;
+			_draftPerformance = SessionPerformanceSettings{};
+			if (hasSoftwareFg) {
+				_draftPerformance.publicationBufferMode = keptPubBuf;
+			}
+			perfEdited = parameterEdited = needRedraw = true;
+		}
+
+		if (perfEdited) {
+			_appliedPerformance = ScalingWindow::Get().ApplyLivePerformanceChanges(_draftPerformance);
 		}
 		layout.End();
 		ImGui::PopID();
@@ -3946,8 +4260,8 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 			parameterEdited = true;
 			_draftEffectParameterValues = _startupEffectParameterValues;
 			restoreStartupSizing = true;
-			_draftFrameRefresh = _startupFrameRefresh;
-			_draftRtssContentSync = _startupRtssContentSync;
+			_draftPerformance = _startupPerformance;
+			_appliedPerformance = ScalingWindow::Get().ApplyLivePerformanceChanges(_draftPerformance);
 			for (auto& [idx, ok] : _oklabEditors) {
 				ok.picking = false;
 				ok.pickArmed = false;

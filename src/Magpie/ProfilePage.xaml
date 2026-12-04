@@ -230,8 +230,9 @@
 					<local:SettingsCard.HeaderIcon>
 						<FontIcon Glyph="&#xE9A6;"/>
 					</local:SettingsCard.HeaderIcon>
-					<ComboBox Style="{StaticResource ProfileComboBoxStyle}"
-						DropDownOpened="ComboBox_DropDownOpened"
+					<ComboBox x:Name="CaptureMethodComboBox"
+						Style="{StaticResource ProfileComboBoxStyle}"
+						Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 						ItemsSource="{x:Bind ViewModel.CaptureMethods, Mode=OneTime}"
 						SelectedIndex="{x:Bind ViewModel.CaptureMethod, Mode=TwoWay}"/>
 				</local:SettingsCard>
@@ -246,7 +247,7 @@
 					<local:SettingsCard.HeaderIcon>
 						<FontIcon Glyph="&#xE945;"/>
 					</local:SettingsCard.HeaderIcon>
-					<ComboBox Style="{StaticResource ProfileComboBoxStyle}" DropDownOpened="ComboBox_DropDownOpened" SelectedIndex="{x:Bind ViewModel.AutoScale, Mode=TwoWay}">
+					<ComboBox Style="{StaticResource ProfileComboBoxStyle}" Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed" SelectedIndex="{x:Bind ViewModel.AutoScale, Mode=TwoWay}">
 						<ComboBoxItem x:Uid="Profile_General_AutoScale_Disabled"/>
 						<ComboBoxItem x:Uid="Profile_General_AutoScale_Fullscreen"/>
 						<ComboBoxItem x:Uid="Profile_General_AutoScale_Windowed"/>
@@ -269,8 +270,9 @@
 					<local:SettingsCard.HeaderIcon>
 						<FontIcon Glyph="&#xF5A9;"/>
 					</local:SettingsCard.HeaderIcon>
-					<ComboBox Style="{StaticResource ProfileComboBoxStyle}"
-						DropDownOpened="ComboBox_DropDownOpened"
+					<ComboBox x:Name="MultimonitorComboBox"
+						Style="{StaticResource ProfileComboBoxStyle}"
+						Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 						ItemsSource="{x:Bind ViewModel.MonitorOptions, Mode=OneTime}"
 						SelectedIndex="{x:Bind ViewModel.MonitorSelection, Mode=TwoWay}"/>
 				</local:SettingsCard>
@@ -293,7 +295,7 @@
 						<ComboBox Style="{StaticResource ProfileComboBoxStyle}"
 							x:Name="InitialWindowedScaleFactorComboBox"
 							Grid.Column="0"
-							DropDownOpened="ComboBox_DropDownOpened"
+							Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 							SelectedIndex="{x:Bind ViewModel.InitialWindowedScaleFactor, Mode=TwoWay}"
 							SelectionChanged="InitialWindowedScaleFactorComboBox_SelectionChanged">
 							<ComboBoxItem x:Uid="Profile_WindowedScaling_InitialScaleFactor_Auto"/>
@@ -432,7 +434,7 @@
 					<local:SettingsCard.HeaderIcon>
 						<FontIcon Glyph="&#xE799;"/>
 					</local:SettingsCard.HeaderIcon>
-					<ComboBox Style="{StaticResource ProfileComboBoxStyle}" DropDownOpened="ComboBox_DropDownOpened" SelectedIndex="{x:Bind ViewModel.DestAlignment, Mode=TwoWay}">
+					<ComboBox x:Name="DestAlignmentComboBox" Style="{StaticResource ProfileComboBoxStyle}" Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed" SelectedIndex="{x:Bind ViewModel.DestAlignment, Mode=TwoWay}">
 						<ComboBoxItem x:Uid="Profile_Advanced_DestAlignment_TopLeft"/>
 						<ComboBoxItem x:Uid="Profile_Advanced_DestAlignment_TopCenter"/>
 						<ComboBoxItem x:Uid="Profile_Advanced_DestAlignment_TopRight"/>
@@ -477,7 +479,7 @@
 						</Grid.ColumnDefinitions>
 						<ComboBox x:Uid="FrameRefresh_Content_Input"
 							Style="{StaticResource ProfileComboBoxStyle}"
-							DropDownOpened="ComboBox_DropDownOpened"
+							Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 							SelectedIndex="{x:Bind ViewModel.ContentFrameRateModeIndex, Mode=TwoWay}">
 							<ComboBoxItem x:Uid="FrameRefresh_Source" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
 							<ComboBoxItem x:Uid="FrameRefresh_Custom" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
@@ -509,7 +511,7 @@
 					<local:SettingsExpander.Content>
 						<ComboBox x:Uid="Rtss_Mode_Input"
 							Style="{StaticResource ProfileComboBoxStyle}"
-							DropDownOpened="ComboBox_DropDownOpened"
+							Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 							SelectedIndex="{x:Bind ViewModel.RtssModeIndex, Mode=TwoWay}">
 							<ComboBoxItem x:Uid="Rtss_Scope_None" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
 							<ComboBoxItem x:Uid="Rtss_Rate_Sync" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
@@ -525,7 +527,7 @@
 							<ComboBox x:Name="RtssScopeField"
 								x:Uid="Rtss_Scope_Input"
 								Style="{StaticResource ProfileComboBoxStyle}"
-								DropDownOpened="ComboBox_DropDownOpened"
+								Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 								SelectedIndex="{x:Bind ViewModel.RtssTargetScopeIndex, Mode=TwoWay}">
 								<ComboBoxItem x:Uid="Rtss_Scope_Global" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
 								<ComboBoxItem x:Uid="Rtss_Scope_Target" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
@@ -540,7 +542,7 @@
 							<ComboBox x:Name="RtssExitField"
 								x:Uid="Rtss_ExitPolicy_Input"
 								Style="{StaticResource ProfileComboBoxStyle}"
-								DropDownOpened="ComboBox_DropDownOpened"
+								Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 								SelectedIndex="{x:Bind ViewModel.RtssExitPolicyIndex, Mode=TwoWay}">
 								<ComboBoxItem x:Uid="Rtss_Exit_Keep" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
 								<ComboBoxItem x:Uid="Rtss_Exit_Restore" ContentTemplate="{StaticResource RtssOptionTextTemplate}"/>
@@ -577,11 +579,33 @@
 						</local:SettingsCard>
 					</local:SettingsExpander.Items>
 				</local:SettingsExpander>
-				<local:SettingsCard x:Uid="FrameRefresh_VRR" IsWrapEnabled="True">
+				<local:SettingsCard x:Uid="FrameRefresh_SyncMode" IsWrapEnabled="True">
 					<local:SettingsCard.HeaderIcon>
 						<FontIcon Glyph="&#xE7F4;"/>
 					</local:SettingsCard.HeaderIcon>
-					<ToggleSwitch x:Uid="FrameRefresh_VRR_Input" Style="{StaticResource RightAlignedCompactToggleSwitchStyle}" IsOn="{x:Bind ViewModel.IsVRREnabled, Mode=TwoWay}"/>
+					<ComboBox x:Uid="FrameRefresh_SyncMode_Input"
+						Style="{StaticResource ProfileComboBoxStyle}"
+						Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
+						SelectedIndex="{x:Bind ViewModel.SyncModeIndex, Mode=TwoWay}">
+						<ComboBoxItem x:Uid="FrameRefresh_SyncMode_Default"/>
+						<ComboBoxItem x:Uid="FrameRefresh_SyncMode_VSync"/>
+						<ComboBoxItem x:Uid="FrameRefresh_SyncMode_AllowTearing"/>
+						<ComboBoxItem x:Uid="FrameRefresh_SyncMode_VRR"/>
+					</ComboBox>
+				</local:SettingsCard>
+				<local:SettingsCard x:Uid="FrameRefresh_TargetFrameQueue" IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE8FD;"/>
+					</local:SettingsCard.HeaderIcon>
+					<ComboBox x:Uid="FrameRefresh_TargetFrameQueue_Input"
+						Style="{StaticResource ProfileComboBoxStyle}"
+						Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
+						SelectedIndex="{x:Bind ViewModel.TargetFrameQueueIndex, Mode=TwoWay}">
+						<ComboBoxItem x:Uid="FrameRefresh_TargetFrameQueue_Auto"/>
+						<ComboBoxItem x:Uid="FrameRefresh_TargetFrameQueue_1"/>
+						<ComboBoxItem x:Uid="FrameRefresh_TargetFrameQueue_2"/>
+						<ComboBoxItem x:Uid="FrameRefresh_TargetFrameQueue_3"/>
+					</ComboBox>
 				</local:SettingsCard>
 				<local:SettingsExpander x:Uid="FrameRefresh_Advanced"
 					Description="{x:Bind ViewModel.AdvancedFrameRefreshSummary, Mode=OneWay}"
@@ -597,7 +621,7 @@
 							Visibility="{x:Bind ViewModel.ShowContentPacing, Mode=OneWay}">
 							<ComboBox x:Uid="FrameRefresh_Pacing_Input"
 								Style="{StaticResource ProfileComboBoxStyle}"
-								DropDownOpened="ComboBox_DropDownOpened"
+								Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 								IsEnabled="{x:Bind ViewModel.IsContentPacingEnabled, Mode=OneWay}"
 								SelectedIndex="{x:Bind ViewModel.FrameSyncModeIndex, Mode=TwoWay}">
 								<ComboBoxItem x:Uid="FrameSync_Mode_FrontEdge"/>
@@ -610,7 +634,7 @@
 							IsWrapEnabled="True">
 							<ComboBox x:Uid="FrameRefresh_DuplicateDetection_Input"
 								Style="{StaticResource ProfileComboBoxStyle}"
-								DropDownOpened="ComboBox_DropDownOpened"
+								Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 								SelectedIndex="{x:Bind ViewModel.DuplicateFrameDetectionMode, Mode=TwoWay}">
 								<ComboBoxItem x:Uid="Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Always"/>
 								<ComboBoxItem x:Uid="Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Dynamic"/>
@@ -626,6 +650,71 @@
 					Message="{x:Bind ViewModel.FrameRefreshNotice, Mode=OneWay}"
 					Severity="Informational"/>
 			</StackPanel>
+			<local:SettingsGroup x:Uid="Profile_RenderPerformance">
+				<local:SettingsCard x:Name="GraphicsCardSettingsCard"
+					x:Uid="Profile_General_GraphicsCard"
+					IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xF211;"/>
+					</local:SettingsCard.HeaderIcon>
+					<ComboBox x:Name="GraphicsCardComboBox"
+						Style="{StaticResource ProfileComboBoxStyle}"
+						x:Uid="Profile_General_GraphicsCard_Input"
+						Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
+						IsEnabled="{x:Bind ViewModel.IsGraphicsCardSelectionEnabled, Mode=OneWay}"
+						ItemsSource="{x:Bind ViewModel.GraphicsCards, Mode=OneWay}"
+						SelectedItem="{x:Bind ViewModel.GraphicsCard, Mode=TwoWay}"/>
+				</local:SettingsCard>
+				<muxc:InfoBar x:Uid="Profile_General_NoGraphicsCard" IsClosable="False" IsOpen="{x:Bind ViewModel.IsNoGraphicsCard, Mode=OneWay}" Severity="Warning"/>
+				<muxc:InfoBar x:Uid="Profile_General_GraphicsCardUnavailable"
+					IsClosable="False"
+					IsOpen="{x:Bind ViewModel.ShowGraphicsCardUnavailableWarning, Mode=OneWay}"
+					Severity="Warning"/>
+				<local:SettingsCard x:Uid="Profile_RenderPerformance_PublicationBuffer" IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE8AB;"/>
+					</local:SettingsCard.HeaderIcon>
+					<ComboBox x:Uid="Profile_RenderPerformance_PublicationBuffer_Input"
+						Style="{StaticResource ProfileComboBoxStyle}"
+						Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
+						SelectedIndex="{x:Bind ViewModel.PublicationBufferModeIndex, Mode=TwoWay}">
+						<ComboBoxItem x:Uid="Profile_RenderPerformance_PublicationBuffer_DualSlot"/>
+						<ComboBoxItem x:Uid="Profile_RenderPerformance_PublicationBuffer_SingleSlot"/>
+					</ComboBox>
+				</local:SettingsCard>
+				<local:SettingsCard x:Uid="Profile_RenderPerformance_GpuPriority" IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE950;"/>
+					</local:SettingsCard.HeaderIcon>
+					<ComboBox x:Uid="Profile_RenderPerformance_GpuPriority_Input"
+						Style="{StaticResource ProfileComboBoxStyle}"
+						Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
+						SelectedIndex="{x:Bind ViewModel.GpuPriorityIndex, Mode=TwoWay}">
+						<ComboBoxItem x:Uid="Profile_RenderPerformance_GpuPriority_Normal"/>
+						<ComboBoxItem x:Uid="Profile_RenderPerformance_GpuPriority_High"/>
+						<ComboBoxItem x:Uid="Profile_RenderPerformance_GpuPriority_Realtime"/>
+					</ComboBox>
+				</local:SettingsCard>
+				<local:SettingsCard x:Uid="Profile_RenderPerformance_CpuPriority" IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE9D9;"/>
+					</local:SettingsCard.HeaderIcon>
+					<ComboBox x:Uid="Profile_RenderPerformance_CpuPriority_Input"
+						Style="{StaticResource ProfileComboBoxStyle}"
+						Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
+						SelectedIndex="{x:Bind ViewModel.CpuPriorityIndex, Mode=TwoWay}">
+						<ComboBoxItem x:Uid="Profile_RenderPerformance_CpuPriority_Normal"/>
+						<ComboBoxItem x:Uid="Profile_RenderPerformance_CpuPriority_AboveNormal"/>
+						<ComboBoxItem x:Uid="Profile_RenderPerformance_CpuPriority_High"/>
+					</ComboBox>
+				</local:SettingsCard>
+				<local:SettingsCard x:Uid="Profile_Advanced_DisableDirectFlip" IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xF259;"/>
+					</local:SettingsCard.HeaderIcon>
+					<ToggleSwitch x:Uid="ToggleSwitch" IsOn="{x:Bind ViewModel.IsDirectFlipDisabled, Mode=TwoWay}"/>
+				</local:SettingsCard>
+			</local:SettingsGroup>
 			<local:SettingsGroup x:Uid="Profile_Cursor">
 				<local:SettingsExpander x:Uid="Profile_Cursor_DrawCursor_ScaleFactor" IsWrapEnabled="True">
 					<local:SettingsExpander.HeaderIcon>
@@ -645,7 +734,7 @@
 							<ComboBox Style="{StaticResource ProfileComboBoxStyle}"
 								x:Name="CursorScalingComboBox"
 								Grid.Column="0"
-								DropDownOpened="ComboBox_DropDownOpened"
+								Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed"
 								SelectedIndex="{x:Bind ViewModel.CursorScaling, Mode=TwoWay}"
 								SelectionChanged="CursorScalingComboBox_SelectionChanged">
 								<x:String>0.5x</x:String>
@@ -683,7 +772,7 @@
 							x:Uid="Profile_Cursor_DrawCursor_Interpolation"
 							IsEnabled="{x:Bind ViewModel.IsCursorInterpolationEnabled, Mode=OneWay}"
 							IsWrapEnabled="True">
-							<ComboBox Style="{StaticResource ProfileComboBoxStyle}" DropDownOpened="ComboBox_DropDownOpened" SelectedIndex="{x:Bind ViewModel.CursorInterpolationMode, Mode=TwoWay}">
+							<ComboBox Style="{StaticResource ProfileComboBoxStyle}" Loaded="ComboBox_Loaded" PointerEntered="ComboBox_PointerEntered" DropDownOpened="ComboBox_DropDownOpened" DropDownClosed="ComboBox_DropDownClosed" SelectedIndex="{x:Bind ViewModel.CursorInterpolationMode, Mode=TwoWay}">
 								<ComboBoxItem x:Uid="Profile_Cursor_DrawCursor_Interpolation_NearestNeighbor"/>
 								<ComboBoxItem x:Uid="Profile_Cursor_DrawCursor_Interpolation_Bilinear"/>
 							</ComboBox>
@@ -749,30 +838,6 @@
 						<FontIcon Glyph="&#xE7B8;"/>
 					</local:SettingsCard.HeaderIcon>
 					<ToggleSwitch x:Uid="ToggleSwitch" IsOn="{x:Bind ViewModel.IsStopEffectsOnTaskSwitchEnabled, Mode=TwoWay}"/>
-				</local:SettingsCard>
-				<local:SettingsCard x:Name="GraphicsCardSettingsCard"
-					x:Uid="Profile_General_GraphicsCard"
-					IsWrapEnabled="True">
-					<local:SettingsCard.HeaderIcon>
-						<FontIcon Glyph="&#xF211;"/>
-					</local:SettingsCard.HeaderIcon>
-					<ComboBox Style="{StaticResource ProfileComboBoxStyle}"
-						x:Uid="Profile_General_GraphicsCard_Input"
-						DropDownOpened="ComboBox_DropDownOpened"
-						IsEnabled="{x:Bind ViewModel.IsGraphicsCardSelectionEnabled, Mode=OneWay}"
-						ItemsSource="{x:Bind ViewModel.GraphicsCards, Mode=OneWay}"
-						SelectedItem="{x:Bind ViewModel.GraphicsCard, Mode=TwoWay}"/>
-				</local:SettingsCard>
-				<muxc:InfoBar x:Uid="Profile_General_NoGraphicsCard" IsClosable="False" IsOpen="{x:Bind ViewModel.IsNoGraphicsCard, Mode=OneWay}" Severity="Warning"/>
-				<muxc:InfoBar x:Uid="Profile_General_GraphicsCardUnavailable"
-					IsClosable="False"
-					IsOpen="{x:Bind ViewModel.ShowGraphicsCardUnavailableWarning, Mode=OneWay}"
-					Severity="Warning"/>
-				<local:SettingsCard x:Uid="Profile_Advanced_DisableDirectFlip" IsWrapEnabled="True">
-					<local:SettingsCard.HeaderIcon>
-						<FontIcon Glyph="&#xF259;"/>
-					</local:SettingsCard.HeaderIcon>
-					<ToggleSwitch x:Uid="ToggleSwitch" IsOn="{x:Bind ViewModel.IsDirectFlipDisabled, Mode=TwoWay}"/>
 				</local:SettingsCard>
 				<local:SettingsCard x:Uid="Profile_Advanced_ParameterFocusSwitching" IsWrapEnabled="True">
 					<local:SettingsCard.HeaderIcon>

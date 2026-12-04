@@ -25,7 +25,42 @@ bool WindowHelper::IsStartMenu(HWND hWnd) noexcept {
 		exeName == L"startmenuexperiencehost.exe";
 }
 
+bool WindowHelper::IsScreenCaptureOverlayWindow(HWND hWnd) noexcept {
+	if (!hWnd) {
+		return false;
+	}
+
+	const std::wstring className = Win32Helper::GetWindowClassName(hWnd);
+	if (className == L"WinUIDesktopWin32WindowClass" || className == L"ApplicationFrameWindow") {
+		return false;
+	}
+
+	std::wstring exeName = Win32Helper::GetWindowExeName(hWnd);
+	StrHelper::ToLowerCase(exeName);
+	if (exeName == L"screenclippinghost.exe") {
+		return true;
+	}
+
+	if (exeName == L"snippingtool.exe") {
+		if (className == L"SnipOverlayRootWindow" ||
+			className == L"Microsoft-Windows-SnipperToolbar" ||
+			className == L"Microsoft-Windows-SnipperCaptureForm" ||
+			className == L"SnippingTool_ScreenClip") {
+			return true;
+		}
+
+		return (GetWindowStyle(hWnd) & WS_POPUP) != 0 &&
+			(GetWindowExStyle(hWnd) & WS_EX_TOPMOST) != 0;
+	}
+
+	return false;
+}
+
 bool WindowHelper::IsForbiddenSystemWindow(HWND hwndSrc) noexcept {
+	if (IsScreenCaptureOverlayWindow(hwndSrc)) {
+		return true;
+	}
+
 	// (可执行文件名, 类名)
 	static const phmap::flat_hash_set<std::pair<std::wstring_view, std::wstring_view>> systemWindows{
 		{ L"explorer.exe", L"Shell_TrayWnd" },							// 任务栏

@@ -1,8 +1,6 @@
 #pragma once
-#include "FramePacingWait.h"
 #include <d3d11_4.h>
 #include <dcomp.h>
-#include <dxgi1_6.h>
 #include <string>
 #include <string_view>
 #include <wil/resource.h>
@@ -13,12 +11,11 @@ namespace Magpie {
 class DeviceResources;
 
 // UI-thread-only transparent DirectComposition overlay window positioned above
-// an SDK-owned proxy swap chain (FSR3-FG). Uses a flip-discard composition swap
-// chain with a fixed 4-buffer latency ring and true dormant visual detach.
+// an SDK-owned proxy swap chain (FSR3-FG / XeSS-FG). Uses an
+// IDCompositionVirtualSurface with true dormant visual detach (zero overlay
+// DXGI swap chains).
 class IndependentOverlayLayer {
 public:
-	static constexpr uint32_t OVERLAY_BUFFER_COUNT = 4;
-
 	IndependentOverlayLayer() noexcept = default;
 	~IndependentOverlayLayer() noexcept;
 	IndependentOverlayLayer(const IndependentOverlayLayer&) = delete;
@@ -36,7 +33,7 @@ public:
 	void BeginShutdown() noexcept;
 	void Destroy() noexcept;
 
-	bool IsActive() const noexcept { return _swapChain != nullptr; }
+	bool IsActive() const noexcept { return _dcompSurface != nullptr; }
 
 	bool BeginFrame(
 		winrt::com_ptr<ID3D11Texture2D>& frameTex,
@@ -49,16 +46,18 @@ public:
 	void SyncWindow() noexcept;
 
 private:
-	bool _CreateSwapChain() noexcept;
-	void _ReleaseSwapChain() noexcept;
+	bool _CreateOrResizeSurface() noexcept;
+	void _ReleaseSurface() noexcept;
 
 	ID3D11Device5* _device11 = nullptr;
 	ID3D11DeviceContext4* _context11 = nullptr;
-	IDXGIFactory7* _factory = nullptr;
 	HWND _ownerHwnd = nullptr;
 	uint32_t _width = 0;
 	uint32_t _height = 0;
+	uint32_t _surfaceWidth = 0;
+	uint32_t _surfaceHeight = 0;
 	bool _hdrEnabled = false;
+	bool _surfaceHdrEnabled = false;
 	bool _stopping = false;
 	bool _drawActive = false;
 	bool _syncInProgress = false;
@@ -70,11 +69,7 @@ private:
 	winrt::com_ptr<IDCompositionDesktopDevice> _dcompDevice;
 	winrt::com_ptr<IDCompositionTarget> _dcompTarget;
 	winrt::com_ptr<IDCompositionVisual2> _dcompVisual;
-	winrt::com_ptr<IDXGISwapChain4> _swapChain;
-	winrt::com_ptr<ID3D11Texture2D> _backBuffer;
-	winrt::com_ptr<ID3D11RenderTargetView> _backBufferRtv;
-	wil::unique_handle _waitableObject;
-	FrameLatencyGate _latencyGate;
+	winrt::com_ptr<IDCompositionVirtualSurface> _dcompSurface;
 };
 
 }

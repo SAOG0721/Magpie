@@ -277,12 +277,10 @@ private:
 	ParameterPanelAnchor _parameterHoverAnchor;
 	std::vector<std::vector<float>> _submittedEffectParameterValues;
 	std::vector<EffectOption> _submittedEffectOptions;
-	FrameRefreshSettings _startupFrameRefresh;
-	FrameRefreshSettings _draftFrameRefresh;
-	FrameRefreshSettings _submittedFrameRefresh;
-	bool _startupRtssContentSync = false;
-	bool _draftRtssContentSync = false;
-	bool _submittedRtssContentSync = false;
+	SessionPerformanceSettings _startupPerformance;
+	SessionPerformanceSettings _appliedPerformance;
+	SessionPerformanceSettings _draftPerformance;
+	SessionPerformanceSettings _submittedPerformance;
 	std::shared_ptr<EffectParametersSaveState> _effectParametersSaveState;
 	uint64_t _effectParametersRevision = 0;
 	uint64_t _lastEffectParametersSaveResult = 0;
@@ -314,7 +312,7 @@ private:
 	bool _hasPreparedFrame = false;
 	bool _preparedNeedRedraw = false;
 	bool _preparedNeedsLayoutFollowUp = false;
-	bool _preparedOldProfilerVisible = false;
+	bool _activeProfilerRunning = false;
 
 	uint32_t _lastFPS = std::numeric_limits<uint32_t>::max();
 	std::string _lastFrameRateText;

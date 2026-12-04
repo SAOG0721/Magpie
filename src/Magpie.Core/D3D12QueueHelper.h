@@ -1,8 +1,10 @@
 #pragma once
 #include "D3D12UavClearHeaps.h"
+#include "FrameRefreshSettings.h"
 #include "Logger.h"
 #include "Win32Helper.h"
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cwchar>
 #include <d3d12.h>
@@ -11,17 +13,80 @@
 
 namespace Magpie {
 
+enum class D3D12QueueRole : uint8_t {
+	PresentationOrFG = 0,
+	HeavyCompute = 1
+};
+
+namespace detail {
+inline std::atomic<uint8_t>& ConfiguredD3D12GpuPriorityMode() noexcept {
+	static std::atomic<uint8_t> mode{ static_cast<uint8_t>(GpuPriorityMode::High) };
+	return mode;
+}
+
+inline std::atomic<bool>& ConfiguredD3D12HasFrameGeneration() noexcept {
+	static std::atomic<bool> hasFrameGeneration{ false };
+	return hasFrameGeneration;
+}
+} // namespace detail
+
+inline std::atomic<bool>& SessionCreatedD3D12Queue() noexcept {
+	static std::atomic<bool> created{ false };
+	return created;
+}
+
+inline bool HasSessionCreatedD3D12Queue() noexcept {
+	return SessionCreatedD3D12Queue().load(std::memory_order_acquire);
+}
+
+inline void SetConfiguredD3D12QueuePolicy(
+	GpuPriorityMode mode,
+	bool hasFrameGeneration,
+	bool resetSessionQueueFlag = false
+) noexcept {
+	detail::ConfiguredD3D12GpuPriorityMode().store(
+		static_cast<uint8_t>(NormalizeGpuPriorityMode(static_cast<uint32_t>(mode))),
+		std::memory_order_release);
+	detail::ConfiguredD3D12HasFrameGeneration().store(
+		hasFrameGeneration, std::memory_order_release);
+	if (resetSessionQueueFlag) {
+		SessionCreatedD3D12Queue().store(false, std::memory_order_release);
+	}
+}
+
+inline D3D12_COMMAND_QUEUE_PRIORITY ResolveConfiguredD3D12QueuePriority(D3D12QueueRole role) noexcept {
+	const auto mode = static_cast<GpuPriorityMode>(
+		detail::ConfiguredD3D12GpuPriorityMode().load(std::memory_order_acquire));
+	const bool hasFrameGeneration =
+		detail::ConfiguredD3D12HasFrameGeneration().load(std::memory_order_acquire);
+	switch (mode) {
+	case GpuPriorityMode::Normal:
+		return D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
+	case GpuPriorityMode::Realtime:
+		return role == D3D12QueueRole::PresentationOrFG
+			? D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME
+			: D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
+	case GpuPriorityMode::High:
+	default:
+		if (role == D3D12QueueRole::HeavyCompute && hasFrameGeneration) {
+			return D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
+		}
+		return D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
+	}
+}
+
 // Creates a D3D12 command queue honoring optional per-owner env var override,
 // then global MAGPIE_D3D12_QUEUE_PRIORITY ("realtime", "high", or "normal"),
-// then caller-supplied defaultPriority, with automatic fallback so unsupported
-// privileges or drivers never fail initialization.
+// then session GPU priority policy (for the queue's role), with automatic
+// fallback so unsupported privileges or drivers never fail initialization.
 inline HRESULT CreatePrioritizedD3D12CommandQueue(
 	ID3D12Device* device,
 	D3D12_COMMAND_LIST_TYPE type,
 	winrt::com_ptr<ID3D12CommandQueue>& outQueue,
 	const char* ownerName,
-	D3D12_COMMAND_QUEUE_PRIORITY defaultPriority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH,
-	const wchar_t* ownerEnvVar = nullptr
+	[[maybe_unused]] D3D12_COMMAND_QUEUE_PRIORITY defaultPriority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH,
+	const wchar_t* ownerEnvVar = nullptr,
+	D3D12QueueRole role = D3D12QueueRole::PresentationOrFG
 ) noexcept {
 	outQueue = nullptr;
 	if (!device) {
@@ -35,13 +100,15 @@ inline HRESULT CreatePrioritizedD3D12CommandQueue(
 	};
 
 	const char* label = ownerName ? ownerName : "D3D12";
+	const char* roleName = role == D3D12QueueRole::HeavyCompute ? "compute" : "fg";
 
+	const D3D12_COMMAND_QUEUE_PRIORITY policyPriority = ResolveConfiguredD3D12QueuePriority(role);
 	RequestedPriority requested = RequestedPriority::Normal;
 	const char* requestedName = "normal";
-	if (defaultPriority == D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME) {
+	if (policyPriority == D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME) {
 		requested = RequestedPriority::Realtime;
 		requestedName = "realtime";
-	} else if (defaultPriority == D3D12_COMMAND_QUEUE_PRIORITY_HIGH) {
+	} else if (policyPriority == D3D12_COMMAND_QUEUE_PRIORITY_HIGH) {
 		requested = RequestedPriority::High;
 		requestedName = "high";
 	}
@@ -84,7 +151,7 @@ inline HRESULT CreatePrioritizedD3D12CommandQueue(
 		return false;
 	};
 
-	const char* prioritySource = "default";
+	const char* prioritySource = "profile";
 	if (tryParsePriorityEnv(ownerEnvVar, "per-owner queue priority override", requested, requestedName)) {
 		prioritySource = "owner_env";
 	} else if (tryParsePriorityEnv(L"MAGPIE_D3D12_QUEUE_PRIORITY", "MAGPIE_D3D12_QUEUE_PRIORITY", requested, requestedName)) {
@@ -121,14 +188,15 @@ inline HRESULT CreatePrioritizedD3D12CommandQueue(
 		desc.Priority = candidates[i].priority;
 		lastHr = device->CreateCommandQueue(&desc, IID_PPV_ARGS(outQueue.put()));
 		if (SUCCEEDED(lastHr)) {
+			SessionCreatedD3D12Queue().store(true, std::memory_order_release);
 			if (realtimePrivilegeUnavailable) {
 				Logger::Get().Info(fmt::format(
-					"{} D3D12 queue priority: requested={} granted={} source={} (SeIncreaseBasePriorityPrivilege unavailable)",
-					label, requestedName, candidates[i].name, prioritySource));
+					"{} D3D12 queue priority: role={} requested={} granted={} source={} (SeIncreaseBasePriorityPrivilege unavailable)",
+					label, roleName, requestedName, candidates[i].name, prioritySource));
 			} else {
 				Logger::Get().Info(fmt::format(
-					"{} D3D12 queue priority: requested={} granted={} source={}",
-					label, requestedName, candidates[i].name, prioritySource));
+					"{} D3D12 queue priority: role={} requested={} granted={} source={}",
+					label, roleName, requestedName, candidates[i].name, prioritySource));
 			}
 			if (candidates[i].priority == D3D12_COMMAND_QUEUE_PRIORITY_NORMAL &&
 				requested != RequestedPriority::Normal) {

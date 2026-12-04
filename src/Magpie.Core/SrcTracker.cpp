@@ -27,7 +27,8 @@ ScalingError SrcTracker::Set(HWND hWnd, const ScalingOptions& options, bool& isI
 	_hWnd = hWnd;
 	_trackedChildHwnd = options.cropTargetChildHwnd;
 	_hasTrackedChildRelRect = false;
-	_childChangeDeferred = false;
+	_pendingChildRelRect = {};
+	_pendingChildChangeSince = {};
 	_placementTransition.Reset();
 	_placementChangeDeferred = false;
 	_childChangeDeferred = false;
@@ -321,6 +322,13 @@ bool SrcTracker::UpdateState(
 				rectChanged = true;
 				return true;
 			}
+		} else {
+			_hasTrackedChildRelRect = false;
+			_pendingChildRelRect = {};
+			_pendingChildChangeSince = {};
+			sizeChanged = true;
+			rectChanged = true;
+			return true;
 		}
 		_pendingChildChangeSince = {};
 	}
@@ -627,24 +635,28 @@ ScalingError SrcTracker::_CalcSrcRect(
 		return ScalingError::SourceWindowTooSmall;
 	}
 
-	if (_trackedChildHwnd && IsWindow(_trackedChildHwnd) && IsChild(_hWnd, _trackedChildHwnd) &&
-		IsWindowVisible(_trackedChildHwnd)) {
-		RECT childRect{};
-		if (GetWindowRect(_trackedChildHwnd, &childRect)) {
-			float l = 0.0f, t = 0.0f, r = 0.0f, b = 0.0f;
-			RECT clampedChild{};
-			if (ComputeCroppingFromScreenRect(_srcRect, childRect, MIN_SRC_SIZE, l, t, r, b, &clampedChild)) {
-				_srcRect = clampedChild;
-				_trackedChildRelRect = {
-					childRect.left - _windowRect.left,
-					childRect.top - _windowRect.top,
-					childRect.right - _windowRect.left,
-					childRect.bottom - _windowRect.top
-				};
-				_hasTrackedChildRelRect = true;
-				return ScalingError::NoError;
+	if (_trackedChildHwnd) {
+		if (IsWindow(_trackedChildHwnd) && IsChild(_hWnd, _trackedChildHwnd) &&
+			IsWindowVisible(_trackedChildHwnd)) {
+			RECT childRect{};
+			if (GetWindowRect(_trackedChildHwnd, &childRect)) {
+				float l = 0.0f, t = 0.0f, r = 0.0f, b = 0.0f;
+				RECT clampedChild{};
+				if (ComputeCroppingFromScreenRect(_srcRect, childRect, MIN_SRC_SIZE, l, t, r, b, &clampedChild)) {
+					_srcRect = clampedChild;
+					_trackedChildRelRect = {
+						childRect.left - _windowRect.left,
+						childRect.top - _windowRect.top,
+						childRect.right - _windowRect.left,
+						childRect.bottom - _windowRect.top
+					};
+					_hasTrackedChildRelRect = true;
+					return ScalingError::NoError;
+				}
 			}
 		}
+		_hasTrackedChildRelRect = false;
+		return ScalingError::NoError;
 	}
 
 	// Reject invalid values before rounding or extending the capture rectangle.

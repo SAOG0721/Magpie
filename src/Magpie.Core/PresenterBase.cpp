@@ -14,7 +14,7 @@ bool PresenterBase::Initialize(HWND hwndAttach, const DeviceResources& deviceRes
 	_deviceResources = &deviceResources;
 	_vrrWindow = hwndAttach;
 	_vrrMonitor = MonitorFromWindow(hwndAttach, MONITOR_DEFAULTTONULL);
-	_vrr.Configure(ScalingWindow::Get().Options().isVRREnabled, deviceResources.IsTearingSupported());
+	_vrr.Configure(ScalingWindow::Get().Options().IsTearingRequested(), deviceResources.IsTearingSupported());
 	_vrrAdapterFlags.reset();
 	_vrrOutputProbe = {};
 	_RefreshVRREnvironment(true);
@@ -151,7 +151,7 @@ void PresenterBase::_LogVRRState(std::string_view event) noexcept {
 		"reason={} hwnd=0x{:x} monitor=0x{:x} adapterVendor=0x{:x} adapterLuid={:x}:{:x} realForeground=0x{:x}",
 		event, _vrr.Requested(), _vrr.TearingSupported(),
 		_vrr.Reason() == VRRUnavailableReason::None, _vrr.ResizeFlags(), _PresentSyncInterval(_vrr.PresentFlags()), _vrr.PresentFlags(),
-		_vrr.Requested() && adapterDesc.VendorId == 0x10de,
+		ScalingWindow::Get().Options().isVRREnabled && adapterDesc.VendorId == 0x10de,
 		reason, reinterpret_cast<uintptr_t>(_vrrWindow), reinterpret_cast<uintptr_t>(_vrrMonitor),
 		adapterDesc.VendorId, uint32_t(adapterDesc.AdapterLuid.HighPart), adapterDesc.AdapterLuid.LowPart,
 		uintptr_t(Win32Helper::GetRealForegroundWindow())));

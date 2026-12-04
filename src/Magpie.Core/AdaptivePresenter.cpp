@@ -67,7 +67,10 @@ bool AdaptivePresenter::_Initialize(HWND hwndAttach) noexcept {
 				hr = _dxgiSwapChain->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
 			}
 			if (SUCCEEDED(hr)) {
-				const uint32_t latency = std::max<uint32_t>(1u, csd.BufferCount - 1);
+				const uint32_t defaultLatency = std::max<uint32_t>(1u, csd.BufferCount - 1);
+				const uint32_t latency = options.targetFrameQueue > 0u
+					? std::min<uint32_t>(defaultLatency, options.targetFrameQueue)
+					: defaultLatency;
 				hr = _dxgiSwapChain->SetMaximumFrameLatency(latency);
 			}
 			if (SUCCEEDED(hr)) {
@@ -178,14 +181,16 @@ bool AdaptivePresenter::_Initialize(HWND hwndAttach) noexcept {
 	}
 	uint32_t maximumFrameLatency = !options.IsBenchmarkMode()
 		? 1u : bufferCount - 1;
-	if (hasDlssFg) {
+	if (options.targetFrameQueue > 0u && !options.IsBenchmarkMode()) {
+		maximumFrameLatency = std::min<uint32_t>(bufferCount - 1, options.targetFrameQueue);
+	} else if (hasDlssFg) {
 		maximumFrameLatency = 1;
 	} else if (!options.isFrontEdgeSyncEnabled && !options.IsBenchmarkMode()) {
 		// Allow a 3-slot queue in Follow Source so GPU-ordered pipelines
 		// maintain continuous occupancy without unbounded 7-frame backlog.
 		maximumFrameLatency = std::min<uint32_t>(bufferCount - 1, 3u);
-	} else if (options.isVRREnabled && !options.IsBenchmarkMode()) {
-		// Allow a 2-slot queue on VRR Front Edge so minor DWM/capture jitter
+	} else if (options.IsTearingRequested() && !options.IsBenchmarkMode()) {
+		// Allow a 2-slot queue on VRR/tearing Front Edge so minor DWM/capture jitter
 		// does not stall into 1-frame ping-pong bubbles.
 		maximumFrameLatency = std::min<uint32_t>(bufferCount - 1, 2u);
 	}
@@ -225,6 +230,47 @@ bool AdaptivePresenter::_Initialize(HWND hwndAttach) noexcept {
 
 	Logger::Get().Info("Presentation path: DXGI HWND flip-discard");
 	return true;
+}
+
+void AdaptivePresenter::UpdateTargetFrameQueue(uint32_t targetFrameQueue) noexcept {
+	if (!_dxgiSwapChain) {
+		return;
+	}
+	const uint32_t bufferCount = _CalcBufferCount();
+	const auto& options = ScalingWindow::Get().Options();
+	uint32_t maximumFrameLatency = 1u;
+	if (_isCompositionSwapChain) {
+		const uint32_t effectiveBuffers = std::max<uint32_t>(bufferCount, 2u);
+		const uint32_t defaultLatency = std::max<uint32_t>(1u, effectiveBuffers - 1u);
+		maximumFrameLatency = targetFrameQueue > 0u
+			? std::min<uint32_t>(defaultLatency, targetFrameQueue)
+			: defaultLatency;
+	} else {
+		bool hasDlssFg = false;
+		for (const EffectOption& effect : options.effects) {
+			if (effect.name == "DLSSFG\\DLSS_FrameGeneration") {
+				hasDlssFg = true;
+				break;
+			}
+		}
+		maximumFrameLatency = !options.IsBenchmarkMode()
+			? 1u : bufferCount - 1u;
+		if (targetFrameQueue > 0u && !options.IsBenchmarkMode()) {
+			maximumFrameLatency = std::min<uint32_t>(bufferCount - 1u, targetFrameQueue);
+		} else if (hasDlssFg) {
+			maximumFrameLatency = 1u;
+		} else if (!options.isFrontEdgeSyncEnabled && !options.IsBenchmarkMode()) {
+			maximumFrameLatency = std::min<uint32_t>(bufferCount - 1u, 3u);
+		} else if (options.IsTearingRequested() && !options.IsBenchmarkMode()) {
+			maximumFrameLatency = std::min<uint32_t>(bufferCount - 1u, 2u);
+		}
+	}
+	const HRESULT hr = _dxgiSwapChain->SetMaximumFrameLatency(maximumFrameLatency);
+	if (FAILED(hr)) {
+		Logger::Get().ComWarn("SetMaximumFrameLatency live update failed", hr);
+	} else {
+		Logger::Get().Info(fmt::format("Swap-chain maximum frame latency updated: {}", maximumFrameLatency));
+	}
 }
 
 void AdaptivePresenter::SetReflexController(ReflexController* controller) noexcept {
@@ -517,9 +563,13 @@ bool AdaptivePresenter::OnResize() noexcept {
 		_isSwitchingToSwapChain = true;
 		_nextRecoveryAttempt = std::chrono::steady_clock::now();
 	}
-	_VRRPathAvailable(!_isDCompPresenting);
+	_VRRPathAvailable(!_isDCompPresenting && !_isCompositionSwapChain);
 	
 	return true;
+}
+
+UINT AdaptivePresenter::_PresentSyncInterval(UINT flags) const noexcept {
+	return flags != 0 ? 0u : (ScalingWindow::Get().Options().IsVSyncRequested() ? 1u : 0u);
 }
 
 void AdaptivePresenter::OnEndResize(bool& shouldRedraw) noexcept {

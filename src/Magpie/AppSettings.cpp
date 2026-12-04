@@ -130,6 +130,13 @@ static void WriteProfile(rapidjson::PrettyWriter<rapidjson::StringBuffer>& write
 	writer.Uint(profile.graphicsCardId.deviceId);
 	writer.EndObject();
 
+	writer.Key("gpuPriority");
+	writer.Uint(static_cast<uint32_t>(profile.gpuPriority));
+	writer.Key("cpuPriority");
+	writer.Uint(static_cast<uint32_t>(profile.cpuPriority));
+	writer.Key("publicationBufferMode");
+	writer.Uint(static_cast<uint32_t>(profile.publicationBufferMode));
+
 	writer.Key("3DGameMode");
 	writer.Bool(profile.Is3DGameMode());
 	writer.Key("captureTitleBar");
@@ -1507,6 +1514,25 @@ bool AppSettings::_LoadProfile(
 		}
 	}
 
+	{
+		uint32_t gpuPrio = static_cast<uint32_t>(GpuPriorityMode::High);
+		JsonHelper::ReadUInt(profileObj, "gpuPriority", gpuPrio);
+		if (gpuPrio > static_cast<uint32_t>(GpuPriorityMode::Realtime)) {
+			gpuPrio = static_cast<uint32_t>(GpuPriorityMode::High);
+		}
+		profile.gpuPriority = static_cast<GpuPriorityMode>(gpuPrio);
+
+		uint32_t cpuPrio = static_cast<uint32_t>(CpuPriorityMode::Normal);
+		JsonHelper::ReadUInt(profileObj, "cpuPriority", cpuPrio);
+		if (cpuPrio > static_cast<uint32_t>(CpuPriorityMode::High)) {
+			cpuPrio = static_cast<uint32_t>(CpuPriorityMode::Normal);
+		}
+		profile.cpuPriority = static_cast<CpuPriorityMode>(cpuPrio);
+
+		uint32_t pubBuffer = static_cast<uint32_t>(PublicationBufferMode::DualSlot);
+		JsonHelper::ReadUInt(profileObj, "publicationBufferMode", pubBuffer);
+		profile.publicationBufferMode = NormalizePublicationBufferMode(pubBuffer);
+	}
 
 	JsonHelper::ReadBoolFlag(profileObj, "3DGameMode", ScalingFlags::Is3DGameMode, profile.scalingFlags);
 	if (!JsonHelper::ReadBoolFlag(profileObj, "captureTitleBar", ScalingFlags::CaptureTitleBar, profile.scalingFlags, true)) {

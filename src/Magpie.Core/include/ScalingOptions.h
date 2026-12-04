@@ -204,6 +204,55 @@ struct EffectParameterRuntimeInfo {
 	bool automaticRestart = false;
 };
 
+enum class DuplicateFrameDetectionMode {
+	Always,
+	Dynamic,
+	Never
+};
+
+enum class ToolbarState {
+	Off,
+	AlwaysShow,
+	AutoHide,
+	COUNT
+};
+
+enum class ParameterPanelState : uint8_t { Closed, Edit, Preview };
+
+struct OverlaySessionState {
+	bool toolbarVisible = false;
+	bool toolbarPinned = false;
+	bool profilerVisible = false;
+	bool effectParametersVisible = false;
+	ParameterPanelState parameterPanelState = ParameterPanelState::Closed;
+	ToolbarPositionState toolbarPosition;
+	std::string activeParameterTab;
+	int oklabSection = 0;
+	int oklabColor = 0;
+	int oklabSlot = 0;
+	int oklabCurve = 0;
+	int oklabWheel = 0;
+	int dlssnrTab = 0;
+	int dlssnrPass = 0;
+	bool hasOklabState = false;
+	bool hasDlssnrState = false;
+};
+
+struct SessionPerformanceSettings {
+	FrameRefreshSettings frameRefresh{};
+	bool rtssContentSync = false;
+	GpuPriorityMode gpuPriority = GpuPriorityMode::High;
+	CpuPriorityMode cpuPriority = CpuPriorityMode::Normal;
+	PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot;
+	DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Dynamic;
+
+	bool operator==(const SessionPerformanceSettings&) const noexcept = default;
+};
+
+inline bool IsTearingSyncMode(RenderSyncMode mode) noexcept {
+	return mode == RenderSyncMode::AllowTearing || mode == RenderSyncMode::VRR;
+}
+
 // One state per user-started session, retained across automatic rebuilds.
 // Backend writes only applied values; UI edits write only desired values.
 struct EffectParameterSessionState {
@@ -211,6 +260,8 @@ struct EffectParameterSessionState {
 		std::vector<EffectOption> applied;
 		std::vector<EffectOption> desired;
 		FrameRefreshSettings frameRefresh;
+		SessionPerformanceSettings appliedPerformance;
+		SessionPerformanceSettings desiredPerformance;
 		uint64_t revision = 0;
 		bool applying = false;
 		bool applyFailed = false;
@@ -221,10 +272,19 @@ struct EffectParameterSessionState {
 
 	explicit EffectParameterSessionState(const std::vector<EffectOption>& effects,
 		FrameRefreshSettings frameRefresh = {}, bool simpleFrameRefresh = false,
-		bool rtssContentSync = false, bool rtssGlobalScope = false)
-		: _snapshot{ effects, effects, frameRefresh, 1, false, false, simpleFrameRefresh, false, rtssContentSync },
+		bool rtssContentSync = false, bool rtssGlobalScope = false,
+		GpuPriorityMode gpuPriority = GpuPriorityMode::High,
+		CpuPriorityMode cpuPriority = CpuPriorityMode::Normal,
+		PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot,
+		DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Dynamic)
+		: _snapshot{
+			effects,
+			effects,
+			frameRefresh,
+			SessionPerformanceSettings{ frameRefresh, rtssContentSync, gpuPriority, cpuPriority, publicationBufferMode, duplicateFrameDetectionMode },
+			SessionPerformanceSettings{ frameRefresh, rtssContentSync, gpuPriority, cpuPriority, publicationBufferMode, duplicateFrameDetectionMode },
+			1, false, false, simpleFrameRefresh, false, rtssContentSync },
 		  _baselineSimpleFrameRefresh(simpleFrameRefresh),
-		  _baselineRtssContentSync(rtssContentSync),
 		  _preferredRtssGlobalScope(rtssGlobalScope) {
 		for (auto& effect : _snapshot.applied) NormalizeFrameGenerationParameters(effect);
 		_snapshot.desired = _snapshot.applied;
@@ -267,27 +327,48 @@ struct EffectParameterSessionState {
 		NormalizeFrameGenerationParameters(_snapshot.desired[effect]);
 		++_snapshot.revision;
 	}
-	void DesiredFrameRefresh(FrameRefreshSettings value, std::optional<bool> simpleMode = std::nullopt,
-		bool policyChanged = false, std::optional<bool> rtssContentSync = std::nullopt,
-		bool authoritativePolicy = false) {
+	SessionPerformanceSettings AppliedPerformance() const {
+		std::scoped_lock lock(_mutex);
+		return _snapshot.appliedPerformance;
+	}
+	void AppliedPerformance(const SessionPerformanceSettings& value) {
+		std::scoped_lock lock(_mutex);
+		if (_snapshot.appliedPerformance == value) return;
+		_snapshot.appliedPerformance = value;
+		++_snapshot.revision;
+	}
+	void DesiredPerformance(SessionPerformanceSettings value, std::optional<bool> simpleMode = std::nullopt,
+		bool policyChanged = false, bool authoritativePolicy = false) {
 		std::scoped_lock lock(_mutex);
 		const bool nextSimple = simpleMode.value_or(_snapshot.simpleFrameRefresh);
-		const bool nextRtss = rtssContentSync.value_or(_snapshot.rtssContentSync);
 		if (authoritativePolicy) {
 			_externalRefreshPolicyChanged = policyChanged;
 		}
 		const bool nextPolicyChanged = _externalRefreshPolicyChanged ||
-			nextSimple != _baselineSimpleFrameRefresh ||
-			nextRtss != _baselineRtssContentSync;
-		if (_snapshot.frameRefresh == value &&
+			nextSimple != _baselineSimpleFrameRefresh;
+		if (_snapshot.desiredPerformance == value &&
+			_snapshot.frameRefresh == value.frameRefresh &&
+			_snapshot.rtssContentSync == value.rtssContentSync &&
 			nextSimple == _snapshot.simpleFrameRefresh &&
-			nextRtss == _snapshot.rtssContentSync &&
 			nextPolicyChanged == _snapshot.refreshPolicyChanged) return;
-		_snapshot.frameRefresh = value;
+		_snapshot.desiredPerformance = value;
+		_snapshot.frameRefresh = value.frameRefresh;
+		_snapshot.rtssContentSync = value.rtssContentSync;
 		_snapshot.simpleFrameRefresh = nextSimple;
-		_snapshot.rtssContentSync = nextRtss;
 		_snapshot.refreshPolicyChanged = nextPolicyChanged;
 		++_snapshot.revision;
+	}
+	void DesiredFrameRefresh(FrameRefreshSettings value, std::optional<bool> simpleMode = std::nullopt,
+		bool policyChanged = false, std::optional<bool> rtssContentSync = std::nullopt,
+		bool authoritativePolicy = false) {
+		SessionPerformanceSettings next;
+		{
+			std::scoped_lock lock(_mutex);
+			next = _snapshot.desiredPerformance;
+			next.frameRefresh = value;
+			next.rtssContentSync = rtssContentSync.value_or(_snapshot.desiredPerformance.rtssContentSync);
+		}
+		DesiredPerformance(std::move(next), simpleMode, policyChanged, authoritativePolicy);
 	}
 	bool PreferredRtssGlobalScope() const {
 		std::scoped_lock lock(_mutex);
@@ -313,7 +394,6 @@ private:
 	mutable std::mutex _mutex;
 	Snapshot _snapshot;
 	bool _baselineSimpleFrameRefresh = false;
-	bool _baselineRtssContentSync = false;
 	bool _externalRefreshPolicyChanged = false;
 	bool _preferredRtssGlobalScope = false;
 };
@@ -331,45 +411,21 @@ struct EffectParametersRequest {
 	FrameRefreshSettings previousFrameRefresh;
 	bool rtssContentSync = false;
 	bool previousRtssContentSync = false;
+	bool hasPerformanceFields = false;
+	GpuPriorityMode gpuPriority = GpuPriorityMode::High;
+	GpuPriorityMode previousGpuPriority = GpuPriorityMode::High;
+	CpuPriorityMode cpuPriority = CpuPriorityMode::Normal;
+	CpuPriorityMode previousCpuPriority = CpuPriorityMode::Normal;
+	PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot;
+	PublicationBufferMode previousPublicationBufferMode = PublicationBufferMode::DualSlot;
+	DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Dynamic;
+	DuplicateFrameDetectionMode previousDuplicateFrameDetectionMode = DuplicateFrameDetectionMode::Dynamic;
+	std::optional<OverlaySessionState> overlayState;
 	std::shared_ptr<EffectParametersSaveState> saveState;
 	uint64_t revision = 0;
 	HWND hwndSource = nullptr;
 	HWND hwndScaling = nullptr;
 	uint32_t scalingRunId = 0;
-};
-
-enum class DuplicateFrameDetectionMode {
-	Always,
-	Dynamic,
-	Never
-};
-
-enum class ToolbarState {
-	Off,
-	AlwaysShow,
-	AutoHide,
-	COUNT
-};
-
-enum class ParameterPanelState : uint8_t { Closed, Edit, Preview };
-
-struct OverlaySessionState {
-	bool toolbarVisible = false;
-	bool toolbarPinned = false;
-	bool profilerVisible = false;
-	bool effectParametersVisible = false;
-	ParameterPanelState parameterPanelState = ParameterPanelState::Closed;
-	ToolbarPositionState toolbarPosition;
-	std::string activeParameterTab;
-	int oklabSection = 0;
-	int oklabColor = 0;
-	int oklabSlot = 0;
-	int oklabCurve = 0;
-	int oklabWheel = 0;
-	int dlssnrTab = 0;
-	int dlssnrPass = 0;
-	bool hasOklabState = false;
-	bool hasDlssnrState = false;
 };
 
 struct OverlayOptions {
@@ -596,7 +652,21 @@ struct ScalingOptions {
 	bool isFrontEdgeSyncEnabled = true;
 	bool isParameterFocusSwitchingEnabled = false;
 	bool isVRREnabled = false;
+	RenderSyncMode syncMode = RenderSyncMode::Default;
+	uint32_t targetFrameQueue = 0;
+	GpuPriorityMode gpuPriority = GpuPriorityMode::High;
+	CpuPriorityMode cpuPriority = CpuPriorityMode::Normal;
+	PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot;
 	SessionWindowIdentity mainUI;
+
+	bool IsTearingRequested() const noexcept {
+		return syncMode == RenderSyncMode::AllowTearing ||
+			syncMode == RenderSyncMode::VRR ||
+			isVRREnabled;
+	}
+	bool IsVSyncRequested() const noexcept {
+		return syncMode == RenderSyncMode::VSync;
+	}
 	// 0 targets the display refresh rate, divided by FG multiplier for base FPS.
 	float frontEdgeSyncFrameRate = 60.0f;
 	FrameSyncMode frameSyncMode = FrameSyncMode::FrontEdge;
@@ -610,6 +680,7 @@ struct ScalingOptions {
 	CursorInterpolationMode cursorInterpolationMode = CursorInterpolationMode::NearestNeighbor;
 	std::optional<float> autoHideCursorDelay;
 	DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Never;
+	bool developerDynamicStatsAvailable = false;
 	ToolbarState fullscreenInitialToolbarState = ToolbarState::AutoHide;
 	ToolbarState windowedInitialToolbarState = ToolbarState::AutoHide;
 	ToolbarDockSettings toolbarDocks;

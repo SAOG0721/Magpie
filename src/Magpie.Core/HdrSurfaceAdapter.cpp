@@ -135,10 +135,19 @@ void Main(uint3 id : SV_DispatchThreadID) {
 	} else if (mode == 2) {
 		// Canonical scRGB may use a display SDR-white scale (for example 4.5
 		// for a 360-nit SDR white). Bounded backends operate in the normalized
-		// 0..1 domain, so normalize against the frame's SDR white point.
-		result = max(value.rgb, 0.0) * normalizationScale / max(sdrWhiteNits / 80.0, 1e-4);
+		// 0..1 domain, so normalize against the frame's SDR white point while
+		// preserving signed wide-gamut Rec.2020 scRGB channels.
+		float3 safeRgb = float3(
+			isfinite(value.r) ? value.r : 0.0,
+			isfinite(value.g) ? value.g : 0.0,
+			isfinite(value.b) ? value.b : 0.0);
+		result = clamp(safeRgb * normalizationScale / max(sdrWhiteNits / 80.0, 1e-4), -65504.0, 65504.0);
 	} else if (mode == 3) {
-		result = max(value.rgb, 0.0) * (sdrWhiteNits / 80.0) / max(normalizationScale, 1e-4);
+		float3 safeRgb = float3(
+			isfinite(value.r) ? value.r : 0.0,
+			isfinite(value.g) ? value.g : 0.0,
+			isfinite(value.b) ? value.b : 0.0);
+		result = clamp(safeRgb * (sdrWhiteNits / 80.0) / max(normalizationScale, 1e-4), -65504.0, 65504.0);
 	} else if (mode == 7) {
 		// Native SDR: white maps to paper white, not to the source HDR peak.
 		result = float3(DecodeSrgb(value.r), DecodeSrgb(value.g), DecodeSrgb(value.b))

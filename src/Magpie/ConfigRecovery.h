@@ -287,6 +287,8 @@ inline Plan PrepareWithBackup(std::string_view source, ReadBackup&& readBackup,
 				enumeration(refresh, "pacing", refreshPath, 3);
 				enumeration(refresh, "cursorMode", refreshPath, 3);
 				enumeration(refresh, "cursorSupplement", refreshPath, 2);
+				enumeration(refresh, "syncMode", refreshPath, 4);
+				enumeration(refresh, "targetFrameQueue", refreshPath, 4);
 				for (const char* field : { "contentRate", "cursorRate", "idleRate" })
 					number(refresh, field, refreshPath, 1, 1000);
 				check(refresh, "legacyContentLimit", refreshPath, [](const auto& value) {
@@ -308,6 +310,9 @@ inline Plan PrepareWithBackup(std::string_view source, ReadBackup&& readBackup,
 			enumeration(profile, "cursorInterpolationMode", path, 2);
 			enumeration(profile, "destAlignment", path, 9);
 			enumeration(profile, "duplicateFrameDetectionMode", path, 3);
+			enumeration(profile, "gpuPriority", path, 3);
+			enumeration(profile, "cpuPriority", path, 3);
+			enumeration(profile, "publicationBufferMode", path, 2);
 			check(profile, "cropping", path, object);
 			if (profile.HasMember("cropping")) {
 				for (const char* edge : { "left", "top", "right", "bottom" })

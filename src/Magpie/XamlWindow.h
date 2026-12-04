@@ -382,9 +382,28 @@ protected:
 
 			return 0;
 		}
+		case WM_ENTERSIZEMOVE:
+		{
+			_inSizeMove = true;
+			_sizeChangedDuringSizeMove = false;
+			_lastExitSizeMoveResized = false;
+			RECT clientRect{};
+			if (GetClientRect(this->Handle(), &clientRect)) {
+				_sizeMoveStartClientSize = {
+					clientRect.right - clientRect.left,
+					clientRect.bottom - clientRect.top
+				};
+			} else {
+				_sizeMoveStartClientSize = {};
+			}
+			break;
+		}
 		case WM_SIZE:
 		{
 			TraceParameterFlyoutWindow("WM_SIZE", this->Handle(), wParam, lParam);
+			if (_inSizeMove) {
+				_sizeChangedDuringSizeMove = true;
+			}
 			_isMaximized = IsMaximized(this->Handle());
 
 			if (wParam != SIZE_MINIMIZED) {
@@ -394,14 +413,53 @@ protected:
 					// 使 ContentDialog 跟随窗口尺寸调整
 					// 来自 https://github.com/microsoft/microsoft-ui-xaml/issues/3577#issuecomment-1399250405
 					if (winrt::CoreWindow coreWindow = winrt::CoreWindow::GetForCurrentThread()) {
-						HWND hwndDWXS;
+						HWND hwndDWXS = NULL;
 						coreWindow.try_as<ICoreWindowInterop>()->get_WindowHandle(&hwndDWXS);
-						PostMessage(hwndDWXS, WM_SIZE, wParam, lParam);
+						if (hwndDWXS && IsWindow(hwndDWXS)) {
+							PostMessage(hwndDWXS, WM_SIZE, wParam, lParam);
+						}
 					}
 
 					TraceParameterFlyout("resize.enqueue", uintptr_t(winrt::get_abi(_content->XamlRoot())));
 					_dispatcher.TryEnqueue([xamlRoot(_content->XamlRoot())]() {
 						TraceParameterFlyout("resize.execute", uintptr_t(winrt::get_abi(xamlRoot)));
+						XamlHelper::RepositionXamlPopups(xamlRoot, true);
+					});
+				}
+			}
+
+			return 0;
+		}
+		case WM_EXITSIZEMOVE:
+		{
+			RECT clientRect{};
+			const bool hasRect = GetClientRect(this->Handle(), &clientRect) != FALSE;
+			const int width = hasRect ? (clientRect.right - clientRect.left) : 0;
+			const int height = hasRect ? (clientRect.bottom - clientRect.top) : 0;
+			const bool resized = _sizeChangedDuringSizeMove ||
+				(hasRect && (width != _sizeMoveStartClientSize.cx || height != _sizeMoveStartClientSize.cy));
+			_inSizeMove = false;
+			_sizeChangedDuringSizeMove = false;
+			_lastExitSizeMoveResized = resized;
+
+			if (resized && hasRect && !IsIconic(this->Handle()) && _hwndXamlIsland) {
+				_UpdateIslandPosition(width, height);
+
+				if (winrt::CoreWindow coreWindow = winrt::CoreWindow::GetForCurrentThread()) {
+					HWND hwndDWXS = NULL;
+					coreWindow.try_as<ICoreWindowInterop>()->get_WindowHandle(&hwndDWXS);
+					if (hwndDWXS && IsWindow(hwndDWXS)) {
+						PostMessage(
+							hwndDWXS,
+							WM_SIZE,
+							_isMaximized ? SIZE_MAXIMIZED : SIZE_RESTORED,
+							MAKELPARAM(width, height)
+						);
+					}
+				}
+
+				if (_content) {
+					_dispatcher.TryEnqueue([xamlRoot(_content->XamlRoot())]() {
 						XamlHelper::RepositionXamlPopups(xamlRoot, true);
 					});
 				}
@@ -464,6 +522,10 @@ protected:
 
 	bool _IsInitialMaximized() const noexcept {
 		return _isInitialMaximized;
+	}
+
+	bool _LastExitSizeMoveResized() const noexcept {
+		return _lastExitSizeMoveResized;
 	}
 
 private:
@@ -556,6 +618,10 @@ private:
 	bool _isLightTheme = true;
 	bool _isInitialMaximized = false;
 	bool _isMaximized = false;
+	bool _inSizeMove = false;
+	bool _sizeChangedDuringSizeMove = false;
+	bool _lastExitSizeMoveResized = false;
+	SIZE _sizeMoveStartClientSize{};
 };
 
 }

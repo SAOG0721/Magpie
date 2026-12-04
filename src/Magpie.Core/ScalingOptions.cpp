@@ -70,6 +70,11 @@ void ScalingOptions::Log() const noexcept {
 	frameSyncMode: {}
 	simpleFrameRefresh: {}
 	vrr: {}
+	syncMode: {}
+	targetFrameQueue: {}
+	gpuPriority: {}
+	cpuPriority: {}
+	publicationBufferMode: {}
 	cursorScaling: {}
 	cursorPreferOriginalFrames: {}
 	cursorMinimumRefreshEnabled: {}
@@ -114,6 +119,11 @@ void ScalingOptions::Log() const noexcept {
 		static_cast<uint32_t>(frameSyncMode),
 		isSimpleFrameRefresh,
 		isVRREnabled,
+		static_cast<uint32_t>(syncMode),
+		targetFrameQueue,
+		static_cast<uint32_t>(gpuPriority),
+		static_cast<uint32_t>(cpuPriority),
+		static_cast<uint32_t>(publicationBufferMode),
 		cursorScaling,
 		cursorRefresh.preferOriginalFrames,
 		cursorRefresh.minimumRefreshEnabled,

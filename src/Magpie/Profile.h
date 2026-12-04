@@ -99,6 +99,9 @@ struct Profile {
 		cropping = other.cropping;
 		captureMethod = other.captureMethod;
 		graphicsCardId = other.graphicsCardId;
+		gpuPriority = other.gpuPriority;
+		cpuPriority = other.cpuPriority;
+		publicationBufferMode = other.publicationBufferMode;
 		multiMonitorUsage = other.multiMonitorUsage;
 		preferredMonitorId = other.preferredMonitorId;
 		preferredMonitorName = other.preferredMonitorName;
@@ -155,6 +158,9 @@ struct Profile {
 	int scalingMode = -1;
 	CaptureMethod captureMethod = CaptureMethod::GraphicsCapture;
 	GraphicsCardId graphicsCardId;
+	GpuPriorityMode gpuPriority = GpuPriorityMode::High;
+	CpuPriorityMode cpuPriority = CpuPriorityMode::Normal;
+	PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot;
 	MultiMonitorUsage multiMonitorUsage = MultiMonitorUsage::Closest;
 	std::wstring preferredMonitorId;
 	std::wstring preferredMonitorName;

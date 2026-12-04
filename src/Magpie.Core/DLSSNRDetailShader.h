@@ -8,6 +8,40 @@ inline constexpr std::string_view DLSSNR_DETAIL_HLSL = R"hlsl(
 groupshared float3 DetailTileColor[100];
 groupshared float3 DetailTileDenoised[100];
 
+float EncodeSrgbScalar(float v) {
+    v = saturate(v);
+    return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(max(v, 0.0), 1.0 / 2.4) - 0.055;
+}
+float DecodeSrgbScalar(float v) {
+    v = saturate(v);
+    return v <= 0.04045 ? v / 12.92 : pow(max((v + 0.055) / 1.055, 0.0), 2.4);
+}
+float3 EncodeProxyNormalized(float3 normLinear) {
+    float peak = max(HdrPeakScale, 1.0);
+    float shoulder = max(HdrShoulder, 0.001);
+    float logDenom = HdrLogPeakDenom > 0.0 ? HdrLogPeakDenom : log(1.0 + peak / shoulder);
+    float invLogDenom = HdrInvLogPeakDenom > 0.0 ? HdrInvLogPeakDenom : (logDenom > 0.0 ? rcp(logDenom) : 0.0);
+    float3 safe = float3(
+        isfinite(normLinear.r) ? normLinear.r : 0.0,
+        isfinite(normLinear.g) ? normLinear.g : 0.0,
+        isfinite(normLinear.b) ? normLinear.b : 0.0);
+    float3 clamped = clamp(safe, 0.0, peak);
+    float3 mapped = saturate(log(1.0 + clamped / shoulder) * invLogDenom);
+    return float3(EncodeSrgbScalar(mapped.r), EncodeSrgbScalar(mapped.g), EncodeSrgbScalar(mapped.b));
+}
+float3 DecodeProxyNormalized(float3 proxy) {
+    float peak = max(HdrPeakScale, 1.0);
+    float shoulder = max(HdrShoulder, 0.001);
+    float logDenom = HdrLogPeakDenom > 0.0 ? HdrLogPeakDenom : log(1.0 + peak / shoulder);
+    float3 safe = float3(
+        isfinite(proxy.r) ? proxy.r : 0.0,
+        isfinite(proxy.g) ? proxy.g : 0.0,
+        isfinite(proxy.b) ? proxy.b : 0.0);
+    float3 mapped = float3(DecodeSrgbScalar(safe.r), DecodeSrgbScalar(safe.g), DecodeSrgbScalar(safe.b));
+    float3 normLinear = shoulder * (exp(mapped * logDenom) - 1.0);
+    return min(max(normLinear, 0.0), peak);
+}
+
 float3 DetailToLab(float3 c) {
     return LinearToLab(Hdr != 0 ? c : DecodeRGB(c));
 }
@@ -123,8 +157,14 @@ void LoadDetailTileSample(uint idx, int2 tileOrigin) {
     uint ty = idx / 10;
     uint tx = idx % 10;
     int2 q = clamp(tileOrigin + int2(tx, ty), int2(0, 0), int2(TargetExtent) - 1);
-    DetailTileColor[idx] = ReducedColor.Load(int3(q, 0)).rgb;
-    DetailTileDenoised[idx] = ReducedDenoised.Load(int3(q, 0)).rgb;
+    float3 o = ReducedColor.Load(int3(q, 0)).rgb;
+    float3 n = ReducedDenoised.Load(int3(q, 0)).rgb;
+    if (Hdr != 0) {
+        o = DecodeProxyNormalized(o);
+        n = DecodeProxyNormalized(n);
+    }
+    DetailTileColor[idx] = o;
+    DetailTileDenoised[idx] = n;
 }
 [numthreads(8,8,1)]
 void PrepareResidual(uint3 tid : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
@@ -137,6 +177,71 @@ void PrepareResidual(uint3 tid : SV_DispatchThreadID, uint3 group : SV_GroupID, 
     if (any(tid.xy >= TargetExtent)) return;
     int2 p = tid.xy;
     uint2 local = uint2(lane % 8, lane / 8);
+    if (Hdr != 0) {
+        float4 rawO = ReducedColor.Load(int3(p, 0));
+        float4 rawN = ReducedDenoised.Load(int3(p, 0));
+        float3 origNorm = DecodeProxyNormalized(rawO.rgb);
+        float3 denoisedNorm = DecodeProxyNormalized(rawN.rgb);
+        bool zeroChange = (ResidualMultiplier <= 0.0) || all(rawN.rgb == rawO.rgb);
+        float4 metrics = float4(0, 1, 1, 1);
+        float3 controlledNorm = zeroChange ? origNorm : ControlledColor(local, origNorm, denoisedNorm, metrics);
+        float3 residualNorm = zeroChange ? 0.0 : (controlledNorm - origNorm);
+        float whiteScale = HdrWhiteScale > 0.0 ? HdrWhiteScale : 1.0;
+        float invExposure = HdrInvExposure > 0.0 ? HdrInvExposure : 1.0;
+        float3 deltaScrgb = zeroChange ? 0.0 : (residualNorm * whiteScale * invExposure);
+        if ((FinalizeOutput & 2) != 0 && DebugView == 0) {
+            float4 origFull = OriginalColor.Load(int3(p, 0));
+            float3 safeOrig = float3(
+                isfinite(origFull.r) ? origFull.r : 0.0,
+                isfinite(origFull.g) ? origFull.g : 0.0,
+                isfinite(origFull.b) ? origFull.b : 0.0);
+            float3 sum = safeOrig + deltaScrgb;
+            float3 outColor = clamp(all(isfinite(sum)) ? sum : safeOrig, -65504.0, 65504.0);
+            ControlledResidual[p] = float4(outColor, origFull.a);
+            return;
+        }
+        if ((FinalizeOutput & 4) != 0 && (DebugView == 0 || DebugView == 6)) {
+            float3 deltaProxy = 0.0;
+            if (!zeroChange) {
+                bool neutralControls =
+                    LowFrequencyGain == 1.0 && DetailGain == 1.0 && ResidualMultiplier == 1.0 &&
+                    ResidualSaturation == 1.0 && ResidualLightness == 1.0 &&
+                    ShadowStructureMultiplier == 1.0 && ReflectionGlowMultiplier == 1.0 &&
+                    MidtoneStrength == 1.0 && HueProtection == 0.0 && ChromaProtection == 0.0 &&
+                    DarkProtection == 0.0 && HighlightProtection == 0.0 && LocalCompression == 0.0;
+                float3 safeRawO = float3(
+                    isfinite(rawO.r) ? saturate(rawO.r) : 0.0,
+                    isfinite(rawO.g) ? saturate(rawO.g) : 0.0,
+                    isfinite(rawO.b) ? saturate(rawO.b) : 0.0);
+                if (neutralControls) {
+                    float3 safeRawN = float3(
+                        isfinite(rawN.r) ? saturate(rawN.r) : safeRawO.r,
+                        isfinite(rawN.g) ? saturate(rawN.g) : safeRawO.g,
+                        isfinite(rawN.b) ? saturate(rawN.b) : safeRawO.b);
+                    deltaProxy = safeRawN - safeRawO;
+                } else {
+                    deltaProxy = EncodeProxyNormalized(controlledNorm) - safeRawO;
+                }
+            }
+            ControlledResidual[p] = float4(deltaProxy, 0.0);
+            return;
+        }
+        if (DebugView != 0 && DebugView != 6) {
+            float3 raw = denoisedNorm - origNorm;
+            float diagScale = max(1.0, max(origNorm.r, max(origNorm.g, origNorm.b)));
+            float3 diagColor = origNorm;
+            if (DebugView == 1) diagColor = saturate(.5 + (raw / diagScale) * 4);
+            else if (DebugView == 2) diagColor = saturate(.5 + (residualNorm / diagScale) * 4);
+            else if (DebugView == 3) diagColor = saturate(.5 + metrics.x * 4);
+            else if (DebugView == 4) diagColor = saturate(length((DetailToLab(origNorm + residualNorm) - DetailToLab(origNorm)).yz) * 4);
+            else if (DebugView == 5) diagColor = metrics.y;
+            else if (DebugView == 7) diagColor = metrics.z;
+            ControlledResidual[p] = float4(diagColor, 0);
+            return;
+        }
+        ControlledResidual[p] = float4(clamp(all(isfinite(deltaScrgb)) ? deltaScrgb : 0.0, -65504.0, 65504.0), 0);
+        return;
+    }
     float4 origSample = ReducedColor.Load(int3(p,0));
     float3 o = origSample.rgb;
     float3 n = ReducedDenoised.Load(int3(p,0)).rgb;
@@ -146,8 +251,7 @@ void PrepareResidual(uint3 tid : SV_DispatchThreadID, uint3 group : SV_GroupID, 
     float3 residual = color-o;
     if ((FinalizeOutput & 2) != 0 && DebugView == 0) {
         float3 outColor = color;
-        if (Hdr != 0) outColor = clamp(all(isfinite(outColor)) ? outColor : o, 0.0, 65504.0);
-        else if ((FinalizeOutput & 1) != 0) outColor = FinalizeSDRColor(outColor);
+        if ((FinalizeOutput & 1) != 0) outColor = FinalizeSDRColor(outColor);
         ControlledResidual[p] = float4(outColor, origSample.a);
         return;
     }
@@ -155,9 +259,8 @@ void PrepareResidual(uint3 tid : SV_DispatchThreadID, uint3 group : SV_GroupID, 
     // while viewing diagnostics, preserving the NR chain's raw observations.
     if (DebugView != 0 && DebugView != 6) {
         float3 raw = n-o;
-        float diagScale = Hdr != 0 ? max(1.0,max(o.r,max(o.g,o.b))) : 1.0;
-        if (DebugView == 1) color = saturate(.5+(raw/diagScale)*4);
-        else if (DebugView == 2) color = saturate(.5+(residual/diagScale)*4);
+        if (DebugView == 1) color = saturate(.5+raw*4);
+        else if (DebugView == 2) color = saturate(.5+residual*4);
         else if (DebugView == 3) color = saturate(.5+metrics.x*4);
         else if (DebugView == 4) color = saturate(length((DetailToLab(o+residual)-DetailToLab(o)).yz)*4);
         else if (DebugView == 5) color = metrics.y;

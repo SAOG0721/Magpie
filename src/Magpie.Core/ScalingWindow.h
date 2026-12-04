@@ -137,9 +137,14 @@ public:
 	}
 
 	void RestartAfterSrcRepositioned() noexcept;
+	SessionPerformanceSettings ApplyLivePerformanceChanges(const SessionPerformanceSettings& desired) noexcept;
 	void RestartWithEffectParameters(
 		std::vector<EffectOption>&& effects,
 		FrameRefreshSettings frameRefresh
+	) noexcept;
+	void RestartWithEffectParameters(
+		std::vector<EffectOption>&& effects,
+		const SessionPerformanceSettings& performance
 	) noexcept;
 
 	void CleanAfterSrcRepositioned() noexcept;
@@ -264,6 +269,8 @@ private:
 	void _UpdateWindowRectFromWindowPos(const WINDOWPOS& windowPos) noexcept;
 
 	void _DelayedStop(bool onSrcHung = false, bool onSrcRepositioning = false) const noexcept;
+	void _ApplySessionCpuPriority() noexcept;
+	void _RestoreSessionCpuPriority() noexcept;
 
 	static inline std::atomic<uint32_t> _runId = 0;
 	static inline std::atomic<bool> _sessionWindowedMode = false;
@@ -289,7 +296,8 @@ private:
 	OverlaySessionState _restartOverlayState;
 	std::optional<OverlaySessionState> _repositionOverlayState;
 	std::optional<bool> _pendingWindowedMode;
-	std::optional<std::pair<std::vector<EffectOption>, FrameRefreshSettings>> _pendingManualParameterRestart;
+	std::optional<std::pair<std::vector<EffectOption>, SessionPerformanceSettings>> _pendingManualParameterRestart;
+	GpuPriorityMode _liveRequestedGpuPriority = GpuPriorityMode::High;
 	std::unique_ptr<class Renderer> _renderer;
 	std::unique_ptr<class CursorManager> _cursorManager;
 
@@ -353,6 +361,7 @@ private:
 	};
 	std::deque<DLSSFGFrameJob> _dlssFgFrameJobs;
 	bool _frontendRenderPending = false;
+	DWORD _savedCpuPriorityClass = 0;
 };
 
 }

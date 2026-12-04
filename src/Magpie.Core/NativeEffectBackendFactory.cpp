@@ -201,14 +201,34 @@ NativeEffectBackendResult CreateNativeEffectBackend(
 		const auto quality = static_cast<NvidiaOpticalFlowQuality>(std::clamp(
 			static_cast<int>(std::lround(getParameter("nvidiaOpticalFlowQuality", 2.0f))),
 			0, int(NVIDIA_OPTICAL_FLOW_MAX_QUALITY)));
-		return CreateBackend<DLSSSRUpscaler>(
-			effectName, resources, input, output,
+		D3D11_TEXTURE2D_DESC inputDesc{};
+		input->GetDesc(&inputDesc);
+		const bool hdrInput = inputDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+		const FsrHdrProtocol hdrProtocol{
+			.hdrColorInput = hdrInput,
+			.transfer = GroupBTransfer::Linear,
+			.preExposure = 1.0f,
+			.exposure = 1.0f,
+			.depthInverted = true,
+			.depthInfinite = true,
+			.useReactiveMask = true,
+			.useTransparencyMask = true,
+		};
+		auto backend = std::make_unique<DLSSSRUpscaler>();
+		backend->SetDlssHdrProtocol(hdrProtocol);
+		Logger::DiagnosticCapture diagnostic;
+		if (!backend->Initialize(resources, input, output,
 			DLSSSRSettings{
 				.motionRequest = isLegacyOpticalFlow
 					? MotionVectorRequest::Nvidia(quality)
 					: MotionVectorRequest{},
 				.renderPreset = 10 // Preserve the hidden legacy adapter's J contract.
-			});
+			})) {
+			return { true, nullptr, NgxRuntimeGuard::IsFaulted() ?
+				ScalingError::NgxRestartRequired : ScalingError::NoError,
+				DescribeNativeFailure(resources, input, output, diagnostic), diagnostic.SystemError() };
+		}
+		return { true, std::move(backend) };
 	}
 
 	if (hdrEnabled && (effectName == "FSR2\\FSR2_ZeroMV" ||

@@ -186,6 +186,18 @@ LRESULT MainWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noex
 
 		return 0;
 	}
+	case WM_EXITSIZEMOVE:
+	{
+		base_type::_MessageHandler(WM_EXITSIZEMOVE, wParam, lParam);
+
+		if (_LastExitSizeMoveResized() && !IsIconic(Handle()) && Content()) {
+			_ResizeTitleBarWindow();
+			Content()->InvalidateMeasure();
+			Content()->UpdateLayout();
+		}
+
+		return 0;
+	}
 	case WM_GETMINMAXINFO:
 	{
 		// 设置窗口最小尺寸

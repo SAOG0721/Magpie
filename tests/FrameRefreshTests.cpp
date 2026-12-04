@@ -37,7 +37,8 @@ int main() {
 			"Malformed VRR opt-in accepted");
 	}
 	auto vrr = defaults; vrr.vrrEnabled = true;
-	Check(Read(Write(vrr)) == vrr, "Profile VRR opt-in lost on roundtrip");
+	auto expectedVrr = vrr; NormalizeSyncAndVrr(expectedVrr);
+	Check(Read(Write(vrr)) == expectedVrr, "Profile VRR opt-in lost on roundtrip");
 	auto stale = defaults, edited = defaults, merged = vrr;
 	edited.contentRate = 45;
 	Check(MergeFrameRefreshSettings(merged, stale, edited) && merged.vrrEnabled && merged.contentRate == 45,
@@ -60,10 +61,11 @@ int main() {
 		Check(!Read(std::string("{\"frameRefresh\":{\"vrrEnabled\":") + invalid + ",\"nvidiaForegroundCompatibilityEnabled\":true}}").vrrEnabled,
 			"Malformed VRR field imported legacy compatibility");
 	}
-	Check(defaults.IsValid() && defaults.contentMode == ContentFrameRateMode::Custom &&
+	Check(defaults.IsValid() && defaults.contentMode == ContentFrameRateMode::Source &&
 		defaults.contentRate == 60 && defaults.pacing == FrameSyncMode::FrontEdge &&
-		defaults.cursorMode == CursorRefreshMode::Supplement && defaults.cursorRate == 60 &&
-		defaults.cursorSupplement == CursorSupplementMode::Custom && defaults.idleEnabled && defaults.idleRate == 30,
+		defaults.cursorMode == CursorRefreshMode::Supplement && defaults.cursorRate == 120 &&
+		defaults.cursorSupplement == CursorSupplementMode::Custom && !defaults.idleEnabled && defaults.idleRate == 30 &&
+		defaults.syncMode == RenderSyncMode::Default && defaults.targetFrameQueue == 0,
 		"Screenshot defaults changed");
 	Check(Read("{}", {}, 10, false) == defaults, "New missing schema didn't use defaults");
 	Check(Read(R"({"frameRefresh":{}})", {}, 5) == defaults, "Partial new schema reimported global idle");
@@ -151,6 +153,8 @@ int main() {
 	// Simple mode projects runtime values without destroying advanced preferences.
 	struct Options {
 		FrameRefreshSettings frameRefresh;
+		RenderSyncMode syncMode = RenderSyncMode::Default;
+		uint32_t targetFrameQueue = 0;
 		bool isVRREnabled = false, isFrontEdgeSyncEnabled = false;
 		float frontEdgeSyncFrameRate = 0, minFrameRate = 0;
 		FrameSyncMode frameSyncMode{};
@@ -169,11 +173,11 @@ int main() {
 		ApplyFrameRefreshSettings(simple, saved, true);
 		ApplyFrameRefreshSettings(advanced, saved, false);
 		Check(saved == original && simple.frameRefresh == original, "Simple projection overwrote advanced preferences");
-		Check(simple.isVRREnabled && simple.frameSyncMode == FrameSyncMode::FrontEdge && !simple.maxFrameRate,
+		Check(simple.isVRREnabled && simple.syncMode == RenderSyncMode::VRR && simple.frameSyncMode == FrameSyncMode::FrontEdge && !simple.maxFrameRate,
 			"Simple projection lost shared VRR or retained hidden pacing/legacy cap");
 		Check(simple.cursorRefresh.preferOriginalFrames && simple.cursorRefresh.minimumRefreshEnabled &&
-			!simple.cursorRefresh.automaticRefreshRate && simple.cursorRefresh.minimumRefreshRate ==
-			(contentMode == ContentFrameRateMode::Custom ? contentRate : 60), "Simple cursor target did not follow content or source-60 rule");
+			!simple.cursorRefresh.automaticRefreshRate && simple.cursorRefresh.minimumRefreshRate == 60.0f,
+			"Simple cursor target did not use unified 60 Hz floor");
 		Check(simple.isFrontEdgeSyncEnabled == (contentMode == ContentFrameRateMode::Custom), "Source acquired an implicit cap");
 		Check(advanced.isVRREnabled && advanced.frameSyncMode == FrameSyncMode::Reflex && advanced.maxFrameRate == 20,
 			"Returning to advanced lost settings");

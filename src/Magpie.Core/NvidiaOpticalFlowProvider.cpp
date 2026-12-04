@@ -100,6 +100,10 @@ void Densify(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 gtid
 )";
 
 constexpr char HDR_TO_NVOF_HLSL[] = R"(
+cbuffer ConvertConstants : register(b0) {
+    float InvWhiteScale;
+    float3 Padding;
+};
 Texture2D<float4> Source : register(t0);
 RWTexture2D<float4> Target : register(u0);
 [numthreads(8, 8, 1)]
@@ -107,13 +111,23 @@ void Convert(uint3 tid : SV_DispatchThreadID) {
     uint width, height; Target.GetDimensions(width, height);
     if (tid.x >= width || tid.y >= height) return;
     float4 value = Source.Load(int3(tid.xy, 0));
-    float3 c = max(value.rgb, 0.0);
+    float3 safeRgb = float3(
+        isfinite(value.r) ? value.r : 0.0,
+        isfinite(value.g) ? value.g : 0.0,
+        isfinite(value.b) ? value.b : 0.0);
+    float scale = (isfinite(InvWhiteScale) && InvWhiteScale > 0.0) ? InvWhiteScale : 1.0;
+    float3 c = clamp(safeRgb * scale, 0.0, 65504.0);
     float3 mapped = c / (1.0 + c);
-    Target[tid.xy] = float4(mapped, saturate(value.a));
+    float alpha = isfinite(value.a) ? saturate(value.a) : 1.0;
+    Target[tid.xy] = float4(mapped, alpha);
 }
 )";
 
 constexpr char HDR_TO_NVOF_GRAY8_HLSL[] = R"(
+cbuffer ConvertConstants : register(b0) {
+    float InvWhiteScale;
+    float3 Padding;
+};
 Texture2D<float4> Source : register(t0);
 RWTexture2D<unorm float> Target : register(u0);
 [numthreads(8, 8, 1)]
@@ -121,9 +135,13 @@ void Convert(uint3 tid : SV_DispatchThreadID) {
     uint width, height; Target.GetDimensions(width, height);
     if (tid.x >= width || tid.y >= height) return;
     float4 value = Source.Load(int3(tid.xy, 0));
-    float3 c = max(value.rgb, 0.0);
-    float3 mapped = c / (1.0 + c);
-    Target[tid.xy] = dot(mapped, float3(0.2126, 0.7152, 0.0722));
+    float3 safeRgb = float3(
+        isfinite(value.r) ? value.r : 0.0,
+        isfinite(value.g) ? value.g : 0.0,
+        isfinite(value.b) ? value.b : 0.0);
+    float scale = (isfinite(InvWhiteScale) && InvWhiteScale > 0.0) ? InvWhiteScale : 1.0;
+    float luma = clamp(dot(safeRgb * scale, float3(0.2126, 0.7152, 0.0722)), 0.0, 65504.0);
+    Target[tid.xy] = luma / (1.0 + luma);
 }
 )";
 
@@ -380,6 +398,9 @@ struct NvidiaOpticalFlowProvider::Impl {
 		confidenceRtv = nullptr;
 		densifyShader = nullptr;
 		paramsBuffer = nullptr;
+		hdrConvertConstants = nullptr;
+		lastHdrInvWhiteScale = 0.0f;
+		hdrConvertConstantsValid = false;
 		hdrToNvofShader = nullptr;
 		sdrSwizzleToNvofShader = nullptr;
 		convertSourceSrv = nullptr;
@@ -783,7 +804,16 @@ struct NvidiaOpticalFlowProvider::Impl {
 			.BindFlags = D3D11_BIND_CONSTANT_BUFFER,
 			.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE
 		};
-		return SUCCEEDED(device->CreateBuffer(&desc, nullptr, paramsBuffer.put()));
+		if (FAILED(device->CreateBuffer(&desc, nullptr, paramsBuffer.put()))) {
+			return false;
+		}
+		const D3D11_BUFFER_DESC hdrDesc{
+			.ByteWidth = 16,
+			.Usage = D3D11_USAGE_DYNAMIC,
+			.BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+			.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE
+		};
+		return SUCCEEDED(device->CreateBuffer(&hdrDesc, nullptr, hdrConvertConstants.put()));
 	}
 
 	bool CreateSession(
@@ -831,7 +861,8 @@ struct NvidiaOpticalFlowProvider::Impl {
 		}
 
 		HRESULT hr = CreatePrioritizedD3D12CommandQueue(
-			device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, queue12, "NVOF");
+			device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, queue12, "NVOF",
+			D3D12_COMMAND_QUEUE_PRIORITY_HIGH, nullptr, D3D12QueueRole::HeavyCompute);
 		if (SUCCEEDED(hr)) hr = device->CreateFence(
 			0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(fence11.put()));
 		HANDLE rawFence = nullptr;
@@ -1119,6 +1150,9 @@ struct NvidiaOpticalFlowProvider::Impl {
 	DXGI_FORMAT convertSourceFormat = DXGI_FORMAT_UNKNOWN;
 	winrt::com_ptr<ID3D11ComputeShader> hdrToNvofShader;
 	winrt::com_ptr<ID3D11ComputeShader> sdrSwizzleToNvofShader;
+	winrt::com_ptr<ID3D11Buffer> hdrConvertConstants;
+	float lastHdrInvWhiteScale = 0.0f;
+	bool hdrConvertConstantsValid = false;
 	bool loggedSdrSwizzle = false;
 	bool gpuTimingAvailable = false;
 	bool timingEnabled = false;
@@ -1206,8 +1240,31 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 	ID3D11ComputeShader* convertShader = isHdrInput
 		? impl.hdrToNvofShader.get()
 		: (isSdrSwizzleInput ? impl.sdrSwizzleToNvofShader.get() : nullptr);
-	if (needsConvert && (!impl.inputUav[currentSlot] || !convertShader)) {
+	if (needsConvert && (!impl.inputUav[currentSlot] || !convertShader ||
+		(isHdrInput && !impl.hdrConvertConstants))) {
 		return false;
+	}
+	if (isHdrInput) {
+		const float sdrWhiteNits = (std::isfinite(frame.colorDescription.sdrWhiteNits) &&
+			frame.colorDescription.sdrWhiteNits > 1.0f)
+			? frame.colorDescription.sdrWhiteNits : 80.0f;
+		const float invWhiteScale = 80.0f / sdrWhiteNits;
+		if (!impl.hdrConvertConstantsValid || impl.lastHdrInvWhiteScale != invWhiteScale) {
+			struct ConvertConstants {
+				float invWhiteScale;
+				float padding[3];
+			};
+			static_assert(sizeof(ConvertConstants) == 16);
+			D3D11_MAPPED_SUBRESOURCE mapped{};
+			if (FAILED(impl.context->Map(impl.hdrConvertConstants.get(), 0,
+				D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+				return false;
+			}
+			*static_cast<ConvertConstants*>(mapped.pData) = { invWhiteScale, {} };
+			impl.context->Unmap(impl.hdrConvertConstants.get(), 0);
+			impl.lastHdrInvWhiteScale = invWhiteScale;
+			impl.hdrConvertConstantsValid = true;
+		}
 	}
 	if (isSdrSwizzleInput && !impl.loggedSdrSwizzle) {
 		impl.loggedSdrSwizzle = true;
@@ -1226,7 +1283,11 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 	if (needsConvert) {
 		ID3D11ShaderResourceView* srv = impl.convertSourceSrv.get();
 		ID3D11UnorderedAccessView* uav = impl.inputUav[currentSlot].get();
+		ID3D11Buffer* cb = isHdrInput ? impl.hdrConvertConstants.get() : nullptr;
 		impl.context->CSSetShader(convertShader, nullptr, 0);
+		if (cb) {
+			impl.context->CSSetConstantBuffers(0, 1, &cb);
+		}
 		impl.context->CSSetShaderResources(0, 1, &srv);
 		impl.context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
 		impl.context->Dispatch((impl.extent.width + 7) / 8,
@@ -1235,6 +1296,10 @@ bool NvidiaOpticalFlowProvider::BeginFrame(
 		ID3D11UnorderedAccessView* nullUav = nullptr;
 		impl.context->CSSetShaderResources(0, 1, &nullSrv);
 		impl.context->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
+		if (cb) {
+			ID3D11Buffer* nullCb = nullptr;
+			impl.context->CSSetConstantBuffers(0, 1, &nullCb);
+		}
 		impl.context->CSSetShader(nullptr, nullptr, 0);
 	} else {
 		impl.context->CopyResource(impl.input[currentSlot].get(), frame.color);

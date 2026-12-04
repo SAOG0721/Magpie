@@ -43,7 +43,7 @@ struct Harness {
 		unsigned w = W, h = H, motion = 0, hdr = 0;
 		float weight = .8f; unsigned route = 1, lowWidth = (W+1)/2, lowHeight = (H+1)/2;
 		unsigned left = 0, top = 0, right = W, bottom = H;
-		float chromaStrength = 0; unsigned enforceZero = 0, useReuseValidity = 0, bypassHistory = 0;
+		float chromaStrength = 0; unsigned enforceZero = 0, useReuseValidity = 0; float hdrWhiteScale = 1.0f;
 	} constants;
 	Harness(unsigned w=W, unsigned h=H, bool recoverNvidiaHistory=false) : width(w), height(h) {
 		auto create = D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_DEBUG,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&dc);
@@ -116,7 +116,7 @@ struct Harness {
 		ID3D11UnorderedAccessView* uavs[3]; for (unsigned i=0;i<3;++i) uavs[i]=outputs[i].uav.Get();
 		auto* buffer=cb.Get(); auto* s=sampler.Get();
 		dc->CSSetConstantBuffers(0,1,&buffer);
-		if (constants.route==4 && !constants.bypassHistory) {
+		if (constants.route==4 && (constants.enforceZero & 8u) == 0) {
 			ID3D11UnorderedAccessView* lowUavs[]{low[0].uav.Get(),low[1].uav.Get()};
 			dc->CSSetShader(reduceShader.Get(),nullptr,0); dc->CSSetShaderResources(0,3,srvs);
 			dc->CSSetUnorderedAccessViews(0,2,lowUavs,nullptr);
@@ -194,7 +194,7 @@ int main(int argc, char** argv) {
 		assert(std::abs(source[1]*result[2]-source[2]*result[1])<2e-5);
 		h.Default(); h.constants.useReuseValidity=1; h.Constant(6,{0,0,0,0});
 		Near(h.Run()[0][0],.5f); Near(h.Run(1)[0][3],0);
-		h.Default(); h.constants.route=4; h.constants.bypassHistory=1;
+		h.Default(); h.constants.route=4; h.constants.enforceZero=8;
 		h.Constant(2,{.6f,.1f,.2f,.7f});
 		const auto diagnostic=h.Run()[0];
 		Near(diagnostic[0],.6f); Near(diagnostic[1],.1f); Near(diagnostic[3],.7f);
@@ -270,14 +270,17 @@ int main(int argc, char** argv) {
 		nvidia.constants.motion=1;
 		nvidia.Constant(5,{-40,22,0,0});
 		Near(nvidia.Run()[center][0],.66f);
-		// HDR super-white local-history recovery under wrong NVOF vectors.
+		// HDR signed scRGB (<0 wide-gamut and >1 super-white) local-history recovery
+		// with display SDR white scale (203 nits -> 2.5375) under wrong NVOF vectors.
 		nvidia.Default();
 		nvidia.constants.motion=1; nvidia.constants.hdr=1;
+		const float whiteScale = 203.f / 80.f;
+		nvidia.constants.hdrWhiteScale = whiteScale;
 		const auto hdrColor = [](float x,float y) -> Pixel {
-			return {1.2f+.3f*x+.1f*y, 1.0f+.22f*y, .8f+.14f*x, 1};
+			return {-0.6f+.5f*x+.15f*y, 1.5f+.4f*y, -0.3f+.25f*x, 1};
 		};
-		const auto toGuide = [](Pixel p) -> Pixel {
-			return {p[0]/(1+std::abs(p[0])), p[1]/(1+std::abs(p[1])), p[2]/(1+std::abs(p[2])), 1};
+		const auto toGuide = [whiteScale](Pixel p) -> Pixel {
+			return {p[0]/(whiteScale+std::abs(p[0])), p[1]/(whiteScale+std::abs(p[1])), p[2]/(whiteScale+std::abs(p[2])), 1};
 		};
 		for (unsigned y=0;y<H;++y) for (unsigned x=0;x<W;++x) {
 			guide[y*W+x]=toGuide(hdrColor(float(x),float(y)));
@@ -290,7 +293,11 @@ int main(int argc, char** argv) {
 		Near(nvidia.Run()[center][0],hdrExpected,.002f);
 		nvidia.CheckDebug();
 	}
-	// HDR values are not clamped to SDR [0,1].
+	// Signed scRGB HDR values (<0 wide-gamut and >1 super-white) survive without clamping.
+	h.Default(); h.constants.hdr=1; h.constants.hdrWhiteScale=203.f/80.f; h.constants.weight=0;
+	h.Constant(0,{-0.35f,4.5f,12.5f,1}); h.Constant(1,{-0.35f,4.5f,12.5f,1});
+	h.Constant(2,{-0.30f,4.7f,12.8f,1});
+	out=h.Run(); Near(out[center][0],-0.30f); Near(out[center][1],4.7f); Near(out[center][2],12.8f);
 	h.Default(); h.constants.hdr=1; h.constants.weight=0;
 	h.Constant(2,{2,-.1f,.5f,1}); out=h.Run(); Near(out[center][0],2); Near(out[center][1],-.1f);
 	// A sustained alternating residual loses temporal variation without losing

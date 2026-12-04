@@ -238,6 +238,9 @@
     <ClInclude Include="ScreenshotHelper.h">
       <Filter>Helpers</Filter>
     </ClInclude>
+    <ClInclude Include="ClipboardHelper.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
     <ClInclude Include="TextureHelper.h">
       <Filter>Helpers</Filter>
     </ClInclude>
@@ -375,6 +378,9 @@
       <Filter>Presenter</Filter>
     </ClCompile>
     <ClCompile Include="ScreenshotHelper.cpp">
+      <Filter>Helpers</Filter>
+    </ClCompile>
+    <ClCompile Include="ClipboardHelper.cpp">
       <Filter>Helpers</Filter>
     </ClCompile>
     <ClCompile Include="TextureHelper.cpp">

@@ -22,9 +22,11 @@ struct LocalHistoryPatch {
     bool guideHasValidity;
     bool normalizedGuide;
     bool hdr;
+    float hdrWhiteScale;
 };
-float3 LocalHistoryGuideColor(float3 c, bool hdr) {
-    return hdr ? c / (1 + abs(c)) : c;
+float3 LocalHistoryGuideColor(float3 c, bool hdr, float hdrWhiteScale) {
+    float scale = hdrWhiteScale > 0.0 ? hdrWhiteScale : 1.0;
+    return hdr ? c / (scale + abs(c)) : c;
 }
 bool IsLocalHistoryAnchor(uint lane) {
     uint2 local=uint2(lane%8,lane/8);
@@ -47,7 +49,7 @@ float LocalHistoryPatchError(Texture2D<float4> history, SamplerState linearSampl
         float4 previous=!patch.normalizedGuide && all(patch.scale==1) && all(frac(offset)==0) ?
             history.Load(int3(pos,0)) : history.SampleLevel(linearSampler,(pos+.5)/float2(patch.extent),0);
         if (patch.guideHasValidity && (!all(isfinite(previous)) || previous.a<.999)) return 1;
-        error=max(error,LocalHistoryColorError(LocalHistoryCurrent[tap],LocalHistoryGuideColor(previous.rgb,patch.hdr)));
+        error=max(error,LocalHistoryColorError(LocalHistoryCurrent[tap],LocalHistoryGuideColor(previous.rgb,patch.hdr,patch.hdrWhiteScale)));
     }
     return error;
 }

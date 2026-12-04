@@ -15,6 +15,7 @@ public:
 		int mode, bool hdr, float timeMs, bool recoverNvidiaHistory = false) noexcept;
 	void Reset() noexcept;
 	void SetTimeConstant(float timeMs) noexcept;
+	void SetHdrWhiteScale(float whiteScale) noexcept;
 	void ConfigureDetail(float chromaStrength, bool enforceZero) noexcept;
 	void SetRawInput(ID3D11Texture2D* raw, bool rawIsResidual) noexcept;
 	void SetPerformanceHistory(uint64_t capture, uint64_t oldestSource, uint64_t epoch,

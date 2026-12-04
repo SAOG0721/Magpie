@@ -37,8 +37,12 @@ void Prepare(uint3 tid : SV_DispatchThreadID) {
         ? Source.SampleLevel(LinearClamp, (float2(tid.xy) + 0.5) * InvTargetExtent, 0)
         : Source.Load(int3(tid.xy, 0));
     if (HdrLumaScale > 0) {
-        float luma = max(0, dot(value.rgb, float3(0.2126, 0.7152, 0.0722)));
-        value.rgb = saturate(log2(1 + luma) * HdrLumaScale);
+        float3 safeRgb = float3(
+            isfinite(value.r) ? value.r : 0.0,
+            isfinite(value.g) ? value.g : 0.0,
+            isfinite(value.b) ? value.b : 0.0);
+        float luma = max(0.0, dot(safeRgb, float3(0.2126, 0.7152, 0.0722)));
+        value.rgb = saturate(log2(1.0 + luma) * HdrLumaScale);
     }
     Target[tid.xy] = value;
 }
@@ -403,7 +407,8 @@ struct AmdOpticalFlowProvider::Impl {
 
 		HRESULT hr = CreatePrioritizedD3D12CommandQueue(
 			device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, queue12, "AMDOF",
-			D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_AMDOF");
+			D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_AMDOF",
+			D3D12QueueRole::HeavyCompute);
 		for (uint32_t i = 0; SUCCEEDED(hr) && i < RING_SIZE; ++i) {
 			hr = device12->CreateCommandAllocator(
 				D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(allocators12[i].put()));
@@ -547,22 +552,22 @@ struct AmdOpticalFlowProvider::Impl {
 
 	bool PrepareInput(const FrameGuidanceFrame& frame, uint32_t slot) noexcept {
 		ID3D11Texture2D* source = frame.color;
-		float hdrLumaScale = 0;
-		if (refinement && frame.colorDescription.transfer == HdrTransferFunction::Linear) {
-			// Use the same bounded luma for FFX and the pyramid, preserving
-			// useful contrast above scRGB reference white.
+		D3D11_TEXTURE2D_DESC sourceDesc{};
+		source->GetDesc(&sourceDesc);
+		float hdrLumaScale = 0.0f;
+		const bool isLinearHdr = frame.colorDescription.transfer == HdrTransferFunction::Linear ||
+			sourceDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+		if (isLinearHdr) {
+			// Use the same bounded luma for FFX and the pyramid across all
+			// quality modes, preserving contrast above scRGB reference white.
 			const auto& color = frame.colorDescription;
 			const float peak = color.displayPeakNits / std::max(color.referenceWhiteNits, 1.0f);
 			hdrLumaScale = 1.f / std::log2(1.f + std::clamp(std::isfinite(peak) ? peak : 12.5f, 1.f, 125.f));
 		}
 		const bool sameExtent = extent == opticalFlowExtent;
-		if (sameExtent && hdrLumaScale == 0.0f) {
-			D3D11_TEXTURE2D_DESC sourceDesc{};
-			source->GetDesc(&sourceDesc);
-			if (sourceDesc.Format == DXGI_FORMAT_R8G8B8A8_UNORM) {
-				context11->CopyResource(sharedInput11[slot].get(), source);
-				return true;
-			}
+		if (sameExtent && hdrLumaScale == 0.0f && sourceDesc.Format == DXGI_FORMAT_R8G8B8A8_UNORM) {
+			context11->CopyResource(sharedInput11[slot].get(), source);
+			return true;
 		}
 		if (inputTexture != source || !inputSrv) {
 			inputTexture = source;

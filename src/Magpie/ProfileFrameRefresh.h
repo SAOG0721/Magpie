@@ -39,6 +39,13 @@ inline FrameRefreshSettings ReadProfileFrameRefresh(
 		boolean("vrrEnabled", result.vrrEnabled);
 		// Legacy foreground compatibility is derived from this single VRR intent.
 		// Ignore its old field, including malformed values; vrrEnabled is authoritative.
+		if (const auto sm = fields.FindMember("syncMode");
+			sm != fields.MemberEnd() && sm->value.IsUint() && sm->value.GetUint() <= uint32_t(RenderSyncMode::VRR)) {
+			result.SetSyncMode(static_cast<RenderSyncMode>(sm->value.GetUint()));
+		} else {
+			result.SetVrrEnabled(result.vrrEnabled);
+		}
+		enumeration("targetFrameQueue", result.targetFrameQueue, FrameRefreshSettings::MaximumTargetFrameQueue);
 		rate("idleRate", result.idleRate);
 		rate("legacyContentLimit", result.legacyContentLimit);
 		if (const auto value = fields.FindMember("legacySourceTarget"); value != fields.MemberEnd() && value->value.IsNumber()) {
@@ -92,7 +99,8 @@ inline FrameRefreshSettings ReadProfileFrameRefresh(
 
 template<class Writer>
 void WriteProfileFrameRefresh(Writer& writer, const FrameRefreshSettings& settings) {
-	const auto s = NormalizeContentFrameRate(settings.IsValid() ? settings : FrameRefreshSettings{});
+	auto s = NormalizeContentFrameRate(settings.IsValid() ? settings : FrameRefreshSettings{});
+	NormalizeSyncAndVrr(s);
 	writer.Key("frameRefresh"); writer.StartObject();
 	writer.Key("contentMode"); writer.Uint(uint32_t(s.contentMode));
 	writer.Key("contentRate"); writer.Double(s.contentRate);
@@ -102,6 +110,8 @@ void WriteProfileFrameRefresh(Writer& writer, const FrameRefreshSettings& settin
 	writer.Key("cursorRate"); writer.Double(s.cursorRate);
 	writer.Key("idleEnabled"); writer.Bool(s.idleEnabled);
 	writer.Key("vrrEnabled"); writer.Bool(s.vrrEnabled);
+	writer.Key("syncMode"); writer.Uint(uint32_t(s.syncMode));
+	writer.Key("targetFrameQueue"); writer.Uint(s.targetFrameQueue);
 	writer.Key("idleRate"); writer.Double(s.idleRate);
 	writer.Key("legacyContentLimit"); writer.Double(s.legacyContentLimit);
 	writer.Key("legacySourceTarget"); writer.Double(s.legacySourceTarget);

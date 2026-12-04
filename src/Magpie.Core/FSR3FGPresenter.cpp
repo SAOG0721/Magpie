@@ -595,7 +595,8 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		return impl->Fail("D3D11/D3D12 adapter LUID mismatch");
 	hr = CreatePrioritizedD3D12CommandQueue(
 		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "FSR3FG",
-		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_FSR3FG");
+		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_FSR3FG",
+		D3D12QueueRole::PresentationOrFG);
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < BUFFER_COUNT; ++i)
 		hr = impl->device12->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocators12[i].put()));
 	if (SUCCEEDED(hr)) hr = impl->device12->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,

@@ -34,9 +34,11 @@ prefix = r'''
 #endif
 static std::chrono::steady_clock::time_point testNow{};
 static D3DKMT_SCHEDULINGPRIORITYCLASS priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
-static int reads=0, writes=0, infos=0, errors=0;
+static D3DKMT_SCHEDULINGPRIORITYCLASS lastWrittenPriority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
+static int reads=0, writes=0, infos=0, warns=0, errors=0;
 static bool writeApplies=true;
 static NTSTATUS writeStatus=0;
+static std::deque<NTSTATUS> writeStatuses;
 static std::deque<NTSTATUS> readStatuses;
 NTSTATUS TestRead(HANDLE, D3DKMT_SCHEDULINGPRIORITYCLASS* out) {
   ++reads;
@@ -47,9 +49,11 @@ NTSTATUS TestRead(HANDLE, D3DKMT_SCHEDULINGPRIORITYCLASS* out) {
 }
 NTSTATUS TestWrite(HANDLE, D3DKMT_SCHEDULINGPRIORITYCLASS value) {
   ++writes;
-  assert(value == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
-  if (!writeStatus && writeApplies) priority=value;
-  return writeStatus;
+  lastWrittenPriority = value;
+  NTSTATUS status = writeStatus;
+  if (!writeStatuses.empty()) { status = writeStatuses.front(); writeStatuses.pop_front(); }
+  if (!status && writeApplies) priority=value;
+  return status;
 }
 #define D3DKMTGetProcessSchedulingPriorityClass TestRead
 #define D3DKMTSetProcessSchedulingPriorityClass TestWrite
@@ -57,11 +61,15 @@ namespace fmt { template<class... T> std::string format(T...) { return {}; } }
 struct Logger {
   static Logger& Get() { static Logger l; return l; }
   template<class T> void Info(T) { ++infos; }
+  template<class T> void Warn(T) { ++warns; }
   template<class T> void Error(T) { ++errors; }
   void NTError(const char*, NTSTATUS) { ++errors; }
 };
+enum class GpuPriorityMode : uint32_t { Normal = 0, High = 1, Realtime = 2 };
 struct Renderer {
   std::chrono::steady_clock::time_point _nextGpuPriorityCheck{};
+  GpuPriorityMode _desiredGpuPriority = GpuPriorityMode::High;
+  bool _gpuPriorityRealtimeDenied = false;
   bool _gpuPriorityVerified=false, _gpuPriorityFailureLogged=false;
   void _EnsureGpuPriority(bool force=false) noexcept;
 };
@@ -130,7 +138,60 @@ int main() {
     assert(writes == writesBefore + 1);
   }
 
-  std::cout << "PASS: unified HIGH priority, 100ms cadence, readback, NORMAL/REALTIME drift repair, and recovery\n";
+  // Normal mode verifies NORMAL and repairs drift from HIGH back to NORMAL.
+  {
+    Renderer normalMode;
+    normalMode._desiredGpuPriority = GpuPriorityMode::Normal;
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
+    normalMode._EnsureGpuPriority(true);
+    assert(normalMode._gpuPriorityVerified);
+    assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL);
+    assert(lastWrittenPriority == D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL);
+  }
+
+  // Realtime mode elevates to REALTIME when permitted.
+  {
+    Renderer realtimeOk;
+    realtimeOk._desiredGpuPriority = GpuPriorityMode::Realtime;
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
+    realtimeOk._EnsureGpuPriority(true);
+    assert(realtimeOk._gpuPriorityVerified);
+    assert(!realtimeOk._gpuPriorityRealtimeDenied);
+    assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME);
+  }
+
+  // Realtime mode receiving STATUS_PRIVILEGE_NOT_HELD latches fallback to HIGH.
+  {
+    Renderer realtimeDenied;
+    realtimeDenied._desiredGpuPriority = GpuPriorityMode::Realtime;
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
+    writeStatuses = { static_cast<NTSTATUS>(0xC0000061), STATUS_SUCCESS };
+    const int warnsBefore = warns;
+    realtimeDenied._EnsureGpuPriority(true);
+    assert(realtimeDenied._gpuPriorityRealtimeDenied);
+    assert(realtimeDenied._gpuPriorityVerified);
+    assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+    assert(warns == warnsBefore + 1);
+    // Subsequent checks stay on HIGH without requesting REALTIME again.
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
+    realtimeDenied._EnsureGpuPriority(true);
+    assert(lastWrittenPriority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+    assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+  }
+
+  // Realtime mode receiving STATUS_ACCESS_DENIED also latches fallback to HIGH.
+  {
+    Renderer realtimeAccessDenied;
+    realtimeAccessDenied._desiredGpuPriority = GpuPriorityMode::Realtime;
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
+    writeStatuses = { static_cast<NTSTATUS>(0xC0000022), STATUS_SUCCESS };
+    realtimeAccessDenied._EnsureGpuPriority(true);
+    assert(realtimeAccessDenied._gpuPriorityRealtimeDenied);
+    assert(realtimeAccessDenied._gpuPriorityVerified);
+    assert(priority == D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH);
+  }
+
+  std::cout << "PASS: Normal/High/Realtime GPU priority, 100ms cadence, drift repair, and privilege fallback\n";
 }
 '''
 (out/'gpu_priority.cpp').write_text(prefix+method+tests, encoding='utf-8')

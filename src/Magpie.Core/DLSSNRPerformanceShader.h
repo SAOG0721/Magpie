@@ -17,6 +17,8 @@ cbuffer Settings : register(b0) {
     uint RecoverNvidiaResidual;
     uint UseSourceGuide;
     uint Hdr;
+    float HdrWhiteScale;
+    uint3 Padding;
 };
 Texture2D<float4> CurrentColor : register(t0);
 Texture2D<float4> HistoryDelta : register(t1);
@@ -72,15 +74,21 @@ float2 Displace(float2 uv, out float motionConfidence, out float reuseAcceptance
     return Displace(uv,motionConfidence,reuseAcceptance,supported);
 }
 float3 PerfGuide(float3 c) {
-    return Hdr != 0 ? c / (1 + abs(c)) : c;
+    // Working-resolution CurrentColor/HistoryColor are already [0, 1] log-sRGB
+    // proxy values under HDR Scheme B and [0, 1] sRGB under SDR.
+    return c;
+}
+float3 SourceGuide(float3 c) {
+    float scale = HdrWhiteScale > 0.0 ? HdrWhiteScale : 1.0;
+    return Hdr != 0 ? c / (scale + abs(c)) : c;
 }
 float3 CurrentGuideColor(uint2 p, bool sourceGuide) {
-    return PerfGuide(sourceGuide ? CurrentSourceColor.SampleLevel(LinearClamp,(p+.5)/float2(Extent),0).rgb :
-                         CurrentColor.Load(int3(p,0)).rgb);
+    return sourceGuide ? SourceGuide(CurrentSourceColor.SampleLevel(LinearClamp,(p+.5)/float2(Extent),0).rgb) :
+                         PerfGuide(CurrentColor.Load(int3(p,0)).rgb);
 }
 float3 HistoryGuideColor(float2 uv, bool sourceGuide) {
-    return PerfGuide(sourceGuide ? HistorySourceColor.SampleLevel(LinearClamp,uv,0).rgb :
-                         HistoryColor.SampleLevel(LinearClamp,uv,0).rgb);
+    return sourceGuide ? SourceGuide(HistorySourceColor.SampleLevel(LinearClamp,uv,0).rgb) :
+                         PerfGuide(HistoryColor.SampleLevel(LinearClamp,uv,0).rgb);
 }
 float HistoryWeight(uint2 p, float3 current, out float2 historyUV, out bool supported,
                     out float3 historyDelta, out float3 previousColor) {
@@ -164,7 +172,7 @@ float3 ContinuousResidual(float2 historyUV, float3 current, float3 previous, flo
             total+=tap;
         }
     }
-    float lowLimit=Hdr != 0 ? .08*max(1.0,max(abs(current.r),max(abs(current.g),abs(current.b)))) : .08;
+    float lowLimit=.08;
     low=total>0 ? clamp(low/total,-lowLimit,lowLimit)*(.5*support) : 0;
     return lerp(low,history,weight);
 }
@@ -192,7 +200,8 @@ void ComposePixel(uint2 pixel, uint2 group, uint lane, bool allowRecovery) {
     bool sourceGuide=allowRecovery && UseSourceGuide;
     bool supported=false;
     float2 historyUV=0;
-    float3 current=active ? CurrentColor.Load(int3(pixel,0)).rgb : 0;
+    float4 currentSample=active ? CurrentColor.Load(int3(pixel,0)) : 0;
+    float3 current=currentSample.rgb;
     float3 history=0;
     float3 previousColor=0;
     float weight=active ? HistoryWeight(pixel,current,historyUV,supported,history,previousColor) : 0;
@@ -212,7 +221,8 @@ void ComposePixel(uint2 pixel, uint2 group, uint lane, bool allowRecovery) {
         // needs its own color match before accepting the recovered alignment.
         bool rejected=active && weight<1;
         const LocalHistoryPatch patch={int2(group*8),Extent,uint4(0,0,Extent),float2(Extent)/float2(SourceExtent),
-                                       int(min(6u,3*Age)),false,sourceGuide,Hdr!=0};
+                                       int(min(6u,3*Age)),false,sourceGuide,sourceGuide && (Hdr!=0),
+                                       HdrWhiteScale > 0.0 ? HdrWhiteScale : 1.0};
         bool found;
         if (sourceGuide)
             found=FindLocalHistoryOffset(HistorySourceColor,LinearClamp,patch,lane,guide,needsPatch,offset,patchError);
@@ -241,7 +251,8 @@ void ComposePixel(uint2 pixel, uint2 group, uint lane, bool allowRecovery) {
     bool continuous=ProcessingMode==1 || ProcessingMode==2;
     if (!all(isfinite(history))) { history=0; weight=0; }
     float3 residual=continuous ? ContinuousResidual(historyUV,current,previousColor,history,weight,supported) : history*weight;
-    Output[pixel]=float4(current+residual,1);
+    float3 composed=Hdr!=0 ? saturate(current+residual) : (current+residual);
+    Output[pixel]=float4(composed,currentSample.a);
     Validity[pixel]=weight;
 }
 [numthreads(8,8,1)]

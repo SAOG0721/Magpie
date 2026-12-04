@@ -166,6 +166,7 @@ private:
 	) noexcept;
 	void _SaveToolbarDock(std::weak_ptr<const uint8_t> profileIdentity,
 		bool windowed, ToolbarDock dock, uint32_t runId);
+	void _SyncActiveRtssSession(const Profile& profile);
 	void _HandleEffectParametersRequest(
 		ScalingOptions&& sessionOptions,
 		EffectParametersRequest&& request
@@ -207,6 +208,14 @@ private:
 	std::weak_ptr<const uint8_t> _activeFrameSyncProfile;
 	int _activeSessionRuntimeModeIdx = -1;
 	int _activeSessionCurrentModeIdx = -1;
+	struct CachedContentTarget {
+		HWND source = nullptr;
+		bool fixed = false;
+		double baseRate = 0.0;
+		bool constrained = false;
+	};
+	uint64_t _activeRtssSession = 0;
+	std::optional<CachedContentTarget> _lastContentTarget;
 
 	std::chrono::steady_clock::time_point _timerStartTimePoint;
 
@@ -230,6 +239,8 @@ private:
 		std::optional<int> scalingModeOverride;
 		std::optional<RegionCropOverride> regionOverride;
 		bool isWindowedMode = false;
+		bool wasManualCapture = false;
+		ActiveManualCaptureInfo manualCaptureInfo;
 		std::chrono::steady_clock::time_point focusedSince{};
 	};
 	std::optional<TaskSwitchResumeTarget> _taskSwitchResumeTarget;

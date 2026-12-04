@@ -77,6 +77,7 @@ public:
 			settings.push_back(setting);
 		}
 		auto filter = std::make_unique<DLSSNRFilter>();
+		filter->SetHdrBoundary(_hdrBoundary);
 		if (!filter->InitializeChain(resources, core, input,
 			_rawOutput ? _rawOutput.get() : output, settings, _adaptiveEnabled)) {
 			_failure = filter->GetDlssNrFailure();
@@ -84,7 +85,6 @@ public:
 			return false;
 		}
 		_libraryInfo = filter->LibraryInfo();
-		filter->SetHdrBoundary(_hdrBoundary);
 		ForwardRuntimeTelemetry(*filter, _totalGpuBusyPercent, _intervalJitterRatio, _profilerEnabled);
 		_filter = std::move(filter);
 		if (antiFlicker) {

@@ -319,7 +319,7 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		.hdrEnabled = impl->hdrEnabled,
 		.benchmarkMode = impl->benchmarkMode,
 		.displayRefreshRate = impl->displayRefreshRate,
-		.vrrEnabled = _vrr.PresentFlags() != 0,
+		.vrrEnabled = _vrr.CreationFlags() != 0,
 		.vrrCreationFlags = _vrr.CreationFlags(),
 		.sharedDoneFenceHandle = doneFenceHandle.get(),
 		.sharedInputFenceHandle = inputFenceHandle.get(),
@@ -341,8 +341,8 @@ bool XeSSFGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		Logger::Get().ComWarn("XeSSFG MakeWindowAssociation failed", assocHr);
 	}
 
-	// Create and warm up IndependentOverlayLayer BEFORE starting the worker thread
-	// so RTSS font-atlas init cannot race with concurrent presents.
+	// IndependentOverlayLayer uses IDCompositionVirtualSurface (zero overlay
+	// IDXGISwapChain), so RTSS only hooks the worker's single D3D12 swap chain.
 	if (!impl->overlay.InitializeOrResize(
 		*_deviceResources, impl->hwndHost, impl->width, impl->height, impl->hdrEnabled, "XeSSFG")) {
 		return false;

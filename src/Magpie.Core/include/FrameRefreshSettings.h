@@ -11,11 +11,64 @@ enum class ContentFrameRateMode : uint32_t { Source, Auto, Custom };
 enum class CursorRefreshMode : uint32_t { Responsive, OriginalOnly, Supplement };
 enum class CursorSupplementMode : uint32_t { Auto, Custom };
 
+enum class RenderSyncMode : uint32_t {
+	Default = 0,       // Mailbox Present(0, 0): non-blocking, no tearing
+	VSync = 1,         // Present(1, 0) (XeSS-FG auto-falls back to 0 per SDK spec)
+	AllowTearing = 2,  // Present(0, ALLOW_TEARING) without G-SYNC foreground hook
+	VRR = 3            // Present(0, ALLOW_TEARING) + G-SYNC foreground compat + WGC VRR
+};
+
+enum class GpuPriorityMode : uint32_t {
+	Normal = 0,
+	High = 1,
+	Realtime = 2
+};
+
+enum class CpuPriorityMode : uint32_t {
+	Normal = 0,
+	AboveNormal = 1,
+	High = 2
+};
+
+enum class PublicationBufferMode : uint32_t {
+	DualSlot = 0,
+	SingleSlot = 1
+};
+
+inline RenderSyncMode NormalizeRenderSyncMode(uint32_t value) noexcept {
+	return value <= static_cast<uint32_t>(RenderSyncMode::VRR)
+		? static_cast<RenderSyncMode>(value)
+		: RenderSyncMode::Default;
+}
+
+inline uint32_t NormalizeTargetFrameQueue(uint32_t value) noexcept {
+	return value <= 3u ? value : 0u;
+}
+
+inline GpuPriorityMode NormalizeGpuPriorityMode(uint32_t value) noexcept {
+	return value <= static_cast<uint32_t>(GpuPriorityMode::Realtime)
+		? static_cast<GpuPriorityMode>(value)
+		: GpuPriorityMode::High;
+}
+
+inline CpuPriorityMode NormalizeCpuPriorityMode(uint32_t value) noexcept {
+	return value <= static_cast<uint32_t>(CpuPriorityMode::High)
+		? static_cast<CpuPriorityMode>(value)
+		: CpuPriorityMode::Normal;
+}
+
+inline PublicationBufferMode NormalizePublicationBufferMode(uint32_t value) noexcept {
+	return value <= static_cast<uint32_t>(PublicationBufferMode::SingleSlot)
+		? static_cast<PublicationBufferMode>(value)
+		: PublicationBufferMode::DualSlot;
+}
+
 // Saved per profile. Runtime limits are projections of this single model;
 // clamping a runtime value must never overwrite the user's saved target.
 struct FrameRefreshSettings {
 	static constexpr int MinimumEditedRate = 15;
 	static constexpr int MaximumEditedRate = 360;
+	static constexpr uint32_t MaximumTargetFrameQueue = 3;
 	ContentFrameRateMode contentMode = ContentFrameRateMode::Source;
 	float contentRate = 60.0f;
 	FrameSyncMode pacing = FrameSyncMode::FrontEdge;
@@ -26,6 +79,9 @@ struct FrameRefreshSettings {
 	float idleRate = 30.0f;
 	// Explicit per-profile opt-in. Do not migrate the dormant global vrr field.
 	bool vrrEnabled = false;
+	RenderSyncMode syncMode = RenderSyncMode::Default;
+	// 0 = Auto (scene-adaptive), 1..3 = explicit max frame latency / pipeline queue target.
+	uint32_t targetFrameQueue = 0;
 	// Migration-only constraints. Auto must remain dynamic when an old cap
 	// coexists with it. Explicit edits to content/cursor mode release these.
 	float legacyContentLimit = 0.0f;
@@ -34,6 +90,28 @@ struct FrameRefreshSettings {
 	bool legacyLimiterOnly = false;
 	bool legacyResponsiveMinimum = false;
 	bool operator==(const FrameRefreshSettings&) const = default;
+
+	void SetSyncMode(RenderSyncMode mode) noexcept {
+		syncMode = mode;
+		vrrEnabled = (mode == RenderSyncMode::VRR);
+	}
+	void SetVrrEnabled(bool enabled) noexcept {
+		vrrEnabled = enabled;
+		if (enabled) {
+			syncMode = RenderSyncMode::VRR;
+		} else if (syncMode == RenderSyncMode::VRR) {
+			syncMode = RenderSyncMode::Default;
+		}
+	}
+	bool IsVrrRequested() const noexcept {
+		return syncMode == RenderSyncMode::VRR || vrrEnabled;
+	}
+	bool AllowsTearing() const noexcept {
+		return syncMode == RenderSyncMode::AllowTearing || IsVrrRequested();
+	}
+	bool IsVSyncRequested() const noexcept {
+		return syncMode == RenderSyncMode::VSync;
+	}
 
 	static float ValidateRate(double value, float fallback = 60.0f) noexcept {
 		return std::isfinite(value) && value >= 1 && value <= 1000 ? float(value) : fallback;
@@ -48,6 +126,8 @@ struct FrameRefreshSettings {
 		return uint32_t(contentMode) <= uint32_t(ContentFrameRateMode::Custom) &&
 			uint32_t(cursorMode) <= uint32_t(CursorRefreshMode::Supplement) &&
 			uint32_t(cursorSupplement) <= uint32_t(CursorSupplementMode::Custom) &&
+			uint32_t(syncMode) <= uint32_t(RenderSyncMode::VRR) &&
+			targetFrameQueue <= MaximumTargetFrameQueue &&
 			IsValidFrameSyncMode(pacing) && contentRate == ValidateRate(contentRate, -1) &&
 			cursorRate == ValidateRate(cursorRate, -1) && idleRate == ValidateRate(idleRate, -1) &&
 			(legacyContentLimit == 0 || legacyContentLimit == ValidateRate(legacyContentLimit, -1)) &&
@@ -81,11 +161,26 @@ inline FrameRefreshSettings NormalizeContentFrameRate(FrameRefreshSettings setti
 	return settings;
 }
 
+inline void NormalizeSyncAndVrr(FrameRefreshSettings& settings) noexcept {
+	if (settings.syncMode == RenderSyncMode::VRR) {
+		settings.vrrEnabled = true;
+	} else if (settings.vrrEnabled && settings.syncMode == RenderSyncMode::Default) {
+		settings.syncMode = RenderSyncMode::VRR;
+	} else {
+		settings.vrrEnabled = false;
+	}
+}
+
 // Saved fields remain the advanced preferences. Simple mode only projects them
 // into runtime values; content, idle and VRR remain shared.
 inline FrameRefreshSettings EffectiveFrameRefreshSettings(
 	FrameRefreshSettings settings, bool simple) noexcept {
 	settings = NormalizeContentFrameRate(settings);
+	// Keep vrrEnabled and syncMode mutually consistent when projected.
+	NormalizeSyncAndVrr(settings);
+	if (settings.targetFrameQueue > FrameRefreshSettings::MaximumTargetFrameQueue) {
+		settings.targetFrameQueue = 0;
+	}
 	if (simple) {
 		settings.pacing = FrameSyncMode::FrontEdge;
 		settings.cursorMode = CursorRefreshMode::Supplement;
@@ -114,9 +209,18 @@ inline bool MergeFrameRefreshSettings(FrameRefreshSettings& current,
 	MERGE_REFRESH(cursorMode); MERGE_REFRESH(cursorSupplement); MERGE_REFRESH(cursorRate);
 	MERGE_REFRESH(idleEnabled); MERGE_REFRESH(idleRate);
 	MERGE_REFRESH(vrrEnabled);
+	MERGE_REFRESH(syncMode);
+	MERGE_REFRESH(targetFrameQueue);
 	MERGE_REFRESH(legacyContentLimit); MERGE_REFRESH(legacyLimiterOnly); MERGE_REFRESH(legacyResponsiveMinimum);
 	MERGE_REFRESH(legacySourceTarget);
 #undef MERGE_REFRESH
+	if (after.syncMode != before.syncMode) {
+		merged.vrrEnabled = (merged.syncMode == RenderSyncMode::VRR);
+	} else if (after.vrrEnabled != before.vrrEnabled) {
+		merged.SetVrrEnabled(merged.vrrEnabled);
+	} else {
+		NormalizeSyncAndVrr(merged);
+	}
 	// Compatibility constraints belong to the content/cursor choice as a group.
 	// Do not accept a stale removal while a concurrent edit changed that choice.
 	if ((after.legacyContentLimit != before.legacyContentLimit || after.legacyLimiterOnly != before.legacyLimiterOnly ||
@@ -135,7 +239,9 @@ template<class Options>
 void ApplyFrameRefreshSettings(Options& options, const FrameRefreshSettings& settings, bool simple = false) noexcept {
 	options.frameRefresh = settings;
 	const auto effective = EffectiveFrameRefreshSettings(settings, simple);
+	options.syncMode = effective.syncMode;
 	options.isVRREnabled = effective.vrrEnabled;
+	options.targetFrameQueue = effective.targetFrameQueue;
 	const auto sync = effective.ContentSync();
 	options.isFrontEdgeSyncEnabled = sync.enabled;
 	options.frontEdgeSyncFrameRate = sync.frameRate;

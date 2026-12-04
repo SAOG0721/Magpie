@@ -1951,7 +1951,7 @@ Saved to: {}</value>
   <data name="Profile_Cursor_Refresh_Minimum.Description" xml:space="preserve"><value>Refresh a changing cursor when content updates slowly.</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Header" xml:space="preserve"><value>Minimum refresh rate</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Description" xml:space="preserve"><value>Target minimum cursor refresh rate.</value></data>
-  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>Skip processing identical frames to save GPU work (applies per profile)</value></data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>Skips redundant rendering when the image is static to reduce GPU load.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_enableInputResolutionScaling_Description" xml:space="preserve"><value>Set the image size used by NR.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_inputResolutionPercent_Description" xml:space="preserve"><value>Set the image size percentage sent to NR.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMultiplier_Description" xml:space="preserve"><value>Adjust the total NR correction across all passes.</value></data>
@@ -1985,9 +1985,9 @@ Saved to: {}</value>
   <data name="EffectParameter_Help_Step" xml:space="preserve"><value>Step</value></data>
   <data name="EffectParameter_Help_AntiFlickerRequired" xml:space="preserve"><value>Enable Anti-flicker to adjust this parameter.</value></data>
 
-  <data name="FrameRefresh_Source.Content" xml:space="preserve"><value>Follow source</value></data>
+  <data name="FrameRefresh_Source.Content" xml:space="preserve"><value>Follow source window</value></data>
   <data name="FrameRefresh_Auto.Content" xml:space="preserve"><value>Auto</value></data>
-  <data name="FrameRefresh_Custom.Content" xml:space="preserve"><value>Custom</value></data>
+  <data name="FrameRefresh_Custom.Content" xml:space="preserve"><value>Fixed frame rate</value></data>
   <data name="FrameRefresh_Off.Content" xml:space="preserve"><value>Off</value></data>
   <data name="FrameRefresh_Responsive.Content" xml:space="preserve"><value>Responsive</value></data>
   <data name="FrameRefresh_OriginalOnly.Content" xml:space="preserve"><value>Original content frames only</value></data>
@@ -2013,8 +2013,8 @@ Saved to: {}</value>
   <data name="FrameRefresh_Reset.Header" xml:space="preserve"><value>Restore refresh defaults</value></data>
   <data name="Home_FrameRefresh.Header" xml:space="preserve"><value>Default frame rate and refresh</value></data>
   <data name="FrameRefresh.Description" xml:space="preserve"><value>Saved per profile. Re-enable scaling to apply.</value></data>
-  <data name="FrameRefresh_Content.Description" xml:space="preserve"><value>Controls how fast the effect group processes frames; follows the source window by default, or set a fixed rate for frame generation or limiting</value></data>
-  <data name="FrameRefresh_Pacing.Description" xml:space="preserve"><value>Frame pacing method for a fixed target rate (Front Edge for lower latency, Async for smoother delivery, Reflex for supported games)</value></data>
+  <data name="FrameRefresh_Content.Description" xml:space="preserve"><value>Controls the effect processing rate; follows the source window by default, or uses a fixed frame rate.</value></data>
+  <data name="FrameRefresh_Pacing.Description" xml:space="preserve"><value>Chooses the frame pacing method used with a fixed frame rate.</value></data>
   <data name="FrameRefresh_ContentRate.Description" xml:space="preserve"><value>Sets the target rate for base content processing.</value></data>
   <data name="FrameRefresh_Cursor.Description" xml:space="preserve"><value>Choose how the cursor refreshes.</value></data>
   <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>Choose automatic or custom cursor refresh rate (used in independent or supplemental modes)</value></data>
@@ -2195,6 +2195,10 @@ Saved to: {}</value>
 Wait for the current save to finish, then try again.</value></data>
   <data name="Message_ScreenshotPairSaved" xml:space="preserve"><value>Screenshots saved
 Saved: {0} and {1}</value></data>
+  <data name="Message_ScreenshotSavedAndCopied" xml:space="preserve"><value>Screenshot saved and copied to clipboard
+Saved to: {}</value></data>
+  <data name="Message_ScreenshotPairSavedAndCopied" xml:space="preserve"><value>Comparison screenshots saved; processed image copied to clipboard
+Saved to: {0}, {1}</value></data>
   <data name="Message_ScreenshotPartialSaved" xml:space="preserve"><value>Only one screenshot was saved
 Saved {0}, but {1} could not be saved. Open details to inspect why.</value></data>
   <data name="EffectParam_NvidiaVFX_Upscale_sharpness_Label" xml:space="preserve"><value>Sharpness</value></data>
@@ -3144,7 +3148,41 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Profile_General_WindowedBlockedWarning.Message" xml:space="preserve"><value>Windowed auto-scaling cannot start while 3D Game Mode or Desktop Duplication capture is selected.</value></data>
   <data name="Profile_Display.Header" xml:space="preserve"><value>Display &amp; Layout</value></data>
   <data name="Rtss_OpenSettings.Content" xml:space="preserve"><value>Manage RTSS in Settings</value></data>
-  <data name="Profile_Compatibility.Header" xml:space="preserve"><value>Behavior, Compatibility &amp; Launch</value></data>
+  <data name="Profile_Compatibility.Header" xml:space="preserve"><value>Behavior &amp; Launch</value></data>
+  <data name="Profile_RenderPerformance.Header" xml:space="preserve"><value>Rendering &amp; Performance</value></data>
+  <data name="FrameRefresh_SyncMode.Header" xml:space="preserve"><value>Sync mode</value></data>
+  <data name="FrameRefresh_SyncMode.Description" xml:space="preserve"><value>Controls how presented frames synchronize with display refresh.</value></data>
+  <data name="FrameRefresh_SyncMode_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Sync mode</value></data>
+  <data name="FrameRefresh_SyncMode_Default.Content" xml:space="preserve"><value>Fast sync (Uncapped · Recommended)</value></data>
+  <data name="FrameRefresh_SyncMode_VSync.Content" xml:space="preserve"><value>VSync (Lock to refresh rate)</value></data>
+  <data name="FrameRefresh_SyncMode_AllowTearing.Content" xml:space="preserve"><value>Sync off (Allow tearing)</value></data>
+  <data name="FrameRefresh_SyncMode_VRR.Content" xml:space="preserve"><value>Variable refresh rate (G-Sync / FreeSync)</value></data>
+  <data name="FrameRefresh_SyncMode_DirectFlipNotice" xml:space="preserve"><value>DirectFlip is disabled, and composition swap chains do not support tearing presents. Allow tearing and VRR will automatically fall back to standard presentation during scaling.</value></data>
+  <data name="FrameRefresh_SyncMode_XeSSFGVSyncNotice" xml:space="preserve"><value>The selected effect group uses XeSS Frame Generation, whose native presentation path remains non-blocking; VSync will not change XeSS Frame Generation's present interval.</value></data>
+  <data name="FrameRefresh_TargetFrameQueue.Header" xml:space="preserve"><value>Target frame queue</value></data>
+  <data name="FrameRefresh_TargetFrameQueue.Description" xml:space="preserve"><value>Balances input latency against frame rate stability.</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Target frame queue</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_Auto.Content" xml:space="preserve"><value>Auto (Recommended)</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_1.Content" xml:space="preserve"><value>1 (Lowest latency)</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_2.Content" xml:space="preserve"><value>2 (Balanced)</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_3.Content" xml:space="preserve"><value>3 (High FPS priority)</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer.Header" xml:space="preserve"><value>Frame transfer buffer</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer.Description" xml:space="preserve"><value>Controls frame buffering between rendering and presentation.</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Frame transfer buffer</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_DualSlot.Content" xml:space="preserve"><value>Dual-slot swap (Recommended)</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_SingleSlot.Content" xml:space="preserve"><value>Single-slot direct (Low VRAM / Compatible)</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority.Header" xml:space="preserve"><value>GPU priority</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority.Description" xml:space="preserve"><value>Prioritizes Magpie rendering under heavy game load to reduce frame drops.</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>GPU priority</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_Normal.Content" xml:space="preserve"><value>Normal</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_High.Content" xml:space="preserve"><value>High (Recommended)</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_Realtime.Content" xml:space="preserve"><value>Realtime (Admin required)</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority.Header" xml:space="preserve"><value>CPU priority</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority.Description" xml:space="preserve"><value>Raises Magpie CPU scheduling priority only while scaling is active.</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>CPU priority</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority_Normal.Content" xml:space="preserve"><value>Normal</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority_AboveNormal.Content" xml:space="preserve"><value>Above normal</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority_High.Content" xml:space="preserve"><value>High</value></data>
   <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>e.g. -windowed -noborder</value></data>
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>Idle {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>All defaults</value></data>
@@ -3555,7 +3593,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Graphics Capture is recommended by default; try another method if you see a black screen or capture glitches</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>Sync the target app's frame rate with the content frame rate above via RTSS (active only when a target content frame rate is set)</value>
+    <value>Limits the source window frame rate via RTSS to the fixed frame rate above.</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>Sampling filter when scaling the cursor: nearest-neighbor keeps sharp edges, bilinear looks smoother</value>
@@ -4216,5 +4254,299 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="RegionPicker_CropInsets" xml:space="preserve">
     <value>L {}  T {}  R {}  B {} px</value>
+  </data>
+  <data name="Profile_General_AutoScale_Disabled.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Never scales automatically; only starts when triggered manually via hotkey or the app UI.</value>
+  </data>
+  <data name="Profile_General_AutoScale_Fullscreen.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Automatically starts fullscreen scaling when a window matching this profile enters the foreground.</value>
+  </data>
+  <data name="Profile_General_AutoScale_Windowed.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Automatically starts windowed scaling when a window matching this profile enters the foreground.</value>
+  </data>
+  <data name="Profile_WindowedScaling_InitialScaleFactor_Auto.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Automatically chooses a comfortable initial windowed scale based on the screen and source window size.</value>
+  </data>
+  <data name="Profile_WindowedScaling_InitialScaleFactor_Custom.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Enter any custom initial windowed scale factor between 1x and 10x in the box to the right.</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_TopLeft.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Aligns the scaled output to the top-left corner when it does not fill the entire screen.</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_TopCenter.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Aligns the scaled output to the top center when it does not fill the entire screen.</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_TopRight.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Aligns the scaled output to the top-right corner when it does not fill the entire screen.</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_Left.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Centers the scaled output vertically along the left edge of the screen.</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_Center.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Centers the scaled output on the screen with black borders if needed (Default).</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_Right.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Centers the scaled output vertically along the right edge of the screen.</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_BottomLeft.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Aligns the scaled output to the bottom-left corner when it does not fill the entire screen.</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_BottomCenter.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Aligns the scaled output to the bottom center when it does not fill the entire screen.</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_BottomRight.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Aligns the scaled output to the bottom-right corner when it does not fill the entire screen.</value>
+  </data>
+  <data name="FrameRefresh_Source.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Processes frames at the source window's natural pace without imposing a fixed frame rate target.</value>
+  </data>
+  <data name="FrameRefresh_Custom.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Drives effect processing at the fixed frame rate set below; ideal for frame generation or steady pacing.</value>
+  </data>
+  <data name="Rtss_Scope_None.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Does not adjust the source window frame limit via RTSS; keeps your existing game or driver cap.</value>
+  </data>
+  <data name="Rtss_Rate_Sync.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>When a fixed frame rate is set above, automatically limits the source window via RTSS to match it and preserve GPU headroom for Magpie.</value>
+  </data>
+  <data name="Rtss_Scope_Global.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Applies the limit to the RTSS Global profile; affects all applications using Global without creating per-app profiles.</value>
+  </data>
+  <data name="Rtss_Scope_Target.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Applies the limit only to the target application's own RTSS profile without affecting other apps (Recommended).</value>
+  </data>
+  <data name="Rtss_Exit_Keep.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Keeps the written RTSS frame rate limit after scaling stops.</value>
+  </data>
+  <data name="Rtss_Exit_Restore.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Automatically restores RTSS to its previous setting when scaling stops (Recommended).</value>
+  </data>
+  <data name="FrameRefresh_SyncMode_Default.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Presents the latest completed frame without tearing or a display refresh cap; recommended for most setups.</value>
+  </data>
+  <data name="FrameRefresh_SyncMode_VSync.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Locks presentation to the display refresh rate for tear-free, steady output with slightly higher input latency.</value>
+  </data>
+  <data name="FrameRefresh_SyncMode_AllowTearing.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Presents immediately without waiting for vblank for the lowest latency; may tear on non-VRR displays.</value>
+  </data>
+  <data name="FrameRefresh_SyncMode_VRR.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Presents with tearing-capable VRR so G-Sync / FreeSync displays dynamically match output FPS with low latency.</value>
+  </data>
+  <data name="FrameRefresh_TargetFrameQueue_Auto.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Automatically picks the in-flight frame queue depth for the active effect chain to balance latency and smoothness.</value>
+  </data>
+  <data name="FrameRefresh_TargetFrameQueue_1.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Limits in-flight frames to 1 for minimal input latency and tight backpressure; FPS may dip slightly under heavy GPU load.</value>
+  </data>
+  <data name="FrameRefresh_TargetFrameQueue_2.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Allows 2 frames in flight, providing a balanced trade-off between input responsiveness and frame pacing.</value>
+  </data>
+  <data name="FrameRefresh_TargetFrameQueue_3.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Allows 3 frames in flight to absorb frame-time spikes for higher throughput, at the cost of slightly higher latency.</value>
+  </data>
+  <data name="FrameSync_Mode_FrontEdge.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Aligns frame wake-up to the front edge of each interval for lower latency in interactive games.</value>
+  </data>
+  <data name="FrameSync_Mode_Async.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Uses an independent asynchronous pacing cadence for smoother frame intervals; well suited to video and steady playback.</value>
+  </data>
+  <data name="FrameSync_Mode_Reflex.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Uses NVIDIA Reflex low-latency pacing where supported to minimize render queue buildup.</value>
+  </data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Always.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Always detects identical frames and skips redundant effect work for maximum GPU savings; switch to Dynamic if motion stalls.</value>
+  </data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Dynamic.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Automatically enables or pauses duplicate-frame skipping based on scene activity for balanced efficiency and smoothness (Recommended).</value>
+  </data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Never.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Never skips duplicate frames and runs the full effect chain every frame; useful for benchmarks or troubleshooting.</value>
+  </data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_DualSlot.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Alternates between two shared buffer slots to avoid stalls between backend rendering and presentation (Recommended).</value>
+  </data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_SingleSlot.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Uses a single direct buffer slot to save VRAM and improve compatibility with certain external driver frame generators.</value>
+  </data>
+  <data name="Profile_RenderPerformance_GpuPriority_Normal.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Uses standard GPU scheduling priority, competing equally with games and other applications.</value>
+  </data>
+  <data name="Profile_RenderPerformance_GpuPriority_High.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Elevates Magpie GPU scheduling priority to prevent scaling or frame-generation drops under heavy game load (Recommended).</value>
+  </data>
+  <data name="Profile_RenderPerformance_GpuPriority_Realtime.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Requests highest realtime GPU scheduling priority (requires administrator privileges; falls back to High if unavailable).</value>
+  </data>
+  <data name="Profile_RenderPerformance_CpuPriority_Normal.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Keeps the standard process CPU priority without scheduling elevation.</value>
+  </data>
+  <data name="Profile_RenderPerformance_CpuPriority_AboveNormal.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Moderately raises Magpie CPU priority while scaling to reduce pacing jitter in CPU-heavy games.</value>
+  </data>
+  <data name="Profile_RenderPerformance_CpuPriority_High.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Uses high CPU priority during active scaling to protect capture and scheduling; restores automatically when scaling stops.</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_ScaleFactor_NoScaling.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Keeps the cursor at its native size without scaling.</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_ScaleFactor_SameAsSourceWindow.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Scales the cursor by the same ratio as the source window so it stays proportional to in-game UI.</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_ScaleFactor_Custom.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Enter any custom cursor scale factor between 0.1x and 10x in the box to the right.</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_Interpolation_NearestNeighbor.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Scales the cursor with crisp pixel edges and no blur; ideal for integer scales or pixel-art cursors.</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_Interpolation_Bilinear.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Smoothly filters the scaled cursor for softer edges at non-integer scale factors.</value>
+  </data>
+  <data name="Profile_CaptureMethod_GraphicsCapture_Tip" xml:space="preserve">
+    <value>Modern Windows capture API with the best compatibility, windowed scaling, and HDR support (Recommended).</value>
+  </data>
+  <data name="Profile_CaptureMethod_DesktopDuplication_Tip" xml:space="preserve">
+    <value>Captures the display output directly (fullscreen only); try this if Graphics Capture produces a black or frozen image.</value>
+  </data>
+  <data name="Profile_CaptureMethod_GDI_Tip" xml:space="preserve">
+    <value>Legacy GDI capture with higher overhead; use only for older apps incompatible with GPU capture.</value>
+  </data>
+  <data name="Profile_CaptureMethod_DwmSharedSurface_Tip" xml:space="preserve">
+    <value>Reads the Desktop Window Manager shared surface; useful for special windows that Graphics Capture cannot grab.</value>
+  </data>
+  <data name="Profile_Multimonitor_Closest_Tip" xml:space="preserve">
+    <value>Outputs fullscreen scaling to the monitor closest to (containing most of) the source window.</value>
+  </data>
+  <data name="Profile_Multimonitor_Intersected_Tip" xml:space="preserve">
+    <value>Spans fullscreen scaling across every monitor overlapped by the source window.</value>
+  </data>
+  <data name="Profile_Multimonitor_All_Tip" xml:space="preserve">
+    <value>Spans fullscreen scaling across all connected monitors.</value>
+  </data>
+  <data name="Profile_Multimonitor_Specific_Tip" xml:space="preserve">
+    <value>Always outputs fullscreen scaling to this specific monitor, even if the source window is on another display.</value>
+  </data>
+  <data name="Profile_Multimonitor_Unavailable_Tip" xml:space="preserve">
+    <value>The previously saved monitor is currently disconnected; reconnect it to resume using it, or choose another monitor.</value>
+  </data>
+  <data name="Profile_GraphicsCard_Auto_Tip" xml:space="preserve">
+    <value>Lets the system automatically choose the rendering GPU, usually matching the output display's adapter (Recommended).</value>
+  </data>
+  <data name="Profile_GraphicsCard_Adapter_Tip" xml:space="preserve">
+    <value>Forces Magpie to run its effect chain on this GPU; useful on dual-GPU systems to offload scaling or frame generation.</value>
+  </data>
+  <data name="Profile_GraphicsCard_None_Tip" xml:space="preserve">
+    <value>No usable graphics adapter is currently detected; check your GPU driver or display devices.</value>
+  </data>
+  <data name="Profile_GraphicsCard_Unavailable_Tip" xml:space="preserve">
+    <value>The saved GPU for this profile is currently unavailable and will fall back to Auto until the adapter returns.</value>
+  </data>
+  <data name="Profile_WindowedScale_Preset_Tip" xml:space="preserve">
+    <value>Starts windowed scaling at the selected preset multiplier; you can still resize the window freely afterward.</value>
+  </data>
+  <data name="Profile_CursorScale_Preset_Tip" xml:space="preserve">
+    <value>Displays the cursor inside the scaled output at the selected fixed multiplier.</value>
+  </data>
+  <data name="Overlay_Tab_FrameAndPerformance" xml:space="preserve">
+    <value>Frame &amp; Perf</value>
+  </data>
+  <data name="Overlay_Section_FrameAndSync" xml:space="preserve">
+    <value>Frame Rate &amp; Sync</value>
+  </data>
+  <data name="Overlay_Section_PerformanceAndScheduling" xml:space="preserve">
+    <value>Performance &amp; Scheduling</value>
+  </data>
+  <data name="Overlay_PublicationBuffer_SoftwareFgNote" xml:space="preserve">
+    <value>Active software frame generation requires applying and restarting to change buffering.</value>
+  </data>
+  <data name="Overlay_GpuPriority_D3D12QueueNote" xml:space="preserve">
+    <value>Active D3D12 effects require applying and restarting to recreate command queues at the new GPU priority.</value>
+  </data>
+  <data name="Overlay_RtssSync_Tip" xml:space="preserve">
+    <value>Automatically limits the source window via RTSS in fixed frame rate mode and applies live.</value>
+  </data>
+  <data name="Overlay_Tip_Content_Source" xml:space="preserve">
+    <value>Processes frames at the source window's natural pace without imposing a fixed frame rate target.</value>
+  </data>
+  <data name="Overlay_Tip_Content_Custom" xml:space="preserve">
+    <value>Drives effect processing at the fixed frame rate set below; ideal for frame generation or steady pacing.</value>
+  </data>
+  <data name="Overlay_Tip_Sync_Default" xml:space="preserve">
+    <value>Presents the latest completed frame without tearing or a display refresh cap; recommended for most setups.</value>
+  </data>
+  <data name="Overlay_Tip_Sync_VSync" xml:space="preserve">
+    <value>Locks presentation to the display refresh rate for tear-free, steady output with slightly higher input latency.</value>
+  </data>
+  <data name="Overlay_Tip_Sync_AllowTearing" xml:space="preserve">
+    <value>Presents immediately without waiting for vblank for the lowest latency; may tear on non-VRR displays.</value>
+  </data>
+  <data name="Overlay_Tip_Sync_VRR" xml:space="preserve">
+    <value>Presents with tearing-capable VRR so G-Sync / FreeSync displays dynamically match output FPS with low latency.</value>
+  </data>
+  <data name="Overlay_Tip_Queue_Auto" xml:space="preserve">
+    <value>Automatically picks the in-flight frame queue depth for the active effect chain to balance latency and smoothness.</value>
+  </data>
+  <data name="Overlay_Tip_Queue_1" xml:space="preserve">
+    <value>Limits in-flight frames to 1 for minimal input latency and tight backpressure; FPS may dip slightly under heavy GPU load.</value>
+  </data>
+  <data name="Overlay_Tip_Queue_2" xml:space="preserve">
+    <value>Allows 2 frames in flight, providing a balanced trade-off between input responsiveness and frame pacing.</value>
+  </data>
+  <data name="Overlay_Tip_Queue_3" xml:space="preserve">
+    <value>Allows 3 frames in flight to absorb frame-time spikes for higher throughput, at the cost of slightly higher latency.</value>
+  </data>
+  <data name="Overlay_Tip_Pacing_FrontEdge" xml:space="preserve">
+    <value>Aligns frame wake-up to the front edge of each interval for lower latency in interactive games.</value>
+  </data>
+  <data name="Overlay_Tip_Pacing_Async" xml:space="preserve">
+    <value>Uses an independent asynchronous pacing cadence for smoother frame intervals; well suited to video and steady playback.</value>
+  </data>
+  <data name="Overlay_Tip_Pacing_Reflex" xml:space="preserve">
+    <value>Uses NVIDIA Reflex low-latency pacing where supported to minimize render queue buildup.</value>
+  </data>
+  <data name="Overlay_Tip_Dup_Always" xml:space="preserve">
+    <value>Always detects identical frames and skips redundant effect work for maximum GPU savings; switch to Dynamic if motion stalls.</value>
+  </data>
+  <data name="Overlay_Tip_Dup_Dynamic" xml:space="preserve">
+    <value>Automatically enables or pauses duplicate-frame skipping based on scene activity for balanced efficiency and smoothness (Recommended).</value>
+  </data>
+  <data name="Overlay_Tip_Dup_Never" xml:space="preserve">
+    <value>Never skips duplicate frames and runs the full effect chain every frame; useful for benchmarks or troubleshooting.</value>
+  </data>
+  <data name="Overlay_Tip_PubBuf_DualSlot" xml:space="preserve">
+    <value>Alternates between two shared buffer slots to avoid stalls between backend rendering and presentation (Recommended).</value>
+  </data>
+  <data name="Overlay_Tip_PubBuf_SingleSlot" xml:space="preserve">
+    <value>Uses a single direct buffer slot to save VRAM and improve compatibility with certain external driver frame generators.</value>
+  </data>
+  <data name="Overlay_Tip_GpuPrio_Normal" xml:space="preserve">
+    <value>Uses standard GPU scheduling priority, competing equally with games and other applications.</value>
+  </data>
+  <data name="Overlay_Tip_GpuPrio_High" xml:space="preserve">
+    <value>Elevates Magpie GPU scheduling priority to prevent scaling or frame-generation drops under heavy game load (Recommended).</value>
+  </data>
+  <data name="Overlay_Tip_GpuPrio_Realtime" xml:space="preserve">
+    <value>Requests highest realtime GPU scheduling priority (requires administrator privileges; falls back to High if unavailable).</value>
+  </data>
+  <data name="Overlay_Tip_CpuPrio_Normal" xml:space="preserve">
+    <value>Keeps the standard process CPU priority without scheduling elevation.</value>
+  </data>
+  <data name="Overlay_Tip_CpuPrio_AboveNormal" xml:space="preserve">
+    <value>Moderately raises Magpie CPU priority while scaling to reduce pacing jitter in CPU-heavy games.</value>
+  </data>
+  <data name="Overlay_Tip_CpuPrio_High" xml:space="preserve">
+    <value>Uses high CPU priority during active scaling to protect capture and scheduling; restores automatically when scaling stops.</value>
+  </data>
+  <data name="Profile_Multimonitor_Specific_GroupTitle" xml:space="preserve">
+    <value>Specific monitor</value>
+  </data>
+  <data name="Profile_GraphicsCard_Adapter_GroupTitle" xml:space="preserve">
+    <value>Specific GPU</value>
+  </data>
+  <data name="Profile_DestAlignment_Edges_GroupTitle" xml:space="preserve">
+    <value>Edge &amp; corner alignments</value>
+  </data>
+  <data name="Profile_DestAlignment_Edges_GroupTip" xml:space="preserve">
+    <value>When fullscreen output does not fill the screen, aligns the image to the chosen edge or corner.</value>
   </data>
 </root>

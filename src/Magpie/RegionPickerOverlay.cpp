@@ -1,7 +1,7 @@
 #include "pch.h"
 // Include D3D11/DXGI/DComp/D2D1 BEFORE Win32Helper.h (see Win32Helper.h RECT operator== guard).
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_3.h>
 #include <dcomp.h>
 #include <d2d1_1.h>
 #include <dwrite.h>
@@ -33,6 +33,40 @@ static constexpr int DRAG_START_THRESHOLD_PX = 4;
 static constexpr int MAGNETIC_SNAP_THRESHOLD_PX = 6;
 
 struct RegionPickerOverlay::GraphicsState {
+	struct CachedResources {
+		winrt::com_ptr<ID2D1SolidColorBrush> scrimBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> panelBgBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> popupBgBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> wellBgBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> frameBgBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> frameHoverBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> frameActiveBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> segActiveBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> subtleHoverBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> subtleActiveBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> borderBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> dividerBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> skyAccentBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> primaryBlueBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> primaryHoverBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> primaryActiveBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> dropSelectedBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> dropHoverBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> scrollThumbBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> closeHoverBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> closeActiveBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> warnBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> darkOutlineBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> textPrimaryBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> textSecondaryBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> textDisabledBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> whiteBrush;
+		winrt::com_ptr<ID2D1SolidColorBrush> shadowBrushes[3];
+		winrt::com_ptr<IDWriteTextFormat> mainFormat;
+		winrt::com_ptr<IDWriteTextFormat> smallFormat;
+		winrt::com_ptr<IDWriteTextFormat> iconFormat;
+	};
+
 	struct MonitorOverlay {
 		HMONITOR hMonitor = nullptr;
 		RECT rect{};
@@ -40,12 +74,20 @@ struct RegionPickerOverlay::GraphicsState {
 		float dpiScale = 1.0f;
 		wil::unique_hwnd hwnd;
 		winrt::com_ptr<IDXGISwapChain1> swapChain;
+		winrt::com_ptr<IDXGISwapChain2> swapChain2;
+		wil::unique_handle frameLatencyWaitableObject;
+		bool latencyTokenAcquired = false;
+		bool dirty = false;
+		bool renderedOnce = false;
+		bool renderedEmptyScrimOnly = false;
 		winrt::com_ptr<IDCompositionTarget> dcompTarget;
 		winrt::com_ptr<IDCompositionVisual> dcompVisual;
 		winrt::com_ptr<ID2D1DeviceContext> d2dContext;
+		CachedResources res;
 	};
 
 	winrt::com_ptr<ID3D11Device> d3dDevice;
+	winrt::com_ptr<ID3D11DeviceContext> d3dContext;
 	winrt::com_ptr<IDXGIFactory2> dxgiFactory;
 	winrt::com_ptr<IDCompositionDevice> dcompDevice;
 	winrt::com_ptr<ID2D1Factory1> d2dFactory;
@@ -116,24 +158,23 @@ static void DrawTextCenteredDWrite(
 
 static void DrawSoftShadow(
 	ID2D1DeviceContext* ctx,
+	const winrt::com_ptr<ID2D1SolidColorBrush> (&shadowBrushes)[3],
 	const D2D1_RECT_F& rect,
 	float radius,
 	float s
 ) noexcept {
 	if (!ctx) return;
-	static constexpr float alphas[3] = { 0.055f, 0.105f, 0.175f };
 	static constexpr float spreads[3] = { 6.5f, 3.8f, 1.8f };
 	static constexpr float yShifts[3] = { 3.5f, 2.0f, 1.0f };
 	for (int i = 0; i < 3; ++i) {
-		winrt::com_ptr<ID2D1SolidColorBrush> shadowBrush;
-		if (SUCCEEDED(ctx->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, alphas[i]), shadowBrush.put()))) {
+		if (shadowBrushes[i]) {
 			const float sp = spreads[i] * s;
 			const float ys = yShifts[i] * s;
 			const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
 				D2D1::RectF(rect.left - sp, rect.top - sp * 0.45f + ys, rect.right + sp, rect.bottom + sp * 0.85f + ys),
 				radius + sp * 0.5f,
 				radius + sp * 0.5f);
-			ctx->FillRoundedRectangle(rr, shadowBrush.get());
+			ctx->FillRoundedRectangle(rr, shadowBrushes[i].get());
 		}
 	}
 }
@@ -287,12 +328,13 @@ bool RegionPickerOverlay::_InitGraphics() noexcept {
 	HRESULT hr = D3D11CreateDevice(
 		nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags,
 		levels, ARRAYSIZE(levels), D3D11_SDK_VERSION,
-		_gfx->d3dDevice.put(), nullptr, nullptr);
+		_gfx->d3dDevice.put(), nullptr, _gfx->d3dContext.put());
 	if (FAILED(hr)) {
+		_gfx->d3dContext = nullptr;
 		hr = D3D11CreateDevice(
 			nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags,
 			levels, ARRAYSIZE(levels), D3D11_SDK_VERSION,
-			_gfx->d3dDevice.put(), nullptr, nullptr);
+			_gfx->d3dDevice.put(), nullptr, _gfx->d3dContext.put());
 	}
 	if (FAILED(hr) || !_gfx->d3dDevice) {
 		Logger::Get().ComError("RegionPickerOverlay D3D11CreateDevice failed", hr);
@@ -355,6 +397,7 @@ void RegionPickerOverlay::_ReleaseGraphics() noexcept {
 	_gfx->d2dFactory = nullptr;
 	_gfx->dcompDevice = nullptr;
 	_gfx->dxgiFactory = nullptr;
+	_gfx->d3dContext = nullptr;
 	_gfx->d3dDevice = nullptr;
 }
 
@@ -435,13 +478,27 @@ bool RegionPickerOverlay::_CreateMonitorOverlays() noexcept {
 		scDesc.Scaling = DXGI_SCALING_STRETCH;
 		scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 		scDesc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+		scDesc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 
 		HRESULT hr = _gfx->dxgiFactory->CreateSwapChainForComposition(
 			_gfx->d3dDevice.get(), &scDesc, nullptr, mon.swapChain.put());
 		if (FAILED(hr) || !mon.swapChain) {
+			mon.swapChain = nullptr;
+			scDesc.Flags = 0;
+			hr = _gfx->dxgiFactory->CreateSwapChainForComposition(
+				_gfx->d3dDevice.get(), &scDesc, nullptr, mon.swapChain.put());
+		}
+		if (FAILED(hr) || !mon.swapChain) {
 			Logger::Get().ComError("RegionPickerOverlay CreateSwapChainForComposition failed", hr);
 			_DestroyMonitorOverlays();
 			return false;
+		}
+		if (scDesc.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
+			mon.swapChain2 = mon.swapChain.try_as<IDXGISwapChain2>();
+			if (mon.swapChain2) {
+				(void)mon.swapChain2->SetMaximumFrameLatency(1);
+				mon.frameLatencyWaitableObject.reset(mon.swapChain2->GetFrameLatencyWaitableObject());
+			}
 		}
 
 		hr = _gfx->dcompDevice->CreateTargetForHwnd(hwnd, TRUE, mon.dcompTarget.put());
@@ -463,6 +520,56 @@ bool RegionPickerOverlay::_CreateMonitorOverlays() noexcept {
 		mon.d2dContext->SetDpi(96.0f, 96.0f);
 		mon.d2dContext->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
 
+		// Cache static D2D brushes and DWrite text formats once per monitor overlay.
+		auto* ctx = mon.d2dContext.get();
+		auto& res = mon.res;
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.36f), res.scrimBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.110f, 0.114f, 0.125f, 0.94f), res.panelBgBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.133f, 0.137f, 0.153f, 0.97f), res.popupBgBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.137f, 0.141f, 0.157f, 0.78f), res.wellBgBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.180f, 0.188f, 0.212f, 0.92f), res.frameBgBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.220f, 0.231f, 0.263f, 0.96f), res.frameHoverBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.255f, 0.271f, 0.306f, 1.00f), res.frameActiveBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.196f, 0.212f, 0.247f, 0.96f), res.segActiveBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.10f), res.subtleHoverBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.06f), res.subtleActiveBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.10f), res.borderBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f), res.dividerBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.298f, 0.761f, 1.000f, 1.00f), res.skyAccentBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.000f, 0.471f, 0.831f, 0.95f), res.primaryBlueBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.090f, 0.545f, 0.900f, 1.00f), res.primaryHoverBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.000f, 0.392f, 0.710f, 1.00f), res.primaryActiveBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.000f, 0.471f, 0.831f, 0.45f), res.dropSelectedBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.08f), res.dropHoverBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.28f), res.scrollThumbBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.769f, 0.169f, 0.110f, 1.00f), res.closeHoverBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.650f, 0.140f, 0.090f, 0.95f), res.closeActiveBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.960f, 0.700f, 0.220f, 1.00f), res.warnBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.68f), res.darkOutlineBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.95f, 0.96f, 0.98f, 0.98f), res.textPrimaryBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.65f, 0.67f, 0.71f, 1.00f), res.textSecondaryBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.65f, 0.67f, 0.71f, 0.48f), res.textDisabledBrush.put());
+		(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.00f), res.whiteBrush.put());
+		static constexpr float shadowAlphas[3] = { 0.055f, 0.105f, 0.175f };
+		for (int si = 0; si < 3; ++si) {
+			(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, shadowAlphas[si]), res.shadowBrushes[si].put());
+		}
+
+		auto* dwf = _gfx->dwriteFactory.get();
+		const float s = mon.dpiScale;
+		(void)dwf->CreateTextFormat(
+			_strings.fontName.c_str(), nullptr,
+			DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+			12.5f * s, L"", res.mainFormat.put());
+		(void)dwf->CreateTextFormat(
+			_strings.fontName.c_str(), nullptr,
+			DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+			12.0f * s, L"", res.smallFormat.put());
+		(void)dwf->CreateTextFormat(
+			_strings.iconFontName.c_str(), nullptr,
+			DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+			13.0f * s, L"", res.iconFormat.put());
+
 		_gfx->monitors.push_back(std::move(mon));
 	}
 
@@ -471,15 +578,21 @@ bool RegionPickerOverlay::_CreateMonitorOverlays() noexcept {
 	}
 
 	(void)_gfx->dcompDevice->Commit();
+	return true;
+}
+
+void RegionPickerOverlay::_ShowMonitorOverlays() noexcept {
+	if (!_gfx) return;
 	for (auto& mon : _gfx->monitors) {
+		if (!mon.hwnd) continue;
 		ShowWindow(mon.hwnd.get(), SW_SHOWNOACTIVATE);
 		SetWindowPos(mon.hwnd.get(), HWND_TOPMOST, 0, 0, 0, 0,
 			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 	}
-	return true;
 }
 
 void RegionPickerOverlay::_DestroyMonitorOverlays() noexcept {
+	_StopRenderTimer();
 	if (_captureHwnd) {
 		if (GetCapture() == _captureHwnd) {
 			ReleaseCapture();
@@ -487,24 +600,49 @@ void RegionPickerOverlay::_DestroyMonitorOverlays() noexcept {
 		_captureHwnd = nullptr;
 	}
 	if (!_gfx) return;
+
+	// 1. Hide all overlay windows first so DWM stops compositing them visibly.
+	for (auto& mon : _gfx->monitors) {
+		if (mon.hwnd) {
+			ShowWindow(mon.hwnd.get(), SW_HIDE);
+		}
+	}
+
+	// 2. Detach D2D targets, cached resources, and DComp visual/target bindings while HWNDs remain alive.
 	for (auto& mon : _gfx->monitors) {
 		if (mon.d2dContext) {
 			mon.d2dContext->SetTarget(nullptr);
 		}
+		mon.res = {};
 		if (mon.dcompVisual) {
 			(void)mon.dcompVisual->SetContent(nullptr);
 		}
 		if (mon.dcompTarget) {
 			(void)mon.dcompTarget->SetRoot(nullptr);
 		}
+	}
+
+	// 3. Commit & wait for DWM to apply detachments BEFORE releasing targets/swapchains/HWNDs.
+	if (_gfx->dcompDevice) {
+		(void)_gfx->dcompDevice->Commit();
+		(void)_gfx->dcompDevice->WaitForCommitCompletion();
+	}
+
+	// 4. Flush D3D11 immediate context to ensure GPU references are released cleanly.
+	if (_gfx->d3dContext) {
+		_gfx->d3dContext->ClearState();
+		_gfx->d3dContext->Flush();
+	}
+
+	// 5. Release COM resources and finally destroy the overlay HWNDs.
+	for (auto& mon : _gfx->monitors) {
 		mon.d2dContext = nullptr;
+		mon.frameLatencyWaitableObject.reset();
+		mon.swapChain2 = nullptr;
 		mon.swapChain = nullptr;
 		mon.dcompVisual = nullptr;
 		mon.dcompTarget = nullptr;
 		mon.hwnd.reset();
-	}
-	if (_gfx->dcompDevice) {
-		(void)_gfx->dcompDevice->Commit();
 	}
 	_gfx->monitors.clear();
 }
@@ -596,19 +734,48 @@ bool RegionPickerOverlay::Start(
 	_hasConfirmHoverPt = false;
 	_pressedToolbarBtn = ToolbarButton::None;
 	_pressedDropdownIdx = -1;
+	_lastHoveredToolbarBtn = ToolbarButton::None;
+	_lastHoveredDropdownIdx = -1;
+	_lastHoveringDisabledWindowed = false;
+	_llMouseMovePending.store(false, std::memory_order_release);
+	_renderTimerActive = false;
+	_lastRenderTime = {};
 
 	ShortcutService::Get().StopKeyboardHook();
 	_shortcutHookPaused = true;
 
 	_detector.StartAsyncWorker(_gfx->monitors[0].hwnd.get(), WM_APP_UIA_RESULT);
-	_EnterHoverDetect();
+	_EnterHoverDetect(false);
+	if (!_active) {
+		return false;
+	}
 
 	POINT pt{};
 	if (GetCursorPos(&pt)) {
-		_OnHoverMouseMove(pt);
-	} else {
-		_RenderAll();
+		_hoverResult = _detector.QueryInstant(pt);
+		_hoverCandidateIdx = 0;
+		_lastUiaRequestPt = pt;
+		++_hoverGeneration;
+		if (_hoverResult.rootHwnd && _hoverResult.windowBlockReason == TargetBlockReason::None) {
+			_detector.RequestAsyncRefine(pt, _hoverResult.rootHwnd, _hoverGeneration);
+		}
 	}
+
+	// Render initial frame into all monitor swapchains before committing & showing overlays.
+	for (auto& mon : _gfx->monitors) {
+		mon.dirty = true;
+	}
+	_FlushDirtyRenders();
+	for (const auto& mon : _gfx->monitors) {
+		if (mon.dirty) {
+			_StartRenderTimer();
+			break;
+		}
+	}
+	if (_gfx->dcompDevice) {
+		(void)_gfx->dcompDevice->Commit();
+	}
+	_ShowMonitorOverlays();
 
 	return true;
 }
@@ -626,6 +793,7 @@ void RegionPickerOverlay::_Finish(RegionPickResult result) noexcept {
 	}
 	_active = false;
 	_state = State::Inactive;
+	_llMouseMovePending.store(false, std::memory_order_release);
 	_UninstallLowLevelHooks();
 	_detector.StopAsyncWorker();
 	_ReleaseGraphics();
@@ -642,7 +810,7 @@ void RegionPickerOverlay::_Finish(RegionPickResult result) noexcept {
 	}
 }
 
-void RegionPickerOverlay::_EnterHoverDetect() noexcept {
+void RegionPickerOverlay::_EnterHoverDetect(bool renderNow) noexcept {
 	if (_captureHwnd) {
 		if (GetCapture() == _captureHwnd) {
 			ReleaseCapture();
@@ -652,21 +820,30 @@ void RegionPickerOverlay::_EnterHoverDetect() noexcept {
 	_activeDragHandle = DragHandle::None;
 	_pressedToolbarBtn = ToolbarButton::None;
 	_pressedDropdownIdx = -1;
+	_lastHoveredToolbarBtn = ToolbarButton::None;
+	_lastHoveredDropdownIdx = -1;
+	_lastHoveringDisabledWindowed = false;
 	_toolbar.dropdownOpen = false;
 	_lButtonDownInHover = false;
 	_hoverUserPinnedLevel = false;
 	_hoverHasUiaRefined = false;
 	_lastUiaRequestPt = { LONG_MIN, LONG_MIN };
+	_llMouseMovePending.store(false, std::memory_order_release);
 	_state = State::HoverDetect;
-	_SetOverlaysInteractive(false);
+	if (renderNow) {
+		_SetOverlaysInteractive(false);
+	}
 	if (!_InstallLowLevelHooks()) {
 		Cancel();
 		return;
 	}
-	_RenderAll();
+	if (renderNow) {
+		_RequestRenderAll(true);
+	}
 }
 
 void RegionPickerOverlay::_EnterAdjustConfirm(HWND rootHwnd, RECT selectedRect, HWND childHwnd) noexcept {
+	_llMouseMovePending.store(false, std::memory_order_release);
 	_UninstallLowLevelHooks();
 
 	_lockedRootHwnd = rootHwnd;
@@ -674,6 +851,9 @@ void RegionPickerOverlay::_EnterAdjustConfirm(HWND rootHwnd, RECT selectedRect, 
 	_lockedProfileMismatch = false;
 	_transientWarning.clear();
 	_activeDragHandle = DragHandle::None;
+	_lastHoveredToolbarBtn = ToolbarButton::None;
+	_lastHoveredDropdownIdx = -1;
+	_lastHoveringDisabledWindowed = false;
 	_toolbar = {};
 
 	bool captureTitleBar = false;
@@ -740,7 +920,7 @@ void RegionPickerOverlay::_EnterAdjustConfirm(HWND rootHwnd, RECT selectedRect, 
 	HWND focusHwnd = (_gfx && targetMon < _gfx->monitors.size()) ? _gfx->monitors[targetMon].hwnd.get() : nullptr;
 	_SetOverlaysInteractive(true, focusHwnd);
 	_UpdateToolbarLayout();
-	_RenderAll();
+	_RequestRenderAll(true);
 }
 
 void RegionPickerOverlay::_RefreshConfirmPreview() noexcept {
@@ -776,6 +956,31 @@ bool RegionPickerOverlay::_ComputeCurrentCropping(Cropping& outCropping, RECT* o
 	}
 	outCropping = { l, t, r, b };
 	return true;
+}
+
+void RegionPickerOverlay::_FlushPendingLowLevelMouseMove() noexcept {
+	if (_llMouseMovePending.exchange(false, std::memory_order_acq_rel)) {
+		const uint64_t packed = _llMouseMovePackedPt.load(std::memory_order_acquire);
+		const POINT pt{
+			static_cast<LONG>(static_cast<int32_t>(static_cast<uint32_t>(packed & 0xFFFFFFFFULL))),
+			static_cast<LONG>(static_cast<int32_t>(static_cast<uint32_t>(packed >> 32)))
+		};
+		_OnHoverMouseMove(pt);
+	}
+}
+
+void RegionPickerOverlay::_UpdateDragRect(POINT pt) noexcept {
+	RECT raw{
+		std::min(_dragAnchor.x, pt.x),
+		std::min(_dragAnchor.y, pt.y),
+		std::max(_dragAnchor.x, pt.x),
+		std::max(_dragAnchor.y, pt.y)
+	};
+	const bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+	if (!altDown && !_dragSnapTargets.empty()) {
+		raw = SnapRectEdgesToCandidates(raw, _dragSnapTargets, MAGNETIC_SNAP_THRESHOLD_PX);
+	}
+	_dragCurrentRect = raw;
 }
 
 void RegionPickerOverlay::_OnHoverMouseMove(POINT pt) noexcept {
@@ -815,7 +1020,7 @@ void RegionPickerOverlay::_OnHoverMouseMove(POINT pt) noexcept {
 				if (_hoverResult.rootHwnd && _hoverResult.windowBlockReason == TargetBlockReason::None) {
 					_detector.RequestAsyncRefine(pt, _hoverResult.rootHwnd, _hoverGeneration);
 				}
-				_RenderAll();
+				_RequestRenderAll(false);
 				return;
 			}
 
@@ -834,7 +1039,7 @@ void RegionPickerOverlay::_OnHoverMouseMove(POINT pt) noexcept {
 				_lastUiaRequestPt = pt;
 				++_hoverGeneration;
 				_detector.RequestAsyncRefine(pt, _hoverResult.rootHwnd, _hoverGeneration);
-				_RenderAll();
+				_RequestRenderAll(false);
 				return;
 			}
 
@@ -880,25 +1085,15 @@ void RegionPickerOverlay::_OnHoverMouseMove(POINT pt) noexcept {
 				? _hoverResult.candidates[_hoverCandidateIdx].screenRect : RECT{};
 			if (curRect.left != prevRect.left || curRect.top != prevRect.top ||
 				curRect.right != prevRect.right || curRect.bottom != prevRect.bottom) {
-				_RenderAll();
+				_RequestRenderAll(false);
 			}
 			return;
 		}
 	}
 
 	if (_state == State::DragSelecting) {
-		RECT raw{
-			std::min(_dragAnchor.x, pt.x),
-			std::min(_dragAnchor.y, pt.y),
-			std::max(_dragAnchor.x, pt.x),
-			std::max(_dragAnchor.y, pt.y)
-		};
-		const bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-		if (!altDown && !_dragSnapTargets.empty()) {
-			raw = SnapRectEdgesToCandidates(raw, _dragSnapTargets, MAGNETIC_SNAP_THRESHOLD_PX);
-		}
-		_dragCurrentRect = raw;
-		_RenderAll();
+		_UpdateDragRect(pt);
+		_RequestRenderAll(false);
 	}
 }
 
@@ -913,7 +1108,7 @@ void RegionPickerOverlay::_OnHoverWheelOrTab(int delta) noexcept {
 		_hoverCandidateIdx = (_hoverCandidateIdx + count - 1) % count;
 	}
 	_hoverUserPinnedLevel = true;
-	_RenderAll();
+	_RequestRenderAll(true);
 }
 
 void RegionPickerOverlay::_OnHoverLButtonDown(POINT pt) noexcept {
@@ -930,12 +1125,13 @@ void RegionPickerOverlay::_OnHoverLButtonUp(POINT pt) noexcept {
 	_lButtonDownInHover = false;
 
 	if (_state == State::DragSelecting) {
+		_UpdateDragRect(pt);
 		RECT finalRect = _dragCurrentRect;
 		if (finalRect.right - finalRect.left < MIN_SELECTION_SIZE ||
 			finalRect.bottom - finalRect.top < MIN_SELECTION_SIZE) {
 			_transientWarning = _strings.blockTooSmall;
 			_state = State::HoverDetect;
-			_RenderAll();
+			_RequestRenderAll(true);
 			return;
 		}
 
@@ -947,19 +1143,19 @@ void RegionPickerOverlay::_OnHoverLButtonUp(POINT pt) noexcept {
 			!_detector.FindRootWindowAtPoint(_dragAnchor, rootHwnd, baseSrc, nullptr, nullptr, &blockReason)) {
 			_transientWarning = _strings.blockNoWindow;
 			_state = State::HoverDetect;
-			_RenderAll();
+			_RequestRenderAll(true);
 			return;
 		}
 		if (blockReason == TargetBlockReason::ForbiddenSystemWindow) {
 			_transientWarning = _strings.blockForbidden;
 			_state = State::HoverDetect;
-			_RenderAll();
+			_RequestRenderAll(true);
 			return;
 		}
 		if (blockReason == TargetBlockReason::HigherIntegrityLevel) {
 			_transientWarning = _strings.blockHigherIL;
 			_state = State::HoverDetect;
-			_RenderAll();
+			_RequestRenderAll(true);
 			return;
 		}
 
@@ -969,17 +1165,17 @@ void RegionPickerOverlay::_OnHoverLButtonUp(POINT pt) noexcept {
 
 	if (_hoverResult.rootHwnd == nullptr || _hoverResult.candidates.empty()) {
 		_transientWarning = _strings.blockNoWindow;
-		_RenderAll();
+		_RequestRenderAll(true);
 		return;
 	}
 	if (_hoverResult.windowBlockReason == TargetBlockReason::ForbiddenSystemWindow) {
 		_transientWarning = _strings.blockForbidden;
-		_RenderAll();
+		_RequestRenderAll(true);
 		return;
 	}
 	if (_hoverResult.windowBlockReason == TargetBlockReason::HigherIntegrityLevel) {
 		_transientWarning = _strings.blockHigherIL;
-		_RenderAll();
+		_RequestRenderAll(true);
 		return;
 	}
 
@@ -989,7 +1185,7 @@ void RegionPickerOverlay::_OnHoverLButtonUp(POINT pt) noexcept {
 		cand.screenRect.right - cand.screenRect.left < MIN_SELECTION_SIZE ||
 		cand.screenRect.bottom - cand.screenRect.top < MIN_SELECTION_SIZE) {
 		_transientWarning = _strings.blockTooSmall;
-		_RenderAll();
+		_RequestRenderAll(true);
 		return;
 	}
 
@@ -1028,7 +1224,7 @@ void RegionPickerOverlay::_OnUiaResult(uint64_t generation) noexcept {
 	_hoverResult = std::move(refined);
 	_hoverCandidateIdx = std::min(res.selectedIndex, _hoverResult.candidates.size() - 1);
 	_hoverHasUiaRefined = true;
-	_RenderAll();
+	_RequestRenderAll(true);
 }
 
 size_t RegionPickerOverlay::_FindMonitorForRect(const RECT& r) const noexcept {
@@ -1068,6 +1264,9 @@ void RegionPickerOverlay::_UpdateToolbarLayout() noexcept {
 	if (_state != State::AdjustConfirm || !_gfx || _gfx->monitors.empty()) {
 		return;
 	}
+	_lastHoveredToolbarBtn = ToolbarButton::None;
+	_lastHoveredDropdownIdx = -1;
+	_lastHoveringDisabledWindowed = false;
 
 	const size_t monIdx = _FindMonitorForRect(_lockedRect);
 	const auto& mon = _gfx->monitors[monIdx];
@@ -1193,6 +1392,17 @@ void RegionPickerOverlay::_UpdateToolbarLayout() noexcept {
 				{ dropLeft + dropPad, iy0, dropLeft + dropW - dropPad - scrollReserve, iy0 + _toolbar.dropdownItemHeight });
 		}
 	}
+
+	if (_hasConfirmHoverPt && _gfx && _toolbar.monitorIdx < _gfx->monitors.size()) {
+		const float lx = float(_confirmHoverScreenPt.x - _gfx->monitors[_toolbar.monitorIdx].rect.left);
+		const float ly = float(_confirmHoverScreenPt.y - _gfx->monitors[_toolbar.monitorIdx].rect.top);
+		int dropIdx = -1;
+		_lastHoveredToolbarBtn = _HitTestToolbar(_toolbar.monitorIdx, lx, ly, &dropIdx);
+		_lastHoveredDropdownIdx = dropIdx;
+		_lastHoveringDisabledWindowed = (_request.mode == RegionPickMode::Scaling) &&
+			!_confirmPreview.canUseWindowed &&
+			PtInRectF(_toolbar.windowedBtn, lx, ly);
+	}
 }
 
 RegionPickerOverlay::DragHandle RegionPickerOverlay::_HitTestHandle(POINT screenPt) const noexcept {
@@ -1285,9 +1495,8 @@ void RegionPickerOverlay::_ApplyHandleDrag(POINT screenPt) noexcept {
 		r.right != _lockedRect.right || r.bottom != _lockedRect.bottom) {
 		_lockedRect = r;
 		_lockedChildHwnd = nullptr;
-		_RefreshConfirmPreview();
 		_UpdateToolbarLayout();
-		_RenderAll();
+		_RequestRenderAll(false);
 	}
 }
 
@@ -1310,7 +1519,7 @@ void RegionPickerOverlay::_ApplyNudge(int dx, int dy, bool resize) noexcept {
 		_lockedChildHwnd = nullptr;
 		_RefreshConfirmPreview();
 		_UpdateToolbarLayout();
-		_RenderAll();
+		_RequestRenderAll(true);
 	}
 }
 
@@ -1363,7 +1572,7 @@ bool RegionPickerOverlay::_ExecuteToolbarAction(ToolbarButton btn, int dropdownI
 			_toolbar.dropdownOpen = false;
 			_RefreshConfirmPreview();
 			_UpdateToolbarLayout();
-			_RenderAll();
+			_RequestRenderAll(true);
 		}
 		return true;
 	}
@@ -1377,21 +1586,21 @@ bool RegionPickerOverlay::_ExecuteToolbarAction(ToolbarButton btn, int dropdownI
 				}
 			}
 			_UpdateToolbarLayout();
-			_RenderAll();
+			_RequestRenderAll(true);
 		}
 		return true;
 	case ToolbarButton::Fullscreen:
 		if (_request.mode == RegionPickMode::Scaling && _selectedWindowed) {
 			_selectedWindowed = false;
 			_RefreshConfirmPreview();
-			_RenderAll();
+			_RequestRenderAll(true);
 		}
 		return true;
 	case ToolbarButton::Windowed:
 		if (_request.mode == RegionPickMode::Scaling && _confirmPreview.canUseWindowed && !_selectedWindowed) {
 			_selectedWindowed = true;
 			_RefreshConfirmPreview();
-			_RenderAll();
+			_RequestRenderAll(true);
 		}
 		return true;
 	case ToolbarButton::Confirm:
@@ -1435,21 +1644,165 @@ void RegionPickerOverlay::_TryConfirm() noexcept {
 	_Finish(std::move(res));
 }
 
-void RegionPickerOverlay::_RenderAll() noexcept {
-	if (!_active || !_gfx) return;
-	for (size_t i = 0; i < _gfx->monitors.size(); ++i) {
-		_RenderMonitor(i);
+void RegionPickerOverlay::_ComputeActiveRenderTarget(
+	bool& outHasHighlight,
+	RECT& outActiveRect,
+	size_t& outActiveMonIdx
+) const noexcept {
+	outHasHighlight = false;
+	outActiveRect = {};
+	outActiveMonIdx = 0;
+
+	if (_state == State::HoverDetect) {
+		if (!_hoverResult.candidates.empty() && _hoverCandidateIdx < _hoverResult.candidates.size()) {
+			outActiveRect = _hoverResult.candidates[_hoverCandidateIdx].screenRect;
+			outHasHighlight = true;
+		}
+	} else if (_state == State::DragSelecting) {
+		outActiveRect = _dragCurrentRect;
+		outHasHighlight = (outActiveRect.right > outActiveRect.left && outActiveRect.bottom > outActiveRect.top);
+	} else if (_state == State::AdjustConfirm) {
+		outActiveRect = _lockedRect;
+		outHasHighlight = true;
+	}
+
+	if (outHasHighlight) {
+		outActiveMonIdx = _FindMonitorForRect(outActiveRect);
+	} else if (_gfx && !_gfx->monitors.empty()) {
+		POINT curPt{};
+		if (GetCursorPos(&curPt)) {
+			for (size_t i = 0; i < _gfx->monitors.size(); ++i) {
+				if (PtInRect(&_gfx->monitors[i].rect, curPt)) {
+					outActiveMonIdx = i;
+					break;
+				}
+			}
+		}
 	}
 }
 
-void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
-	if (!_gfx || monIdx >= _gfx->monitors.size()) return;
+void RegionPickerOverlay::_RequestRenderAll(bool immediate) noexcept {
+	if (!_active || !_gfx || _gfx->monitors.empty()) return;
+
+	bool hasHighlight = false;
+	RECT activeRect{};
+	size_t activeMonIdx = 0;
+	_ComputeActiveRenderTarget(hasHighlight, activeRect, activeMonIdx);
+
+	for (size_t i = 0; i < _gfx->monitors.size(); ++i) {
+		auto& mon = _gfx->monitors[i];
+		RECT inter{};
+		const bool hasLocalCutout = hasHighlight && IntersectRect(&inter, &activeRect, &mon.rect);
+		const bool needsNonScrim = hasLocalCutout ||
+			(i == activeMonIdx) ||
+			(_state == State::AdjustConfirm && i == _toolbar.monitorIdx);
+		if (!needsNonScrim && mon.renderedOnce && mon.renderedEmptyScrimOnly) {
+			continue;
+		}
+		mon.dirty = true;
+	}
+
+	_ScheduleRender(immediate);
+}
+
+void RegionPickerOverlay::_RequestRenderMonitor(size_t monIdx, bool immediate) noexcept {
+	if (!_active || !_gfx || monIdx >= _gfx->monitors.size()) return;
+	_gfx->monitors[monIdx].dirty = true;
+	_ScheduleRender(immediate);
+}
+
+void RegionPickerOverlay::_ScheduleRender(bool immediate) noexcept {
+	if (!_active || !_gfx || _gfx->monitors.empty()) return;
+
+	const auto now = std::chrono::steady_clock::now();
+	const bool elapsedEnough = (_lastRenderTime == std::chrono::steady_clock::time_point{}) ||
+		(now - _lastRenderTime >= std::chrono::milliseconds(RENDER_COALESCE_INTERVAL_MS));
+
+	if (immediate || (elapsedEnough && !_renderTimerActive)) {
+		_FlushDirtyRenders();
+		bool anyStillDirty = false;
+		for (const auto& mon : _gfx->monitors) {
+			if (mon.dirty) {
+				anyStillDirty = true;
+				break;
+			}
+		}
+		if (anyStillDirty) {
+			_StartRenderTimer();
+		}
+	} else {
+		_StartRenderTimer();
+	}
+}
+
+void RegionPickerOverlay::_FlushDirtyRenders() noexcept {
+	if (!_active || !_gfx) return;
+	bool presentedAny = false;
+	for (size_t i = 0; i < _gfx->monitors.size(); ++i) {
+		if (_gfx->monitors[i].dirty) {
+			if (_RenderMonitor(i)) {
+				presentedAny = true;
+			}
+		}
+	}
+	if (presentedAny) {
+		_lastRenderTime = std::chrono::steady_clock::now();
+	}
+}
+
+void RegionPickerOverlay::_StartRenderTimer() noexcept {
+	if (_renderTimerActive || !_gfx || _gfx->monitors.empty() || !_gfx->monitors[0].hwnd) {
+		return;
+	}
+	if (SetTimer(_gfx->monitors[0].hwnd.get(), RENDER_TIMER_ID, RENDER_COALESCE_INTERVAL_MS, nullptr) != 0) {
+		_renderTimerActive = true;
+	}
+}
+
+void RegionPickerOverlay::_StopRenderTimer() noexcept {
+	if (!_renderTimerActive) {
+		return;
+	}
+	_renderTimerActive = false;
+	if (_gfx && !_gfx->monitors.empty() && _gfx->monitors[0].hwnd) {
+		KillTimer(_gfx->monitors[0].hwnd.get(), RENDER_TIMER_ID);
+	}
+}
+
+void RegionPickerOverlay::_OnRenderTimer() noexcept {
+	_StopRenderTimer();
+	if (!_active || !_gfx) return;
+	_FlushDirtyRenders();
+	for (const auto& mon : _gfx->monitors) {
+		if (mon.dirty) {
+			_StartRenderTimer();
+			break;
+		}
+	}
+}
+
+bool RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
+	if (!_gfx || monIdx >= _gfx->monitors.size()) return false;
 	auto& mon = _gfx->monitors[monIdx];
-	if (!mon.swapChain || !mon.d2dContext) return;
+	if (!mon.swapChain || !mon.d2dContext) return false;
+
+	if (mon.frameLatencyWaitableObject && !mon.latencyTokenAcquired) {
+		const DWORD wr = WaitForSingleObject(mon.frameLatencyWaitableObject.get(), 0);
+		if (wr == WAIT_OBJECT_0) {
+			mon.latencyTokenAcquired = true;
+		} else if (wr == WAIT_TIMEOUT) {
+			mon.dirty = true;
+			return false;
+		} else {
+			mon.dirty = false;
+			return false;
+		}
+	}
 
 	winrt::com_ptr<IDXGISurface> surface;
 	if (FAILED(mon.swapChain->GetBuffer(0, IID_PPV_ARGS(surface.put()))) || !surface) {
-		return;
+		mon.dirty = false;
+		return false;
 	}
 
 	D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
@@ -1458,11 +1811,13 @@ void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
 		96.0f, 96.0f);
 	winrt::com_ptr<ID2D1Bitmap1> targetBitmap;
 	if (FAILED(mon.d2dContext->CreateBitmapFromDxgiSurface(surface.get(), &bp, targetBitmap.put())) || !targetBitmap) {
-		return;
+		mon.dirty = false;
+		return false;
 	}
 
 	auto* ctx = mon.d2dContext.get();
 	auto* dwf = _gfx->dwriteFactory.get();
+	const auto& res = mon.res;
 	ctx->SetTarget(targetBitmap.get());
 	ctx->BeginDraw();
 	ctx->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
@@ -1471,62 +1826,33 @@ void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
 	const float monH = float(mon.rect.bottom - mon.rect.top);
 	const float s = mon.dpiScale;
 
-	// Magpie + WinUI 3 unified Fluent Dark palette (matching OverlayDrawer.cpp toolbar / profiler / parameter panels)
-	winrt::com_ptr<ID2D1SolidColorBrush> scrimBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> panelBgBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> popupBgBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> wellBgBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> frameBgBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> frameHoverBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> frameActiveBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> segActiveBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> subtleHoverBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> subtleActiveBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> borderBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> dividerBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> skyAccentBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> primaryBlueBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> primaryHoverBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> primaryActiveBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> dropSelectedBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> dropHoverBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> scrollThumbBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> closeHoverBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> closeActiveBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> warnBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> darkOutlineBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> textPrimaryBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> textSecondaryBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> textDisabledBrush;
-	winrt::com_ptr<ID2D1SolidColorBrush> whiteBrush;
-
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.36f), scrimBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.110f, 0.114f, 0.125f, 0.94f), panelBgBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.133f, 0.137f, 0.153f, 0.97f), popupBgBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.137f, 0.141f, 0.157f, 0.78f), wellBgBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.180f, 0.188f, 0.212f, 0.92f), frameBgBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.220f, 0.231f, 0.263f, 0.96f), frameHoverBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.255f, 0.271f, 0.306f, 1.00f), frameActiveBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.196f, 0.212f, 0.247f, 0.96f), segActiveBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.10f), subtleHoverBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.06f), subtleActiveBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.10f), borderBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f), dividerBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.298f, 0.761f, 1.000f, 1.00f), skyAccentBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.000f, 0.471f, 0.831f, 0.95f), primaryBlueBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.090f, 0.545f, 0.900f, 1.00f), primaryHoverBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.000f, 0.392f, 0.710f, 1.00f), primaryActiveBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.000f, 0.471f, 0.831f, 0.45f), dropSelectedBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.08f), dropHoverBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.28f), scrollThumbBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.769f, 0.169f, 0.110f, 1.00f), closeHoverBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.650f, 0.140f, 0.090f, 0.95f), closeActiveBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.960f, 0.700f, 0.220f, 1.00f), warnBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.68f), darkOutlineBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.95f, 0.96f, 0.98f, 0.98f), textPrimaryBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.65f, 0.67f, 0.71f, 1.00f), textSecondaryBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(0.65f, 0.67f, 0.71f, 0.48f), textDisabledBrush.put());
-	(void)ctx->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.00f), whiteBrush.put());
+	const auto& scrimBrush = res.scrimBrush;
+	const auto& panelBgBrush = res.panelBgBrush;
+	const auto& popupBgBrush = res.popupBgBrush;
+	const auto& wellBgBrush = res.wellBgBrush;
+	const auto& frameBgBrush = res.frameBgBrush;
+	const auto& frameHoverBrush = res.frameHoverBrush;
+	const auto& frameActiveBrush = res.frameActiveBrush;
+	const auto& segActiveBrush = res.segActiveBrush;
+	const auto& subtleHoverBrush = res.subtleHoverBrush;
+	const auto& subtleActiveBrush = res.subtleActiveBrush;
+	const auto& borderBrush = res.borderBrush;
+	const auto& dividerBrush = res.dividerBrush;
+	const auto& skyAccentBrush = res.skyAccentBrush;
+	const auto& primaryBlueBrush = res.primaryBlueBrush;
+	const auto& primaryHoverBrush = res.primaryHoverBrush;
+	const auto& primaryActiveBrush = res.primaryActiveBrush;
+	const auto& dropSelectedBrush = res.dropSelectedBrush;
+	const auto& dropHoverBrush = res.dropHoverBrush;
+	const auto& scrollThumbBrush = res.scrollThumbBrush;
+	const auto& closeHoverBrush = res.closeHoverBrush;
+	const auto& closeActiveBrush = res.closeActiveBrush;
+	const auto& warnBrush = res.warnBrush;
+	const auto& darkOutlineBrush = res.darkOutlineBrush;
+	const auto& textPrimaryBrush = res.textPrimaryBrush;
+	const auto& textSecondaryBrush = res.textSecondaryBrush;
+	const auto& textDisabledBrush = res.textDisabledBrush;
+	const auto& whiteBrush = res.whiteBrush;
 
 	bool hasHighlight = false;
 	RECT activeScreenRect{};
@@ -1693,21 +2019,9 @@ void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
 		ctx->FillRectangle(D2D1::RectF(0.0f, 0.0f, monW, monH), scrimBrush.get());
 	}
 
-	winrt::com_ptr<IDWriteTextFormat> mainFormat;
-	winrt::com_ptr<IDWriteTextFormat> smallFormat;
-	winrt::com_ptr<IDWriteTextFormat> iconFormat;
-	(void)dwf->CreateTextFormat(
-		_strings.fontName.c_str(), nullptr,
-		DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-		12.5f * s, L"", mainFormat.put());
-	(void)dwf->CreateTextFormat(
-		_strings.fontName.c_str(), nullptr,
-		DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-		12.0f * s, L"", smallFormat.put());
-	(void)dwf->CreateTextFormat(
-		_strings.iconFontName.c_str(), nullptr,
-		DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-		13.0f * s, L"", iconFormat.put());
+	const auto& mainFormat = res.mainFormat;
+	const auto& smallFormat = res.smallFormat;
+	const auto& iconFormat = res.iconFormat;
 
 	size_t activeMonIdx = hasHighlight ? _FindMonitorForRect(activeScreenRect) : 0;
 	if (!hasHighlight) {
@@ -1735,7 +2049,7 @@ void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
 		const float pillTop = 14.0f * s;
 		hintPillRect = D2D1::RectF(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH);
 
-		DrawSoftShadow(ctx, hintPillRect, 6.0f * s, s);
+		DrawSoftShadow(ctx, res.shadowBrushes, hintPillRect, 6.0f * s, s);
 		const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(hintPillRect, 6.0f * s, 6.0f * s);
 		ctx->FillRoundedRectangle(rr, panelBgBrush.get());
 		ctx->DrawRoundedRectangle(rr, topHintIsWarning ? warnBrush.get() : borderBrush.get(), 1.0f);
@@ -1781,7 +2095,7 @@ void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
 		}
 
 		const D2D1_RECT_F chipRect = D2D1::RectF(chipLeft, chipTop, chipLeft + chipW, chipTop + chipH);
-		DrawSoftShadow(ctx, chipRect, 6.0f * s, s);
+		DrawSoftShadow(ctx, res.shadowBrushes, chipRect, 6.0f * s, s);
 		const D2D1_ROUNDED_RECT chipRR = D2D1::RoundedRect(chipRect, 6.0f * s, 6.0f * s);
 		ctx->FillRoundedRectangle(chipRR, panelBgBrush.get());
 		ctx->DrawRoundedRectangle(chipRR, isWarning ? warnBrush.get() : borderBrush.get(), 1.0f);
@@ -1794,7 +2108,7 @@ void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
 	// 4. Floating Confirmation Toolbar (Magpie OverlayDrawer unified styling)
 	if (_state == State::AdjustConfirm && monIdx == _toolbar.monitorIdx && mainFormat && smallFormat) {
 		const D2D1_RECT_F barRectD2D = ToD2D(_toolbar.barRect);
-		DrawSoftShadow(ctx, barRectD2D, 6.0f * s, s);
+		DrawSoftShadow(ctx, res.shadowBrushes, barRectD2D, 6.0f * s, s);
 		const D2D1_ROUNDED_RECT barRR = D2D1::RoundedRect(barRectD2D, 6.0f * s, 6.0f * s);
 		ctx->FillRoundedRectangle(barRR, panelBgBrush.get());
 		ctx->DrawRoundedRectangle(barRR, borderBrush.get(), 1.0f);
@@ -1915,7 +2229,7 @@ void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
 			// 4d. Scrollable Dropdown Flyout
 			if (_toolbar.dropdownOpen) {
 				const D2D1_RECT_F dropD2D = ToD2D(_toolbar.dropdownRect);
-				DrawSoftShadow(ctx, dropD2D, 6.0f * s, s);
+				DrawSoftShadow(ctx, res.shadowBrushes, dropD2D, 6.0f * s, s);
 				const D2D1_ROUNDED_RECT dropRR = D2D1::RoundedRect(dropD2D, 6.0f * s, 6.0f * s);
 				ctx->FillRoundedRectangle(dropRR, popupBgBrush.get());
 				ctx->DrawRoundedRectangle(dropRR, borderBrush.get(), 1.0f);
@@ -1975,7 +2289,23 @@ void RegionPickerOverlay::_RenderMonitor(size_t monIdx) noexcept {
 
 	(void)ctx->EndDraw();
 	ctx->SetTarget(nullptr);
-	(void)mon.swapChain->Present(0, 0);
+	const HRESULT presentHr = mon.swapChain->Present(0, 0);
+	if (SUCCEEDED(presentHr)) {
+		mon.latencyTokenAcquired = false;
+		mon.dirty = false;
+		mon.renderedOnce = true;
+		const bool drewNonScrim = hasLocalCutout ||
+			(monIdx == activeMonIdx && (!topHintText.empty() || !infoChipText.empty())) ||
+			(_state == State::AdjustConfirm && monIdx == _toolbar.monitorIdx);
+		mon.renderedEmptyScrimOnly = !drewNonScrim;
+		return true;
+	}
+	if (presentHr == DXGI_ERROR_WAS_STILL_DRAWING) {
+		mon.dirty = true;
+	} else {
+		mon.dirty = false;
+	}
+	return false;
 }
 
 LRESULT CALLBACK RegionPickerOverlay::_OverlayWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
@@ -2000,25 +2330,34 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 	case WM_MOUSEACTIVATE:
 		return (_state == State::AdjustConfirm) ? MA_ACTIVATE : MA_NOACTIVATE;
 	case WM_DISPLAYCHANGE:
+	case WM_DPICHANGED:
 		Cancel();
 		return 0;
+	case WM_TIMER:
+		if (wParam == RENDER_TIMER_ID) {
+			_OnRenderTimer();
+			return 0;
+		}
+		break;
 	case WM_APP_UIA_RESULT:
 		_OnUiaResult(static_cast<uint64_t>(lParam));
 		return 0;
 	case WM_APP_LL_MOUSEMOVE:
-		_OnHoverMouseMove({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+		_FlushPendingLowLevelMouseMove();
 		return 0;
 	case WM_APP_LL_LBUTTONDOWN:
-		_OnHoverLButtonDown({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+		_FlushPendingLowLevelMouseMove();
+		_OnHoverLButtonDown({ static_cast<LONG>(wParam), static_cast<LONG>(lParam) });
 		return 0;
 	case WM_APP_LL_LBUTTONUP:
-		_OnHoverLButtonUp({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+		_FlushPendingLowLevelMouseMove();
+		_OnHoverLButtonUp({ static_cast<LONG>(wParam), static_cast<LONG>(lParam) });
 		return 0;
 	case WM_APP_LL_RBUTTONUP:
 		if (_state == State::DragSelecting) {
 			_lButtonDownInHover = false;
 			_state = State::HoverDetect;
-			_RenderAll();
+			_RequestRenderAll(true);
 		} else {
 			Cancel();
 		}
@@ -2033,7 +2372,7 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 			if (_state == State::DragSelecting) {
 				_lButtonDownInHover = false;
 				_state = State::HoverDetect;
-				_RenderAll();
+				_RequestRenderAll(true);
 			} else {
 				Cancel();
 			}
@@ -2094,7 +2433,7 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 			if (!inDrop && !inCombo) {
 				_toolbar.dropdownOpen = false;
 				_UpdateToolbarLayout();
-				_RenderAll();
+				_RequestRenderAll(true);
 				if (monIdx != _toolbar.monitorIdx || !PtInRectF(_toolbar.barRect, lx, ly)) {
 					return 0;
 				}
@@ -2108,7 +2447,7 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 			_pressedDropdownIdx = dropIdx;
 			_captureHwnd = hWnd;
 			SetCapture(hWnd);
-			_RenderMonitor(monIdx);
+			_RequestRenderMonitor(monIdx, true);
 			return 0;
 		}
 		if (monIdx == _toolbar.monitorIdx &&
@@ -2136,6 +2475,8 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 		if (_state != State::AdjustConfirm || !_gfx) return 0;
 		const size_t monIdx = _FindMonitorForHwnd(hWnd);
 		if (monIdx >= _gfx->monitors.size()) return 0;
+		const float lx = float(GET_X_LPARAM(lParam));
+		const float ly = float(GET_Y_LPARAM(lParam));
 		const POINT screenPt{
 			GET_X_LPARAM(lParam) + _gfx->monitors[monIdx].rect.left,
 			GET_Y_LPARAM(lParam) + _gfx->monitors[monIdx].rect.top
@@ -2144,8 +2485,23 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 		_hasConfirmHoverPt = true;
 		if (_activeDragHandle != DragHandle::None) {
 			_ApplyHandleDrag(screenPt);
-		} else if (monIdx == _toolbar.monitorIdx) {
-			_RenderMonitor(monIdx);
+		} else {
+			int dropIdx = -1;
+			const ToolbarButton hoveredBtn = (monIdx == _toolbar.monitorIdx)
+				? _HitTestToolbar(monIdx, lx, ly, &dropIdx)
+				: ToolbarButton::None;
+			const bool hoveringDisabledWindowed = (monIdx == _toolbar.monitorIdx) &&
+				(_request.mode == RegionPickMode::Scaling) &&
+				!_confirmPreview.canUseWindowed &&
+				PtInRectF(_toolbar.windowedBtn, lx, ly);
+			if (hoveredBtn != _lastHoveredToolbarBtn ||
+				dropIdx != _lastHoveredDropdownIdx ||
+				hoveringDisabledWindowed != _lastHoveringDisabledWindowed) {
+				_lastHoveredToolbarBtn = hoveredBtn;
+				_lastHoveredDropdownIdx = dropIdx;
+				_lastHoveringDisabledWindowed = hoveringDisabledWindowed;
+				_RequestRenderMonitor(_toolbar.monitorIdx, false);
+			}
 		}
 		return 0;
 	}
@@ -2170,7 +2526,7 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 				(pressedBtn != ToolbarButton::DropdownItem || upIdx == pressedIdx)) {
 				_ExecuteToolbarAction(pressedBtn, pressedIdx);
 			} else if (monIdx < _gfx->monitors.size()) {
-				_RenderMonitor(monIdx);
+				_RequestRenderMonitor(monIdx, true);
 			}
 			return 0;
 		}
@@ -2180,6 +2536,9 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 				ReleaseCapture();
 			}
 			_captureHwnd = nullptr;
+			_RefreshConfirmPreview();
+			_UpdateToolbarLayout();
+			_RequestRenderAll(true);
 		}
 		return 0;
 	}
@@ -2209,7 +2568,7 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 		if (_toolbar.dropdownOpen) {
 			_toolbar.dropdownOpen = false;
 			_UpdateToolbarLayout();
-			_RenderAll();
+			_RequestRenderAll(true);
 		} else {
 			_EnterHoverDetect();
 		}
@@ -2224,7 +2583,7 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 		_toolbar.dropdownScrollOffset = std::clamp(
 			_toolbar.dropdownScrollOffset + (delta > 0 ? -1 : 1), 0, maxScroll);
 		_UpdateToolbarLayout();
-		_RenderMonitor(_toolbar.monitorIdx);
+		_RequestRenderMonitor(_toolbar.monitorIdx, true);
 		return 0;
 	}
 	case WM_KEYDOWN:
@@ -2236,7 +2595,7 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 			if (_toolbar.dropdownOpen) {
 				_toolbar.dropdownOpen = false;
 				_UpdateToolbarLayout();
-				_RenderAll();
+				_RequestRenderAll(true);
 			} else {
 				_EnterHoverDetect();
 			}
@@ -2266,6 +2625,11 @@ LRESULT RegionPickerOverlay::_HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, 
 		_pressedToolbarBtn = ToolbarButton::None;
 		_pressedDropdownIdx = -1;
 		_captureHwnd = nullptr;
+		if (_state == State::AdjustConfirm) {
+			_RefreshConfirmPreview();
+			_UpdateToolbarLayout();
+			_RequestRenderAll(true);
+		}
 		return 0;
 	default:
 		break;
@@ -2280,27 +2644,32 @@ LRESULT CALLBACK RegionPickerOverlay::_LowLevelMouseProc(int nCode, WPARAM wPara
 	}
 
 	const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam);
-	if (ms->flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED)) {
-		return CallNextHookEx(nullptr, nCode, wParam, lParam);
-	}
 
 	const HWND targetHwnd = self->_gfx->monitors[0].hwnd.get();
 	const LPARAM packedPt = MAKELPARAM(ms->pt.x, ms->pt.y);
 
 	switch (wParam) {
 	case WM_MOUSEMOVE:
-		PostMessageW(targetHwnd, WM_APP_LL_MOUSEMOVE, 0, packedPt);
+	{
+		const uint64_t packed =
+			(static_cast<uint64_t>(static_cast<uint32_t>(ms->pt.y)) << 32) |
+			static_cast<uint32_t>(ms->pt.x);
+		self->_llMouseMovePackedPt.store(packed, std::memory_order_release);
+		if (!self->_llMouseMovePending.exchange(true, std::memory_order_acq_rel)) {
+			PostMessageW(targetHwnd, WM_APP_LL_MOUSEMOVE, 0, 0);
+		}
 		return CallNextHookEx(nullptr, nCode, wParam, lParam);
+	}
 	case WM_LBUTTONDOWN:
-		PostMessageW(targetHwnd, WM_APP_LL_LBUTTONDOWN, 0, packedPt);
+		PostMessageW(targetHwnd, WM_APP_LL_LBUTTONDOWN, static_cast<WPARAM>(ms->pt.x), static_cast<LPARAM>(ms->pt.y));
 		return 1;
 	case WM_LBUTTONUP:
-		PostMessageW(targetHwnd, WM_APP_LL_LBUTTONUP, 0, packedPt);
+		PostMessageW(targetHwnd, WM_APP_LL_LBUTTONUP, static_cast<WPARAM>(ms->pt.x), static_cast<LPARAM>(ms->pt.y));
 		return 1;
 	case WM_RBUTTONDOWN:
 		return 1;
 	case WM_RBUTTONUP:
-		PostMessageW(targetHwnd, WM_APP_LL_RBUTTONUP, 0, packedPt);
+		PostMessageW(targetHwnd, WM_APP_LL_RBUTTONUP, static_cast<WPARAM>(ms->pt.x), static_cast<LPARAM>(ms->pt.y));
 		return 1;
 	case WM_MOUSEWHEEL:
 	{
@@ -2320,9 +2689,6 @@ LRESULT CALLBACK RegionPickerOverlay::_LowLevelKeyboardProc(int nCode, WPARAM wP
 	}
 
 	const auto* ks = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
-	if (ks->flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) {
-		return CallNextHookEx(nullptr, nCode, wParam, lParam);
-	}
 
 	if (ks->vkCode == VK_ESCAPE || ks->vkCode == VK_TAB) {
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {

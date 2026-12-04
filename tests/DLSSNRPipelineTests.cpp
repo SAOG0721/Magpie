@@ -74,6 +74,29 @@ void CheckColor(DeviceResources& resources, ID3D11Texture2D* texture, const floa
 	resources.GetD3DDC()->Unmap(staging.get(),0);
 }
 
+void CheckColorHalf(DeviceResources& resources, ID3D11Texture2D* texture, const float* expected,
+	float tolerance = 0.0f, const std::source_location where = std::source_location::current()) {
+	D3D11_TEXTURE2D_DESC desc{}; texture->GetDesc(&desc);
+	const uint32_t width=desc.Width, height=desc.Height;
+	desc.Usage=D3D11_USAGE_STAGING; desc.BindFlags=0; desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ; desc.MiscFlags=0;
+	winrt::com_ptr<ID3D11Texture2D> staging;
+	Check(resources.GetD3DDevice()->CreateTexture2D(&desc,nullptr,staging.put()));
+	resources.GetD3DDC()->CopyResource(staging.get(),texture);
+	D3D11_MAPPED_SUBRESOURCE map{}; Check(resources.GetD3DDC()->Map(staging.get(),0,D3D11_MAP_READ,0,&map));
+	for (uint32_t y=0; y<height; ++y) for (uint32_t x=0; x<width; ++x) for (uint32_t c=0; c<4; ++c) {
+		const auto halfVal=reinterpret_cast<const DirectX::PackedVector::HALF*>(
+			static_cast<const uint8_t*>(map.pData)+y*map.RowPitch)[x*4+c];
+		const float value=DirectX::PackedVector::XMConvertHalfToFloat(halfVal);
+		const float expectedHalf=DirectX::PackedVector::XMConvertHalfToFloat(
+			DirectX::PackedVector::XMConvertFloatToHalf(expected[c]));
+		if (!std::isfinite(value) || std::abs(value-expectedHalf) > tolerance)
+			std::cerr << "FP16 pixel mismatch from line " << where.line() << ": xy=" << x << ',' << y
+				<< " channel=" << c << " actual=" << value << " expected=" << expectedHalf << '\n';
+		Require(std::isfinite(value) && std::abs(value-expectedHalf) <= tolerance);
+	}
+	resources.GetD3DDC()->Unmap(staging.get(),0);
+}
+
 std::array<float,4> OriginalLightness(const float* original, const float* candidate) {
 	const auto base = ColorReference::ToLab({original[0],original[1],original[2]});
 	auto controlled = ColorReference::ToLab({candidate[0],candidate[1],candidate[2]});
@@ -153,7 +176,6 @@ int main(int argc, char** argv) {
 	for (int inputCase : {0, 1, 2, 3, 4}) for (uint32_t percent : {25u, 67u, 100u}) {
 		const bool hdr = inputCase == 4, bgra = inputCase == 2 || inputCase == 3;
 		const bool scaling = inputCase == 1 || inputCase == 3 || hdr;
-		if (hdr && percent != 100) continue;
 		constexpr uint32_t w = 513, h = 289;
 		const auto format = hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
 		auto input = DirectXHelper::CreateTexture2D(resources.GetD3DDevice(), bgra ? DXGI_FORMAT_B8G8R8A8_UNORM : format, w, h,
@@ -161,7 +183,9 @@ int main(int argc, char** argv) {
 		auto output = DirectXHelper::CreateTexture2D(resources.GetD3DDevice(), format, w, h,
 			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		winrt::com_ptr<ID3D11UnorderedAccessView> inputUav;
-		const float color[4]{.4f, .3f, .6f, .43f};
+		const float sdrColor[4]{.4f, .3f, .6f, .43f};
+		const float hdrColor[4]{-.25f, 2.5f, 18.0f, .43f};
+		const float* color = hdr ? hdrColor : sdrColor;
 		if (bgra) {
 			std::vector<uint32_t> pixels(w*h, 153u | (76u<<8) | (102u<<16) | (110u<<24));
 			resources.GetD3DDC()->UpdateSubresource(input.get(),0,nullptr,pixels.data(),w*4,0);
@@ -199,7 +223,7 @@ int main(int argc, char** argv) {
 				Require(settings[i].enableInputResolutionScaling);
 				Require(pass(i).modelPreset == settings[i].modelPreset);
 			}
-			Require(impl.useResolutionScaling == !hdr);
+			Require(impl.useResolutionScaling);
 			for (uint64_t frame = 1; frame <= 6; ++frame) {
 				for (auto* channel : channels) { channel->metadata.frameId=frame; channel->metadata.timestamp100ns=static_cast<int64_t>(frame)*166667; }
 				NativeEffectDrawContext context{.input=input.get(), .output=output.get(), .frameId=frame,
@@ -212,7 +236,7 @@ int main(int argc, char** argv) {
 				context.isNewCaptureFrame = false;
 				Require(chain.Draw(context));
 				Require(impl.fenceValue == fenceBefore + 2); // entire duplicate chain reused
-				if (!hdr && frame == 6) {
+				if (frame == 6) {
 					option.parameters["residualSaturation"] = .5f;
 					std::vector<std::string> names{"residualSaturation"};
 					Require(chain.ApplyLiveParameters(option,names) && chain.Draw(context));
@@ -232,8 +256,8 @@ int main(int argc, char** argv) {
 					option.parameters["residualMultiplier"] = 0;
 					names={"residualDebugView","residualMultiplier"};
 					Require(chain.ApplyLiveParameters(option,names) && chain.Draw(context));
-					const float sourceColor[4]{.4f,.3f,.6f,.43f};
-					CheckColor(resources,output.get(),sourceColor);
+					if (hdr) CheckColorHalf(resources,output.get(),hdrColor,0.0f);
+					else CheckColor(resources,output.get(),sdrColor);
 					if (count > 1) {
 						option.parameters["pass2_intensity"] = .8f; names={"pass2_intensity"};
 						Require(chain.ApplyLiveParameters(option,names) && chain.Draw(context));
@@ -328,6 +352,49 @@ int main(int argc, char** argv) {
 			Require(CompositeResidual(fixture,output.get(),fixture.sharedOutputSrv11.get(),controls));
 			const float clipped[4]{.8f,.7f,1.f,.43f};
 			CheckColor(resources,output.get(),clipped);
+		}
+		// HDR Scheme B reconstruction without NGX at 25%/67%/100%: signed wide-gamut
+		// (<0), super-peak (>peak), 0-ULP zero-correction identity, and alpha preservation.
+		for (uint32_t percent : {25u, 67u, 100u}) {
+			DLSSNRFilter::Impl fixture;
+			fixture.device11=resources.GetD3DDevice(); fixture.context11=resources.GetD3DDC(); fixture.device12.copy_from(core.Device());
+			fixture.sourceWidth=extent.width; fixture.sourceHeight=extent.height;
+			fixture.width=std::max(1u,static_cast<uint32_t>(std::lround(double(extent.width)*percent/100)));
+			fixture.height=std::max(1u,static_cast<uint32_t>(std::lround(double(extent.height)*percent/100)));
+			fixture.useResolutionScaling=true;
+			fixture.experimentalHdrPath=true;
+			ColorDescription hdrColorDesc{};
+			hdrColorDesc.primaries=HdrColorPrimaries::Rec709;
+			hdrColorDesc.transfer=HdrTransferFunction::Linear;
+			hdrColorDesc.sdrWhiteNits=203.0f;
+			hdrColorDesc.displayPeakNits=1000.0f;
+			fixture.hdrProxy=ComputeHdrProxyParams(hdrColorDesc);
+			fixture.hdrPeakScale=fixture.hdrProxy.hdrPeakScale;
+			auto input=DirectXHelper::CreateTexture2D(fixture.device11,DXGI_FORMAT_R16G16B16A16_FLOAT,extent.width,extent.height,
+				D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_UNORDERED_ACCESS);
+			auto output=DirectXHelper::CreateTexture2D(fixture.device11,DXGI_FORMAT_R16G16B16A16_FLOAT,extent.width,extent.height,
+				D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_UNORDERED_ACCESS);
+			D3D11_TEXTURE2D_DESC desc{}; output->GetDesc(&desc);
+			auto shared=desc; shared.Width=fixture.width; shared.Height=fixture.height;
+			Require(CreateSharedTexture(fixture,shared,true,fixture.sharedInput11,fixture.sharedInput12));
+			Require(CreateSharedTexture(fixture,shared,true,fixture.sharedOutput11,fixture.sharedOutput12));
+			Require(CreateResolutionScalingResources(fixture,input.get(),output.get(),desc));
+			winrt::com_ptr<ID3D11UnorderedAccessView> inputUav, denoisedUav;
+			Check(fixture.device11->CreateUnorderedAccessView(input.get(),nullptr,inputUav.put()));
+			Check(fixture.device11->CreateUnorderedAccessView(fixture.sharedOutput11.get(),nullptr,denoisedUav.put()));
+			// Use exact FP16-representable values so ClearUnorderedAccessViewFloat (RTZ) and CPU RNE agree at 0 ULP.
+			const float original[4]{-0.375f, 2.5f, 20.0f, 0.5f};
+			fixture.context11->ClearUnorderedAccessViewFloat(inputUav.get(),original);
+			Require(PrepareInput(fixture,input.get()));
+			fixture.context11->CopyResource(fixture.sharedOutput11.get(),fixture.sharedInput11.get());
+			DLSSNRSettings controls;
+			Require(CompositeResidual(fixture,output.get(),fixture.sharedOutputSrv11.get(),controls));
+			CheckColorHalf(resources,output.get(),original,0.0f);
+			const float perturbedProxy[4]{0.0f, 0.72f, 1.0f, 1.0f};
+			fixture.context11->ClearUnorderedAccessViewFloat(denoisedUav.get(),perturbedProxy);
+			controls.residualMultiplier=0.0f;
+			Require(CompositeResidual(fixture,output.get(),fixture.sharedOutputSrv11.get(),controls));
+			CheckColorHalf(resources,output.get(),original,0.0f);
 		}
 	}
 	}

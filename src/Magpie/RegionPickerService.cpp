@@ -93,6 +93,12 @@ bool RegionPickerService::StartPickForProfileCropping(std::weak_ptr<const uint8_
 		return false;
 	}
 
+	auto& scaling = ScalingService::Get();
+	if (scaling.IsScaling() || scaling.IsManualCaptureActive()) {
+		return false;
+	}
+	scaling.StopTimer();
+
 	Profile* targetProfile = ProfileService::Get().FindProfileByIdentity(profileIdentity);
 	if (!targetProfile) {
 		return false;
@@ -123,6 +129,12 @@ bool RegionPickerService::StartPickForProfileCropping(std::weak_ptr<const uint8_
 			return;
 		}
 		_pendingProfileLaunch = false;
+
+		if (ScalingService::Get().IsScaling() || ScalingService::Get().IsManualCaptureActive()) {
+			_RestoreHiddenMainWindow();
+			IsActiveChanged.Invoke(false);
+			return;
+		}
 
 		const bool started = _overlay.Start(std::move(req), [this, profileIdentity](RegionPickResult result) {
 			// Restore MainWindow BEFORE calling SaveAsync() so AppSettings::_UpdateWindowPlacement

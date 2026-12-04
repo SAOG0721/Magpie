@@ -16,8 +16,8 @@ profile = ET.fromstring(read("src/Magpie/ProfilePage.xaml"))
 group = next(n for n in profile.iter() if n.get(x + "Name") == "FrameRefreshGroup")
 uids = {n.get(x + "Uid"): n for n in group.iter() if n.get(x + "Uid")}
 sections = [n for n in group if n.tag in (local+"SettingsExpander", local+"SettingsCard")]
-assert [n.get(x+"Uid") for n in sections] == ["FrameRefresh_Content", "Rtss_TargetLimit", "FrameRefresh_VRR", "FrameRefresh_Advanced"]
-assert "Visibility" not in sections[1].attrib and "Visibility" not in sections[2].attrib
+assert [n.get(x+"Uid") for n in sections] == ["FrameRefresh_Content", "Rtss_TargetLimit", "FrameRefresh_SyncMode", "FrameRefresh_TargetFrameQueue", "FrameRefresh_Advanced"]
+assert "Visibility" not in sections[1].attrib and "Visibility" not in sections[2].attrib and "Visibility" not in sections[3].attrib
 for section in sections:
     assert any(n.tag.endswith(".HeaderIcon") and len(n) == 1 for n in section), "group icon missing"
 for mode, number in (("FrameRefresh_Content_Input", "FrameRefresh_ContentRate_Input"),):
