@@ -28,12 +28,15 @@ If you just want smooth results without digging into every toggle, start with **
 
 | Setting | Options & Default | What It Controls |
 | --- | --- | --- |
-| **Content rate** | `Follow source` *(reset default)* / `Custom` | Sets Magpie's base processing rate for new frames (`15–360 FPS`, integer, step `1`). |
+| **Content rate** | `Follow source window` *(reset default)* / `Fixed frame rate` | Sets Magpie's base processing rate for new frames (`15–360 FPS`, integer, step `1`). |
+| **Sync mode** | `Fast sync (Uncapped · Recommended)` *(default)* / `VSync (Lock to refresh rate)` / `Sync off (Allow tearing)` / `Variable refresh rate (G-Sync / FreeSync)` | Controls how presented frames synchronize with display refresh (replaces the legacy VRR toggle; existing settings migrate automatically). |
+| **Target frame queue** | `Auto (Recommended)` *(default)* / `1 (Lowest latency)` / `2 (Balanced)` / `3 (High FPS priority)` | Balances input latency against frame-rate stability under load. |
+| **Frame transfer buffer** *(Rendering & Performance)* | `Dual-slot swap (Recommended)` *(default)* / `Single-slot direct (Low VRAM / Compatible)` | Controls shared frame buffering between rendering and presentation; Single-slot improves compatibility with external driver frame generators (e.g. NVIDIA Smooth Motion). |
+| **GPU / CPU priority** *(Rendering & Performance)* | GPU: `Normal` / `High (Recommended)` *(default)* / `Realtime`<br>CPU: `Normal` *(default)* / `Above normal` / `High` | Prioritizes Magpie rendering and scheduling during active scaling and restores automatically on exit. |
 | **Static-picture redraw** | `Off` / `Custom` *(inline FPS control)* | Periodically re-presents the cached image when the source window stops updating (`15–360 FPS`). |
 | **Pacing** *(Advanced)* | `Front Edge` *(default)* / `Async` / `NVIDIA Reflex` | How Magpie times frame capture and submission when using a fixed target rate. |
 | **Cursor refresh** *(Advanced)* | `Response first` / `Original frames only` / `Prefer original frames with supplementation` | Inline control for how smoothly Magpie updates the system cursor independently of game/video frames. |
-| **VRR (Experimental)** | `Off` *(default)* / `On` | Requests Variable Refresh Rate / tearing support on eligible output paths. |
-| **General duplicate detection** *(Advanced)* | `Never` / `Dynamic` / `Always` | Shared duplicate-frame filter used across all four frame generators (DLSSFG, XeSSFG, FSR3FG, VFG) and normal paths. |
+| **General duplicate detection** *(Advanced)* | `Never` / `Dynamic` *(default)* / `Always` | Shared duplicate-frame filter used across all four frame generators (DLSSFG, XeSSFG, FSR3FG, VFG) and normal paths. |
 | **RTSS management** | Global status under **Settings → External tools** + per-profile **RTSS sync content rate** | Automatically configures RivaTuner Statistics Server (RTSS) to cap the source app to your fixed Content rate. |
 
 ---
@@ -83,9 +86,9 @@ When the source window has no new frames (such as a paused video or static menu)
 
 ---
 
-## Experimental VRR
+## Sync Mode & Experimental VRR
 
-**VRR** is **Off** by default. Turning it on requests variable refresh rate (tearing) after you restart scaling, provided your output path, GPU, driver, and monitor all support it.
+**Sync mode** defaults to **Fast sync (Uncapped · Recommended)** (`Present(0, 0)`), presenting the latest completed frame without tearing or capping to display refresh. Select **VSync (Lock to refresh rate)** for strict refresh-rate lock, **Sync off (Allow tearing)** for lowest latency, or **Variable refresh rate (G-Sync / FreeSync)** on VRR-capable displays (existing legacy VRR settings migrate automatically).
 
 - **Graphics Capture kept under VRR (v0.7.0+)**: Magpie keeps **Graphics Capture** selected when VRR is enabled (no forced switch to `DwmSharedSurface`), avoiding black screens on DX12/flip-model games.
 - **Follow-Source VRR capture bridge (v0.7.0+)**: On non-FG **WGC + Follow Source + hardware VRR** paths, Magpie uses an adaptive `5 ms` lightweight capture-bridge refresh (bounded by static idle timeout) to prevent periodic 35–43 ms WGC capture starvation when flip cadence drops below ~200 Hz, while preserving physical G-Sync / VRR.
@@ -135,12 +138,15 @@ When the source window has no new frames (such as a paused video or static menu)
 
 | 选项 | 可选值与说明 | 作用说明 |
 | --- | --- | --- |
-| **内容帧率** | `跟随源` *（恢复默认）* / `自定义` | 控制 Magpie 处理新内容的基础目标帧率（`15–360 FPS`，整数，步进 `1`）。 |
+| **内容帧率** | `跟随源窗口` *（恢复默认）* / `固定帧率` | 控制 Magpie 处理新内容的基础目标帧率（`15–360 FPS`，整数，步进 `1`）。 |
+| **同步模式** | `快速同步（不锁帧 · 推荐）` *（默认）* / `垂直同步（锁定刷新率）` / `关闭同步（允许撕裂）` / `可变刷新率（G-Sync / FreeSync）` | 控制画面上屏与显示器刷新的同步方式（替代原 VRR 开关，旧配置自动迁移）。 |
+| **目标帧队列** | `自动（推荐）` *（默认）* / `1（最低延迟）` / `2（均衡）` / `3（高帧率优先）` | 平衡操作延迟与高负载下的帧率稳定性。 |
+| **帧传输缓冲** *（渲染与性能）* | `双槽轮换（推荐）` *（默认）* / `单槽直通（省显存 / 兼容）` | 控制渲染与显示之间的帧缓冲方式；单槽直通可省显存并提升外部驱动补帧（如 NVIDIA Smooth Motion）兼容性。 |
+| **GPU / CPU 优先级** *（渲染与性能）* | GPU：`正常` / `高（推荐）` *（默认）* / `实时`<br>CPU：`正常` *（默认）* / `高于正常` / `高` | 缩放期间优先保障 Magpie 渲染与调度，停止缩放后自动恢复默认。 |
 | **静态画面重绘** | `关闭` / `自定义` *（单卡内联 FPS）* | 画面长时间没变化时，按该频率重新提交缓存画面（`15–360 FPS`）。 |
 | **节奏方式** *（高级）* | `Front Edge` *（默认）* / `Async` / `NVIDIA Reflex` | 控制指定固定目标帧率时 Magpie 取帧与提交画面的时机策略。 |
 | **光标刷新** *（高级）* | `响应优先` / `仅随原始内容帧` / `原始帧优先并补充` | 单卡内联控件，控制 Magpie 绘制的系统鼠标光标刷新流畅度。 |
-| **VRR（实验）** | `关闭` *（默认）* / `开启` | 在支持的输出路径上请求可变刷新率（VRR / tearing）。 |
-| **通用重复检测** *（高级）* | `从不` / `动态` / `总是` | 四种补帧后端（DLSSFG / XeSSFG / FSR3FG / VFG）及常规路径共用的重复帧过滤。 |
+| **通用重复检测** *（高级）* | `从不` / `动态` *（默认）* / `总是` | 四种补帧后端（DLSSFG / XeSSFG / FSR3FG / VFG）及常规路径共用的重复帧过滤。 |
 | **RTSS 接管** | 全局在**「设置 → 外部工具」**管理 + 配置页**「RTSS 同步内容帧率」** | 自动通过 RivaTuner Statistics Server（RTSS）将目标应用限帧同步为固定内容帧率。 |
 
 ---
@@ -191,9 +197,9 @@ When the source window has no new frames (such as a paused video or static menu)
 
 ---
 
-## 实验性 VRR
+## 同步模式与实验性 VRR
 
-**VRR** 默认关闭，开启并重新开始缩放后，会按当前输出路径、显卡、驱动与显示器能力请求可变刷新率。
+**同步模式**默认为**快速同步（不锁帧 · 推荐）**，无撕裂地呈递最新完成的画面且不锁死刷新率；也可按需切换**垂直同步（锁定刷新率）**、**关闭同步（允许撕裂）**或**可变刷新率（G-Sync / FreeSync）**（旧版 VRR 开关设置会自动迁移）。
 
 - **保持 Graphics Capture（v0.7.0+）**：开启 VRR 时继续保持 **Graphics Capture**（不再自动切到 `DwmSharedSurface`），避免 DX12 / Flip-Model 游戏黑屏。
 - **跟随源 VRR 捕获桥接（v0.7.0+）**：在「非插帧 + 跟随源 + WGC + 硬件 VRR」路径上，内置自适应 `5 ms` 轻量捕获桥接刷新（受 250 ms 静态空闲超时约束），在保留真实硬件 G-Sync 的同时消除翻转率低于 ~200 Hz 时的周期性 35–43 ms WGC 捕获掉帧卡顿。

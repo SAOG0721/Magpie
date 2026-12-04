@@ -1,4 +1,4 @@
-Magpie Experimental v0.7.0 x64
+Magpie Experimental v0.7.1 x64
 
 安装或升级
 备份设置并从托盘完全退出旧版 Magpie，将完整 Magpie-Experimental-x64.zip 解压到新目录，再运行 Magpie.exe。
@@ -7,15 +7,14 @@ Magpie Experimental v0.7.0 x64
 保留旧程序目录与升级前的设置备份。回退前完全退出当前版本，恢复原设置后从旧版目录运行。
 
 使用要点
-主页新增「选择捕获源」中心，可直接搜索、预览并一键启用指定窗口或整块显示器捕获（Windows 10 20H1+ 支持原屏覆盖）；倒计时与窗口捕获均支持选择全屏或窗口化模式。
-缩放期间可在实时参数面板顶部直接切换效果组，支持调节面板透明度与按 Ctrl＋滚轮缩放（50%–200%）；性能分析器新增 GPU 使用率／功耗／温度、帧预算条、光流耗时色段、精简 HUD 与鼠标穿透锁定。
-3D 游戏模式支持通过快捷键唤出和退出工具栏（禁用边缘悬停防误触）。
-新增 AMD 光流「高质量」档位；DLSSNR 现已支持全功能原生 HDR，20+ 款常用着色器与 FSR3 FG 支持原生 HDR，开启 Windows HDR 时效果组页支持一键「自动包裹 HDR 兼容层」。
-TrueHDR 峰值亮度上限扩展至 4000 尼特；新建 XeSS FG 默认光流为「无」（可按需切回 AMD／NVIDIA 光流）。
-全局设置与 RTSS 接管统一在「设置」页管理；VRR 默认关闭，保持 Graphics Capture 并内置跟随源智能捕获桥接。更改结构类效果参数或捕获／帧同步／VRR 设置后需重新开始缩放。
+主页、系统托盘与全局快捷键（默认 Alt+Shift+X）新增「框选控件或区域」实时透明遮罩选区，支持自动吸附播放器/网页视频控件或自由拖拽框选，并在确认条直接切换效果组与全屏／窗口模式；配置页自定义裁剪支持「从屏幕选取」一键回填。
+配置页新增「渲染与性能」分区，整合 4 档同步模式（默认快速同步，旧 VRR 设置自动迁移）、目标帧队列（自动／1／2／3）、帧传输缓冲（双槽轮换／单槽直通）与 GPU／CPU 优先级；全部下拉框支持未点开时鼠标悬停弹出全选项对比卡片。
+缩放期间可在实时参数面板顶部切换效果组，或在「帧率与性能」页签实时调整内容帧率、同步模式、目标帧队列、RTSS 联动限帧及优先级；点击截图后默认自动将处理后画面复制到系统剪贴板，且支持缩放期间按 Print Screen 或呼出系统截图工具不闪退。
+重做 DLSS NR 原生 HDR 色彩与亮度链路，消除高光断层与偏色并保留广色域细节；同时优化 RTSS 搭配 XeSS FG / FSR3 FG 悬浮工具栏兼容性。
+全局设置与 RTSS 接管统一在「设置」页管理。更改结构类效果参数或需重开的捕获／同步／缓冲设置后请重新开始缩放。
 
-完整更新、适用条件与限制见 RELEASE-NOTES.md；刷新设置见 FRAME_SYNC_GUIDE.md。
-主包内置 310.9.16 兼容版 DLSSNR（适用于 RTX 20–50 系列），本版起不再另行提供 DLSSNR-DLL-Options.zip。NGX_OTA_Switch.bat 为可选管理员排错工具，常规安装无需运行。
+完整更新、适用条件与限制见 RELEASE-NOTES.md；刷新与同步设置见 FRAME_SYNC_GUIDE.md。
+主包内置 310.9.16 兼容版 DLSSNR（适用于 RTX 20–50 系列）。NGX_OTA_Switch.bat 为可选管理员排错工具，常规安装无需运行。
 保留 LICENSE-Magpie.txt、THIRD-PARTY-NOTICES.md、组件许可证及 build-manifest.json。
 
 English
@@ -27,13 +26,12 @@ Portable settings: config\v4e\config.json under the program folder.
 Keep the previous program folder and a pre-upgrade settings backup. Before rolling back, fully exit the current version, restore the previous settings, and run Magpie from the older folder.
 
 Essentials
-Home includes a Capture Source picker to search, preview, and start scaling for a specific window or full display (Windows 10 20H1+ supports Same-display overlay); both window capture and the countdown timer let you choose Fullscreen or Windowed mode.
-Switch effect groups live from the parameter overlay header while scaling, adjust overlay opacity, or hold Ctrl and scroll to zoom (50%–200%). The Profiler adds GPU usage/power/temperature telemetry, a frame-budget bar, optical-flow timing segments, Compact HUD, and click-through lock.
-3D Game Mode supports summoning and dismissing the overlay toolbar via shortcut while disabling edge-hover activation.
-Adds the AMD Optical Flow Higher Quality tier, full native HDR DLSSNR, 20+ native HDR shaders plus FSR3 FG HDR, and one-click Auto-wrap with HDR compatibility layers when Windows HDR is enabled.
-Nvidia VFX TrueHDR peak brightness extends up to 4000 nits; new XeSS FG entries default Optical Flow to None (switchable to AMD or NVIDIA optical flow).
-Global options and RTSS management live under Settings; VRR defaults to Off, stays on Graphics Capture, and includes Follow-Source VRR capture-bridge refresh. Restart scaling after changing structural effect parameters or capture, frame-sync, or VRR settings.
+Home, the system tray, and a global shortcut (default Alt+Shift+X) add "Select control or region" live transparent overlay selection—snap to player/web video controls or drag freely, then pick the effect group and Fullscreen/Windowed mode on the confirmation bar. Profile custom cropping also supports one-click "Pick from screen".
+Profiles add a "Rendering & Performance" section with 4 Sync modes (Fast sync default; legacy VRR migrates automatically), Target frame queue (Auto / 1 / 2 / 3), Frame transfer buffer (Dual-slot swap / Single-slot direct), and GPU/CPU priority. Hovering any closed dropdown shows a full option comparison card.
+While scaling, switch effect groups from the parameter overlay header or tune content rate, sync mode, frame queue, RTSS rate sync, and priorities live under Frame Rate & Performance. Taking a screenshot automatically copies the processed output to the clipboard, and Print Screen / Windows Snipping Tool no longer crashes or accidentally stops scaling.
+Reworked DLSS NR native HDR color/luminance processing to eliminate highlight banding and color shifts while preserving wide-gamut detail, and fixed RTSS + XeSS FG / FSR3 FG floating toolbar compatibility.
+Global options and RTSS management live under Settings. Restart scaling after changing structural effect parameters or capture/sync/buffer options that require a session restart.
 
-See RELEASE-NOTES.md for complete changes, requirements, and limitations, and FRAME_SYNC_GUIDE.md for refresh controls.
-The main package bundles the 310.9.16 compatibility DLSSNR (for RTX 20–50 series); DLSSNR-DLL-Options.zip is no longer distributed separately. NGX_OTA_Switch.bat is an optional administrator troubleshooting tool, unnecessary for normal installation.
+See RELEASE-NOTES.md for complete changes, requirements, and limitations, and FRAME_SYNC_GUIDE.md for refresh and sync controls.
+The main package bundles the 310.9.16 compatibility DLSSNR (for RTX 20–50 series). NGX_OTA_Switch.bat is an optional administrator troubleshooting tool, unnecessary for normal installation.
 Retain LICENSE-Magpie.txt, THIRD-PARTY-NOTICES.md, component licenses, and build-manifest.json.

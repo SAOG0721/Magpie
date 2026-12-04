@@ -21,7 +21,7 @@
 
 <br>
 
-**Current release: [⬇ Download v0.7.0](https://github.com/SAOG0721/Magpie/releases/tag/v0.7.0-experimental)**
+**Current release: [⬇ Download v0.7.1](https://github.com/SAOG0721/Magpie/releases/tag/v0.7.1-experimental)**
 &nbsp;·&nbsp;
 [**🇨🇳 简体中文**](./README_ZH.md)
 &nbsp;·&nbsp;
@@ -46,14 +46,14 @@
 > [!NOTE]
 > This is **not** an official Magpie release. Please report experimental-fork issues and discussions in [this repository](https://github.com/SAOG0721/Magpie/issues).
 
-## Latest Update · v0.7.0
+## Latest Update · v0.7.1
 
-- **Interface & capture workflow**: Added Home's **Capture source** picker to start scaling any **window** or **entire display** directly (with same-display overlay and live preview); cleaner Settings vs. Profile layout, **9 ready-to-use presets**, improved Effect Picker, loading progress, and step-by-step error guidance.
-- **Toolbar, live tuning & profiler**: Refreshed floating toolbar showing live GPU usage, with shortcut toolbar support in **3D Game Mode**; **switch effect groups live** from the parameter overlay header; upgraded Profiler with GPU usage/power/temperature, effect timing bars, Compact mode, and click-through lock.
-- **Effects, optical flow & HDR**: Added **AMD Optical Flow "Higher Quality"** tier; expanded native HDR to all **DLSS NR** controls, 20+ common built-in filters, and `FSR3 FG`, with one-click **Auto-wrap with HDR compatibility layers**, live HDR converter tuning, and TrueHDR up to 4000 nits; fixed XeSS FG frame-pacing stutter.
-- **Performance & bug fixes**: Lowered GPU overhead across NVIDIA VFX / DLSS NR / optical flow and common shaders with zero idle cost while auto-hidden; fixed DX12 VRR black screens and capture drops, Alt+Tab freezes, GTX 1080 Ti crashes ([#69](https://github.com/SAOG0721/Magpie/issues/69)), and standard-user UAC loops ([#84](https://github.com/SAOG0721/Magpie/issues/84)).
+- **Region picker & everyday usability**: Added WeChat-style **Select control or region** scaling (default `Alt+Shift+X`) and **Pick from screen** for profile custom cropping; hovering any closed dropdown in Profiles or the live overlay now opens a **full option comparison card**; screenshots automatically copy the processed output to the clipboard.
+- **Rendering, sync & live tuning**: Added a **Rendering & Performance** profile section with 4 **Sync modes** (Fast sync / VSync / Allow tearing / VRR), **Target frame queue**, **Dual-slot / Single-slot** frame transfer buffering, and GPU/CPU priorities, with live tuning inside the **Frame Rate & Performance** overlay tab.
+- **HDR quality upgrade**: Reworked the **DLSS NR** native HDR color and luminance pipeline to eliminate highlight banding and color shifts while preserving wide-gamut detail, alongside HDR improvements for DLSS SR, DLSS FG, and optical flow.
+- **Compatibility & bug fixes**: Fixed RTSS + `XeSS FG` / `FSR3 FG` toolbar conflicts, `Print Screen` crashes during scaling, static-to-active cursor stalls, Win11 24H2+ main-window resize artifacts, and issues [#85](https://github.com/SAOG0721/Magpie/issues/85) and [#86](https://github.com/SAOG0721/Magpie/issues/86).
 
-👉 [Read the full v0.7.0 release notes (EN / 中文)](docs/RELEASE_NOTES_v0.7.0-experimental.md)
+👉 [Read the full v0.7.1 release notes (EN / 中文)](docs/RELEASE_NOTES_v0.7.1-experimental.md)
 
 ## Main Features
 
@@ -72,10 +72,10 @@ Availability depends on GPU architecture, driver version, bundled runtimes, and 
 
 ### Workflow, Live Tuning & Frame Sync
 
-- **Capture Sources & Effect Groups**: Pick, preview, and scale specific **windows** or **entire displays** (including same-display overlay) right from Home; includes 9 ready-to-use presets and one-click **Auto-wrap with HDR compatibility layers** when Windows HDR is active.
+- **Capture Sources & Effect Groups**: Pick, preview, and scale specific **windows** or **entire displays** (including same-display overlay) right from Home, or use **Select control or region** (default `Alt+Shift+X`) to snap to player/web video areas; includes 9 ready-to-use presets and one-click **Auto-wrap with HDR compatibility layers** when Windows HDR is active.
 - **Live Parameter Overlay & Group Switching**: Tune parameters while viewing output with automatic saving, **switch effect groups live** from the overlay header, adjust opacity, and zoom via **Ctrl + Mouse Wheel** (50%–200%); 3D Game Mode supports summoning and dismissing the toolbar by shortcut.
-- **Comparison & Performance Profiler**: Win11 Fluent toolbar with original/processed comparison, screenshots, and live GPU usage pill; redesigned Profiler shows GPU usage/power/temperature, frame-budget usage, per-pass + optical-flow timings, Compact HUD, click-through lock, and separate real-content vs. generated FPS.
-- **Frame Rate & Refresh**: Supports **Front Edge, Async, and NVIDIA Reflex** pacing, static-picture redraw, cursor refresh policies, global **RTSS** management with per-profile rate sync, and experimental **VRR**. See the [Frame Sync Guide](docs/FRAME_SYNC_GUIDE.md).
+- **Comparison & Performance Profiler**: Win11 Fluent toolbar with original/processed comparison, screenshots (auto-copied to clipboard), and live GPU usage pill; redesigned Profiler shows GPU usage/power/temperature, frame-budget usage, per-pass + optical-flow timings, Compact HUD, click-through lock, and separate real-content vs. generated FPS.
+- **Frame Rate, Sync & Rendering Performance**: Supports **Front Edge, Async, and NVIDIA Reflex** pacing, **4 Sync modes** (Fast sync / VSync / Allow tearing / VRR), **Target frame queue**, **Dual-slot / Single-slot** frame transfer buffering, GPU/CPU priority, cursor refresh policies, and global **RTSS** management with per-profile rate sync. See the [Frame Sync Guide](docs/FRAME_SYNC_GUIDE.md).
 
 ## Processing Pipeline
 
@@ -97,7 +97,7 @@ flowchart LR
 
 1. Open [GitHub Releases](https://github.com/SAOG0721/Magpie/releases), check the notes for the latest build, and download **`Magpie-Experimental-x64.zip`**.
 2. Fully exit any running Magpie instance from the system tray and extract the complete package into a **new folder**.
-3. Run `Magpie.exe`, choose an effect group, and start scaling directly from Home's **Capture Source** picker (window or display) or via the scaling shortcut.
+3. Run `Magpie.exe`, choose an effect group, and start scaling directly from Home's **Capture Source** picker, **Select control or region** (`Alt+Shift+X`), or via the scaling shortcut.
 
 ### Release Assets
 
