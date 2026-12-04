@@ -157,9 +157,10 @@ bool NvidiaVfxFrameGenerator::Initialize(DeviceResources& resources, ID3D11Textu
 	}
 	NvidiaVfxContextScope scope(cuda);
 	if (!scope) return false;
-	const auto encoding = td.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? NVCV_BGRA : NVCV_RGBA;
+	// Unify on NVCV_RGBA so direct CUDA handoff works for both VSR/Upscale -> VFG
+	// and VFG -> TrueHDR even when the D3D11 capture surface is BGRA8.
 	for (auto* image : { &candidate->session.previous, &candidate->session.input, &candidate->session.output })
-		if (!NvidiaVfxSucceeded(NvCVImage_Alloc(image, td.Width, td.Height, encoding, NVCV_U8,
+		if (!NvidiaVfxSucceeded(NvCVImage_Alloc(image, td.Width, td.Height, NVCV_RGBA, NVCV_U8,
 			NVCV_INTERLEAVED, NVCV_GPU, 32), "VFG Alloc")) return false;
 	NvVFX_Handle& effect = candidate->session.effect;
 	if (!NvidiaVfxSucceeded(NvVFX_CreateEffect(NVVFX_FX_VIDEO_FRAME_GENERATION, &effect), "VFG CreateEffect") ||
@@ -193,17 +194,59 @@ bool NvidiaVfxFrameGenerator::Initialize(DeviceResources& resources, ID3D11Textu
 	Logger::Get().Error("Nvidia VFX VFG needs a build with VFX 1.3.0.0"); return false;
 #endif
 }
+bool NvidiaVfxFrameGenerator::SupportsCudaInput(ID3D11Texture2D* source) const noexcept {
+#if defined(MP_ENABLE_NVIDIA_VFX) && defined(MP_ENABLE_NVIDIA_VFX_CUDA_HANDOFF)
+	if (!_impl || !source) return false;
+	D3D11_TEXTURE2D_DESC desc{};
+	source->GetDesc(&desc);
+	return (desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
+		desc.SampleDesc.Count == 1 &&
+		desc.Width == _impl->session.input.width &&
+		desc.Height == _impl->session.input.height;
+#else
+	(void)source;
+	return false;
+#endif
+}
 bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentity identity,
-	bool newCapture, const Publish& publish, const PublishCuda& publishCuda) noexcept {
+	bool newCapture, const Publish& publish, const PublishCuda& publishCuda,
+	const NvidiaVfxCudaFrame* inputCuda) noexcept {
 #ifdef MP_ENABLE_NVIDIA_VFX
 	if (!_impl || !input) return false;
 	if (!newCapture) return true;
 	auto& s = _impl->session;
 	NvidiaVfxContextScope scope(s.Context());
+	if (!scope) { _impl->hasPrevious = false; return false; }
 	// Only the roles move. Owning NvCVImage descriptors stay at stable addresses.
 	auto& current = _impl->currentUsesInput ? s.input : s.previous;
 	auto& previous = _impl->currentUsesInput ? s.previous : s.input;
-	if (!scope || !s.Import(input, current)) { _impl->hasPrevious = false; return false; }
+	bool importedFromCuda = false;
+	if (inputCuda && inputCuda->image && inputCuda->producer &&
+		inputCuda->image->width == current.width &&
+		inputCuda->image->height == current.height &&
+		inputCuda->image->pixelFormat == current.pixelFormat &&
+		inputCuda->image->componentType == NVCV_U8 &&
+		inputCuda->image->gpuMem == NVCV_GPU) {
+		if (!s.WaitFor(*inputCuda->producer)) {
+			_impl->hasPrevious = false;
+			return false;
+		}
+		const bool copied = s.CopyCudaImage(*inputCuda->image, current);
+		// Enqueue reverse GPU fence even on copy failure so the producer never
+		// overwrites its output while a partially submitted read is in flight.
+		const bool released = inputCuda->producer->WaitFor(s);
+		if (!released) s.Synchronize();
+		if (!copied || !released) {
+			_impl->hasPrevious = false;
+			return false;
+		}
+		importedFromCuda = true;
+	} else {
+		if (!s.Import(input, current)) {
+			_impl->hasPrevious = false;
+			return false;
+		}
+	}
 	const auto publishOutput = [&](ID3D11Texture2D* texture, NvCVImage& image, uint32_t index) {
 		return publishCuda ? publishCuda({&image, &s}, index, _settings.multiplier) :
 			publish(texture, index, _settings.multiplier);
@@ -254,6 +297,12 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 		}
 		_impl->lastGeneratedCount.store(frameGenerated, std::memory_order_relaxed);
 	}
+	if (importedFromCuda && !publishCuda) {
+		if (!s.Export(current, input)) {
+			_impl->hasPrevious = false;
+			return false;
+		}
+	}
 	if (!publishOutput(input, current, _settings.multiplier)) { _impl->hasPrevious = false; return false; }
 	if constexpr (NativeBackendTiming::Enabled) ++_impl->measurements.realOutputs;
 	// B becomes the next A without a full-image copy. The other allocation is
@@ -262,7 +311,7 @@ bool NvidiaVfxFrameGenerator::Draw(ID3D11Texture2D* input, NvidiaVfxFrameIdentit
 	_impl->previousIdentity = identity; _impl->hasPrevious = interpolationSucceeded;
 	return true;
 #else
-	(void)input; (void)identity; (void)newCapture; (void)publish; (void)publishCuda; return false;
+	(void)input; (void)identity; (void)newCapture; (void)publish; (void)publishCuda; (void)inputCuda; return false;
 #endif
 }
 NvidiaVfxFrameMeasurements NvidiaVfxFrameGenerator::TakeMeasurements() noexcept {

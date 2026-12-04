@@ -19,6 +19,15 @@
     <ClCompile Include="ScalingService.cpp">
       <Filter>Services</Filter>
     </ClCompile>
+    <ClCompile Include="ElementDetector.cpp">
+      <Filter>Services</Filter>
+    </ClCompile>
+    <ClCompile Include="RegionPickerOverlay.cpp">
+      <Filter>Services</Filter>
+    </ClCompile>
+    <ClCompile Include="RegionPickerService.cpp">
+      <Filter>Services</Filter>
+    </ClCompile>
     <ClCompile Include="RtssProfileAccess.cpp">
       <Filter>Services</Filter>
     </ClCompile>
@@ -106,6 +115,18 @@
       <Filter>Helpers</Filter>
     </ClInclude>
     <ClInclude Include="ScalingService.h">
+      <Filter>Services</Filter>
+    </ClInclude>
+    <ClInclude Include="RegionPickerGeometry.h">
+      <Filter>Services</Filter>
+    </ClInclude>
+    <ClInclude Include="ElementDetector.h">
+      <Filter>Services</Filter>
+    </ClInclude>
+    <ClInclude Include="RegionPickerOverlay.h">
+      <Filter>Services</Filter>
+    </ClInclude>
+    <ClInclude Include="RegionPickerService.h">
       <Filter>Services</Filter>
     </ClInclude>
     <ClInclude Include="AdminStartupSettings.h" />

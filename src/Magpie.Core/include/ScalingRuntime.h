@@ -6,6 +6,7 @@ namespace Magpie {
 
 struct EffectOption;
 struct FrameRefreshSettings;
+struct SessionPerformanceSettings;
 struct ToolbarShortcutLabels;
 struct SessionWindowIdentity;
 enum class OverlayAction;
@@ -36,6 +37,8 @@ public:
 	bool StopForTaskSwitch();
 	void UpdateFrameRefreshSettings(FrameRefreshSettings settings, std::optional<bool> simpleMode = std::nullopt,
 		bool policyChanged = false, std::optional<bool> rtssContentSync = std::nullopt);
+	void UpdateSessionPerformanceSettings(const SessionPerformanceSettings& settings,
+		std::optional<bool> simpleMode = std::nullopt, bool policyChanged = false);
 	void UpdateToolbarShortcutLabels(ToolbarShortcutLabels labels);
 	void UpdateScreenshotContent(ScreenshotContent content);
 	void UpdateMainUI(SessionWindowIdentity identity);
@@ -51,6 +54,13 @@ public:
 		uint32_t scalingRunId,
 		std::vector<EffectOption>&& effects,
 		FrameRefreshSettings frameRefresh
+	);
+	bool RestartWithEffectParameters(
+		HWND hwndSource,
+		HWND hwndScaling,
+		uint32_t scalingRunId,
+		std::vector<EffectOption>&& effects,
+		SessionPerformanceSettings performance
 	);
 
 	ScalingState State() const noexcept {

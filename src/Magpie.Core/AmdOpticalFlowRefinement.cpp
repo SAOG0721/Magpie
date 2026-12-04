@@ -175,7 +175,7 @@ bool AmdOpticalFlowRefinement::Dispatch(ID3D11DeviceContext* context, Shader sha
 bool AmdOpticalFlowRefinement::Evaluate(ID3D11DeviceContext* context,
 	ID3D11ShaderResourceView* color, ID3D11ShaderResourceView* fidelityFx,
 	ID3D11ShaderResourceView* sceneChange, ID3D11UnorderedAccessView* motion,
-	ID3D11UnorderedAccessView* confidence, bool resetHistory) noexcept {
+	bool resetHistory) noexcept {
 	const size_t current = _nextFrame;
 	const size_t previous = current ^ 1;
 	const auto& luma = _luma[current];
@@ -238,7 +238,6 @@ bool AmdOpticalFlowRefinement::Evaluate(ID3D11DeviceContext* context,
 		parentWindow = config.window;
 	}
 
-	(void)confidence;
 	if (!Dispatch(context, Shader::Block, DivideUp(_blocks, 8), 1,
 		{ luma[0].srv.get(), prevLuma[0].srv.get(), parent->srv.get(),
 			_blockFlow[previous].srv.get(), fidelityFx, sceneChange }, { _blockFlow[current].uav.get() },

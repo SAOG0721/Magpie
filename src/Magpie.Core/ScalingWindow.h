@@ -82,12 +82,13 @@ public:
 
 	void SwitchToolbarState() noexcept;
 
-	void Render() noexcept;
-	void RenderOverlay() noexcept;
+	bool Render() noexcept;
+	bool RenderOverlay() noexcept;
 	bool RenderNextDLSSFGFrame() noexcept;
 	bool HasPendingDLSSFGFrame() const noexcept { return !_dlssFgFrameJobs.empty(); }
 	bool HasPendingFrontendRender() const noexcept { return _frontendRenderPending; }
 	bool HasUrgentOverlayInput() const noexcept;
+	bool HasCriticalOverlayInput() const noexcept;
 
 	const RECT& RendererRect() const noexcept {
 		return _rendererRect;
@@ -136,9 +137,14 @@ public:
 	}
 
 	void RestartAfterSrcRepositioned() noexcept;
+	SessionPerformanceSettings ApplyLivePerformanceChanges(const SessionPerformanceSettings& desired) noexcept;
 	void RestartWithEffectParameters(
 		std::vector<EffectOption>&& effects,
 		FrameRefreshSettings frameRefresh
+	) noexcept;
+	void RestartWithEffectParameters(
+		std::vector<EffectOption>&& effects,
+		const SessionPerformanceSettings& performance
 	) noexcept;
 
 	void CleanAfterSrcRepositioned() noexcept;
@@ -197,8 +203,6 @@ private:
 	void _HideOutputForSourceTransition() noexcept;
 	bool _EstablishWindowCoordination() noexcept;
 	void _CancelParameterRestart() noexcept;
-	void _ElevateProcessPriority() noexcept;
-	void _RestoreProcessPriority() noexcept;
 	void _BeginRestartLoading(StartupReason reason, const std::vector<EffectOption>& nextEffects) noexcept;
 
 	// 确保渲染窗口长宽比不变，且限制最小和最大尺寸。必须提供 width 和 height 之一，另一个
@@ -265,6 +269,8 @@ private:
 	void _UpdateWindowRectFromWindowPos(const WINDOWPOS& windowPos) noexcept;
 
 	void _DelayedStop(bool onSrcHung = false, bool onSrcRepositioning = false) const noexcept;
+	void _ApplySessionCpuPriority() noexcept;
+	void _RestoreSessionCpuPriority() noexcept;
 
 	static inline std::atomic<uint32_t> _runId = 0;
 	static inline std::atomic<bool> _sessionWindowedMode = false;
@@ -290,8 +296,8 @@ private:
 	OverlaySessionState _restartOverlayState;
 	std::optional<OverlaySessionState> _repositionOverlayState;
 	std::optional<bool> _pendingWindowedMode;
-	std::optional<std::pair<std::vector<EffectOption>, FrameRefreshSettings>> _pendingManualParameterRestart;
-	std::optional<DWORD> _savedProcessPriorityClass;
+	std::optional<std::pair<std::vector<EffectOption>, SessionPerformanceSettings>> _pendingManualParameterRestart;
+	GpuPriorityMode _liveRequestedGpuPriority = GpuPriorityMode::High;
 	std::unique_ptr<class Renderer> _renderer;
 	std::unique_ptr<class CursorManager> _cursorManager;
 
@@ -355,6 +361,7 @@ private:
 	};
 	std::deque<DLSSFGFrameJob> _dlssFgFrameJobs;
 	bool _frontendRenderPending = false;
+	DWORD _savedCpuPriorityClass = 0;
 };
 
 }

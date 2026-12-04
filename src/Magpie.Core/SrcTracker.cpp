@@ -5,9 +5,7 @@
 #include "Logger.h"
 #include "SmallVector.h"
 #include "Win32Helper.h"
-#ifdef _DEBUG
 #include "WindowHelper.h"
-#endif
 #include <dwmapi.h>
 #include <ShellScalingApi.h>
 
@@ -27,8 +25,13 @@ ScalingError SrcTracker::Set(HWND hWnd, const ScalingOptions& options, bool& isI
 	assert(!isInvisibleOrMinimized);
 
 	_hWnd = hWnd;
+	_trackedChildHwnd = options.cropTargetChildHwnd;
+	_hasTrackedChildRelRect = false;
+	_pendingChildRelRect = {};
+	_pendingChildChangeSince = {};
 	_placementTransition.Reset();
 	_placementChangeDeferred = false;
+	_childChangeDeferred = false;
 	
 	// 这里不检查源窗口是否挂起，将在创建缩放窗口前检查
 
@@ -204,6 +207,7 @@ bool SrcTracker::UpdateState(
 		!rectChanged && !sizeChanged && !movingChanged);
 
 	_placementChangeDeferred = false;
+	_childChangeDeferred = false;
 
 	if (!IsWindow(_hWnd)) {
 		Logger::Get().Info("源窗口已销毁");
@@ -288,6 +292,45 @@ bool SrcTracker::UpdateState(
 	if (sizeChanged) {
 		rectChanged = true;
 		return true;
+	}
+
+	if (!isInvisibleOrMinimized && wp.showCmd != SW_SHOWMINIMIZED && !isResizingOrMoving &&
+		_trackedChildHwnd && _hasTrackedChildRelRect) {
+		RECT curChildRect{};
+		if (IsWindow(_trackedChildHwnd) && IsChild(_hWnd, _trackedChildHwnd) &&
+			IsWindowVisible(_trackedChildHwnd) && GetWindowRect(_trackedChildHwnd, &curChildRect)) {
+			const RECT relChildRect{
+				curChildRect.left - curWindowRect.left,
+				curChildRect.top - curWindowRect.top,
+				curChildRect.right - curWindowRect.left,
+				curChildRect.bottom - curWindowRect.top
+			};
+			if (relChildRect != _trackedChildRelRect) {
+				const auto now = std::chrono::steady_clock::now();
+				if (relChildRect != _pendingChildRelRect || _pendingChildChangeSince == std::chrono::steady_clock::time_point{}) {
+					_pendingChildRelRect = relChildRect;
+					_pendingChildChangeSince = now;
+					_childChangeDeferred = true;
+					return true;
+				}
+				if (now - _pendingChildChangeSince < std::chrono::milliseconds(120)) {
+					_childChangeDeferred = true;
+					return true;
+				}
+				_pendingChildChangeSince = {};
+				sizeChanged = true;
+				rectChanged = true;
+				return true;
+			}
+		} else {
+			_hasTrackedChildRelRect = false;
+			_pendingChildRelRect = {};
+			_pendingChildChangeSince = {};
+			sizeChanged = true;
+			rectChanged = true;
+			return true;
+		}
+		_pendingChildChangeSince = {};
 	}
 
 	// 缩放窗口正在调整大小或被拖动时源窗口的移动是异步的，暂时不检查源窗口是否移动
@@ -592,6 +635,30 @@ ScalingError SrcTracker::_CalcSrcRect(
 		return ScalingError::SourceWindowTooSmall;
 	}
 
+	if (_trackedChildHwnd) {
+		if (IsWindow(_trackedChildHwnd) && IsChild(_hWnd, _trackedChildHwnd) &&
+			IsWindowVisible(_trackedChildHwnd)) {
+			RECT childRect{};
+			if (GetWindowRect(_trackedChildHwnd, &childRect)) {
+				float l = 0.0f, t = 0.0f, r = 0.0f, b = 0.0f;
+				RECT clampedChild{};
+				if (ComputeCroppingFromScreenRect(_srcRect, childRect, MIN_SRC_SIZE, l, t, r, b, &clampedChild)) {
+					_srcRect = clampedChild;
+					_trackedChildRelRect = {
+						childRect.left - _windowRect.left,
+						childRect.top - _windowRect.top,
+						childRect.right - _windowRect.left,
+						childRect.bottom - _windowRect.top
+					};
+					_hasTrackedChildRelRect = true;
+					return ScalingError::NoError;
+				}
+			}
+		}
+		_hasTrackedChildRelRect = false;
+		return ScalingError::NoError;
+	}
+
 	// Reject invalid values before rounding or extending the capture rectangle.
 	if (!IsValidSourceCropping(options.cropping.Left, options.cropping.Top,
 		options.cropping.Right, options.cropping.Bottom,
@@ -613,6 +680,124 @@ ScalingError SrcTracker::_CalcSrcRect(
 	}
 
 	return ScalingError::NoError;
+}
+
+bool WindowHelper::CalcBaseSourceRect(HWND hWnd, bool captureTitleBar, RECT& outBaseSrcRect) noexcept {
+	if (!IsWindow(hWnd) || !IsWindowVisible(hWnd)) {
+		return false;
+	}
+
+	const UINT showCmd = Win32Helper::GetWindowShowCmd(hWnd);
+	if (showCmd == SW_SHOWMINIMIZED) {
+		return false;
+	}
+	const bool isMaximized = showCmd == SW_SHOWMAXIMIZED;
+
+	const HMONITOR hMon = MonitorFromWindow(hWnd, MONITOR_DEFAULTTONULL);
+	if (!hMon) {
+		return false;
+	}
+
+	RECT windowRect{};
+	if (!GetWindowRect(hWnd, &windowRect)) {
+		return false;
+	}
+
+	RECT windowFrameRect{};
+	if (FAILED(DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS,
+		&windowFrameRect, sizeof(windowFrameRect)))) {
+		return false;
+	}
+
+	RECT clientRect{};
+	if (!Win32Helper::GetClientScreenRect(hWnd, clientRect)) {
+		return false;
+	}
+
+	SrcWindowKind windowKind = SrcWindowKind::Native;
+	BOOL hasBorder = TRUE;
+	bool hasCustomNonclient = false;
+	if (FAILED(DwmGetWindowAttribute(hWnd, DWMWA_NCRENDERING_ENABLED, &hasBorder, sizeof(hasBorder))) || !hasBorder) {
+		windowKind = SrcWindowKind::NoNativeFrame;
+		hasCustomNonclient = (GetWindowStyle(hWnd) & (WS_CAPTION | WS_THICKFRAME)) != 0;
+	} else if (windowRect.top == clientRect.top) {
+		if (windowRect.left != clientRect.left && windowRect.right != clientRect.right && windowRect.bottom != clientRect.bottom) {
+			windowKind = SrcWindowKind::NoTitleBar;
+		} else {
+			windowKind = SrcWindowKind::NoBorder;
+		}
+	} else {
+		const DWORD windowStyle = GetWindowStyle(hWnd);
+		if (!(windowStyle & WS_CAPTION) && (windowStyle & WS_THICKFRAME)) {
+			windowKind = SrcWindowKind::OnlyThickFrame;
+		} else {
+			windowKind = SrcWindowKind::Native;
+		}
+	}
+
+	LONG borderThicknessInFrame = 0;
+	const bool isWin11 = Win32Helper::GetOSVersion().IsWin11();
+	if (!isMaximized &&
+		windowKind != SrcWindowKind::NoNativeFrame &&
+		(windowKind != SrcWindowKind::NoBorder || isWin11)) {
+		UINT dpi = USER_DEFAULT_SCREEN_DPI;
+		GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, &dpi, &dpi);
+		borderThicknessInFrame = (LONG)Win32Helper::GetNativeWindowBorderThickness(dpi);
+	}
+
+	RECT baseRect{};
+	if (windowKind == SrcWindowKind::NoNativeFrame) {
+		if (hasCustomNonclient) {
+			if (captureTitleBar) {
+				baseRect = windowRect;
+			} else if (const DWORD srcStyle = GetWindowStyle(hWnd); srcStyle & (WS_VSCROLL | WS_HSCROLL)) {
+				const LONG borderThickness = std::min(
+					clientRect.left - windowRect.left,
+					windowRect.right - clientRect.right
+				);
+				if (srcStyle & WS_VSCROLL) {
+					baseRect.left = windowRect.left + borderThickness;
+					baseRect.right = windowRect.right - borderThickness;
+				} else {
+					baseRect.left = clientRect.left;
+					baseRect.right = clientRect.right;
+				}
+				baseRect.bottom = (srcStyle & WS_HSCROLL) ? (windowRect.bottom - borderThickness) : clientRect.bottom;
+				baseRect.top = clientRect.top;
+			} else {
+				baseRect = clientRect;
+			}
+		} else {
+			baseRect = windowRect;
+		}
+	} else {
+		if (windowKind == SrcWindowKind::NoTitleBar && !captureTitleBar && GetClientRectOfUWP(hWnd, baseRect)) {
+			baseRect.top = std::max(baseRect.top, windowFrameRect.top + borderThicknessInFrame);
+		} else {
+			baseRect.left = windowFrameRect.left + borderThicknessInFrame;
+			baseRect.top = windowFrameRect.top + borderThicknessInFrame;
+			baseRect.right = windowFrameRect.right - borderThicknessInFrame;
+			baseRect.bottom = windowFrameRect.bottom - borderThicknessInFrame;
+			if (!captureTitleBar || windowKind == SrcWindowKind::OnlyThickFrame) {
+				baseRect.top = std::max(baseRect.top, clientRect.top);
+			}
+		}
+	}
+
+	if (isMaximized) {
+		MONITORINFO mi{ .cbSize = sizeof(mi) };
+		if (!GetMonitorInfo(hMon, &mi)) {
+			return false;
+		}
+		Win32Helper::IntersectRect(baseRect, baseRect, mi.rcMonitor);
+	}
+
+	if (baseRect.right <= baseRect.left || baseRect.bottom <= baseRect.top) {
+		return false;
+	}
+
+	outBaseSrcRect = baseRect;
+	return true;
 }
 
 }

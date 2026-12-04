@@ -16,10 +16,13 @@ public:
 	virtual ~PresenterBase() noexcept {}
 
 	bool Initialize(HWND hwndAttach, const DeviceResources& deviceResources) noexcept;
+	virtual void BeginShutdown() noexcept {}
+	virtual void StopWorker() noexcept {}
 	void OutputEnvironmentChanged(bool topologyChanged = false) noexcept {
 		_vrrEnvironmentDirty = true;
 		_vrrNextProbe = {};
 		if (topologyChanged) _vrrOutputProbe.Invalidate();
+		_OnOutputEnvironmentChanged();
 	}
 	void PollVRREnvironment() noexcept;
 	// Reserve DXGI capacity before shared-texture GPU work. Other presenters
@@ -47,6 +50,7 @@ public:
 	virtual bool SupportsDeferredPresent() const noexcept { return false; }
 	// SDK-owned frame generators implement their own input limiter.
 	virtual bool SetBaseFrameRateLimit(double) noexcept { return true; }
+	virtual void UpdateTargetFrameQueue(uint32_t /*targetFrameQueue*/) noexcept {}
 	virtual void SetReflexController(ReflexController*) noexcept {}
 	virtual void SetReflexFrame(uint64_t, uint64_t, bool) noexcept {}
 	virtual void BeginReflexRender() noexcept {}
@@ -99,12 +103,18 @@ public:
 	) noexcept { return false; }
 	virtual bool EndOverlayFrame() noexcept { return false; }
 	virtual void SetOverlayContentVisible(bool /*visible*/) noexcept {}
+	virtual void SyncOverlayWindow() noexcept {}
 
 	// A presenter with a frame-latency waitable object already provides queue
 	// capacity pacing in BeginFrame. DLSSFG must not add a DWM wait on top of it.
 	virtual bool UsesFrameLatencyWaitableObject() const noexcept {
 		return false;
 	}
+
+	struct AsyncVRRPresentPlan {
+		UINT syncInterval = 0;
+		UINT flags = 0;
+	};
 
 	virtual bool OnResize() noexcept = 0;
 
@@ -116,13 +126,22 @@ protected:
 	virtual bool _Initialize(HWND hwndAttach) noexcept = 0;
 
 	virtual UINT _PresentSyncInterval(UINT) const noexcept { return 0; }
-	HRESULT _WaitForGpu() noexcept;
+	virtual void _OnOutputEnvironmentChanged() noexcept {}
+	HRESULT _WaitForGpu(DWORD timeoutMs = 1000) noexcept;
 	void _RefreshVRREnvironment(bool force = false) noexcept;
 	void _LogVRRState(std::string_view event) noexcept;
 	void _VRRPathAvailable(bool available) noexcept;
 	void _UpdateForegroundCompatibility() noexcept;
 	void _BindVRRSwapChain(IDXGISwapChain4* swapChain) noexcept;
 	HRESULT _PresentWithVRR(IDXGISwapChain4* swapChain, bool retryWithoutTearing) noexcept;
+	AsyncVRRPresentPlan _PrepareAsyncVRRPresent() noexcept;
+	HRESULT _CompleteAsyncVRRPresent(
+		IDXGISwapChain4* swapChain,
+		const AsyncVRRPresentPlan& plan,
+		bool retryWithoutFlagsOnInvalidCall,
+		bool& outRejectedPresentFlags
+	) noexcept;
+	void _ApplyAsyncVRRPresentResult(HRESULT hr, bool rejectedPresentFlags) noexcept;
 	VRRPresentationPolicy _vrr;
 
 	static uint32_t _CalcBufferCount() noexcept;

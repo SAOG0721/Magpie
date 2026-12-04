@@ -1951,7 +1951,7 @@
   <data name="Profile_Cursor_Refresh_Minimum.Description" xml:space="preserve"><value>内容更新较慢时，刷新变化的光标。</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Header" xml:space="preserve"><value>最低刷新率</value></data>
   <data name="Profile_Cursor_Refresh_Rate.Description" xml:space="preserve"><value>光标的目标最低刷新率。</value></data>
-  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>画面无变化时跳过重复处理以节省性能（按当前配置生效）</value></data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection.Description" xml:space="preserve"><value>画面静止时跳过重复渲染以降低显卡占用。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_enableInputResolutionScaling_Description" xml:space="preserve"><value>设置 NR 使用的图像尺寸。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_inputResolutionPercent_Description" xml:space="preserve"><value>设置送入 NR 模型的图像尺寸比例。</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMultiplier_Description" xml:space="preserve"><value>调节全部处理层合成后的总体修正强度。</value></data>
@@ -1985,9 +1985,9 @@
   <data name="EffectParameter_Help_Step" xml:space="preserve"><value>步进</value></data>
   <data name="EffectParameter_Help_AntiFlickerRequired" xml:space="preserve"><value>开启抗闪烁后可调节此参数。</value></data>
 
-  <data name="FrameRefresh_Source.Content" xml:space="preserve"><value>跟随源</value></data>
+  <data name="FrameRefresh_Source.Content" xml:space="preserve"><value>跟随源窗口</value></data>
   <data name="FrameRefresh_Auto.Content" xml:space="preserve"><value>自动</value></data>
-  <data name="FrameRefresh_Custom.Content" xml:space="preserve"><value>自定义</value></data>
+  <data name="FrameRefresh_Custom.Content" xml:space="preserve"><value>固定帧率</value></data>
   <data name="FrameRefresh_Off.Content" xml:space="preserve"><value>关闭</value></data>
   <data name="FrameRefresh_Responsive.Content" xml:space="preserve"><value>响应优先</value></data>
   <data name="FrameRefresh_OriginalOnly.Content" xml:space="preserve"><value>仅随原始内容帧</value></data>
@@ -2013,8 +2013,8 @@
   <data name="FrameRefresh_Reset.Header" xml:space="preserve"><value>恢复刷新默认设置</value></data>
   <data name="Home_FrameRefresh.Header" xml:space="preserve"><value>默认帧率与刷新</value></data>
   <data name="FrameRefresh.Description" xml:space="preserve"><value>按配置保存，重新启用缩放后生效。</value></data>
-  <data name="FrameRefresh_Content.Description" xml:space="preserve"><value>控制效果组处理画面的帧率；默认跟随源窗口，插帧或限帧时可指定固定帧率</value></data>
-  <data name="FrameRefresh_Pacing.Description" xml:space="preserve"><value>选择固定目标帧率时的帧同步节奏（Front Edge 延迟更低，异步更平稳，Reflex 适合支持低延迟的游戏）</value></data>
+  <data name="FrameRefresh_Content.Description" xml:space="preserve"><value>控制效果组处理帧率；默认跟随源窗口，也可指定固定帧率。</value></data>
+  <data name="FrameRefresh_Pacing.Description" xml:space="preserve"><value>选择固定帧率下的限帧计时方式。</value></data>
   <data name="FrameRefresh_ContentRate.Description" xml:space="preserve"><value>设置基础内容处理的目标帧率。</value></data>
   <data name="FrameRefresh_Cursor.Description" xml:space="preserve"><value>设置光标的刷新策略。</value></data>
   <data name="FrameRefresh_CursorSupplement.Description" xml:space="preserve"><value>选择自动或自定义光标刷新率（仅在独立刷新或补充模式下生效）</value></data>
@@ -2194,6 +2194,10 @@
   <data name="Message_ScreenshotBusy" xml:space="preserve"><value>上一张截图仍在保存中
 请等待保存完成后再试一次。</value></data>
   <data name="Message_ScreenshotPairSaved" xml:space="preserve"><value>已保存双画面截图
+已分别保存：{0}、{1}</value></data>
+  <data name="Message_ScreenshotSavedAndCopied" xml:space="preserve"><value>截图已保存并复制到剪贴板
+已保存到：{}</value></data>
+  <data name="Message_ScreenshotPairSavedAndCopied" xml:space="preserve"><value>已保存对比截图，生效后画面已复制到剪贴板
 已分别保存：{0}、{1}</value></data>
   <data name="Message_ScreenshotPartialSaved" xml:space="preserve"><value>仅部分截图保存成功
 已保存 {0}，但 {1} 保存失败。请打开详情查看失败原因。</value></data>
@@ -3144,7 +3148,41 @@
   <data name="Profile_General_WindowedBlockedWarning.Message" xml:space="preserve"><value>当前开启了 3D 游戏模式或 Desktop Duplication 捕获，窗口模式下不会自动启用效果组，请改用全屏模式或调整设置。</value></data>
   <data name="Profile_Display.Header" xml:space="preserve"><value>显示与画面</value></data>
   <data name="Rtss_OpenSettings.Content" xml:space="preserve"><value>在“设置”中管理 RTSS</value></data>
-  <data name="Profile_Compatibility.Header" xml:space="preserve"><value>行为、兼容性与启动</value></data>
+  <data name="Profile_Compatibility.Header" xml:space="preserve"><value>行为与启动</value></data>
+  <data name="Profile_RenderPerformance.Header" xml:space="preserve"><value>渲染与性能</value></data>
+  <data name="FrameRefresh_SyncMode.Header" xml:space="preserve"><value>同步模式</value></data>
+  <data name="FrameRefresh_SyncMode.Description" xml:space="preserve"><value>控制画面上屏与显示器刷新的同步方式。</value></data>
+  <data name="FrameRefresh_SyncMode_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>同步模式</value></data>
+  <data name="FrameRefresh_SyncMode_Default.Content" xml:space="preserve"><value>快速同步（不锁帧 · 推荐）</value></data>
+  <data name="FrameRefresh_SyncMode_VSync.Content" xml:space="preserve"><value>垂直同步（锁定刷新率）</value></data>
+  <data name="FrameRefresh_SyncMode_AllowTearing.Content" xml:space="preserve"><value>关闭同步（允许撕裂）</value></data>
+  <data name="FrameRefresh_SyncMode_VRR.Content" xml:space="preserve"><value>可变刷新率（G-Sync / FreeSync）</value></data>
+  <data name="FrameRefresh_SyncMode_DirectFlipNotice" xml:space="preserve"><value>当前已禁用 DirectFlip，合成交换链不支持撕裂提交；“允许撕裂”和“VRR 可变刷新率”将在缩放期间自动退回常规呈现。</value></data>
+  <data name="FrameRefresh_SyncMode_XeSSFGVSyncNotice" xml:space="preserve"><value>当前效果组包含 XeSS 帧生成，其自有呈现路径保持无阻塞提交，垂直同步选项不会更改 XeSS 帧生成的呈现间隔。</value></data>
+  <data name="FrameRefresh_TargetFrameQueue.Header" xml:space="preserve"><value>目标帧队列</value></data>
+  <data name="FrameRefresh_TargetFrameQueue.Description" xml:space="preserve"><value>平衡操作延迟与帧率稳定性。</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>目标帧队列</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_Auto.Content" xml:space="preserve"><value>自动（推荐）</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_1.Content" xml:space="preserve"><value>1（最低延迟）</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_2.Content" xml:space="preserve"><value>2（均衡）</value></data>
+  <data name="FrameRefresh_TargetFrameQueue_3.Content" xml:space="preserve"><value>3（高帧率优先）</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer.Header" xml:space="preserve"><value>帧传输缓冲</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer.Description" xml:space="preserve"><value>控制渲染与显示之间的帧缓冲方式。</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>帧传输缓冲</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_DualSlot.Content" xml:space="preserve"><value>双槽轮换（推荐）</value></data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_SingleSlot.Content" xml:space="preserve"><value>单槽直通（省显存 / 兼容）</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority.Header" xml:space="preserve"><value>GPU 优先级</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority.Description" xml:space="preserve"><value>游戏高负载时优先保障 Magpie 渲染，减少掉帧。</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>GPU 优先级</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_Normal.Content" xml:space="preserve"><value>正常</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_High.Content" xml:space="preserve"><value>高（推荐）</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_Realtime.Content" xml:space="preserve"><value>实时（需管理员权限）</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority.Header" xml:space="preserve"><value>CPU 优先级</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority.Description" xml:space="preserve"><value>仅在缩放期间提升 Magpie 的 CPU 调度优先级。</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>CPU 优先级</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority_Normal.Content" xml:space="preserve"><value>正常</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority_AboveNormal.Content" xml:space="preserve"><value>高于正常</value></data>
+  <data name="Profile_RenderPerformance_CpuPriority_High.Content" xml:space="preserve"><value>高</value></data>
   <data name="Profile_Advanced_LaunchParameters_Input.PlaceholderText" xml:space="preserve"><value>例如 -windowed -noborder</value></data>
   <data name="FrameRefresh_AdvancedSummary_Idle" xml:space="preserve"><value>空闲 {} FPS</value></data>
   <data name="FrameRefresh_AdvancedSummary_Default" xml:space="preserve"><value>全部为默认设置</value></data>
@@ -3555,7 +3593,7 @@
     <value>默认推荐 Graphics Capture；如遇黑屏或画面异常可尝试其他方式</value>
   </data>
   <data name="Rtss_TargetLimit.Description" xml:space="preserve">
-    <value>通过 RTSS 将目标程序帧率同步为上方内容帧率（仅在设定目标帧率时生效）</value>
+    <value>通过 RTSS 将源窗口帧率限制为上方的固定帧率。</value>
   </data>
   <data name="Profile_Cursor_DrawCursor_Interpolation.Description" xml:space="preserve">
     <value>缩放光标时的采样方式：最近邻边缘锐利，双线性更平滑</value>
@@ -4153,5 +4191,362 @@
   </data>
   <data name="Loading_SourceReposition_2" xml:space="preserve">
     <value>正在跟进源窗口变动，重新校准缩放画面…</value>
+  </data>
+  <data name="Home_Activation_RegionScaling.Header" xml:space="preserve">
+    <value>框选控件或区域</value>
+  </data>
+  <data name="Home_Activation_RegionScaling.Description" xml:space="preserve">
+    <value>悬停吸附控件或拖拽框选局部画面。</value>
+  </data>
+  <data name="Home_Activation_RegionScaling_Button.Text" xml:space="preserve">
+    <value>框选区域</value>
+  </data>
+  <data name="Home_Activation_RegionScaling_ShortcutControl.Title" xml:space="preserve">
+    <value>框选区域快捷键</value>
+  </data>
+  <data name="NotifyIcon_RegionScale" xml:space="preserve">
+    <value>框选区域启用效果组</value>
+  </data>
+  <data name="Profile_SourceWindow_CustomCropping_PickFromScreen.Content" xml:space="preserve">
+    <value>从屏幕选取</value>
+  </data>
+  <data name="RegionPicker_Hint_Hover" xml:space="preserve">
+    <value>单击锁定  ·  滚轮 / Tab 切换层级  ·  拖拽框选  ·  Esc 退出</value>
+  </data>
+  <data name="RegionPicker_Hint_Adjust" xml:space="preserve">
+    <value>拖拽边缘或方向键微调  ·  Enter 启动  ·  右键 / Esc 重选</value>
+  </data>
+  <data name="RegionPicker_Button_Start" xml:space="preserve">
+    <value>开始缩放</value>
+  </data>
+  <data name="RegionPicker_Button_ApplyCrop" xml:space="preserve">
+    <value>应用裁剪</value>
+  </data>
+  <data name="RegionPicker_Mode_Fullscreen" xml:space="preserve">
+    <value>全屏</value>
+  </data>
+  <data name="RegionPicker_Mode_Windowed" xml:space="preserve">
+    <value>窗口</value>
+  </data>
+  <data name="RegionPicker_Button_Reselect" xml:space="preserve">
+    <value>重选</value>
+  </data>
+  <data name="RegionPicker_NoEffectGroup" xml:space="preserve">
+    <value>未选择效果组</value>
+  </data>
+  <data name="RegionPicker_Block_Forbidden" xml:space="preserve">
+    <value>系统窗口无法缩放</value>
+  </data>
+  <data name="RegionPicker_Block_HigherIL" xml:space="preserve">
+    <value>目标窗口权限更高，需管理员运行 Magpie</value>
+  </data>
+  <data name="RegionPicker_Block_TooSmall" xml:space="preserve">
+    <value>选区尺寸至少需 64×64 像素</value>
+  </data>
+  <data name="RegionPicker_Block_NoWindow" xml:space="preserve">
+    <value>当前位置没有可捕获的窗口</value>
+  </data>
+  <data name="RegionPicker_Block_WindowedUnavailable" xml:space="preserve">
+    <value>当前目标不支持窗口模式</value>
+  </data>
+  <data name="RegionPicker_Warn_ProfileMismatch" xml:space="preserve">
+    <value>所选窗口不属于当前配置</value>
+  </data>
+  <data name="RegionPicker_CropInsets" xml:space="preserve">
+    <value>左 {}  上 {}  右 {}  下 {} px</value>
+  </data>
+  <data name="Profile_General_AutoScale_Disabled.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>不自动启动缩放，仅在手动按下快捷键或通过主界面触发时生效。</value>
+  </data>
+  <data name="Profile_General_AutoScale_Fullscreen.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>当匹配此配置的窗口切到前台时，自动以全屏模式启动缩放。</value>
+  </data>
+  <data name="Profile_General_AutoScale_Windowed.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>当匹配此配置的窗口切到前台时，自动以窗口模式启动缩放。</value>
+  </data>
+  <data name="Profile_WindowedScaling_InitialScaleFactor_Auto.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>根据当前屏幕分辨率与源窗口大小自动决定合适的初始窗口缩放倍数。</value>
+  </data>
+  <data name="Profile_WindowedScaling_InitialScaleFactor_Custom.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>在右侧输入 1x 至 10x 之间的任意初始窗口缩放倍数。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_TopLeft.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，将画面对齐到屏幕左上角。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_TopCenter.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，将画面对齐到屏幕顶部居中。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_TopRight.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，将画面对齐到屏幕右上角。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_Left.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，将画面垂直居中并贴靠屏幕左侧。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_Center.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下将输出画面居中显示，四周留黑边（默认）。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_Right.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，将画面垂直居中并贴靠屏幕右侧。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_BottomLeft.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，将画面对齐到屏幕左下角。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_BottomCenter.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，将画面对齐到屏幕底部居中。</value>
+  </data>
+  <data name="Profile_Advanced_DestAlignment_BottomRight.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，将画面对齐到屏幕右下角。</value>
+  </data>
+  <data name="FrameRefresh_Source.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>跟随源窗口的实际输出节奏逐帧处理，不额外设定固定帧率目标。</value>
+  </data>
+  <data name="FrameRefresh_Custom.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>按下方指定的固定帧率驱动效果组处理；适合配合插帧或稳定输出节奏。</value>
+  </data>
+  <data name="Rtss_Scope_None.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>不通过 RTSS 调整源窗口帧率上限，保留你原有的游戏或驱动限帧设置。</value>
+  </data>
+  <data name="Rtss_Rate_Sync.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>当上方设置为固定帧率时，通过 RTSS 自动将源窗口限制到相同帧率，为 Magpie 预留显卡性能余量。</value>
+  </data>
+  <data name="Rtss_Scope_Global.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>写入 RTSS 的全局配置；适用于所有使用全局配置的程序，无需为单个游戏创建独立配置。</value>
+  </data>
+  <data name="Rtss_Scope_Target.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>仅写入当前目标程序对应的 RTSS 独立配置，不影响其他未缩放的应用（推荐）。</value>
+  </data>
+  <data name="Rtss_Exit_Keep.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>停止缩放后保留本次写入的 RTSS 帧率上限，方便下次继续使用同一上限。</value>
+  </data>
+  <data name="Rtss_Exit_Restore.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>停止缩放后自动将 RTSS 恢复为本次缩放开始前的原有设置（推荐）。</value>
+  </data>
+  <data name="FrameRefresh_SyncMode_Default.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>由系统快速合成最新完成的画面，无撕裂且不锁死帧率；适合大多数显示器与窗口/全屏场景。</value>
+  </data>
+  <data name="FrameRefresh_SyncMode_VSync.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>严格同步至显示器刷新率，消除画面撕裂并维持稳定输出节奏，但会增加少量操作延迟。</value>
+  </data>
+  <data name="FrameRefresh_SyncMode_AllowTearing.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>立即上屏不等待垂直回扫，可获得最低显示延迟，但在非 VRR 屏幕上可能出现画面撕裂。</value>
+  </data>
+  <data name="FrameRefresh_SyncMode_VRR.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>启用支持撕裂标志的可变刷新率呈现，使 G-Sync / FreeSync 显示器动态匹配输出帧率，兼顾低延迟与无撕裂。</value>
+  </data>
+  <data name="FrameRefresh_TargetFrameQueue_Auto.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>根据当前效果组自动选择合适的在途帧缓冲深度，兼顾响应速度与帧率平稳。</value>
+  </data>
+  <data name="FrameRefresh_TargetFrameQueue_1.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>最多保留 1 帧在途缓冲，延迟最低并严格限制帧堆积；显卡负载偏高时帧率波动可能略大。</value>
+  </data>
+  <data name="FrameRefresh_TargetFrameQueue_2.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>保留 2 帧在途缓冲，在操作延迟与渲染吞吐之间取得均衡。</value>
+  </data>
+  <data name="FrameRefresh_TargetFrameQueue_3.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>保留 3 帧在途缓冲，更好地吸收单帧耗时波动以维持高帧率，但操作延迟略高。</value>
+  </data>
+  <data name="FrameSync_Mode_FrontEdge.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>在帧周期起始阶段精确对齐唤醒，延迟更低，适合对操作响应敏感的游戏。</value>
+  </data>
+  <data name="FrameSync_Mode_Async.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>使用独立异步计时节拍控制处理节奏，帧间隔更平滑，适合视频或偏重稳定性的场景。</value>
+  </data>
+  <data name="FrameSync_Mode_Reflex.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>在支持 NVIDIA Reflex 的环境中使用低延迟限帧节奏，减少渲染队列堆积。</value>
+  </data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Always.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>始终检测重复画面并在无变化时跳过效果处理，最省显卡性能；若画面偶发停顿可改用动态检测。</value>
+  </data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Dynamic.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>根据画面变化情况自动开关重复帧跳过，在省电与动态流畅度之间保持平衡（推荐）。</value>
+  </data>
+  <data name="Home_Advanced_DeveloperOptions_DuplicateFrameDetection_Never.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>从不跳过重复帧，每一帧都完整运行效果组；适合基准测试或排查画面更新异常。</value>
+  </data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_DualSlot.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>使用双缓冲槽交替传递渲染结果，减少前后端等待，适合大多数场景（推荐）。</value>
+  </data>
+  <data name="Profile_RenderPerformance_PublicationBuffer_SingleSlot.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>仅使用单个直通缓冲槽，可减少显存占用并提升部分外部驱动补帧或老驱动的兼容性。</value>
+  </data>
+  <data name="Profile_RenderPerformance_GpuPriority_Normal.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>使用默认显卡调度优先级，与游戏及其他应用平等竞争 GPU 资源。</value>
+  </data>
+  <data name="Profile_RenderPerformance_GpuPriority_High.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>提高 Magpie 的显卡调度优先级，减少游戏满载时的缩放/插帧掉帧（推荐）。</value>
+  </data>
+  <data name="Profile_RenderPerformance_GpuPriority_Realtime.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>请求最高级别 GPU 实时调度，需要管理员权限；权限不足时自动回落至高优先级。</value>
+  </data>
+  <data name="Profile_RenderPerformance_CpuPriority_Normal.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>保持默认进程 CPU 优先级，不做额外调度提升。</value>
+  </data>
+  <data name="Profile_RenderPerformance_CpuPriority_AboveNormal.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>缩放期间略微提高 Magpie 的 CPU 优先级，有助于降低高 CPU 占用游戏中的帧节奏抖动。</value>
+  </data>
+  <data name="Profile_RenderPerformance_CpuPriority_High.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>缩放期间使用高 CPU 优先级以优先保障捕获与调度，停止缩放后自动恢复正常。</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_ScaleFactor_NoScaling.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>保持鼠标光标原始大小，不随画面放大或缩小。</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_ScaleFactor_SameAsSourceWindow.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>按源窗口到输出画面的实际缩放比例同步放大光标，使光标与游戏内界面比例一致。</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_ScaleFactor_Custom.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>在右侧输入 0.1x 至 10x 之间的任意光标缩放倍率。</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_Interpolation_NearestNeighbor.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>像素级清晰放大光标，边缘锐利无模糊，适合整数倍放大或像素风格光标。</value>
+  </data>
+  <data name="Profile_Cursor_DrawCursor_Interpolation_Bilinear.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>对缩放后的光标边缘进行平滑插值，在非整数倍缩放时锯齿更少。</value>
+  </data>
+  <data name="Profile_CaptureMethod_GraphicsCapture_Tip" xml:space="preserve">
+    <value>Windows 现代窗口捕获方式，兼容性最好且支持窗口模式与 HDR（推荐）。</value>
+  </data>
+  <data name="Profile_CaptureMethod_DesktopDuplication_Tip" xml:space="preserve">
+    <value>直接捕获整块显示器输出，仅支持全屏模式；若 Graphics Capture 出现黑屏或画面冻结可尝试此项。</value>
+  </data>
+  <data name="Profile_CaptureMethod_GDI_Tip" xml:space="preserve">
+    <value>传统 GDI 窗口捕获方式，性能开销较高，仅建议用于不兼容硬件加速捕获的老旧软件。</value>
+  </data>
+  <data name="Profile_CaptureMethod_DwmSharedSurface_Tip" xml:space="preserve">
+    <value>读取桌面窗口管理器的共享表面，适合部分无法被 Graphics Capture 捕获的特殊窗口。</value>
+  </data>
+  <data name="Profile_Multimonitor_Closest_Tip" xml:space="preserve">
+    <value>将全屏缩放输出到距离源窗口最近（占比最大）的显示器上。</value>
+  </data>
+  <data name="Profile_Multimonitor_Intersected_Tip" xml:space="preserve">
+    <value>将全屏缩放扩展覆盖源窗口所跨越的全部显示器。</value>
+  </data>
+  <data name="Profile_Multimonitor_All_Tip" xml:space="preserve">
+    <value>将全屏缩放跨越当前连接的所有显示器输出。</value>
+  </data>
+  <data name="Profile_Multimonitor_Specific_Tip" xml:space="preserve">
+    <value>始终将全屏缩放输出到这台指定显示器，即使源窗口当前位于其他屏幕上。</value>
+  </data>
+  <data name="Profile_Multimonitor_Unavailable_Tip" xml:space="preserve">
+    <value>上次保存的目标显示器当前未连接；重新连接后将自动恢复使用，或改选其他显示器。</value>
+  </data>
+  <data name="Profile_GraphicsCard_Auto_Tip" xml:space="preserve">
+    <value>由系统自动选择用于 Magpie 渲染的显卡，通常与输出显示器所连显卡一致（推荐）。</value>
+  </data>
+  <data name="Profile_GraphicsCard_Adapter_Tip" xml:space="preserve">
+    <value>强制使用这块指定显卡运行 Magpie 效果组；双显卡设备可将计算负担分配到独立显卡或核显。</value>
+  </data>
+  <data name="Profile_GraphicsCard_None_Tip" xml:space="preserve">
+    <value>当前未检测到可用的图形适配器，请检查显卡驱动或显示设备状态。</value>
+  </data>
+  <data name="Profile_GraphicsCard_Unavailable_Tip" xml:space="preserve">
+    <value>此配置保存的显卡当前不可用，缩放时将暂时回落至自动选择；重新启用该显卡后会自动恢复。</value>
+  </data>
+  <data name="Profile_WindowedScale_Preset_Tip" xml:space="preserve">
+    <value>以所选固定倍率启动窗口模式缩放；启动后仍可拖动窗口边框自由调整大小。</value>
+  </data>
+  <data name="Profile_CursorScale_Preset_Tip" xml:space="preserve">
+    <value>将缩放画面中的鼠标光标固定按所选倍率显示。</value>
+  </data>
+  <data name="Overlay_Tab_FrameAndPerformance" xml:space="preserve">
+    <value>帧率与性能</value>
+  </data>
+  <data name="Overlay_Section_FrameAndSync" xml:space="preserve">
+    <value>帧率与同步</value>
+  </data>
+  <data name="Overlay_Section_PerformanceAndScheduling" xml:space="preserve">
+    <value>性能与调度</value>
+  </data>
+  <data name="Overlay_PublicationBuffer_SoftwareFgNote" xml:space="preserve">
+    <value>当前效果组使用软件插帧，需切换后应用重启生效。</value>
+  </data>
+  <data name="Overlay_GpuPriority_D3D12QueueNote" xml:space="preserve">
+    <value>当前包含 D3D12 效果，GPU 优先级需应用重启后重建队列生效。</value>
+  </data>
+  <data name="Overlay_RtssSync_Tip" xml:space="preserve">
+    <value>启用后在固定帧率模式下通过 RTSS 自动限制源窗口帧率，并实时生效。</value>
+  </data>
+  <data name="Overlay_Tip_Content_Source" xml:space="preserve">
+    <value>跟随源窗口的实际输出节奏逐帧处理，不额外设定固定帧率目标。</value>
+  </data>
+  <data name="Overlay_Tip_Content_Custom" xml:space="preserve">
+    <value>按下方指定的固定帧率驱动效果组处理；适合配合插帧或稳定输出节奏。</value>
+  </data>
+  <data name="Overlay_Tip_Sync_Default" xml:space="preserve">
+    <value>由系统快速合成最新完成的画面，无撕裂且不锁死帧率；适合大多数显示器与窗口/全屏场景。</value>
+  </data>
+  <data name="Overlay_Tip_Sync_VSync" xml:space="preserve">
+    <value>严格同步至显示器刷新率，消除画面撕裂并维持稳定输出节奏，但会增加少量操作延迟。</value>
+  </data>
+  <data name="Overlay_Tip_Sync_AllowTearing" xml:space="preserve">
+    <value>立即上屏不等待垂直回扫，可获得最低显示延迟，但在非 VRR 屏幕上可能出现画面撕裂。</value>
+  </data>
+  <data name="Overlay_Tip_Sync_VRR" xml:space="preserve">
+    <value>启用支持撕裂标志的可变刷新率呈现，使 G-Sync / FreeSync 显示器动态匹配输出帧率，兼顾低延迟与无撕裂。</value>
+  </data>
+  <data name="Overlay_Tip_Queue_Auto" xml:space="preserve">
+    <value>根据当前效果组自动选择合适的在途帧缓冲深度，兼顾响应速度与帧率平稳。</value>
+  </data>
+  <data name="Overlay_Tip_Queue_1" xml:space="preserve">
+    <value>最多保留 1 帧在途缓冲，延迟最低并严格限制帧堆积；显卡负载偏高时帧率波动可能略大。</value>
+  </data>
+  <data name="Overlay_Tip_Queue_2" xml:space="preserve">
+    <value>保留 2 帧在途缓冲，在操作延迟与渲染吞吐之间取得均衡。</value>
+  </data>
+  <data name="Overlay_Tip_Queue_3" xml:space="preserve">
+    <value>保留 3 帧在途缓冲，更好地吸收单帧耗时波动以维持高帧率，但操作延迟略高。</value>
+  </data>
+  <data name="Overlay_Tip_Pacing_FrontEdge" xml:space="preserve">
+    <value>在帧周期起始阶段精确对齐唤醒，延迟更低，适合对操作响应敏感的游戏。</value>
+  </data>
+  <data name="Overlay_Tip_Pacing_Async" xml:space="preserve">
+    <value>使用独立异步计时节拍控制处理节奏，帧间隔更平滑，适合视频或偏重稳定性的场景。</value>
+  </data>
+  <data name="Overlay_Tip_Pacing_Reflex" xml:space="preserve">
+    <value>在支持 NVIDIA Reflex 的环境中使用低延迟限帧节奏，减少渲染队列堆积。</value>
+  </data>
+  <data name="Overlay_Tip_Dup_Always" xml:space="preserve">
+    <value>始终检测重复画面并在无变化时跳过效果处理，最省显卡性能；若画面偶发停顿可改用动态检测。</value>
+  </data>
+  <data name="Overlay_Tip_Dup_Dynamic" xml:space="preserve">
+    <value>根据画面变化情况自动开关重复帧跳过，在省电与动态流畅度之间保持平衡（推荐）。</value>
+  </data>
+  <data name="Overlay_Tip_Dup_Never" xml:space="preserve">
+    <value>从不跳过重复帧，每一帧都完整运行效果组；适合基准测试或排查画面更新异常。</value>
+  </data>
+  <data name="Overlay_Tip_PubBuf_DualSlot" xml:space="preserve">
+    <value>使用双缓冲槽交替传递渲染结果，减少前后端等待，适合大多数场景（推荐）。</value>
+  </data>
+  <data name="Overlay_Tip_PubBuf_SingleSlot" xml:space="preserve">
+    <value>仅使用单个直通缓冲槽，可减少显存占用并提升部分外部驱动补帧或老驱动的兼容性。</value>
+  </data>
+  <data name="Overlay_Tip_GpuPrio_Normal" xml:space="preserve">
+    <value>使用默认显卡调度优先级，与游戏及其他应用平等竞争 GPU 资源。</value>
+  </data>
+  <data name="Overlay_Tip_GpuPrio_High" xml:space="preserve">
+    <value>提高 Magpie 的显卡调度优先级，减少游戏满载时的缩放/插帧掉帧（推荐）。</value>
+  </data>
+  <data name="Overlay_Tip_GpuPrio_Realtime" xml:space="preserve">
+    <value>请求最高级别 GPU 实时调度，需要管理员权限；权限不足时自动回落至高优先级。</value>
+  </data>
+  <data name="Overlay_Tip_CpuPrio_Normal" xml:space="preserve">
+    <value>保持默认进程 CPU 优先级，不做额外调度提升。</value>
+  </data>
+  <data name="Overlay_Tip_CpuPrio_AboveNormal" xml:space="preserve">
+    <value>缩放期间略微提高 Magpie 的 CPU 优先级，有助于降低高 CPU 占用游戏中的帧节奏抖动。</value>
+  </data>
+  <data name="Overlay_Tip_CpuPrio_High" xml:space="preserve">
+    <value>缩放期间使用高 CPU 优先级以优先保障捕获与调度，停止缩放后自动恢复正常。</value>
+  </data>
+  <data name="Profile_Multimonitor_Specific_GroupTitle" xml:space="preserve">
+    <value>指定显示器</value>
+  </data>
+  <data name="Profile_GraphicsCard_Adapter_GroupTitle" xml:space="preserve">
+    <value>指定显卡</value>
+  </data>
+  <data name="Profile_DestAlignment_Edges_GroupTitle" xml:space="preserve">
+    <value>其余八向对齐</value>
+  </data>
+  <data name="Profile_DestAlignment_Edges_GroupTip" xml:space="preserve">
+    <value>全屏模式下若输出画面未铺满屏幕，可将画面贴靠对应的屏幕边缘或四角。</value>
   </data>
 </root>

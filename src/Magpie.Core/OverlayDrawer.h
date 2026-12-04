@@ -27,6 +27,15 @@ public:
 	void SetGpuTelemetryMonitor(GpuTelemetryMonitor* monitor, std::function<void()> onActiveChanged = nullptr) noexcept;
 	bool NeedsGpuTelemetry() const noexcept;
 
+	bool BuildFrame(
+		uint32_t fps,
+		const EffectsProfilerSnapshot& profile,
+		float hdrWhiteScale
+	) noexcept;
+	void RenderPrepared(
+		POINT drawOffset,
+		float hdrWhiteScale
+	) noexcept;
 	void Draw(
 		uint32_t fps,
 		const EffectsProfilerSnapshot& profile,
@@ -50,6 +59,8 @@ public:
 	bool AnyVisibleWindow() const noexcept;
 	bool CanBackoffPoll() const noexcept;
 	bool CanBypassDraw() const noexcept;
+	bool CanUseCachedDraw() const noexcept;
+	bool DrawCached(POINT drawOffset, float hdrWhiteScale) noexcept;
 	bool HasRenderedGeometry() const noexcept { return _lastDrawHadGeometry; }
 	bool IsEffectParametersVisible() const noexcept { return _isEffectParametersVisible; }
 	bool IsEditingParameters() const noexcept { return _parameterFocusSwitchingEnabled && _parameterPanelState == ParameterPanelState::Edit; }
@@ -201,6 +212,8 @@ private:
 
 	void _ClearStatesIfNoVisibleWindow() noexcept;
 	void _FlushDirtyOverlaySettings() noexcept;
+	POINT _CurrentCursorPos() const noexcept;
+	bool _IsPointerOverInteractive(POINT cursorPos) const noexcept;
 	bool _NeedsInteractiveGpuTelemetry() const noexcept;
 	bool _NeedsProactiveGpuTelemetry() const noexcept;
 	void _SyncGpuTelemetryActive() const noexcept;
@@ -264,12 +277,10 @@ private:
 	ParameterPanelAnchor _parameterHoverAnchor;
 	std::vector<std::vector<float>> _submittedEffectParameterValues;
 	std::vector<EffectOption> _submittedEffectOptions;
-	FrameRefreshSettings _startupFrameRefresh;
-	FrameRefreshSettings _draftFrameRefresh;
-	FrameRefreshSettings _submittedFrameRefresh;
-	bool _startupRtssContentSync = false;
-	bool _draftRtssContentSync = false;
-	bool _submittedRtssContentSync = false;
+	SessionPerformanceSettings _startupPerformance;
+	SessionPerformanceSettings _appliedPerformance;
+	SessionPerformanceSettings _draftPerformance;
+	SessionPerformanceSettings _submittedPerformance;
 	std::shared_ptr<EffectParametersSaveState> _effectParametersSaveState;
 	uint64_t _effectParametersRevision = 0;
 	uint64_t _lastEffectParametersSaveResult = 0;
@@ -298,6 +309,10 @@ private:
 	ImGuiImpl _imguiImpl;
 	bool _isHdrOverlay = false;
 	bool _lastDrawHadGeometry = false;
+	bool _hasPreparedFrame = false;
+	bool _preparedNeedRedraw = false;
+	bool _preparedNeedsLayoutFollowUp = false;
+	bool _activeProfilerRunning = false;
 
 	uint32_t _lastFPS = std::numeric_limits<uint32_t>::max();
 	std::string _lastFrameRateText;
@@ -317,6 +332,8 @@ private:
 	bool _isToolbarPinned = false;
 	bool _isCursorOnCaptionArea = false;
 	bool _isToolbarItemActive = false;
+	bool _lastPointerOverInteractive = false;
+	POINT _lastInteractiveCursorPos{ LONG_MIN, LONG_MIN };
 	ToolbarPlacement _toolbarPlacement;
 	bool _isToolbarDragHovered = false;
 	std::optional<ImVec4> _stagedToolbarRect, _presentedToolbarRect;

@@ -24,17 +24,19 @@ function Extract-One([string]$Text, [string]$Pattern, [string]$Name) {
     if ($matches.Count -ne 1) { throw "Expected one production $Name, found $($matches.Count)." }
     return $matches[0]
 }
-$shaderPattern = '(?s)constexpr char DENSIFY_HLSL\[\] = R"\((?<body>.*?)\)";'
-$methodPattern = '(?ms)^\tbool Densify\(\) noexcept \{.*?^\t\}\r?$'
+$candidateShaderPattern = '(?s)constexpr char DENSIFY_TILED_HLSL\[\] = R"\((?<body>.*?)\)";'
+$referenceShaderPattern = '(?s)constexpr char DENSIFY_HLSL\[\] = R"\((?<body>.*?)\)";'
+$candidateMethodPattern = '(?ms)^\tbool Densify\(uint32_t slot\) noexcept \{.*?^\t\}\r?$'
+$referenceMethodPattern = '(?ms)^\tbool Densify\(\) noexcept \{.*?^\t\}\r?$'
 $resetPattern = '(?ms)^\tif \(resetFrame\) \{.*?^\t\}\r?$'
-$newShader = (Extract-One $candidate $shaderPattern 'candidate Densify shader').Groups['body'].Value
-$oldShader = (Extract-One $reference $shaderPattern 'reference Densify shader').Groups['body'].Value
+$newShader = (Extract-One $candidate $candidateShaderPattern 'candidate Densify shader').Groups['body'].Value
+$oldShader = (Extract-One $reference $referenceShaderPattern 'reference Densify shader').Groups['body'].Value
 @('inline constexpr char AMD_CONFIDENCE_CANDIDATE_SHADER[] = R"(' + $newShader + ')";',
   'inline constexpr char AMD_CONFIDENCE_REFERENCE_SHADER[] = R"(' + $oldShader + ')";') -join "`n" |
     Set-Content -LiteralPath (Join-Path $outputPath 'AmdConfidenceShadersUnderTest.h') -Encoding utf8NoBOM
-(Extract-One $candidate $methodPattern 'candidate Densify method').Value |
+(Extract-One $candidate $candidateMethodPattern 'candidate Densify method').Value |
     Set-Content -LiteralPath (Join-Path $outputPath 'AmdConfidenceDensifyUnderTest.inl') -Encoding utf8NoBOM
-(Extract-One $reference $methodPattern 'reference Densify method').Value |
+(Extract-One $reference $referenceMethodPattern 'reference Densify method').Value |
     Set-Content -LiteralPath (Join-Path $outputPath 'AmdConfidenceReferenceDensify.inl') -Encoding utf8NoBOM
 (Extract-One $candidate $resetPattern 'candidate reset/valid branch').Value |
     Set-Content -LiteralPath (Join-Path $outputPath 'AmdConfidenceResetUnderTest.inl') -Encoding utf8NoBOM

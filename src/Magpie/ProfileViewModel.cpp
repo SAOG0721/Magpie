@@ -8,6 +8,7 @@
 #include "AppXReader.h"
 #include "IconHelper.h"
 #include "ProfileService.h"
+#include "RegionPickerService.h"
 #include "StrHelper.h"
 #include "Win32Helper.h"
 #include "AppSettings.h"
@@ -76,6 +77,14 @@ ProfileViewModel::ProfileViewModel(int profileIdx, bool initializePageData)
 		RaisePropertyChanged(L"OpenScalingModeTooltip");
 		RaisePropertyChanged(L"FrameRefreshNotice");
 		RaisePropertyChanged(L"ShowFrameRefreshNotice");
+	});
+	_croppingChangedRevoker = ProfileService::Get().CroppingChanged(auto_revoke, [this](const Profile& profile) {
+		if (!_data || profile.runtimeIdentity != _data->runtimeIdentity) return;
+		RaisePropertyChanged(L"IsCroppingEnabled");
+		RaisePropertyChanged(L"CroppingLeft");
+		RaisePropertyChanged(L"CroppingTop");
+		RaisePropertyChanged(L"CroppingRight");
+		RaisePropertyChanged(L"CroppingBottom");
 	});
 	_BuildMonitorOptions();
 	_BuildGraphicsCards();
@@ -872,6 +881,8 @@ bool ProfileViewModel::ShowGraphicsCardUnavailableWarning() const noexcept {
 
 void ProfileViewModel::_NotifyFrameRefreshChanged() {
 	RaisePropertyChanged(L"IsVRREnabled");
+	RaisePropertyChanged(L"SyncModeIndex");
+	RaisePropertyChanged(L"TargetFrameQueueIndex");
 	_NotifyRtssChanged();
 	RaisePropertyChanged(L"ContentFrameRateModeIndex");
 	RaisePropertyChanged(L"ContentFrameRate");
@@ -879,6 +890,9 @@ void ProfileViewModel::_NotifyFrameRefreshChanged() {
 	RaisePropertyChanged(L"IsContentPacingEnabled");
 	RaisePropertyChanged(L"ShowContentFrameRate");
 	RaisePropertyChanged(L"DuplicateFrameDetectionMode");
+	RaisePropertyChanged(L"GpuPriorityIndex");
+	RaisePropertyChanged(L"CpuPriorityIndex");
+	RaisePropertyChanged(L"PublicationBufferModeIndex");
 	RaisePropertyChanged(L"AdvancedFrameRefreshSummary");
 	RaisePropertyChanged(L"FrameRefreshNotice");
 	RaisePropertyChanged(L"ShowFrameRefreshNotice");
@@ -889,12 +903,81 @@ void ProfileViewModel::_SaveFrameRefresh() {
 	AppSettings::Get().SaveAsync();
 }
 
-bool ProfileViewModel::IsVRREnabled() const noexcept { return _data->frameRefresh.vrrEnabled; }
+bool ProfileViewModel::IsVRREnabled() const noexcept { return _data->frameRefresh.IsVrrRequested(); }
 void ProfileViewModel::IsVRREnabled(bool value) {
-	if (_data->frameRefresh.vrrEnabled == value) return;
-	_data->frameRefresh.vrrEnabled = value;
+	if (_data->frameRefresh.IsVrrRequested() == value) return;
+	_data->frameRefresh.SetVrrEnabled(value);
 	_SaveFrameRefresh();
 	RaisePropertyChanged(L"IsVRREnabled");
+	RaisePropertyChanged(L"SyncModeIndex");
+	RaisePropertyChanged(L"FrameRefreshNotice");
+	RaisePropertyChanged(L"ShowFrameRefreshNotice");
+}
+
+int32_t ProfileViewModel::SyncModeIndex() const noexcept {
+	return int32_t(EffectiveFrameRefreshSettings(_data->frameRefresh, false).syncMode);
+}
+void ProfileViewModel::SyncModeIndex(int32_t value) {
+	if (value < 0 || value > 3) return;
+	const auto next = RenderSyncMode(value);
+	if (_data->frameRefresh.syncMode == next &&
+		_data->frameRefresh.vrrEnabled == (next == RenderSyncMode::VRR)) {
+		return;
+	}
+	_data->frameRefresh.SetSyncMode(next);
+	_SaveFrameRefresh();
+	RaisePropertyChanged(L"SyncModeIndex");
+	RaisePropertyChanged(L"IsVRREnabled");
+	RaisePropertyChanged(L"FrameRefreshNotice");
+	RaisePropertyChanged(L"ShowFrameRefreshNotice");
+}
+
+int32_t ProfileViewModel::TargetFrameQueueIndex() const noexcept {
+	return int32_t(EffectiveFrameRefreshSettings(_data->frameRefresh, false).targetFrameQueue);
+}
+void ProfileViewModel::TargetFrameQueueIndex(int32_t value) {
+	if (value < 0 || value > 3) return;
+	const uint32_t next = static_cast<uint32_t>(value);
+	if (_data->frameRefresh.targetFrameQueue == next) return;
+	_data->frameRefresh.targetFrameQueue = next;
+	_SaveFrameRefresh();
+	RaisePropertyChanged(L"TargetFrameQueueIndex");
+}
+
+int32_t ProfileViewModel::GpuPriorityIndex() const noexcept {
+	return int32_t(NormalizeGpuPriorityMode(static_cast<uint32_t>(_data->gpuPriority)));
+}
+void ProfileViewModel::GpuPriorityIndex(int32_t value) {
+	if (value < 0 || value > 2) return;
+	const auto next = GpuPriorityMode(value);
+	if (_data->gpuPriority == next) return;
+	_data->gpuPriority = next;
+	_SaveFrameRefresh();
+	RaisePropertyChanged(L"GpuPriorityIndex");
+}
+
+int32_t ProfileViewModel::CpuPriorityIndex() const noexcept {
+	return int32_t(NormalizeCpuPriorityMode(static_cast<uint32_t>(_data->cpuPriority)));
+}
+void ProfileViewModel::CpuPriorityIndex(int32_t value) {
+	if (value < 0 || value > 2) return;
+	const auto next = CpuPriorityMode(value);
+	if (_data->cpuPriority == next) return;
+	_data->cpuPriority = next;
+	_SaveFrameRefresh();
+	RaisePropertyChanged(L"CpuPriorityIndex");
+}
+
+int32_t ProfileViewModel::PublicationBufferModeIndex() const noexcept {
+	return int32_t(NormalizePublicationBufferMode(static_cast<uint32_t>(_data->publicationBufferMode)));
+}
+void ProfileViewModel::PublicationBufferModeIndex(int32_t value) {
+	if (value < 0 || value > 1) return;
+	const auto next = PublicationBufferMode(value);
+	if (_data->publicationBufferMode == next) return;
+	_data->publicationBufferMode = next;
+	_SaveFrameRefresh();
+	RaisePropertyChanged(L"PublicationBufferModeIndex");
 }
 
 void ProfileViewModel::_NotifyRtssChanged() {
@@ -1034,6 +1117,15 @@ constexpr std::wstring_view HEAVY_GPU_EFFECTS[] = {
 bool HasHeavyGpuEffects(const ::Magpie::ScalingMode& mode) noexcept {
 	for (const ::Magpie::EffectItem& effect : mode.effects) {
 		if (std::ranges::find(HEAVY_GPU_EFFECTS, std::wstring_view(effect.name)) != std::end(HEAVY_GPU_EFFECTS)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool HasXeSSFGEffect(const ::Magpie::ScalingMode& mode) noexcept {
+	for (const ::Magpie::EffectItem& effect : mode.effects) {
+		if (std::wstring_view(effect.name).starts_with(L"XeSSFG\\")) {
 			return true;
 		}
 	}
@@ -1180,7 +1272,7 @@ void ProfileViewModel::DuplicateFrameDetectionMode(int32_t value) {
 			AppSettings::Get().IsStatisticsForDynamicDetectionEnabled(false);
 		}
 	}
-	AppSettings::Get().SaveAsync();
+	_SaveFrameRefresh();
 	RaisePropertyChanged(L"DuplicateFrameDetectionMode");
 	RaisePropertyChanged(L"AdvancedFrameRefreshSummary");
 }
@@ -1229,6 +1321,24 @@ hstring ProfileViewModel::FrameRefreshNotice() const noexcept {
 	if (_ShowRtssSyncedRate() && !IsRtssSyncAvailable()) {
 		if (!text.empty()) text += L"\n";
 		text += loader.GetString(L"FrameRefresh_RtssWaitingContentNotice");
+	}
+	if (_data && s.AllowsTearing() && _data->IsDirectFlipDisabled()) {
+		const hstring directFlipNotice = loader.GetString(L"FrameRefresh_SyncMode_DirectFlipNotice");
+		if (!directFlipNotice.empty()) {
+			if (!text.empty()) text += L"\n";
+			text += directFlipNotice;
+		}
+	}
+	if (_data && s.IsVSyncRequested()) {
+		const auto& modes = AppSettings::Get().ScalingModes();
+		if (_data->scalingMode >= 0 && static_cast<size_t>(_data->scalingMode) < modes.size() &&
+			HasXeSSFGEffect(modes[_data->scalingMode])) {
+			const hstring xessNotice = loader.GetString(L"FrameRefresh_SyncMode_XeSSFGVSyncNotice");
+			if (!xessNotice.empty()) {
+				if (!text.empty()) text += L"\n";
+				text += xessNotice;
+			}
+		}
 	}
 	if (_data && (!IsRtssManaged() || !IsRtssSyncAvailable())) {
 		const auto& modes = AppSettings::Get().ScalingModes();
@@ -1347,6 +1457,13 @@ void ProfileViewModel::CroppingBottom(double value) {
 	AppSettings::Get().SaveAsync();
 
 	RaisePropertyChanged(L"CroppingBottom");
+}
+
+void ProfileViewModel::PickCroppingFromScreen() noexcept {
+	if (!_data) {
+		return;
+	}
+	RegionPickerService::Get().StartPickForProfileCropping(_data->runtimeIdentity);
 }
 
 bool ProfileViewModel::IsAdjustCursorSpeed() const noexcept {
@@ -1511,6 +1628,8 @@ void ProfileViewModel::IsDirectFlipDisabled(bool value) {
 	AppSettings::Get().SaveAsync();
 
 	RaisePropertyChanged(L"IsDirectFlipDisabled");
+	RaisePropertyChanged(L"FrameRefreshNotice");
+	RaisePropertyChanged(L"ShowFrameRefreshNotice");
 }
 
 fire_and_forget ProfileViewModel::_LoadIcon() {

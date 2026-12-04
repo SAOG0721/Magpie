@@ -46,6 +46,8 @@ public:
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset) noexcept override;
 	bool EndOverlayFrame() noexcept override;
 	void SetOverlayContentVisible(bool visible) noexcept override;
+	void SyncOverlayWindow() noexcept override;
+	void BeginShutdown() noexcept override;
 	bool UsesFrameLatencyWaitableObject() const noexcept override { return true; }
 	bool OnResize() noexcept override;
 protected:
@@ -54,7 +56,6 @@ protected:
 private:
 	bool _BeginFrame(winrt::com_ptr<ID3D11Texture2D>& frameTex,
 		winrt::com_ptr<ID3D11RenderTargetView>& frameRtv, POINT& drawOffset, bool idle) noexcept;
-	bool _ResizeOverlaySurface() noexcept;
 	std::optional<uint32_t> _lastSubmittedFrameCount;
 	[[maybe_unused]] std::unique_ptr<Impl, ImplDeleter> _impl;
 };

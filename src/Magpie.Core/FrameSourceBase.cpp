@@ -45,6 +45,10 @@ bool FrameSourceBase::Initialize(DeviceResources& deviceResources, BackendDescri
 	_deviceResources = &deviceResources;
 	_descriptorStore = &descriptorStore;
 
+	const ScalingOptions& options = ScalingWindow::Get().Options();
+	_liveDuplicateDetectionMode.store(options.duplicateFrameDetectionMode, std::memory_order_release);
+	_liveDynamicStatsEnabled.store(options.IsStatisticsForDynamicDetectionEnabled(), std::memory_order_release);
+
 	if (!_Initialize()) {
 		Logger::Get().Error("_Initialize 失败");
 		return false;
@@ -174,7 +178,7 @@ FrameSourceState FrameSourceBase::_FilterDuplicateFrame(FrameSourceState state, 
 	}
 
 	const ScalingOptions& options = ScalingWindow::Get().Options();
-	const auto duplicateFrameDetectionMode = options.duplicateFrameDetectionMode;
+	const auto duplicateFrameDetectionMode = _liveDuplicateDetectionMode.load(std::memory_order_acquire);
 	if (state != FrameSourceState::NewFrame || (newSequence && _prevFrame) || forceAccept ||
 		duplicateFrameDetectionMode == DuplicateFrameDetectionMode::Never ||
 		options.Is3DGameMode()) {
@@ -230,7 +234,7 @@ FrameSourceState FrameSourceBase::_FilterDuplicateFrame(FrameSourceState state, 
 	//
 	///////////////////////////////////////////////
 
-	const bool isStatisticsEnabled = options.IsStatisticsForDynamicDetectionEnabled();
+	const bool isStatisticsEnabled = _liveDynamicStatsEnabled.load(std::memory_order_acquire);
 
 	if (_isCheckingForDuplicateFrame) {
 		if (--_framesLeft == 0) {
@@ -427,6 +431,22 @@ bool FrameSourceBase::PrepareHdrOutputForResize() noexcept {
 
 std::pair<uint32_t, uint32_t> FrameSourceBase::GetStatisticsForDynamicDetection() const noexcept {
 	return _statistics.load(std::memory_order_relaxed);
+}
+
+void FrameSourceBase::SetDuplicateFrameDetectionMode(
+	DuplicateFrameDetectionMode mode,
+	bool dynamicStatsEnabled
+) noexcept {
+	const auto prevMode = _liveDuplicateDetectionMode.load(std::memory_order_relaxed);
+	const bool prevStats = _liveDynamicStatsEnabled.load(std::memory_order_relaxed);
+	if (prevMode == mode && prevStats == dynamicStatsEnabled) {
+		return;
+	}
+	_liveDuplicateDetectionMode.store(mode, std::memory_order_release);
+	_liveDynamicStatsEnabled.store(dynamicStatsEnabled, std::memory_order_release);
+	_ResetDuplicateDetection();
+	Logger::Get().Info(fmt::format(
+		"Duplicate frame detection updated: mode={}", static_cast<uint32_t>(mode)));
 }
 
 void FrameSourceBase::_DisableRoundCornerInWin11() noexcept {

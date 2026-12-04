@@ -33,6 +33,8 @@ struct Harness {
 	ComPtr<ID3D11DeviceContext> context;
 	ComPtr<ID3D11ComputeShader> shader;
 	ComPtr<ID3D11Buffer> constants;
+	ComPtr<ID3D11Buffer> pqLut;
+	ComPtr<ID3D11ShaderResourceView> pqLutSrv;
 
 	Harness() {
 		D3D_FEATURE_LEVEL level;
@@ -48,6 +50,30 @@ struct Harness {
 		desc.ByteWidth = sizeof(AdapterConstants);
 		desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 		Hr(device->CreateBuffer(&desc, nullptr, &constants));
+		constexpr double m1 = 2610.0 / 16384.0;
+		constexpr double m2 = 2523.0 / 32.0;
+		constexpr double c1 = 3424.0 / 4096.0;
+		constexpr double c2 = 2413.0 / 128.0;
+		constexpr double c3 = 2392.0 / 128.0;
+		std::array<float, 1024> lut{};
+		for (uint32_t i = 0; i < 1024; ++i) {
+			const double v = double(i) / 1023.0;
+			const double p = std::pow(v, 1.0 / m2);
+			const double nits = std::pow(std::max(p - c1, 0.0) / std::max(c2 - c3 * p, 1e-6), 1.0 / m1) * 10000.0;
+			lut[i] = static_cast<float>(nits / 80.0);
+		}
+		D3D11_BUFFER_DESC lutDesc{};
+		lutDesc.ByteWidth = static_cast<UINT>(lut.size() * sizeof(float));
+		lutDesc.Usage = D3D11_USAGE_IMMUTABLE;
+		lutDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+		D3D11_SUBRESOURCE_DATA lutData{ lut.data(), 0, 0 };
+		Hr(device->CreateBuffer(&lutDesc, &lutData, &pqLut));
+		D3D11_SHADER_RESOURCE_VIEW_DESC lutSrvDesc{};
+		lutSrvDesc.Format = DXGI_FORMAT_R32_FLOAT;
+		lutSrvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+		lutSrvDesc.Buffer.FirstElement = 0;
+		lutSrvDesc.Buffer.NumElements = static_cast<UINT>(lut.size());
+		Hr(device->CreateShaderResourceView(pqLut.Get(), &lutSrvDesc, &pqLutSrv));
 	}
 
 	ComPtr<ID3D11Texture2D> Texture(DXGI_FORMAT format, const Pixel* data = nullptr) {
@@ -62,19 +88,29 @@ struct Harness {
 	}
 
 	void Dispatch(ID3D11Texture2D* input, ID3D11Texture2D* output, const AdapterConstants& values) {
+		AdapterConstants cb = values;
+		if (cb.logPeakDenom == 0.0f && cb.sdrWhiteNits > 0.0f && cb.hdrPeakNits > 0.0f) {
+			const float whiteScale = cb.sdrWhiteNits / 80.0f;
+			const float peak = std::max(cb.hdrPeakNits / 80.0f, whiteScale);
+			const float normalizedPeak = peak * cb.exposure / std::max(whiteScale, 1e-6f);
+			const float curveShoulder = std::max(cb.shoulder, 0.001f);
+			cb.logPeakDenom = std::log(1.0f + normalizedPeak / curveShoulder);
+			cb.invLogPeakDenom = cb.logPeakDenom > 0.0f ? 1.0f / cb.logPeakDenom : 0.0f;
+		}
 		ComPtr<ID3D11ShaderResourceView> srv;
 		ComPtr<ID3D11UnorderedAccessView> uav;
 		Hr(device->CreateShaderResourceView(input, nullptr, &srv));
 		Hr(device->CreateUnorderedAccessView(output, nullptr, &uav));
-		context->UpdateSubresource(constants.Get(), 0, nullptr, &values, 0, 0);
+		context->UpdateSubresource(constants.Get(), 0, nullptr, &cb, 0, 0);
 		context->CSSetShader(shader.Get(), nullptr, 0);
 		context->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
-		context->CSSetShaderResources(0, 1, srv.GetAddressOf());
+		ID3D11ShaderResourceView* srvs[2] = { srv.Get(), pqLutSrv.Get() };
+		context->CSSetShaderResources(0, 2, srvs);
 		context->CSSetUnorderedAccessViews(0, 1, uav.GetAddressOf(), nullptr);
 		context->Dispatch((Width + 7) / 8, 1, 1);
-		ID3D11ShaderResourceView* emptySrv = nullptr;
+		ID3D11ShaderResourceView* emptySrvs[2] = { nullptr, nullptr };
 		ID3D11UnorderedAccessView* emptyUav = nullptr;
-		context->CSSetShaderResources(0, 1, &emptySrv);
+		context->CSSetShaderResources(0, 2, emptySrvs);
 		context->CSSetUnorderedAccessViews(0, 1, &emptyUav, nullptr);
 	}
 
@@ -247,6 +283,10 @@ struct Harness {
 			const float value = 12.5f * i / (Width - 1);
 			pixels[i] = { value, value * 0.5f, value * 0.25f, 1.0f };
 		}
+		// Include signed wide-gamut Rec.2020 scRGB channels (< 0.0) to verify
+		// bounded normalization preserves negative primaries without clipping.
+		pixels[0] = { -0.45f, 2.0f, -0.15f, 1.0f };
+		pixels[1] = { -1.25f, -0.05f, 5.0f, 1.0f };
 		auto input = Texture(DXGI_FORMAT_R32G32B32A32_FLOAT, pixels.data());
 		auto proxy = Texture(DXGI_FORMAT_R32G32B32A32_FLOAT);
 		auto output = Texture(DXGI_FORMAT_R32G32B32A32_FLOAT);
@@ -259,6 +299,8 @@ struct Harness {
 		cb.mode = 3;
 		Dispatch(proxy.Get(), output.Get(), cb);
 		const auto restored = Read(output.Get());
+		Check(normalized[0][0] < 0.0f && restored[0][0] < 0.0f,
+			"Automatic DLSSNR boundary clipped negative wide-gamut scRGB");
 		for (UINT i = 0; i < Width; ++i) for (int channel = 0; channel < 3; ++channel) {
 			Check(std::abs(normalized[i][channel] - pixels[i][channel] / (white / 80.0f)) < 1e-4f,
 				"Automatic DLSSNR input white normalization mismatch");
@@ -291,12 +333,15 @@ struct Harness {
 		Dispatch(carrier.Get(), output.Get(), cb);
 		Dispatch(carrier.Get(), halfOutput.Get(), cb);
 		const auto expected = Read(reference.Get()), actual = Read(output.Get()), halves = Read(halfOutput.Get());
-		for (UINT i = 0; i < Width; ++i) for (int c = 0; c < 4; ++c) {
-			Check(std::isfinite(actual[i][c]) && std::isfinite(halves[i][c]), "Nonfinite packed HDR10 output");
-			Check(std::abs(actual[i][c] - expected[i][c]) <= std::abs(expected[i][c]) * 3e-4f + .002f,
-				"Packed byte decode differs from native HDR10/PQ/Rec2020 decode");
-			Check(std::abs(halves[i][c] - expected[i][c]) <= std::abs(expected[i][c]) * .001f + .002f,
-				"Packed HDR10 FP16 conversion lost precision or alpha");
+		for (UINT i = 0; i < Width; ++i) {
+			const float mag = std::abs(expected[i][0]) + std::abs(expected[i][1]) + std::abs(expected[i][2]);
+			for (int c = 0; c < 4; ++c) {
+				Check(std::isfinite(actual[i][c]) && std::isfinite(halves[i][c]), "Nonfinite packed HDR10 output");
+				Check(std::abs(actual[i][c] - expected[i][c]) <= mag * 3e-4f + .002f,
+					"Packed byte decode differs from native HDR10/PQ/Rec2020 decode");
+				Check(std::abs(halves[i][c] - expected[i][c]) <= std::max(mag, std::abs(expected[i][c])) * .001f + .002f,
+					"Packed HDR10 FP16 conversion lost precision or alpha");
+			}
 		}
 		// Independent double-precision ST2084 and BT.2020->BT.709 reference.
 		// Comparing mode 6 to mode 9 alone can hide the same gamut clipping bug.
@@ -308,14 +353,14 @@ struct Harness {
 		unsigned negativeChannels = 0;
 		for (UINT i = 0; i < Width; ++i) {
 			const double r = decode(words[i] & 1023), g = decode((words[i] >> 10) & 1023), b = decode((words[i] >> 20) & 1023);
-			const double reference[] = {1.6604910*r - .5876411*g - .0728499*b,
+			const double refRgb[] = {1.6604910*r - .5876411*g - .0728499*b,
 				-.1245505*r + 1.1328999*g - .0083494*b, -.0181508*r - .1005789*g + 1.1187297*b};
 			for (int c = 0; c < 3; ++c) {
 				// Signed matrix terms can cancel: bound accumulated input error,
 				// rather than dividing by a near-zero final component.
-				Check(std::abs(actual[i][c] - reference[c]) < (r+g+b) * .0003 + .002,
+				Check(std::abs(actual[i][c] - refRgb[c]) < (r+g+b) * .0003 + .002,
 					"HDR10 wide-gamut output disagrees with signed scRGB reference");
-				if (reference[c] < -.01) { ++negativeChannels; Check(actual[i][c] < 0, "Valid negative scRGB channel was clipped"); }
+				if (refRgb[c] < -.01) { ++negativeChannels; Check(actual[i][c] < 0, "Valid negative scRGB channel was clipped"); }
 			}
 		}
 		Check(negativeChannels > 100, "Wide-gamut reference did not exercise negative channels");

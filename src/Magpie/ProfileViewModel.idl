@@ -90,6 +90,11 @@ namespace Magpie {
 		String FrameRefreshNotice { get; };
 		void ResetFrameRefresh();
 		Boolean IsVRREnabled;
+		Int32 SyncModeIndex;
+		Int32 TargetFrameQueueIndex;
+		Int32 GpuPriorityIndex;
+		Int32 CpuPriorityIndex;
+		Int32 PublicationBufferModeIndex;
 
 		Boolean IsCaptureTitleBar;
 		Boolean CanCaptureTitleBar { get; };
@@ -99,6 +104,7 @@ namespace Magpie {
 		Double CroppingTop;
 		Double CroppingRight;
 		Double CroppingBottom;
+		void PickCroppingFromScreen();
 
 		Boolean IsAdjustCursorSpeed;
 		Int32 CursorScaling;

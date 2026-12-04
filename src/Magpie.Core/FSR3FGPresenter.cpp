@@ -9,10 +9,10 @@
 #include "Logger.h"
 #include "ScalingWindow.h"
 #include "Win32Helper.h"
+#include "IndependentOverlayLayer.h"
 #include <atomic>
 #include <array>
 #include <mutex>
-#include <dcomp.h>
 
 #ifdef MP_ENABLE_FSR3_FRAME_GENERATION
 #include "D3D12QueueHelper.h"
@@ -74,16 +74,8 @@ struct FSR3FGPresenter::Impl {
 	wil::unique_handle frameLatencyWaitableObject;
 	FrameLatencyGate frameLatencyGate;
 	std::chrono::steady_clock::time_point capacityWaitStarted{};
-	winrt::com_ptr<IDCompositionDesktopDevice> overlayDCompDevice;
-	winrt::com_ptr<IDCompositionTarget> overlayDCompTarget;
-	winrt::com_ptr<IDCompositionVisual2> overlayDCompVisual;
-	winrt::com_ptr<IDCompositionVirtualSurface> overlayDCompSurface;
-	ID3D11Texture2D* overlayCachedTex = nullptr;
-	winrt::com_ptr<ID3D11RenderTargetView> overlayCachedRtv;
-	bool overlayDrawActive = false;
-	bool overlayLazyDetachEnabled = false;
-	bool overlaySurfaceAttached = false;
-	bool overlayPendingVisible = true;
+	HWND hwndHost = nullptr;
+	IndependentOverlayLayer overlay;
 	HMODULE loaderModule = nullptr, providerModule = nullptr;
 	decltype(&ffxCreateContext) createContext = nullptr;
 	decltype(&ffxDestroyContext) destroyContext = nullptr;
@@ -182,11 +174,9 @@ static bool DisableAndDrain(FSR3FGPresenter::Impl& impl) noexcept {
 
 bool FSR3FGPresenter::Impl::Shutdown() noexcept {
 	std::scoped_lock lock(apiMutex);
+	overlay.BeginShutdown();
 	if (!DisableAndDrain(*this)) return false;
-	if (overlayDrawActive && overlayDCompSurface) overlayDCompSurface->EndDraw();
-	overlayDrawActive = false;
-	overlayCachedTex = nullptr;
-	overlayCachedRtv = nullptr;
+	overlay.Destroy();
 	if (fgContext && destroyContext && !Check(destroyContext(&fgContext, nullptr), "destroy FG context")) return false;
 	fgContext = nullptr;
 	backBuffers = {};
@@ -414,62 +404,6 @@ static void ReleaseSizeDependentResources(FSR3FGPresenter::Impl& impl) noexcept 
 	impl.zeroMotion12 = nullptr;
 	impl.flatDepth12 = nullptr;
 	impl.clearHeaps12.Reset();
-	impl.overlayCachedTex = nullptr;
-	impl.overlayCachedRtv = nullptr;
-}
-
-bool FSR3FGPresenter::_ResizeOverlaySurface() noexcept {
-	if (!_impl) {
-		return false;
-	}
-	Impl& impl = *_impl;
-	HRESULT hr = S_OK;
-	if (!impl.overlayDCompDevice) {
-		hr = DCompositionCreateDevice3(
-			impl.device11, IID_PPV_ARGS(impl.overlayDCompDevice.put()));
-		if (SUCCEEDED(hr)) {
-			hr = impl.overlayDCompDevice->CreateTargetForHwnd(
-				impl.hwnd, TRUE, impl.overlayDCompTarget.put());
-		}
-		if (SUCCEEDED(hr)) {
-			hr = impl.overlayDCompDevice->CreateVisual(impl.overlayDCompVisual.put());
-		}
-		if (SUCCEEDED(hr)) {
-			hr = impl.overlayDCompTarget->SetRoot(impl.overlayDCompVisual.get());
-		}
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Create FSR3FG independent UI visual failed", hr);
-			return false;
-		}
-	}
-
-	impl.overlayCachedTex = nullptr;
-	impl.overlayCachedRtv = nullptr;
-	if (impl.overlayDCompSurface) {
-		hr = impl.overlayDCompSurface->Resize(impl.width, impl.height);
-	} else {
-		hr = impl.overlayDCompDevice->CreateVirtualSurface(
-			impl.width, impl.height, ColorFormat(impl.hdrEnabled),
-			DXGI_ALPHA_MODE_PREMULTIPLIED, impl.overlayDCompSurface.put());
-		if (SUCCEEDED(hr)) {
-			if (impl.overlayLazyDetachEnabled) {
-				impl.overlaySurfaceAttached = false;
-			} else {
-				hr = impl.overlayDCompVisual->SetContent(impl.overlayDCompSurface.get());
-				if (SUCCEEDED(hr)) {
-					impl.overlaySurfaceAttached = true;
-				}
-			}
-		}
-	}
-	if (SUCCEEDED(hr)) {
-		hr = impl.overlayDCompDevice->Commit();
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Resize FSR3FG independent UI surface failed", hr);
-		return false;
-	}
-	return true;
 }
 
 
@@ -622,6 +556,7 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	std::unique_ptr<Impl, ImplDeleter> impl(new Impl());
 	impl->hdrEnabled = ScalingWindow::Get().Options().IsHdrCompatibilityEnabled();
 	impl->hwnd = hwndAttach;
+	impl->hwndHost = ScalingWindow::Get().Handle() ? ScalingWindow::Get().Handle() : hwndAttach;
 	impl->device11 = _deviceResources->GetD3DDevice();
 	impl->context11 = _deviceResources->GetD3DDC();
 	impl->factory = _deviceResources->GetDXGIFactory();
@@ -631,7 +566,6 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	impl->height = static_cast<uint32_t>(size.cy);
 	impl->generationRect = { 0, 0, size.cx, size.cy };
 	impl->externalMotionEnabled = true;
-	impl->overlayLazyDetachEnabled = true;
 	HRESULT hr = D3D12CreateDevice(_deviceResources->GetGraphicsAdapter(), D3D_FEATURE_LEVEL_12_0,
 		IID_PPV_ARGS(impl->device12.put()));
 	if (FAILED(hr)) return impl->Fail("create D3D12 device on selected adapter", hr);
@@ -661,7 +595,8 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 		return impl->Fail("D3D11/D3D12 adapter LUID mismatch");
 	hr = CreatePrioritizedD3D12CommandQueue(
 		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "FSR3FG",
-		D3D12_COMMAND_QUEUE_PRIORITY_GLOBAL_REALTIME, L"MAGPIE_D3D12_QUEUE_PRIORITY_FSR3FG");
+		D3D12_COMMAND_QUEUE_PRIORITY_HIGH, L"MAGPIE_D3D12_QUEUE_PRIORITY_FSR3FG",
+		D3D12QueueRole::PresentationOrFG);
 	for (uint32_t i = 0; SUCCEEDED(hr) && i < BUFFER_COUNT; ++i)
 		hr = impl->device12->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->allocators12[i].put()));
 	if (SUCCEEDED(hr)) hr = impl->device12->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -745,11 +680,15 @@ bool FSR3FGPresenter::_Initialize(HWND hwndAttach) noexcept {
 	const HRESULT association = impl->factory->MakeWindowAssociation(hwndAttach, DXGI_MWA_NO_ALT_ENTER);
 	_vrr.AltEnterDisabled(SUCCEEDED(association));
 	if (!CreateSizeDependentResources(*impl) || !CreateMotionShader(*impl) || !CreateFGContext(*impl)) return false;
+	if (!impl->overlay.InitializeOrResize(
+		*_deviceResources, impl->hwndHost, impl->width, impl->height, impl->hdrEnabled, "FSR3FG")) {
+		return false;
+	}
 	Logger::Get().Info(fmt::format("FSR3FG initialized: {}x{} {}, fixed 2x, FG=3.1.6 id={:#x}, swapchain=3.1.7 id={:#x}, adapter={:x}:{:x} LUID={:x}:{:x}, externalMotion={}, forward flat depth=1, virtual camera, asyncCompute=false; image-only experimental inputs",
 		impl->width, impl->height, impl->hdrEnabled ? "HDR/RGBA16F" : "SDR/RGBA8", impl->fgVersionId, impl->swapchainVersionId,
 		adapter.VendorId, adapter.DeviceId, uint32_t(luid.HighPart), luid.LowPart, true));
 	_impl = std::move(impl);
-	return _ResizeOverlaySurface();
+	return true;
 }
 
 void FSR3FGPresenter::SetSourceTiming(uint64_t frameId, uint64_t sequence, uint64_t generation, int64_t timestamp100ns) noexcept {
@@ -1082,13 +1021,20 @@ bool FSR3FGPresenter::OnResize() noexcept {
 	impl.allocatorFenceValues = {};
 	impl.frameLatencyWaitableObject.reset(impl.swapChain->GetFrameLatencyWaitableObject());
 	if (!impl.frameLatencyWaitableObject) return impl.Fail("resize capacity event");
-	if (!CreateSizeDependentResources(impl) || !CreateFGContext(impl) || !_ResizeOverlaySurface())
+	if (!CreateSizeDependentResources(impl) || !CreateFGContext(impl) ||
+		!impl.overlay.InitializeOrResize(*_deviceResources, impl.hwndHost, impl.width, impl.height, impl.hdrEnabled, "FSR3FG"))
 		return impl.Fail("recreate resources after resize");
 	return true;
 }
 
+void FSR3FGPresenter::BeginShutdown() noexcept {
+	if (_impl) {
+		_impl->overlay.BeginShutdown();
+	}
+}
+
 bool FSR3FGPresenter::HasIndependentOverlay() const noexcept {
-	return _impl && _impl->overlayDCompSurface;
+	return _impl && _impl->overlay.IsActive();
 }
 
 bool FSR3FGPresenter::BeginOverlayFrame(
@@ -1096,67 +1042,24 @@ bool FSR3FGPresenter::BeginOverlayFrame(
 	winrt::com_ptr<ID3D11RenderTargetView>& frameRtv,
 	POINT& drawOffset
 ) noexcept {
-	if (!_impl || !_impl->overlayDCompSurface || _impl->overlayDrawActive) {
-		return false;
-	}
-	Impl& impl = *_impl;
-	HRESULT hr = impl.overlayDCompSurface->BeginDraw(
-		nullptr, IID_PPV_ARGS(&frameTex), &drawOffset);
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Begin FSR3FG independent UI draw failed", hr);
-		return false;
-	}
-	impl.overlayDrawActive = true;
-	if (impl.overlayCachedTex != frameTex.get() || !impl.overlayCachedRtv) {
-		impl.overlayCachedTex = nullptr;
-		impl.overlayCachedRtv = nullptr;
-		hr = impl.device11->CreateRenderTargetView(
-			frameTex.get(), nullptr, impl.overlayCachedRtv.put());
-		if (FAILED(hr)) {
-			impl.overlayDCompSurface->EndDraw();
-			impl.overlayDrawActive = false;
-			Logger::Get().ComError("Create FSR3FG independent UI RTV failed", hr);
-			return false;
-		}
-		impl.overlayCachedTex = frameTex.get();
-	}
-	frameRtv = impl.overlayCachedRtv;
-	return true;
+	return _impl && _impl->overlay.BeginFrame(frameTex, frameRtv, drawOffset);
+}
+
+bool FSR3FGPresenter::EndOverlayFrame() noexcept {
+	return _impl && _impl->overlay.EndFrame();
 }
 
 void FSR3FGPresenter::SetOverlayContentVisible(bool visible) noexcept {
 	if (_impl) {
-		_impl->overlayPendingVisible = visible;
+		_impl->overlay.SetContentVisible(visible);
 	}
 }
 
-bool FSR3FGPresenter::EndOverlayFrame() noexcept {
-	if (!_impl || !_impl->overlayDrawActive) {
-		return false;
+void FSR3FGPresenter::SyncOverlayWindow() noexcept {
+	if (_impl) {
+		_impl->overlay.SyncWindow();
 	}
-	Impl& impl = *_impl;
-	impl.overlayDrawActive = false;
-	HRESULT hr = impl.overlayDCompSurface->EndDraw();
-	const bool desiredAttached = !impl.overlayLazyDetachEnabled || impl.overlayPendingVisible;
-	const bool attachmentChanged = impl.overlayLazyDetachEnabled &&
-		desiredAttached != impl.overlaySurfaceAttached;
-	if (SUCCEEDED(hr) && attachmentChanged) {
-		hr = impl.overlayDCompVisual->SetContent(
-			desiredAttached ? impl.overlayDCompSurface.get() : nullptr);
-	}
-	if (SUCCEEDED(hr)) {
-		hr = impl.overlayDCompDevice->Commit();
-		if (SUCCEEDED(hr) && attachmentChanged) {
-			impl.overlaySurfaceAttached = desiredAttached;
-		}
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Commit FSR3FG independent UI frame failed", hr);
-		return false;
-	}
-	return true;
 }
-
 
 }
 #else
@@ -1188,8 +1091,9 @@ bool FSR3FGPresenter::HasIndependentOverlay() const noexcept { return false; }
 bool FSR3FGPresenter::BeginOverlayFrame(winrt::com_ptr<ID3D11Texture2D>&, winrt::com_ptr<ID3D11RenderTargetView>&, POINT&) noexcept { return false; }
 bool FSR3FGPresenter::EndOverlayFrame() noexcept { return false; }
 void FSR3FGPresenter::SetOverlayContentVisible(bool) noexcept {}
+void FSR3FGPresenter::SyncOverlayWindow() noexcept {}
+void FSR3FGPresenter::BeginShutdown() noexcept {}
 void FSR3FGPresenter::SetProfilerEnabled(bool) noexcept {}
 bool FSR3FGPresenter::OnResize() noexcept { return false; }
-bool FSR3FGPresenter::_ResizeOverlaySurface() noexcept { return false; }
 }
 #endif

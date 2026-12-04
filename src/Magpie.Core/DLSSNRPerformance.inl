@@ -365,17 +365,20 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 	c.sourceWidth = full.sourceWidth; c.sourceHeight = full.sourceHeight;
 	c.width = full.width; c.height = full.height;
 	c.experimentalHdrPath = full.experimentalHdrPath; c.hdrPeakScale = full.hdrPeakScale;
+	c.hdrProxy = full.hdrProxy;
 	c.useResolutionScaling = true; c.convertInputToRgba = full.convertInputToRgba;
 	const DXGI_FORMAT referenceFormat = full.experimentalHdrPath ?
 		DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
 	const bool pipeline = _settings.processingMode == DLSSNRProcessingMode::Pipeline;
 	_failure.operation = "Create DLSSNR performance snapshots";
+	winrt::com_ptr<ID3D11RenderTargetView> zeroMotionRtv;
+	winrt::com_ptr<ID3D11RenderTargetView> zeroConfidenceRtv;
 	if (!p.generated.Create(c.device11, c.width, c.height, DXGI_FORMAT_R16G16B16A16_FLOAT) ||
 		!p.validity.Create(c.device11, c.width, c.height, DXGI_FORMAT_R8_UNORM) ||
 		!p.pendingMotion.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R16G16_FLOAT, true) ||
-		!p.pendingConfidence.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R8_UNORM, true) ||
-		!p.zeroMotion.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R16G16_FLOAT, true) ||
-		!p.zeroConfidence.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R8_UNORM, true)) return false;
+		!p.pendingConfidence.Create(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R8_UNORM, false) ||
+		!p.zeroMotion.CreateRenderTarget(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R16G16_FLOAT, zeroMotionRtv.put(), true) ||
+		!p.zeroConfidence.CreateRenderTarget(c.device11, c.sourceWidth, c.sourceHeight, DXGI_FORMAT_R8_UNORM, zeroConfidenceRtv.put(), false)) return false;
 	for (auto& slot : p.results) {
 		if (!slot.enhancement.Create(c.device11, c.width, c.height, DXGI_FORMAT_R16G16B16A16_FLOAT) ||
 			!slot.reference.Create(c.device11, c.width, c.height, referenceFormat)) return false;
@@ -392,8 +395,8 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 			FAILED(c.device11->CreateShaderResourceView(p.latestInput.get(), nullptr, p.latestInputSrv.put()))) return false;
 	}
 	const float zero[4]{};
-	c.context11->ClearUnorderedAccessViewFloat(p.zeroMotion.uav.get(), zero);
-	c.context11->ClearUnorderedAccessViewFloat(p.zeroConfidence.uav.get(), zero);
+	c.context11->ClearRenderTargetView(zeroMotionRtv.get(), zero);
+	c.context11->ClearRenderTargetView(zeroConfidenceRtv.get(), zero);
 	c.sharedInput11 = DirectXHelper::CreateTexture2D(c.device11, referenceFormat,
 		c.width, c.height, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 	c.sharedOutput11 = p.generated.texture;
@@ -403,7 +406,7 @@ bool DLSSNRFilter::InitializePerformance(ID3D11Texture2D* input, ID3D11Texture2D
 	// only for asynchronous Pipeline mailbox submission when it removes a
 	// downsample or colour-conversion dispatch. Synchronous Alternating passes
 	// c.sharedInput11 directly.
-	if (pipeline && (c.convertInputToRgba || c.width != c.sourceWidth || c.height != c.sourceHeight)) {
+	if (pipeline && (c.experimentalHdrPath || c.convertInputToRgba || c.width != c.sourceWidth || c.height != c.sourceHeight)) {
 		D3D11_TEXTURE2D_DESC preparedDesc{}; c.sharedInput11->GetDesc(&preparedDesc);
 		preparedDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 		if (FAILED(c.device11->CreateTexture2D(&preparedDesc, nullptr, p.latestPreparedInput.put()))) return false;
@@ -516,11 +519,23 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 		}
 	}
 	if (!changed && !p.state.reset && !p.compositeDirty && !HasReadyOutput()) return true;
+	if (c.experimentalHdrPath) {
+		const ColorDescription* color = context.inputMetadata.valid
+			? &context.inputMetadata.color
+			: (_hdrBoundary.hdrEnabled ? &_hdrBoundary.inputFrame.metadata.color : nullptr);
+		if (color) {
+			c.hdrProxy = ComputeHdrProxyParams(*color);
+			c.hdrPeakScale = c.hdrProxy.hdrPeakScale;
+			full.hdrProxy = c.hdrProxy;
+			full.hdrPeakScale = c.hdrPeakScale;
+		}
+	}
 	if (!PrepareInput(c, context.input)) return fail("DLSSNR current input preparation");
 	Performance::Constants values{c.width, c.height, c.sourceWidth, c.sourceHeight};
 	values.processingMode = uint32_t(_settings.processingMode);
 	values.recoverNvidiaResidual = p.recoverNvidiaResidual;
 	values.hdr = full.experimentalHdrPath ? 1u : 0u;
+	values.hdrWhiteScale = full.experimentalHdrPath ? c.hdrProxy.hdrWhiteScale : 1.0f;
 
 	ServiceAsync();
 	if (full.disabled) return false;
@@ -630,9 +645,6 @@ bool DLSSNRFilter::DrawPerformance(const NativeEffectDrawContext& context) noexc
 			dc->CopyResource(sample.buffer.get(), p.invalid.get()); dc->End(sample.done.get());
 			sample.pending = true; break;
 		}
-	}
-	if (c.experimentalHdrPath && context.inputMetadata.valid) {
-		c.hdrPeakScale = ComputeHdrPeakScale(context.inputMetadata.color);
 	}
 	if (!CompositeResidual(c, context.output, reducedDenoisedSrv, _settings,
 		nullptr, nullptr, nullptr, _temporalAttached && !_sparse, reducedDenoisedTex, &_lastTemporalResidual))
@@ -841,6 +853,7 @@ void DLSSNRFilter::ServiceAsync() noexcept {
 
 void DLSSNRFilter::ConfigureTemporalHistory(DLSSNRTemporal& temporal) const noexcept {
 	_temporalAttached = true;
+	temporal.SetHdrWhiteScale((_impl && _impl->experimentalHdrPath) ? _impl->hdrProxy.hdrWhiteScale : 1.0f);
 	temporal.SetRawInput(_lastTemporalResidual, _lastTemporalResidual != nullptr);
 	if (_sparse) {
 		const auto info=GetSparseOutputInfo();

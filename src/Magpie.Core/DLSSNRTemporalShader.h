@@ -23,7 +23,7 @@ cbuffer Settings : register(b0) {
     uint2 Size; uint UseMotion; uint Hdr;
     float HistoryWeight; uint Route; uint2 LowSize;
     uint4 Region; // x, y, exclusive right, exclusive bottom
-    float ChromaStrength; uint EnforceZero; uint UseReuseValidity; uint BypassHistory;
+    float ChromaStrength; uint EnforceZero; uint UseReuseValidity; float HdrWhiteScale;
 };
 groupshared float4 TileInput[100];
 groupshared float4 TileResidual[100];
@@ -32,6 +32,7 @@ groupshared float2 TileRawMeta[100];
 bool EnforceZeroEnabled() { return (EnforceZero & 1) != 0; }
 bool RawIsResidual() { return (EnforceZero & 2) != 0; }
 bool BaseEqualsInput() { return (EnforceZero & 4) != 0; }
+bool BypassHistoryEnabled() { return (EnforceZero & 8) != 0; }
 void LoadTemporalTileSample(uint idx, int2 tileOrigin, bool rawIsResidual, bool baseEqualsInput) {
     uint ty = idx / 10;
     uint tx = idx % 10;
@@ -46,7 +47,7 @@ void LoadTemporalTileSample(uint idx, int2 tileOrigin, bool rawIsResidual, bool 
     if (UseMotion != 0) TileMotion[idx] = Motion.Load(int3(coord, 0));
 }
 void LoadTemporalTile(uint2 group, uint lane) {
-    [branch] if (HistoryWeight > 0 && !BypassHistory) {
+    [branch] if (HistoryWeight > 0 && !BypassHistoryEnabled()) {
         int2 tileOrigin = int2(group * 8) - 1;
         bool rawIsResidual = RawIsResidual();
         bool baseEqualsInput = BaseEqualsInput();
@@ -61,7 +62,10 @@ float4 FinalTemporalColor(float4 color) {
     else result = FinalizeSDRColor(color.rgb);
     return float4(result,color.a);
 }
-float3 Guide(float3 c) { return Hdr ? c / (1 + abs(c)) : c; }
+float3 Guide(float3 c) {
+    float scale = HdrWhiteScale > 0.0 ? HdrWhiteScale : 1.0;
+    return Hdr ? c / (scale + abs(c)) : c;
+}
 bool Inside(int2 p) { return all(p >= int2(Region.xy)) && all(p < int2(Region.zw)); }
 bool PreviousFootprintInside(float2 previous) {
     return all(previous >= float2(Region.xy)) && all(previous <= float2(Region.zw) - 1);
@@ -196,7 +200,8 @@ void ProcessTemporal(uint2 pixel, uint2 local, bool recoverNvidiaHistory, float2
     if (any(pixel>=Size)) return;
     const bool rawIsResidual = RawIsResidual();
     const bool baseEqualsInput = BaseEqualsInput();
-    const bool tileLoaded = HistoryWeight > 0 && !BypassHistory;
+    const bool bypassHistory = BypassHistoryEnabled();
+    const bool tileLoaded = HistoryWeight > 0 && !bypassHistory;
     float4 original, base, rawColor;
     float3 current;
     bool finiteInput, finiteCurrent;
@@ -226,7 +231,7 @@ void ProcessTemporal(uint2 pixel, uint2 local, bool recoverNvidiaHistory, float2
         Output[p] = all(isfinite(base)) ? base : (finiteInput ? original : float4(0,0,0,1));
         return;
     }
-    if (BypassHistory) {
+    if (bypassHistory) {
         NextHistory[p] = 0;
         Output[p] = FinalTemporalColor(rawColor);
         return;
@@ -353,7 +358,7 @@ void mainNvidiaAlternating(uint3 id : SV_DispatchThreadID, uint3 group : SV_Grou
     float2 offset=0;
     float patchError=1;
     bool recovered=false;
-    bool allowRecovery=UseMotion && HistoryWeight>0 && !BypassHistory;
+    bool allowRecovery=UseMotion && HistoryWeight>0 && !BypassHistoryEnabled();
     if (allowRecovery) {
         float3 color=0;
         bool needsRecovery=false;
@@ -371,7 +376,7 @@ void mainNvidiaAlternating(uint3 id : SV_DispatchThreadID, uint3 group : SV_Grou
         }
         // This guide and history always belong to the previous output frame,
         // including when a fresh reconstruction replaces the older residual.
-        const LocalHistoryPatch patch={int2(group.xy*8),Size,Region,float2(1,1),3,true,false,false};
+        const LocalHistoryPatch patch={int2(group.xy*8),Size,Region,float2(1,1),3,true,false,false,1.0};
         recovered=FindLocalHistoryOffset(PreviousGuide,LinearClamp,patch,lane,color,needsRecovery,offset,patchError);
     }
     ProcessTemporal(id.xy, uint2(lane % 8, lane / 8), allowRecovery, offset, recovered ? LocalHistoryTrust(patchError) : 0);
@@ -390,7 +395,7 @@ cbuffer Settings : register(b0) {
     uint2 Size; uint UseMotion; uint Hdr;
     float HistoryWeight; uint Route; uint2 LowSize;
     uint4 Region;
-    float ChromaStrength; uint EnforceZero; uint UseReuseValidity; uint BypassHistory;
+    float ChromaStrength; uint EnforceZero; uint UseReuseValidity; float HdrWhiteScale;
 };
 [numthreads(8,8,1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -400,6 +405,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     bool valid = true;
     const bool rawIsResidual = (EnforceZero & 2) != 0;
     const bool baseEqualsInput = (EnforceZero & 4) != 0;
+    const float whiteScale = HdrWhiteScale > 0.0 ? HdrWhiteScale : 1.0;
     [unroll] for (uint y=0; y<2; ++y) {
         [unroll] for (uint x=0; x<2; ++x) {
             uint2 p = id.xy*2+uint2(x,y);
@@ -415,7 +421,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                 if (!all(isfinite(i)) || (!baseEqualsInput && !all(isfinite(b))) || !all(isfinite(o))) { valid = false; continue; }
                 r += o.rgb-b.rgb;
             }
-            g += Hdr ? i.rgb/(1+abs(i.rgb)) : i.rgb;
+            g += Hdr ? i.rgb/(whiteScale+abs(i.rgb)) : i.rgb;
             count += 1;
         }
     }

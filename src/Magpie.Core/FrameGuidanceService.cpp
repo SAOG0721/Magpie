@@ -158,8 +158,7 @@ struct FrameGuidanceService::AdapterCache {
 		FrameGuidanceExtent extent{};
 		std::array<winrt::com_ptr<ID3D11Texture2D>, 3> adaptedTextures;
 		std::array<winrt::com_ptr<ID3D11Texture2D>, 3> zeroTextures;
-		std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 3> adaptedUavs;
-		std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 3> zeroUavs;
+		std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 2> adaptedUavs;
 		std::array<ID3D11Texture2D*, 2> sourceTextures{};
 		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> sourceSrvs;
 		winrt::com_ptr<ID3D11Buffer> params;
@@ -225,40 +224,66 @@ struct FrameGuidanceService::AdapterCache {
 			DXGI_FORMAT_R32_FLOAT,
 			DXGI_FORMAT_R8_UNORM
 		};
-		constexpr UINT BIND_FLAGS =
+		constexpr UINT UAV_BIND_FLAGS =
 			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		constexpr UINT RTV_BIND_FLAGS =
+			D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 		constexpr std::array<std::string_view, 3> ADAPTED_ROLES{
 			"Adapter/Motion", "Adapter/Depth", "Adapter/Confidence"
 		};
 		constexpr std::array<std::string_view, 3> ZERO_ROLES{
 			"Adapter/Zero/Motion", "Adapter/Zero/Depth", "Adapter/Zero/Confidence"
 		};
+		winrt::com_ptr<ID3D11RenderTargetView> adaptedConfidenceRtv;
+		std::array<winrt::com_ptr<ID3D11RenderTargetView>, 3> zeroRtvs;
 		for (size_t i = 0; i < FORMATS.size(); ++i) {
 			// Skip allocating adaptedTextures[1] (depth) unless non-zero depth arrives.
-			if (i != 1) {
+			if (i == 0) {
 				entry->adaptedTextures[i] = DirectXHelper::CreateSharedTexture2D(
-					device, FORMATS[i], extent.width, extent.height, BIND_FLAGS,
+					device, FORMATS[i], extent.width, extent.height, UAV_BIND_FLAGS,
 					ADAPTED_ROLES[i]);
-				if (!entry->adaptedTextures[i] ||
-					FAILED(device->CreateUnorderedAccessView(
+				const HRESULT hr = entry->adaptedTextures[i]
+					? device->CreateUnorderedAccessView(
 						entry->adaptedTextures[i].get(), nullptr,
-						entry->adaptedUavs[i].put()))) {
-					Logger::Get().Error(fmt::format(
-						"Create Frame Guidance adapter textures failed for {}x{}",
-						extent.width, extent.height));
+						entry->adaptedUavs[i].put())
+					: E_FAIL;
+				if (FAILED(hr)) {
+					Logger::Get().ComError(fmt::format(
+						"Create Frame Guidance adapter resource failed: role={} format={} extent={}x{}",
+						ADAPTED_ROLES[i], static_cast<uint32_t>(FORMATS[i]),
+						extent.width, extent.height), hr);
+					return nullptr;
+				}
+			} else if (i == 2) {
+				entry->adaptedTextures[i] = DirectXHelper::CreateSharedTexture2D(
+					device, FORMATS[i], extent.width, extent.height, RTV_BIND_FLAGS,
+					ADAPTED_ROLES[i]);
+				const HRESULT hr = entry->adaptedTextures[i]
+					? device->CreateRenderTargetView(
+						entry->adaptedTextures[i].get(), nullptr,
+						adaptedConfidenceRtv.put())
+					: E_FAIL;
+				if (FAILED(hr)) {
+					Logger::Get().ComError(fmt::format(
+						"Create Frame Guidance adapter resource failed: role={} format={} extent={}x{}",
+						ADAPTED_ROLES[i], static_cast<uint32_t>(FORMATS[i]),
+						extent.width, extent.height), hr);
 					return nullptr;
 				}
 			}
 			entry->zeroTextures[i] = DirectXHelper::CreateSharedTexture2D(
-				device, FORMATS[i], extent.width, extent.height, BIND_FLAGS,
+				device, FORMATS[i], extent.width, extent.height, RTV_BIND_FLAGS,
 				ZERO_ROLES[i]);
-			if (!entry->zeroTextures[i] ||
-				FAILED(device->CreateUnorderedAccessView(
+			const HRESULT zeroHr = entry->zeroTextures[i]
+				? device->CreateRenderTargetView(
 					entry->zeroTextures[i].get(), nullptr,
-					entry->zeroUavs[i].put()))) {
-				Logger::Get().Error(fmt::format(
-					"Create Frame Guidance adapter textures failed for {}x{}",
-					extent.width, extent.height));
+					zeroRtvs[i].put())
+				: E_FAIL;
+			if (FAILED(zeroHr)) {
+				Logger::Get().ComError(fmt::format(
+					"Create Frame Guidance adapter resource failed: role={} format={} extent={}x{}",
+					ZERO_ROLES[i], static_cast<uint32_t>(FORMATS[i]),
+					extent.width, extent.height), zeroHr);
 				return nullptr;
 			}
 		}
@@ -275,11 +300,11 @@ struct FrameGuidanceService::AdapterCache {
 		static constexpr float ONE[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
 		const float* depthClear = (!ScalingWindow::Get().Options().hdrComponents.enabled && ScalingWindow::Get().Options().IsHdrCompatibilityEnabled())
 			? ONE : ZERO;
-		for (size_t i = 0; i < entry->zeroUavs.size(); ++i) {
-			context->ClearUnorderedAccessViewFloat(
-				entry->zeroUavs[i].get(), i == 1 ? depthClear : ZERO);
+		for (size_t i = 0; i < zeroRtvs.size(); ++i) {
+			context->ClearRenderTargetView(
+				zeroRtvs[i].get(), i == 1 ? depthClear : ZERO);
 		}
-		context->ClearUnorderedAccessViewFloat(entry->adaptedUavs[2].get(), ONE);
+		context->ClearRenderTargetView(adaptedConfidenceRtv.get(), ONE);
 		Entry* result = entry.get();
 		entries.push_back(std::move(entry));
 		Logger::Get().Info(fmt::format(

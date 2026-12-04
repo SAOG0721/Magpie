@@ -16,8 +16,6 @@ struct TestEvent {
     explicit operator bool() const noexcept { return value != nullptr; }
 };
 
-// Only GPU completion is faked. Registration failure, stale wakeups and the
-// eventual completion use the production function and actual Win32 events.
 struct TestFence {
     enum class Action { Complete, DelayedComplete, EarlyWake, RemovedOnWake, RegistrationFailure, WaitFailure };
     std::atomic<uint64_t> completed{0};
@@ -34,7 +32,7 @@ struct TestFence {
         case Action::WaitFailure:
             CloseHandle(event);
             owner->value = nullptr;
-            return S_OK; // Waiting on the invalid handle must return WAIT_FAILED.
+            return S_OK;
         case Action::DelayedComplete:
             worker = std::thread([this, target, event] {
                 Sleep(2);
@@ -49,16 +47,6 @@ struct TestFence {
         return SetEvent(event) ? S_OK : E_FAIL;
     }
 };
-struct XeSSFGPresenter {
-    struct Impl {
-        TestFence* fence12 = nullptr;
-        TestEvent fenceEvent;
-    };
-};
-
-// The runner extracts this exact function from XeSSFGPresenter.cpp. No copy
-// of its decision logic is maintained by the fixture.
-#include "XeSSFGFence.production.inl"
 }
 
 static void Require(bool condition, const char* message) {
@@ -68,6 +56,8 @@ static void Require(bool condition, const char* message) {
 int main() try {
     using namespace Magpie;
     using Action = TestFence::Action;
+    const auto healthyDevice = []() noexcept -> HRESULT { return S_OK; };
+
     {
         TestEvent ready;
         TestFence fence;
@@ -83,35 +73,44 @@ int main() try {
             "The device-removed sentinel must not be reported as target completion");
     }
     {
+        TestEvent evt;
         TestFence fence;
-        XeSSFGPresenter::Impl impl{ &fence };
-        fence.owner = &impl.fenceEvent;
+        fence.owner = &evt;
         fence.completed = UINT64_MAX;
-        Require(!WaitForFence(impl, 10), "Device removed was accepted as completed");
+        const auto res = WaitForGpuFenceChecked(&fence, 10, evt.get(), 50, healthyDevice);
+        Require(res.status == FenceWaitStatus::DeviceLost && res.hr == DXGI_ERROR_DEVICE_REMOVED,
+            "Device removed was accepted as completed");
         Require(fence.registrations == 0, "Removed device must fail before registration");
     }
     {
+        TestEvent evt;
         TestFence fence;
-        XeSSFGPresenter::Impl impl{ &fence };
-        fence.owner = &impl.fenceEvent;
-        Require(WaitForFence(impl, 0), "Zero target must not wait on a healthy device");
+        fence.owner = &evt;
+        Require(WaitForGpuFenceChecked(&fence, 0, evt.get(), 50, healthyDevice).Completed(),
+            "Zero target must not wait on a healthy device");
         fence.completed = 11;
-        Require(WaitForFence(impl, 10), "Already-completed target was rejected");
+        Require(WaitForGpuFenceChecked(&fence, 10, evt.get(), 50, healthyDevice).Completed(),
+            "Already-completed target was rejected");
         Require(fence.registrations == 0, "Already-completed target registered a wait");
     }
     for (const auto action : {Action::Complete, Action::DelayedComplete, Action::EarlyWake,
                              Action::RemovedOnWake, Action::RegistrationFailure, Action::WaitFailure}) {
+        TestEvent evt;
         TestFence fence;
-        XeSSFGPresenter::Impl impl{ &fence };
-        fence.owner = &impl.fenceEvent;
+        fence.owner = &evt;
         fence.action = action;
-        // Emulate a stale auto-reset signal from a previous registration. A
-        // normal delayed completion must clear it and wait for its own target.
-        if (action == Action::DelayedComplete) SetEvent(impl.fenceEvent.get());
-        const bool result = WaitForFence(impl, 10);
+        if (action == Action::DelayedComplete) SetEvent(evt.get());
+        const auto res = WaitForGpuFenceChecked(&fence, 10, evt.get(), 40, healthyDevice);
         if (fence.worker.joinable()) fence.worker.join();
         const bool expected = action == Action::Complete || action == Action::DelayedComplete;
-        Require(result == expected, "Fence wakeup result did not match completion state");
+        Require(res.Completed() == expected, "Fence wakeup result did not match completion state");
+        if (action == Action::EarlyWake) {
+            Require(res.status == FenceWaitStatus::TimedOutDeviceAlive,
+                "Stale early wake must wait out timeout and classify as TimedOutDeviceAlive");
+        }
+        if (action == Action::RemovedOnWake) {
+            Require(res.status == FenceWaitStatus::DeviceLost, "RemovedOnWake must classify as DeviceLost");
+        }
         if (expected) Require(fence.completed.load() >= 10, "Wait returned before the target completed");
         Require(fence.registrations == 1, "Missing completion registration");
     }

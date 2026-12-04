@@ -72,11 +72,8 @@ void DLSSSRUpscaler::_Reset() noexcept {
 	}
 	_featureDiscovery.reset();
 
-	_zeroDepthUav = nullptr;
 	_zeroDepth = nullptr;
-	_biasCurrentColorMaskUav = nullptr;
 	_biasCurrentColorMask = nullptr;
-	_zeroMotionVectorsUav = nullptr;
 	_zeroMotionVectors = nullptr;
 	_device = nullptr;
 	_d3dDC = nullptr;
@@ -109,52 +106,57 @@ bool DLSSSRUpscaler::Initialize(
 		return false;
 	}
 
+	constexpr UINT AUX_BIND_FLAGS =
+		D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 	_zeroMotionVectors = DirectXHelper::CreateTexture2D(
 		_device,
 		DXGI_FORMAT_R16G16_FLOAT,
 		inputDesc.Width,
 		inputDesc.Height,
-		D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
+		AUX_BIND_FLAGS
 	);
 	_zeroDepth = DirectXHelper::CreateTexture2D(
 		_device,
 		DXGI_FORMAT_R32_FLOAT,
 		inputDesc.Width,
 		inputDesc.Height,
-		D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
+		AUX_BIND_FLAGS
 	);
 	_biasCurrentColorMask = DirectXHelper::CreateTexture2D(
 		_device,
 		DXGI_FORMAT_R8_UNORM,
 		inputDesc.Width,
 		inputDesc.Height,
-		D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
+		AUX_BIND_FLAGS
 	);
 	if (!_zeroMotionVectors || !_zeroDepth || !_biasCurrentColorMask) {
 		Logger::Get().Error("Create DLSS SR auxiliary textures failed");
 		_Reset();
 		return false;
 	}
-	HRESULT hr = _device->CreateUnorderedAccessView(
-		_zeroMotionVectors.get(), nullptr, _zeroMotionVectorsUav.put());
+	winrt::com_ptr<ID3D11RenderTargetView> zeroMotionVectorsRtv;
+	winrt::com_ptr<ID3D11RenderTargetView> zeroDepthRtv;
+	winrt::com_ptr<ID3D11RenderTargetView> biasCurrentColorMaskRtv;
+	HRESULT hr = _device->CreateRenderTargetView(
+		_zeroMotionVectors.get(), nullptr, zeroMotionVectorsRtv.put());
 	if (SUCCEEDED(hr)) {
-		hr = _device->CreateUnorderedAccessView(
-			_zeroDepth.get(), nullptr, _zeroDepthUav.put());
+		hr = _device->CreateRenderTargetView(
+			_zeroDepth.get(), nullptr, zeroDepthRtv.put());
 	}
 	if (SUCCEEDED(hr)) {
-		hr = _device->CreateUnorderedAccessView(
-			_biasCurrentColorMask.get(), nullptr, _biasCurrentColorMaskUav.put());
+		hr = _device->CreateRenderTargetView(
+			_biasCurrentColorMask.get(), nullptr, biasCurrentColorMaskRtv.put());
 	}
 	if (FAILED(hr)) {
-		Logger::Get().ComError("Create DLSS SR UAV failed", hr);
+		Logger::Get().ComError("Create DLSS SR RTV failed", hr);
 		_Reset();
 		return false;
 	}
 	static constexpr float ZERO[4]{};
 	static constexpr float BIAS_CURRENT_COLOR[4]{ 0.5f, 0.5f, 0.5f, 0.5f };
-	_d3dDC->ClearUnorderedAccessViewFloat(_zeroMotionVectorsUav.get(), ZERO);
-	_d3dDC->ClearUnorderedAccessViewFloat(_zeroDepthUav.get(), ZERO);
-	_d3dDC->ClearUnorderedAccessViewFloat(_biasCurrentColorMaskUav.get(), BIAS_CURRENT_COLOR);
+	_d3dDC->ClearRenderTargetView(zeroMotionVectorsRtv.get(), ZERO);
+	_d3dDC->ClearRenderTargetView(zeroDepthRtv.get(), ZERO);
+	_d3dDC->ClearRenderTargetView(biasCurrentColorMaskRtv.get(), BIAS_CURRENT_COLOR);
 
 	// A stable custom project identifier is permitted by NGX when an NVIDIA
 	// application ID has not been assigned to an integration.
@@ -261,8 +263,8 @@ bool DLSSSRUpscaler::Draw(const NativeEffectDrawContext& context) noexcept {
 	_resetHistory |= context.inputHistoryReset || !context.isNewCaptureFrame;
 	ID3D11Texture2D* input = context.input;
 	ID3D11Texture2D* output = context.output;
-	if (!_feature || !_parameters || !_zeroMotionVectorsUav || !_zeroDepthUav ||
-		!_biasCurrentColorMaskUav) {
+	if (!_feature || !_parameters || !_zeroMotionVectors || !_zeroDepth ||
+		!_biasCurrentColorMask) {
 		return false;
 	}
 

@@ -3,6 +3,7 @@
 #include "CommonSharedConstants.h"
 #include "Logger.h"
 #include "NotifyIconService.h"
+#include "RegionPickerService.h"
 #include "resource.h"
 #include "ScalingService.h"
 #include <CommCtrl.h>
@@ -121,6 +122,9 @@ LRESULT NotifyIconService::_NotifyIconWndProc(HWND hWnd, UINT message, WPARAM wP
 				const auto stopText = resourceLoader.GetString(L"Overlay_Toolbar_Close");
 				AppendMenu(hMenu.get(), MF_STRING, 5, stopText.c_str());
 			} else {
+				hstring regionPickText = resourceLoader.GetString(L"NotifyIcon_RegionScale");
+				AppendMenu(hMenu.get(), MF_STRING, 6, regionPickText.c_str());
+
 				hstring fmtStr = resourceLoader.GetString(L"NotifyIcon_Timer_Fullscreen");
 				std::wstring timerText = fmt::format(
 					fmt::runtime(std::wstring_view(fmtStr)),
@@ -169,6 +173,11 @@ LRESULT NotifyIconService::_NotifyIconWndProc(HWND hWnd, UINT message, WPARAM wP
 				break;
 			case 5:
 				scaling.StopManualCapture();
+				break;
+			case 6:
+				App::Get().Dispatcher().TryEnqueue([]() {
+					RegionPickerService::Get().StartPickForScaling();
+				});
 				break;
 			}
 			break;

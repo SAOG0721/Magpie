@@ -640,9 +640,11 @@ void ScalingLoadingOverlay::_Render() noexcept {
 		.AlphaFormat = AC_SRC_ALPHA
 	};
 	UpdateLayeredWindow(_hwnd, nullptr, &ptDst, &szWnd, _memDC, &ptSrc, 0, &blend, ULW_ALPHA);
-	SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-		SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW | (_visible ? 0u : SWP_SHOWWINDOW));
-	_visible = true;
+	if (!_visible) {
+		SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_SHOWWINDOW);
+		_visible = true;
+	}
 }
 
 void ScalingLoadingOverlay::_HideAndStopTimer() noexcept {

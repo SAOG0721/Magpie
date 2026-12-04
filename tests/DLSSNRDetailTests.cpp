@@ -34,9 +34,11 @@ ComPtr<ID3DBlob> Compile(const std::string& s,const char* entry) {
 struct Harness {
     ComPtr<ID3D11Device> device; ComPtr<ID3D11DeviceContext> dc;
     ComPtr<ID3D11InfoQueue> debug;
-    ComPtr<ID3D11ComputeShader> shader, finalShader; ComPtr<ID3D11Buffer> cb;
-    std::array<ComPtr<ID3D11Texture2D>,2> input;
-    std::array<ComPtr<ID3D11ShaderResourceView>,2> srv;
+    ComPtr<ID3D11ComputeShader> shader, finalShader, encodeProxyShader, downVShader, downHShader, upsampleHShader;
+    ComPtr<ID3D11Buffer> cb, lanczosLut;
+    ComPtr<ID3D11ShaderResourceView> lanczosLutSrv;
+    std::array<ComPtr<ID3D11Texture2D>,3> input;
+    std::array<ComPtr<ID3D11ShaderResourceView>,3> srv;
     ComPtr<ID3D11Texture2D> output,finalOutput,staging;
     ComPtr<ID3D11UnorderedAccessView> uav,finalUav;
     ComPtr<ID3D11ShaderResourceView> residualSrv;
@@ -52,13 +54,18 @@ struct Harness {
         D3D11_SHADER_BUFFER_DESC reflected{};
         Check(reflection->GetConstantBufferByName("ResampleParams")->GetDesc(&reflected));
         assert(reflected.Size==sizeof(ResampleConstants));
-        for (auto [name,offset] : std::array<std::pair<const char*,size_t>,11>{{
+        static_assert(sizeof(ResampleConstants)==128);
+        for (auto [name,offset] : std::array<std::pair<const char*,size_t>,19>{{
             {"HueProtection",offsetof(ResampleConstants,hueProtection)},
             {"DarkProtection",offsetof(ResampleConstants,darkProtection)}, {"HighlightProtection",offsetof(ResampleConstants,highlightProtection)},
             {"LocalCompression",offsetof(ResampleConstants,localCompression)}, {"LowFrequencyGain",offsetof(ResampleConstants,lowFrequencyGain)},
             {"DetailGain",offsetof(ResampleConstants,detailGain)}, {"DebugView",offsetof(ResampleConstants,debugView)},
             {"ChromaProtection",offsetof(ResampleConstants,chromaProtection)}, {"FinalizeOutput",offsetof(ResampleConstants,finalizeOutput)},
-            {"Hdr",offsetof(ResampleConstants,hdr)}, {"HdrPeakScale",offsetof(ResampleConstants,hdrPeakScale)}}}) {
+            {"Hdr",offsetof(ResampleConstants,hdr)}, {"HdrPeakScale",offsetof(ResampleConstants,hdrPeakScale)},
+            {"HdrWhiteScale",offsetof(ResampleConstants,hdrWhiteScale)}, {"InvHdrWhiteScale",offsetof(ResampleConstants,invHdrWhiteScale)},
+            {"HdrPeakScrgb",offsetof(ResampleConstants,hdrPeakScrgb)}, {"HdrExposure",offsetof(ResampleConstants,hdrExposure)},
+            {"HdrInvExposure",offsetof(ResampleConstants,hdrInvExposure)}, {"HdrShoulder",offsetof(ResampleConstants,hdrShoulder)},
+            {"HdrLogPeakDenom",offsetof(ResampleConstants,hdrLogPeakDenom)}, {"HdrInvLogPeakDenom",offsetof(ResampleConstants,hdrInvLogPeakDenom)}}}) {
             D3D11_SHADER_VARIABLE_DESC variable{};
             Check(reflection->GetConstantBufferByName("ResampleParams")->GetVariableByName(name)->GetDesc(&variable));
             assert(variable.StartOffset==offset);
@@ -66,10 +73,18 @@ struct Harness {
         Check(device->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&shader));
         code=Compile(verticalShader,"CompositeResidualVertical");
         Check(device->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&finalShader));
+        code=Compile(COLOR_DOWNSAMPLE_HLSL,"EncodeHdrProxyInput");
+        Check(device->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&encodeProxyShader));
+        code=Compile(COLOR_DOWNSAMPLE_HLSL,"DownsampleColorVertical");
+        Check(device->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&downVShader));
+        code=Compile(COLOR_DOWNSAMPLE_HLSL,"DownsampleColorHorizontal");
+        Check(device->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&downHShader));
+        code=Compile(RESIDUAL_HORIZONTAL_HLSL,"UpsampleResidualHorizontal");
+        Check(device->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&upsampleHShader));
         D3D11_TEXTURE2D_DESC desc{}; desc.Width=W; desc.Height=1;
         desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
         desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-        for (unsigned i=0;i<2;++i) {
+        for (unsigned i=0;i<3;++i) {
             Check(device->CreateTexture2D(&desc,nullptr,&input[i]));
             Check(device->CreateShaderResourceView(input[i].Get(),nullptr,&srv[i]));
         }
@@ -84,33 +99,17 @@ struct Harness {
         Check(device->CreateTexture2D(&desc,nullptr,&staging));
         D3D11_BUFFER_DESC bd{}; bd.ByteWidth=sizeof(ResampleConstants); bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         Check(device->CreateBuffer(&bd,nullptr,&cb));
+        std::array<float,257> lut{};
+        constexpr double PI=3.14159265358979323846;
+        auto sinc=[](double x){ return std::abs(x)<1e-5 ? 1.0 : std::sin(x*PI)/(x*PI); };
+        for (unsigned i=0;i<257;++i) { const double x=2.0*i/256.0; lut[i]=i==256 ? 0.f : static_cast<float>(sinc(x)*sinc(x*0.5)); }
+        D3D11_BUFFER_DESC lbd{}; lbd.ByteWidth=sizeof(lut); lbd.Usage=D3D11_USAGE_IMMUTABLE; lbd.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA lsd{lut.data(),0,0};
+        Check(device->CreateBuffer(&lbd,&lsd,&lanczosLut));
+        D3D11_SHADER_RESOURCE_VIEW_DESC lsv{}; lsv.Format=DXGI_FORMAT_R32_FLOAT; lsv.ViewDimension=D3D11_SRV_DIMENSION_BUFFER; lsv.Buffer.NumElements=257;
+        Check(device->CreateShaderResourceView(lanczosLut.Get(),&lsv,&lanczosLutSrv));
     }
-    Image Run(const Image& o,const Image& n,ResampleConstants params, bool finalize=true) {
-        params.sourceWidth=params.targetWidth=W; params.sourceHeight=params.targetHeight=1;
-        dc->UpdateSubresource(input[0].Get(),0,nullptr,o.data(),sizeof(o),0);
-        dc->UpdateSubresource(input[1].Get(),0,nullptr,n.data(),sizeof(n),0);
-        dc->UpdateSubresource(cb.Get(),0,nullptr,&params,0,0);
-        ID3D11ShaderResourceView* sources[]{srv[0].Get(),srv[1].Get()}; auto* target=uav.Get(); auto* buffer=cb.Get();
-        dc->CSSetShader(shader.Get(),nullptr,0); dc->CSSetShaderResources(0,2,sources);
-        dc->CSSetUnorderedAccessViews(0,1,&target,nullptr); dc->CSSetConstantBuffers(0,1,&buffer);
-        dc->Dispatch((W+7)/8,1,1);
-        ID3D11ShaderResourceView* ns[2]{}; ID3D11UnorderedAccessView* nt=nullptr;
-        dc->CSSetShaderResources(0,2,ns); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
-        if (finalize) {
-            ID3D11ShaderResourceView* finalSources[]{srv[0].Get(),residualSrv.Get()};
-            target=finalUav.Get(); dc->CSSetShader(finalShader.Get(),nullptr,0);
-            dc->CSSetShaderResources(0,2,finalSources); dc->CSSetUnorderedAccessViews(0,1,&target,nullptr);
-            dc->Dispatch((W+7)/8,1,1);
-            dc->CSSetShaderResources(0,2,ns); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
-        }
-        dc->CopyResource(staging.Get(),finalize?finalOutput.Get():output.Get()); D3D11_MAPPED_SUBRESOURCE mapped{};
-        Check(dc->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped));
-        Image result{};
-        for (unsigned i=0;i<W;++i) for (unsigned c=0;c<4;++c) {
-            const auto delta=half ? DirectX::PackedVector::XMConvertHalfToFloat(static_cast<const DirectX::PackedVector::HALF*>(mapped.pData)[i*4+c]) : static_cast<const float*>(mapped.pData)[i*4+c];
-            assert(std::isfinite(delta)); result[i][c]=finalize || c==3 ? delta : o[i][c]+delta;
-        }
-        dc->Unmap(staging.Get(),0);
+    void CheckDebugMessages() {
         if (debug) {
             for (UINT64 i=0;i<debug->GetNumStoredMessages();++i) {
                 SIZE_T size=0; Check(debug->GetMessage(i,nullptr,&size)); std::vector<char> bytes(size);
@@ -119,6 +118,146 @@ struct Harness {
             }
             debug->ClearStoredMessages();
         }
+    }
+    Image RunWithOriginal(const Image& o,const Image& n,const Image& origFull,ResampleConstants params, bool finalize=true) {
+        params.sourceWidth=params.targetWidth=W; params.sourceHeight=params.targetHeight=1;
+        dc->UpdateSubresource(input[0].Get(),0,nullptr,o.data(),sizeof(o),0);
+        dc->UpdateSubresource(input[1].Get(),0,nullptr,n.data(),sizeof(n),0);
+        dc->UpdateSubresource(input[2].Get(),0,nullptr,origFull.data(),sizeof(origFull),0);
+        dc->UpdateSubresource(cb.Get(),0,nullptr,&params,0,0);
+        ID3D11ShaderResourceView* sources[]{srv[0].Get(),srv[1].Get(),srv[2].Get()}; auto* target=uav.Get(); auto* buffer=cb.Get();
+        dc->CSSetShader(shader.Get(),nullptr,0); dc->CSSetShaderResources(0,3,sources);
+        dc->CSSetUnorderedAccessViews(0,1,&target,nullptr); dc->CSSetConstantBuffers(0,1,&buffer);
+        dc->Dispatch((W+7)/8,1,1);
+        ID3D11ShaderResourceView* ns[3]{}; ID3D11UnorderedAccessView* nt=nullptr;
+        dc->CSSetShaderResources(0,3,ns); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
+        if (finalize) {
+            ID3D11ShaderResourceView* finalSources[]{srv[2].Get(),residualSrv.Get()};
+            target=finalUav.Get(); dc->CSSetShader(finalShader.Get(),nullptr,0);
+            dc->CSSetShaderResources(0,2,finalSources); dc->CSSetUnorderedAccessViews(0,1,&target,nullptr);
+            dc->Dispatch((W+7)/8,1,1);
+            dc->CSSetShaderResources(0,2,ns); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
+        }
+        dc->CopyResource(staging.Get(),finalize?finalOutput.Get():output.Get()); D3D11_MAPPED_SUBRESOURCE mapped{};
+        Check(dc->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped));
+        Image result{};
+        const bool directOut = finalize || ((params.finalizeOutput & 2u) != 0 && params.debugView == 0);
+        for (unsigned i=0;i<W;++i) for (unsigned c=0;c<4;++c) {
+            const auto delta=half ? DirectX::PackedVector::XMConvertHalfToFloat(static_cast<const DirectX::PackedVector::HALF*>(mapped.pData)[i*4+c]) : static_cast<const float*>(mapped.pData)[i*4+c];
+            assert(std::isfinite(delta)); result[i][c]=directOut || c==3 ? delta : origFull[i][c]+delta;
+        }
+        dc->Unmap(staging.Get(),0);
+        CheckDebugMessages();
+        return result;
+    }
+    Image Run(const Image& o,const Image& n,ResampleConstants params, bool finalize=true) {
+        return RunWithOriginal(o,n,o,params,finalize);
+    }
+    Image EncodeProxy(const Image& origScrgb, ResampleConstants params) {
+        params.sourceWidth=params.targetWidth=W; params.sourceHeight=params.targetHeight=1;
+        dc->UpdateSubresource(input[2].Get(),0,nullptr,origScrgb.data(),sizeof(origScrgb),0);
+        dc->UpdateSubresource(cb.Get(),0,nullptr,&params,0,0);
+        auto* src=srv[2].Get(); auto* target=uav.Get(); auto* buffer=cb.Get();
+        dc->CSSetShader(encodeProxyShader.Get(),nullptr,0); dc->CSSetShaderResources(0,1,&src);
+        dc->CSSetUnorderedAccessViews(0,1,&target,nullptr); dc->CSSetConstantBuffers(0,1,&buffer);
+        dc->Dispatch((W+7)/8,1,1);
+        ID3D11ShaderResourceView* ns=nullptr; ID3D11UnorderedAccessView* nt=nullptr;
+        dc->CSSetShaderResources(0,1,&ns); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
+        dc->CopyResource(staging.Get(),output.Get()); D3D11_MAPPED_SUBRESOURCE mapped{};
+        Check(dc->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped));
+        Image result{};
+        for (unsigned i=0;i<W;++i) for (unsigned c=0;c<4;++c) {
+            result[i][c]=half ? DirectX::PackedVector::XMConvertHalfToFloat(static_cast<const DirectX::PackedVector::HALF*>(mapped.pData)[i*4+c]) : static_cast<const float*>(mapped.pData)[i*4+c];
+            assert(std::isfinite(result[i][c]));
+        }
+        dc->Unmap(staging.Get(),0);
+        CheckDebugMessages();
+        return result;
+    }
+    Image RunReducedHdrEdge(const Image& origScrgb, float proxyDelta, ResampleConstants params) {
+        constexpr unsigned RW = W / 2;
+        params.sourceWidth = W; params.sourceHeight = 1;
+        params.targetWidth = RW; params.targetHeight = 1;
+        dc->UpdateSubresource(input[2].Get(),0,nullptr,origScrgb.data(),sizeof(origScrgb),0);
+        dc->UpdateSubresource(cb.Get(),0,nullptr,&params,0,0);
+        D3D11_TEXTURE2D_DESC td{}; td.Width=W; td.Height=1; td.MipLevels=td.ArraySize=td.SampleDesc.Count=1;
+        td.Format=DXGI_FORMAT_R16G16B16A16_FLOAT; td.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_UNORDERED_ACCESS;
+        ComPtr<ID3D11Texture2D> inter, redO, redN, redRes, upRes;
+        ComPtr<ID3D11ShaderResourceView> interSrv, redOSrv, redNSrv, redResSrv, upResSrv;
+        ComPtr<ID3D11UnorderedAccessView> interUav, redOUav, redResUav, upResUav;
+        Check(device->CreateTexture2D(&td,nullptr,&inter));
+        Check(device->CreateShaderResourceView(inter.Get(),nullptr,&interSrv));
+        Check(device->CreateUnorderedAccessView(inter.Get(),nullptr,&interUav));
+        Check(device->CreateTexture2D(&td,nullptr,&upRes));
+        Check(device->CreateShaderResourceView(upRes.Get(),nullptr,&upResSrv));
+        Check(device->CreateUnorderedAccessView(upRes.Get(),nullptr,&upResUav));
+        td.Width = RW;
+        Check(device->CreateTexture2D(&td,nullptr,&redO));
+        Check(device->CreateShaderResourceView(redO.Get(),nullptr,&redOSrv));
+        Check(device->CreateUnorderedAccessView(redO.Get(),nullptr,&redOUav));
+        Check(device->CreateTexture2D(&td,nullptr,&redRes));
+        Check(device->CreateShaderResourceView(redRes.Get(),nullptr,&redResSrv));
+        Check(device->CreateUnorderedAccessView(redRes.Get(),nullptr,&redResUav));
+        auto* buffer=cb.Get();
+        dc->CSSetConstantBuffers(0,1,&buffer);
+        // Downsample V -> H
+        ID3D11ShaderResourceView* vSrvs[]{srv[2].Get(), lanczosLutSrv.Get()};
+        auto* target=interUav.Get();
+        dc->CSSetShader(downVShader.Get(),nullptr,0); dc->CSSetShaderResources(0,2,vSrvs);
+        dc->CSSetUnorderedAccessViews(0,1,&target,nullptr); dc->Dispatch((W+7)/8,1,1);
+        ID3D11ShaderResourceView* n3[3]{}; ID3D11UnorderedAccessView* nt=nullptr;
+        dc->CSSetShaderResources(0,2,n3); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
+        ID3D11ShaderResourceView* hSrvs[]{interSrv.Get(), lanczosLutSrv.Get()};
+        target=redOUav.Get();
+        dc->CSSetShader(downHShader.Get(),nullptr,0); dc->CSSetShaderResources(0,2,hSrvs);
+        dc->CSSetUnorderedAccessViews(0,1,&target,nullptr); dc->Dispatch((RW+7)/8,1,1);
+        dc->CSSetShaderResources(0,2,n3); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
+        // Read reduced proxy, verify [0, 1], and build perturbed denoised proxy.
+        D3D11_TEXTURE2D_DESC sd=td; sd.Usage=D3D11_USAGE_STAGING; sd.BindFlags=0; sd.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Texture2D> redStage; Check(device->CreateTexture2D(&sd,nullptr,&redStage));
+        dc->CopyResource(redStage.Get(),redO.Get());
+        D3D11_MAPPED_SUBRESOURCE rm{}; Check(dc->Map(redStage.Get(),0,D3D11_MAP_READ,0,&rm));
+        std::vector<DirectX::PackedVector::HALF> redNData(RW*4);
+        const auto* srcHalf=static_cast<const DirectX::PackedVector::HALF*>(rm.pData);
+        for (unsigned i=0;i<RW;++i) {
+            for (unsigned c=0;c<4;++c) {
+                const float v=DirectX::PackedVector::XMConvertHalfToFloat(srcHalf[i*4+c]);
+                assert(std::isfinite(v) && v>=-1e-4f && v<=1.0001f);
+                const float nv=(c<3 && i>=RW/2) ? std::clamp(v+proxyDelta,0.f,1.f) : v;
+                redNData[i*4+c]=DirectX::PackedVector::XMConvertFloatToHalf(nv);
+            }
+        }
+        dc->Unmap(redStage.Get(),0);
+        D3D11_SUBRESOURCE_DATA initN{redNData.data(), RW*8, 0};
+        td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        Check(device->CreateTexture2D(&td,&initN,&redN));
+        Check(device->CreateShaderResourceView(redN.Get(),nullptr,&redNSrv));
+        // PrepareResidual (finalizeOutput |= 4) -> UpsampleH -> CompositeV
+        params.finalizeOutput = 4;
+        dc->UpdateSubresource(cb.Get(),0,nullptr,&params,0,0);
+        ID3D11ShaderResourceView* pSrvs[]{redOSrv.Get(), redNSrv.Get(), srv[2].Get()};
+        target=redResUav.Get();
+        dc->CSSetShader(shader.Get(),nullptr,0); dc->CSSetShaderResources(0,3,pSrvs);
+        dc->CSSetUnorderedAccessViews(0,1,&target,nullptr); dc->Dispatch((RW+7)/8,1,1);
+        dc->CSSetShaderResources(0,3,n3); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
+        auto* uSrc=redResSrv.Get(); target=upResUav.Get();
+        dc->CSSetShader(upsampleHShader.Get(),nullptr,0); dc->CSSetShaderResources(0,1,&uSrc);
+        dc->CSSetUnorderedAccessViews(0,1,&target,nullptr); dc->Dispatch((W+7)/8,1,1);
+        dc->CSSetShaderResources(0,1,n3); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
+        ID3D11ShaderResourceView* cSrvs[]{srv[2].Get(), upResSrv.Get()};
+        target=finalUav.Get();
+        dc->CSSetShader(finalShader.Get(),nullptr,0); dc->CSSetShaderResources(0,2,cSrvs);
+        dc->CSSetUnorderedAccessViews(0,1,&target,nullptr); dc->Dispatch((W+7)/8,1,1);
+        dc->CSSetShaderResources(0,2,n3); dc->CSSetUnorderedAccessViews(0,1,&nt,nullptr);
+        dc->CopyResource(staging.Get(),finalOutput.Get());
+        D3D11_MAPPED_SUBRESOURCE mapped{}; Check(dc->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped));
+        Image result{};
+        for (unsigned i=0;i<W;++i) for (unsigned c=0;c<4;++c) {
+            result[i][c]=half ? DirectX::PackedVector::XMConvertHalfToFloat(static_cast<const DirectX::PackedVector::HALF*>(mapped.pData)[i*4+c]) : static_cast<const float*>(mapped.pData)[i*4+c];
+            assert(std::isfinite(result[i][c]));
+        }
+        dc->Unmap(staging.Get(),0);
+        CheckDebugMessages();
         return result;
     }
 };
@@ -164,6 +303,7 @@ int main(int argc,char** argv) {
     values["antiFlicker"]=2;
     assert(!Magpie::IsEffectParameterVisible("DLSSNR\\DLSSNR_AI_Filter","residualChromaTemporalStrength",get));
     Compile(COLOR_CONVERT_HLSL,"ConvertToRgba");
+    Compile(COLOR_DOWNSAMPLE_HLSL,"EncodeHdrProxyInput");
     Compile(COLOR_DOWNSAMPLE_HLSL,"DownsampleColorVertical");
     Compile(COLOR_DOWNSAMPLE_HLSL,"DownsampleColorHorizontal");
     Compile(GUIDANCE_DOWNSAMPLE_HLSL,"DownsampleGuidance");
@@ -313,31 +453,101 @@ int main(int argc,char** argv) {
     for (unsigned i=0;i<W;++i) { o[i]=i<128 ? Pixel{.2f,.2f,.2f,1} : Pixel{.8f,.1f,.8f,1}; n[i]=o[i]; if (i>=128) n[i][1]+=.05f; }
     p={}; p.lowFrequencyGain=2; p.detailGain=0;
     auto guided=h.Run(o,n,p); assert(Difference(guided[127],o[127])<2e-5f);
-    // HDR linear FP16 path: preserves super-white highlights > 1.0, applies
-    // Oklab controls in linear space, scales highlight protection, and reports
-    // range diagnostics against HdrPeakScale without SDR clamping.
+    // HDR Scheme B (log-sRGB proxy inference + signed linear scRGB residual
+    // backfill): 0-ULP zero-correction identity, <0 wide-gamut preservation,
+    // >peak highlight preservation, white-normalized Oklab controls, range
+    // diagnostics, and <100% step-edge anti-halo.
     {
-        auto hdrBase = Filled({2.5f, 1.5f, 0.8f, 1.f});
-        auto hdrNr = Filled({3.0f, 1.7f, 0.9f, 1.f});
-        p = {}; p.finalizeOutput = 0; p.hdr = 1; p.hdrPeakScale = 5.0f;
-        auto hdrNeutral = half.Run(hdrBase, hdrNr, p);
-        assert(Difference(hdrNeutral[0], hdrNr[0]) < 2e-3f);
-        p.residualSaturation = 1.2f;
-        auto hdrSat = half.Run(hdrBase, hdrNr, p);
-        assert(hdrSat[0][0] > 2.5f && hdrSat[0][1] > 1.5f);
-        p.highlightProtection = 1.0f;
-        auto hdrProtected = half.Run(hdrBase, hdrNr, p);
-        assert(Difference(hdrProtected[0], hdrBase[0]) < Difference(hdrSat[0], hdrBase[0]));
-        p = {}; p.finalizeOutput = 0; p.hdr = 1; p.hdrPeakScale = 5.0f;
-        p.lowFrequencyGain = 1.5f; p.detailGain = 0.5f;
-        auto hdrFreq = half.Run(hdrBase, hdrNr, p);
-        assert(hdrFreq[0][0] > 3.0f);
-        p = {}; p.finalizeOutput = 0; p.hdr = 1; p.hdrPeakScale = 5.0f; p.debugView = 6;
-        auto hdrInRange = half.Run(hdrBase, hdrNr, p);
-        assert(std::abs(hdrInRange[0][0] - 1.0f) < 1e-3f);
-        p.hdrPeakScale = 2.0f;
-        auto hdrOverPeak = half.Run(hdrBase, hdrNr, p);
-        assert(std::abs(hdrOverPeak[0][0] - 0.5f) < 1e-3f);
+        auto makeHdrParams = [](float whiteNits = 203.f, float peakNits = 1000.f) {
+            ResampleConstants hp{};
+            hp.hdr = 1;
+            hp.hdrWhiteScale = whiteNits / 80.f;
+            hp.invHdrWhiteScale = 80.f / whiteNits;
+            hp.hdrExposure = 1.f;
+            hp.hdrInvExposure = 1.f;
+            hp.hdrShoulder = 1.f;
+            const float rawPeakScrgb = std::max(peakNits / 80.f, hp.hdrWhiteScale);
+            hp.hdrPeakScale = std::clamp(rawPeakScrgb * hp.invHdrWhiteScale, 1.f, 125.f);
+            hp.hdrPeakScrgb = hp.hdrPeakScale * hp.hdrWhiteScale;
+            hp.hdrHiEnd = std::max(1.05f, std::cbrt(hp.hdrPeakScale));
+            hp.hdrLogPeakDenom = std::log1p(hp.hdrPeakScale / hp.hdrShoulder);
+            hp.hdrInvLogPeakDenom = 1.f / hp.hdrLogPeakDenom;
+            hp.finalizeOutput = 0;
+            return hp;
+        };
+        const auto hp = makeHdrParams(203.f, 1000.f);
+        // 1. 0-ULP zero-correction identity on <0 wide-gamut and >peak scRGB
+        // in both 100% direct-prepare (FinalizeOutput=2) and <100% proxy-residual (FinalizeOutput=4).
+        const auto extremeOrig = Filled({-0.375f, 2.5f, 24.0f, 0.625f});
+        const auto extremeProxyO = h.EncodeProxy(extremeOrig, hp);
+        assert(extremeProxyO[0][0] == 0.0f && std::abs(extremeProxyO[0][2] - 1.0f) < 1e-5f);
+        {
+            auto pDirect = hp; pDirect.finalizeOutput = 2;
+            const auto zeroIdent = h.RunWithOriginal(extremeProxyO, extremeProxyO, extremeOrig, pDirect, false);
+            for (int c = 0; c < 4; ++c) assert(zeroIdent[0][c] == extremeOrig[0][c]);
+            auto proxyPerturbed = extremeProxyO;
+            for (auto& px : proxyPerturbed) { px[0] = 0.25f; px[1] = 0.7f; px[2] = 0.8f; }
+            pDirect.residualMultiplier = 0.0f;
+            const auto zeroMult = h.RunWithOriginal(extremeProxyO, proxyPerturbed, extremeOrig, pDirect, false);
+            for (int c = 0; c < 4; ++c) assert(zeroMult[0][c] == extremeOrig[0][c]);
+            auto pProxy = hp; pProxy.finalizeOutput = 4;
+            const auto zeroProxyIdent = h.RunWithOriginal(extremeProxyO, extremeProxyO, extremeOrig, pProxy, true);
+            for (int c = 0; c < 4; ++c) assert(zeroProxyIdent[0][c] == extremeOrig[0][c]);
+            pProxy.residualMultiplier = 0.0f;
+            const auto zeroProxyMult = h.RunWithOriginal(extremeProxyO, proxyPerturbed, extremeOrig, pProxy, true);
+            for (int c = 0; c < 4; ++c) assert(zeroProxyMult[0][c] == extremeOrig[0][c]);
+        }
+        // 2. Non-zero correction preserves <0 wide-gamut and >peak highlights.
+        {
+            auto pDirect = hp; pDirect.finalizeOutput = 2;
+            auto proxyN = extremeProxyO;
+            for (auto& px : proxyN) px[1] = std::min(1.0f, px[1] + 0.05f);
+            const auto out = h.RunWithOriginal(extremeProxyO, proxyN, extremeOrig, pDirect, false);
+            assert(out[0][0] == extremeOrig[0][0]); // <0 wide-gamut untouched
+            assert(out[0][1] > extremeOrig[0][1]);  // in-range channel enhanced
+            assert(out[0][2] == extremeOrig[0][2]); // >peak highlight untouched
+            assert(out[0][3] == extremeOrig[0][3]); // alpha preserved
+        }
+        // 3. In-range HDR Oklab controls (saturation, highlight protection, frequency gain)
+        // and DebugView == 6 range check against HdrPeakScrgb.
+        {
+            const auto hdrOrig = Filled({6.0f, 3.5f, 2.0f, 1.f});
+            const auto hdrTarget = Filled({7.5f, 4.0f, 2.3f, 1.f});
+            const auto proxyO = half.EncodeProxy(hdrOrig, hp);
+            const auto proxyN = half.EncodeProxy(hdrTarget, hp);
+            auto pNeutral = hp; pNeutral.finalizeOutput = 2;
+            const auto hdrNeutral = half.RunWithOriginal(proxyO, proxyN, hdrOrig, pNeutral, false);
+            assert(Difference(hdrNeutral[0], hdrTarget[0]) < 0.05f);
+            auto pSat = pNeutral; pSat.residualSaturation = 1.2f;
+            const auto hdrSat = half.RunWithOriginal(proxyO, proxyN, hdrOrig, pSat, false);
+            assert(hdrSat[0][0] > hdrOrig[0][0] && hdrSat[0][1] > hdrOrig[0][1]);
+            auto pProt = pSat; pProt.highlightProtection = 1.0f;
+            const auto hdrProtected = half.RunWithOriginal(proxyO, proxyN, hdrOrig, pProt, false);
+            assert(Difference(hdrProtected[0], hdrOrig[0]) < Difference(hdrSat[0], hdrOrig[0]));
+            auto pFreq = pNeutral; pFreq.lowFrequencyGain = 1.5f; pFreq.detailGain = 0.5f;
+            const auto hdrFreq = half.RunWithOriginal(proxyO, proxyN, hdrOrig, pFreq, false);
+            assert(hdrFreq[0][0] > hdrNeutral[0][0]);
+            auto pDbg = hp; pDbg.finalizeOutput = 4; pDbg.debugView = 6;
+            const auto hdrInRange = half.RunWithOriginal(proxyO, proxyN, hdrOrig, pDbg, true);
+            assert(std::abs(hdrInRange[0][0] - 1.0f) < 1e-3f);
+            const auto hdrOverPeak = half.RunWithOriginal(extremeProxyO, extremeProxyO, extremeOrig, pDbg, true);
+            assert(std::abs(hdrOverPeak[0][0] - 0.5f) < 1e-3f);
+        }
+        // 4. <100% step-edge anti-halo: sharp 0.0 -> 20.0 scRGB edge stays
+        // finite with bounded Catmull-Rom residual and no dark-side halo.
+        {
+            Image stepEdge{};
+            for (unsigned i = 0; i < W; ++i) {
+                stepEdge[i] = i < W / 2 ? Pixel{0.0f, 0.0f, 0.0f, 1.0f} : Pixel{20.0f, 20.0f, 20.0f, 1.0f};
+            }
+            const auto edgeOut = half.RunReducedHdrEdge(stepEdge, 0.02f, hp);
+            for (unsigned i = 0; i < W / 2 - 4; ++i) {
+                assert(edgeOut[i][0] >= -1e-4f && edgeOut[i][0] < 0.02f);
+            }
+            for (unsigned i = W / 2 + 4; i < W; ++i) {
+                assert(edgeOut[i][0] >= 19.5f);
+            }
+        }
     }
     // Export actual shader responses on lightness/saturation axes (HSV here
     // is only a source color grid; processing remains Oklab).

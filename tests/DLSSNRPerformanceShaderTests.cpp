@@ -32,8 +32,10 @@ struct Constants {
 	uint32_t width=N, height=N, sourceWidth=N, sourceHeight=N;
 	uint32_t age=0, reproject=0, hasHistory=1, processingMode=1;
 	uint32_t confidenceBits=0, recoverNvidiaResidual=0, useSourceGuide=0, hdr=0;
+	float hdrWhiteScale=1.0f;
+	uint32_t padding[3]{};
 };
-static_assert(sizeof(Constants)==48);
+static_assert(sizeof(Constants)==64);
 struct Harness {
 	ComPtr<ID3D11Device> device;
 	ComPtr<ID3D11DeviceContext> dc;
@@ -402,30 +404,54 @@ int main() {
 		h.Run("ComposeNvidiaAlternating",settings,fields,output,validity);
 		assert(std::abs(h.Read(output,4,4)[0]-.48f)<1e-5f && h.Read(validity,4,4)[0]==1);
 	}
-	// HDR super-white colors (> 1.0) recover local history in compressed guide
-	// space and preserve super-white linear output without SDR clamping.
+	// HDR Scheme B: working-resolution colors are [0, 1] log-sRGB proxies, while
+	// full-source guides (useSourceGuide = 1) are canonical signed scRGB with
+	// negative wide-gamut channels and super-white highlights scaled by hdrWhiteScale.
 	{
-		std::vector<Pixel> hdrPrev(N*N), hdrCur(N*N);
-		const auto hdrColor = [](float x, float y) -> Pixel {
-			return {1.2f + .45f*x, 1.0f + .35f*y, .8f + .2f*x + .15f*y, 1};
+		std::vector<Pixel> proxyPrev(N*N), proxyCur(N*N);
+		const auto proxyColor = [](float x, float y) -> Pixel {
+			return {.15f + .06f*x, .20f + .05f*y, .25f + .03f*x + .02f*y, .75f};
 		};
 		for (UINT y=0; y<N; ++y) for (UINT x=0; x<N; ++x) {
-			hdrPrev[y*N+x] = hdrColor(float(x), float(y));
-			hdrCur[y*N+x] = hdrColor(float(x>1 ? x-1 : 0), float(y));
+			proxyPrev[y*N+x] = proxyColor(float(x), float(y));
+			proxyCur[y*N+x] = proxyColor(float(x>1 ? x-1 : 0), float(y));
 		}
-		auto prevTex = h.Make(DXGI_FORMAT_R32G32B32A32_FLOAT, hdrPrev.data(), sizeof(Pixel));
-		auto curTex = h.Make(DXGI_FORMAT_R32G32B32A32_FLOAT, hdrCur.data(), sizeof(Pixel));
-		auto residualTex = h.Color(.5f);
+		auto prevTex = h.Make(DXGI_FORMAT_R32G32B32A32_FLOAT, proxyPrev.data(), sizeof(Pixel));
+		auto curTex = h.Make(DXGI_FORMAT_R32G32B32A32_FLOAT, proxyCur.data(), sizeof(Pixel));
+		auto residualTex = h.Color(.1f);
 		const std::vector<std::array<float,2>> wrong(N*N, {-40, 22});
 		auto wrongFlow = h.Make(DXGI_FORMAT_R32G32_FLOAT, wrong.data(), sizeof(wrong[0]));
 		ShaderResources fields{};
 		fields[0] = curTex.srv.Get(); fields[1] = residualTex.srv.Get();
 		fields[2] = prevTex.srv.Get(); fields[3] = wrongFlow.srv.Get();
 		Constants settings;
-		settings.reproject = settings.age = 1; settings.hdr = 1;
+		settings.reproject = settings.age = 1; settings.hdr = 1; settings.hdrWhiteScale = 203.f / 80.f;
 		h.Run("ComposeNvidiaAlternating", settings, fields, output, validity);
-		const float expected = hdrCur[4*N+4][0] + .5f;
-		assert(std::abs(h.Read(output, 4, 4)[0] - expected) < 1e-4f);
+		const Pixel outPx = h.Read(output, 4, 4);
+		const float expected = (std::min)(1.0f, proxyCur[4*N+4][0] + .1f);
+		assert(std::abs(outPx[0] - expected) < 1e-4f);
+		assert(std::abs(outPx[3] - .75f) < 1e-4f);
+		assert(h.Read(validity, 4, 4)[0] > .99f);
+
+		// Signed scRGB source guide with <0 wide-gamut and >1 super-white values.
+		std::vector<Pixel> scrgbPrev(N*N), scrgbCur(N*N);
+		const auto scrgbColor = [](float x, float y) -> Pixel {
+			return {-0.8f + 1.4f*x, 2.0f + 0.9f*y, -0.4f + 0.5f*x + 0.4f*y, 1.0f};
+		};
+		for (UINT y=0; y<N; ++y) for (UINT x=0; x<N; ++x) {
+			scrgbPrev[y*N+x] = scrgbColor(float(x), float(y));
+			scrgbCur[y*N+x] = scrgbColor(float(x>1 ? x-1 : 0), float(y));
+		}
+		auto srcPrevTex = h.Make(DXGI_FORMAT_R32G32B32A32_FLOAT, scrgbPrev.data(), sizeof(Pixel));
+		auto srcCurTex = h.Make(DXGI_FORMAT_R32G32B32A32_FLOAT, scrgbCur.data(), sizeof(Pixel));
+		auto workHist = h.Color(.65f), workCur = h.Color(.30f), bigResidual = h.Color(.85f);
+		fields[0] = workCur.srv.Get(); fields[1] = bigResidual.srv.Get();
+		fields[2] = workHist.srv.Get();
+		fields[12] = srcCurTex.srv.Get(); fields[13] = srcPrevTex.srv.Get();
+		settings.useSourceGuide = 1;
+		h.Run("ComposeNvidiaAlternating", settings, fields, output, validity);
+		const Pixel clampedProxy = h.Read(output, 4, 4);
+		assert(std::abs(clampedProxy[0] - 1.0f) < 1e-4f); // saturated to [0, 1] proxy
 		assert(h.Read(validity, 4, 4)[0] > .99f);
 	}
 	std::cout << "Production kernels: Alternating/Pipeline protected continuous reuse, age3 transfer, four-step NGX guidance and hard rejection passed.\n";

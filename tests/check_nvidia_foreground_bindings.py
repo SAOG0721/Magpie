@@ -77,7 +77,7 @@ base = read("src/Magpie.Core/PresenterBase.cpp")
 assert "swapChain->GetHwnd(&window)" in base and "window == _vrrWindow" in base
 assert "_vrr.Created(desc.Flags)" in base
 assert "_BindVRRSwapChain(_dxgiSwapChain.get())" in read("src/Magpie.Core/AdaptivePresenter.cpp")
-assert "_BindVRRSwapChain(impl->swapChain.get())" in read("src/Magpie.Core/XeSSFGPresenter.cpp")
+assert "_BindVRRSwapChain(impl->worker->SwapChain())" in read("src/Magpie.Core/XeSSFGPresenter.cpp")
 recipe_source = read("src/Magpie/conanfile.py")
 assert "minhook/1.3.4" in recipe_source
 assert "minhook/1.3.4#1ae65f6b5793b097a606940bb1774119" in read("conan-locks/Magpie.lock")

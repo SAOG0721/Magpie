@@ -93,6 +93,23 @@ static bool VFXSucceeded(NvCV_Status status, const char* operation) noexcept {
 	return false;
 }
 
+static void ResolveRtxVideoTransferScales(bool hdrStage, DXGI_FORMAT inputFormat,
+	DXGI_FORMAT outputFormat, float& inputScale, float& outputScale) noexcept {
+	if (hdrStage) {
+		// The HDR boundary uses an explicit normalized-D3D/U8 bridge.
+		inputScale = 1.0f / 255.0f;
+		outputScale = 255.0f;
+		return;
+	}
+	const auto isFloatFormat = [](DXGI_FORMAT format) noexcept {
+		return format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
+			format == DXGI_FORMAT_R32G32B32A32_FLOAT ||
+			format == DXGI_FORMAT_R11G11B10_FLOAT;
+	};
+	inputScale = isFloatFormat(inputFormat) ? 255.0f : 1.0f;
+	outputScale = isFloatFormat(outputFormat) ? (1.0f / 255.0f) : 1.0f;
+}
+
 struct RTXVideoDenoiser::Impl {
 	NvVFX_Handle effect = nullptr;
 	CUstream stream = nullptr;
@@ -105,6 +122,8 @@ struct RTXVideoDenoiser::Impl {
 	NvCVImage_PixelFormat nativePixelFormat = NVCV_RGBA;
 	unsigned outputWidth = 0;
 	unsigned outputHeight = 0;
+	DXGI_FORMAT inputFormat = DXGI_FORMAT_UNKNOWN;
+	DXGI_FORMAT outputFormat = DXGI_FORMAT_UNKNOWN;
 	NvCVImage temporaryGPU;
 	NvVFXCudaStreamSynchronizeFn synchronize = nullptr;
 	uint64_t drawCount = 0;
@@ -213,19 +232,10 @@ bool RTXVideoDenoiser::Initialize(
 
 	auto impl = std::make_unique<Impl>();
 	impl->d3dContext = resources.GetD3DDC();
-	if (ScalingWindow::Get().Options().IsHdrCompatibilityEnabled()) {
-		// The HDR boundary uses an explicit normalized-D3D/U8 bridge.
-		impl->inputScale = 1.0f / 255.0f;
-		impl->outputScale = 255.0f;
-	} else {
-		const auto isFloatFormat = [](DXGI_FORMAT format) noexcept {
-			return format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
-				format == DXGI_FORMAT_R32G32B32A32_FLOAT ||
-				format == DXGI_FORMAT_R11G11B10_FLOAT;
-		};
-		impl->inputScale = isFloatFormat(inputDesc.Format) ? 255.0f : 1.0f;
-		impl->outputScale = isFloatFormat(outputDesc.Format) ? (1.0f / 255.0f) : 1.0f;
-	}
+	impl->inputFormat = inputDesc.Format;
+	impl->outputFormat = outputDesc.Format;
+	ResolveRtxVideoTransferScales(_hdrBoundary.hdrEnabled, impl->inputFormat, impl->outputFormat,
+		impl->inputScale, impl->outputScale);
 	// Keep the native model in an explicit RGBA order. D3D11's endpoint is
 	// BGRA8, so the boundary performs the channel swizzle exactly once.
 	const NvCVImage_PixelFormat pixelFormat = NVCV_RGBA;
@@ -345,6 +355,12 @@ bool RTXVideoDenoiser::Draw(const NativeEffectDrawContext& drawContext) noexcept
 	if (!_impl) {
 		return false;
 	}
+
+	// Keep transfer scales synchronized with this stage's HDR boundary rather
+	// than global HDR compatibility (SetHdrBoundary runs after Initialize and
+	// on dynamic HDR transitions).
+	ResolveRtxVideoTransferScales(_hdrBoundary.hdrEnabled, _impl->inputFormat, _impl->outputFormat,
+		_impl->inputScale, _impl->outputScale);
 
 	// Resize should have recreated the wrappers whenever these resources change.
 	(void)input;

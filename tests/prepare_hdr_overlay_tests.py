@@ -12,7 +12,7 @@ backend = '\n'.join(line for line in backend.splitlines() if not line.startswith
 (out / 'OverlayBackendProduction.inc').write_text(backend, encoding='utf-8')
 
 renderer = (core / 'Renderer.cpp').read_text(encoding='utf-8-sig')
-start = renderer.index('\t\tif (!stableBaseOnly && _frontendPresentedBaseTexture) {',
+start = renderer.index('\t\tif (!stableBaseOnly && !directContent && _frontendPresentedBaseTexture) {',
                        renderer.index('\tbool overlayColorChanged = false;'))
 end = renderer.index('\n\t\t\t_TryCompleteSceneScreenshot();', start)
 commit = '\tbool overlayColorChanged = false;\n\tif (submitted) {\n' + renderer[start:end] + '\n\t\t}\n\t}\n'
@@ -33,7 +33,7 @@ def body(signature):
 # the GPU fixture. The submitted-state behavior itself is executed below.
 normal = body('bool Renderer::_FrontendRender(')
 independent = body('bool Renderer::_FrontendOverlayRender(')
-assert 'const auto& sourceMetadata = stableBaseOnly ? _frontendPresentedFrameMetadata : _frontendFrameMetadata;' in normal
+assert 'const auto& sourceMetadata = stableBaseOnly ? _frontendPresentedFrameMetadata :\n\t\t(useDirectContent ? directMetadata : _frontendFrameMetadata);' in normal
 assert '_DrawOverlay(frameTex.get(), sourceMetadata, drawOffset);' in normal
 assert '_DrawOverlay(frameTex.get(), _frontendPresentedFrameMetadata, drawOffset);' in independent
 draw = body('void Renderer::_DrawOverlay(')

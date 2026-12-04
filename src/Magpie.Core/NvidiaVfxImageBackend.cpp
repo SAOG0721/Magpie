@@ -304,7 +304,8 @@ bool NvidiaVfxImageBackend::Initialize(DeviceResources& resources, ID3D11Texture
 	if (!sdr(in.Format) || in.SampleDesc.Count != 1 || out.SampleDesc.Count != 1 ||
 		(kind == NvidiaVfxImageKind::TrueHdr ? out.Format != DXGI_FORMAT_R16G16B16A16_FLOAT : !sdr(out.Format))) return false;
 	const auto read = [&](const char* key, float fallback) { const auto it = option.parameters.find(key); return it == option.parameters.end() ? fallback : it->second; };
-	if ((kind == NvidiaVfxImageKind::TrueHdr || (kind == NvidiaVfxImageKind::Vsr && NvidiaVfxSameSize(NvidiaVfxCategory(read("category", 0))))) &&
+	const int vsrCategory = kind == NvidiaVfxImageKind::Vsr ? NvidiaVfxCategory(read("category", 0)) : 0;
+	if ((kind == NvidiaVfxImageKind::TrueHdr || (kind == NvidiaVfxImageKind::Vsr && NvidiaVfxSameSize(vsrCategory))) &&
 		(in.Width != out.Width || in.Height != out.Height)) return false;
 	NvidiaVfxUpscalePlan upscale;
 	if (kind == NvidiaVfxImageKind::Upscale) {
@@ -313,6 +314,14 @@ bool NvidiaVfxImageBackend::Initialize(DeviceResources& resources, ID3D11Texture
 		upscale = PlanNvidiaVfxUpscale({in.Width, in.Height}, {out.Width, out.Height}, int(mode));
 		if (!upscale.valid || (mode != 0 && (upscale.native.width != out.Width || upscale.native.height != out.Height))) return false;
 	}
+	const bool vsrDownscale = kind == NvidiaVfxImageKind::Vsr && !NvidiaVfxSameSize(vsrCategory) &&
+		(out.Width < in.Width || out.Height < in.Height);
+	const uint32_t nativeOutWidth = kind == NvidiaVfxImageKind::Upscale
+		? upscale.native.width
+		: (vsrDownscale ? std::max(in.Width, out.Width) : out.Width);
+	const uint32_t nativeOutHeight = kind == NvidiaVfxImageKind::Upscale
+		? upscale.native.height
+		: (vsrDownscale ? std::max(in.Height, out.Height) : out.Height);
 	const wchar_t* library = kind == NvidiaVfxImageKind::Vsr ? L"nvVFXVideoSuperRes.dll" :
 		kind == NvidiaVfxImageKind::Upscale ? L"nvVFXUpscale.dll" : L"nvVFXTrueHDR.dll";
 	// NvCVImage's C++ default constructor already calls the proxy Alloc API.
@@ -323,18 +332,18 @@ bool NvidiaVfxImageBackend::Initialize(DeviceResources& resources, ID3D11Texture
 	candidate->kind = kind;
 	if (!candidate->session.Initialize(resources, library)) return false;
 	NvidiaVfxContextScope scope(candidate->session.Context());
-	// VSR supports RGBA and BGRA natively in RGB8 mode; match the D3D11
-	// texture encodings directly to avoid per-frame color-bridge copies.
+	// VSR in RGB8 mode requires matching input/output channel order; only use
+	// NVCV_BGRA when both endpoints are BGRA8 without adaptation, otherwise
+	// normalize to NVCV_RGBA so mixed BGRA8 -> RGBA8 never swaps R/B channels.
 	// Upscale and TrueHDR require RGBA input; TrueHDR outputs packed RGB10A2.
-	const auto inputEncoding = (kind == NvidiaVfxImageKind::Vsr && in.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
-		? NVCV_BGRA : NVCV_RGBA;
-	const auto outputEncoding = (kind == NvidiaVfxImageKind::Vsr && out.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
-		? NVCV_BGRA : NVCV_RGBA;
+	const bool vsrBothBgra = kind == NvidiaVfxImageKind::Vsr && !vsrDownscale &&
+		in.Format == DXGI_FORMAT_B8G8R8A8_UNORM && out.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
+	const auto inputEncoding = vsrBothBgra ? NVCV_BGRA : NVCV_RGBA;
+	const auto outputEncoding = vsrBothBgra ? NVCV_BGRA : NVCV_RGBA;
 	if (!scope || !NvidiaVfxSucceeded(NvCVImage_Alloc(&candidate->session.input, in.Width, in.Height,
 		inputEncoding, NVCV_U8, NVCV_INTERLEAVED, NVCV_GPU, 32), "Alloc(input)") ||
 		!NvidiaVfxSucceeded(NvCVImage_Alloc(&candidate->session.output,
-			kind == NvidiaVfxImageKind::Upscale ? upscale.native.width : out.Width,
-			kind == NvidiaVfxImageKind::Upscale ? upscale.native.height : out.Height,
+			nativeOutWidth, nativeOutHeight,
 			kind == NvidiaVfxImageKind::TrueHdr ? NVCV_RGB10A2 : outputEncoding,
 			kind == NvidiaVfxImageKind::TrueHdr ? NVCV_P32 : NVCV_U8,
 			NVCV_INTERLEAVED, NVCV_GPU, 32), "Alloc(output)")) return false;
@@ -346,9 +355,9 @@ bool NvidiaVfxImageBackend::Initialize(DeviceResources& resources, ID3D11Texture
 		candidate->descriptors.Initialize(resources.GetD3DDevice());
 		if (!candidate->packedHdr || !candidate->adapter.Initialize(resources, candidate->descriptors)) return false;
 	}
-	if (kind == NvidiaVfxImageKind::Upscale && upscale.adaptation != NvidiaVfxAdaptation::None) {
-		if (!candidate->InitializeAdaptation(output, out, upscale.native.width, upscale.native.height)) {
-			Logger::Get().Error("Nvidia VFX Upscale adaptation initialization failed");
+	if ((kind == NvidiaVfxImageKind::Upscale && upscale.adaptation != NvidiaVfxAdaptation::None) || vsrDownscale) {
+		if (!candidate->InitializeAdaptation(output, out, nativeOutWidth, nativeOutHeight)) {
+			Logger::Get().Error("Nvidia VFX adaptation initialization failed");
 			return false;
 		}
 	}
@@ -437,10 +446,9 @@ bool NvidiaVfxImageBackend::SupportsNvidiaVfxCudaInput(ID3D11Texture2D* source) 
 #if defined(MP_ENABLE_NVIDIA_VFX) && defined(MP_ENABLE_NVIDIA_VFX_CUDA_HANDOFF)
 	if (!_impl || !_impl->usable || !source || _hdrBoundary.plan.requiresBoundedMapping) return false;
 	D3D11_TEXTURE2D_DESC desc{}; source->GetDesc(&desc);
-	const auto format = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? NVCV_BGRA : NVCV_RGBA;
 	return (desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
 		desc.SampleDesc.Count == 1 && desc.Width == _impl->session.input.width &&
-		desc.Height == _impl->session.input.height && format == _impl->session.input.pixelFormat;
+		desc.Height == _impl->session.input.height && _impl->session.input.pixelFormat == NVCV_RGBA;
 #else
 	(void)source;
 	return false;
@@ -482,10 +490,9 @@ bool NvidiaVfxImageBackend::CanProduceCudaOutput(ID3D11Texture2D* output) const 
 	if (!_impl || !_impl->usable || _kind == NvidiaVfxImageKind::TrueHdr || _impl->nativeUpscale ||
 		!output || _hdrBoundary.plan.requiresBoundedMapping) return false;
 	D3D11_TEXTURE2D_DESC desc{}; output->GetDesc(&desc);
-	const auto format = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? NVCV_BGRA : NVCV_RGBA;
 	return (desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
 		desc.SampleDesc.Count == 1 && desc.Width == _impl->session.output.width &&
-		desc.Height == _impl->session.output.height && format == _impl->session.output.pixelFormat;
+		desc.Height == _impl->session.output.height && _impl->session.output.pixelFormat == NVCV_RGBA;
 #else
 	(void)output;
 	return false;

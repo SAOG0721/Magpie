@@ -358,19 +358,68 @@ void ImGuiImpl::NewFrame(
 	}
 }
 
-void ImGuiImpl::Draw(POINT drawOffset, float hdrWhiteScale) noexcept {
+void ImGuiImpl::BuildFrame() noexcept {
 	ImGui::Render();
 	_StagePresentedWindowRects();
 
 	ImDrawData* drawData = ImGui::GetDrawData();
 	if (!drawData || !drawData->Valid) {
+		_backend.ClearCachedDrawData();
 		_lastDrawHadGeometry = false;
 		return;
 	}
 
 	_lastDrawHadGeometry = drawData->TotalVtxCount > 0 && drawData->TotalIdxCount > 0;
+	if (!_lastDrawHadGeometry) {
+		_backend.ClearCachedDrawData();
+	}
+}
+
+void ImGuiImpl::RenderPrepared(POINT drawOffset, float hdrWhiteScale) noexcept {
+	ImDrawData* drawData = ImGui::GetDrawData();
+	if (!drawData || !drawData->Valid) {
+		_backend.ClearCachedDrawData();
+		_lastDrawHadGeometry = false;
+		return;
+	}
+
 	// DisplayPos already contains the image-to-surface translation.
+	// When TotalVtxCount/TotalIdxCount is 0, RenderDrawData records empty cached
+	// draw data without issuing D3D11 calls.
 	_backend.RenderDrawData(*drawData, drawOffset, hdrWhiteScale);
+}
+
+void ImGuiImpl::Draw(POINT drawOffset, float hdrWhiteScale) noexcept {
+	BuildFrame();
+	RenderPrepared(drawOffset, hdrWhiteScale);
+}
+
+bool ImGuiImpl::CanDrawCached(SIZE destSize) const noexcept {
+	if (HasPendingInput() || !ImGui::GetCurrentContext()) {
+		return false;
+	}
+	const ImVec2 ioDisplaySize = ImGui::GetIO().DisplaySize;
+	if (ioDisplaySize.x != float(destSize.cx) || ioDisplaySize.y != float(destSize.cy)) {
+		return false;
+	}
+	const auto& scalingWindow = ScalingWindow::Get();
+	const RECT& rendererRect = scalingWindow.RendererRect();
+	const RECT& destRect = scalingWindow.Renderer().DestRect();
+	const ImVec2 expectedViewportPos(
+		float(rendererRect.left - destRect.left),
+		float(rendererRect.top - destRect.top));
+	const ImVec2 expectedViewportSize(
+		float(rendererRect.right - rendererRect.left),
+		float(rendererRect.bottom - rendererRect.top));
+	return _backend.HasCachedDrawData(expectedViewportPos, expectedViewportSize);
+}
+
+bool ImGuiImpl::DrawCached(POINT drawOffset, float hdrWhiteScale) noexcept {
+	if (!_backend.RenderCachedDrawData(drawOffset, hdrWhiteScale)) {
+		return false;
+	}
+	_lastDrawHadGeometry = _backend.HasCachedGeometry();
+	return true;
 }
 
 void ImGuiImpl::Tooltip(
@@ -447,6 +496,195 @@ void ImGuiImpl::Tooltip(
 		ImGui::PopStyleColor();
 	}
 	ImGui::PopTextWrapPos();
+
+	ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+	ImGui::End();
+}
+
+void ImGuiImpl::OptionComparisonTooltip(
+	std::span<const TooltipOptionEntry> options,
+	float dpiScale,
+	const char* footerNote,
+	float maxWidth
+) noexcept {
+	if (options.empty()) {
+		return;
+	}
+
+	const ImGuiViewport* viewport = ImGui::GetMainViewport();
+	const float availableWidth = std::max(1.0f, viewport->WorkSize.x);
+	maxWidth = maxWidth > 0 ? std::min(maxWidth, availableWidth) : std::min(420.0f * dpiScale, availableWidth);
+	const ImGuiWindow* caller = ImGui::GetCurrentWindow();
+	const float fontScale = caller->FontWindowScale * caller->FontWindowScaleParents;
+
+	static constexpr float DESCRIPTION_SCALE = 0.9f;
+	const ImVec2 padding = ImGui::GetStyle().WindowPadding;
+	const float baseWrapWidth = std::max(1.0f, maxWidth - 2.0f * padding.x);
+	const float dotIndent = 12.0f * dpiScale;
+	const float titleDescGap = 2.0f * dpiScale;
+	const float itemGap = 7.0f * dpiScale;
+	const bool hasFooter = footerNote && footerNote[0] != '\0';
+	const float footerSepGap = 6.0f * dpiScale;
+
+	auto calcScaledTextSize = [&](const char* text, float wrapW, float scale) noexcept -> ImVec2 {
+		if (!text || text[0] == '\0') return { 0.0f, 0.0f };
+		float oldFontScale = ImGui::GetIO().FontGlobalScale;
+		ImGui::GetIO().FontGlobalScale *= scale;
+		ImGui::PushFont(ImGui::GetFont());
+		ImVec2 sz = ImGui::CalcTextSize(text, nullptr, false, std::max(1.0f, wrapW));
+		ImGui::GetIO().FontGlobalScale = oldFontScale;
+		ImGui::PopFont();
+		return sz;
+	};
+
+	float contentWidth = 0.0f;
+	float contentHeight = 0.0f;
+	bool anyRendered = false;
+
+	for (const TooltipOptionEntry& opt : options) {
+		const bool hasLabel = opt.label && opt.label[0] != '\0';
+		const bool hasDesc = opt.description && opt.description[0] != '\0';
+		if (!hasLabel && !hasDesc) continue;
+
+		if (anyRendered) {
+			contentHeight += itemGap;
+		}
+		anyRendered = true;
+
+		const float indent = opt.selected ? dotIndent : 0.0f;
+		const float wrapW = std::max(1.0f, baseWrapWidth - indent);
+		if (hasLabel) {
+			const ImVec2 labelSz = ImGui::CalcTextSize(opt.label, nullptr, false, wrapW);
+			contentWidth = std::max(contentWidth, indent + labelSz.x);
+			contentHeight += labelSz.y;
+		}
+		if (hasDesc) {
+			if (hasLabel) contentHeight += titleDescGap;
+			const ImVec2 descSz = calcScaledTextSize(opt.description, wrapW, DESCRIPTION_SCALE);
+			contentWidth = std::max(contentWidth, indent + descSz.x);
+			contentHeight += descSz.y;
+		}
+	}
+
+	if (!anyRendered && !hasFooter) {
+		return;
+	}
+
+	if (hasFooter) {
+		if (anyRendered) {
+			contentHeight += footerSepGap + 1.0f + footerSepGap;
+		}
+		const ImVec2 footerSz = calcScaledTextSize(footerNote, baseWrapWidth, DESCRIPTION_SCALE);
+		contentWidth = std::max(contentWidth, footerSz.x);
+		contentHeight += footerSz.y;
+	}
+
+	const ImVec2 windowSize(
+		std::min(maxWidth, contentWidth + 2.0f * padding.x),
+		contentHeight + 2.0f * padding.y + 3.0f * dpiScale
+	);
+	ImGui::SetNextWindowSize(windowSize);
+
+	ImVec2 windowPos = ImGui::GetMousePos();
+	windowPos.x += 16.0f * dpiScale;
+	windowPos.y += 8.0f * dpiScale;
+
+	windowPos.x = std::clamp(windowPos.x, viewport->WorkPos.x,
+		viewport->WorkPos.x + std::max(0.0f, viewport->WorkSize.x - windowSize.x));
+	if (_fittsLawAdjustment < 0.0f) {
+		windowPos.y = ImGui::GetMousePos().y - windowSize.y - 8.0f * dpiScale;
+	}
+	windowPos.y = std::clamp(windowPos.y, viewport->WorkPos.y,
+		viewport->WorkPos.y + std::max(0.0f, viewport->WorkSize.y - windowSize.y));
+
+	ImGui::SetNextWindowPos(windowPos);
+	ImGui::SetNextWindowBgAlpha(ImGui::GetStyle().Colors[ImGuiCol_PopupBg].w);
+	ImGui::Begin("tooltip", NULL,
+		ImGuiWindowFlags_NoInputs |
+		ImGuiWindowFlags_NoDecoration |
+		ImGuiWindowFlags_NoMove |
+		ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_AlwaysAutoResize |
+		ImGuiWindowFlags_NoFocusOnAppearing);
+	ImGui::SetWindowFontScale(fontScale);
+
+	const float baseCursorX = ImGui::GetCursorPosX();
+	float cursorY = ImGui::GetCursorPosY();
+	bool renderedAny = false;
+
+	for (const TooltipOptionEntry& opt : options) {
+		const bool hasLabel = opt.label && opt.label[0] != '\0';
+		const bool hasDesc = opt.description && opt.description[0] != '\0';
+		if (!hasLabel && !hasDesc) continue;
+
+		if (renderedAny) {
+			cursorY += itemGap;
+		}
+		renderedAny = true;
+
+		const float indent = opt.selected ? dotIndent : 0.0f;
+		const float wrapRight = windowSize.x - padding.x;
+
+		if (hasLabel) {
+			ImGui::SetCursorPos({ baseCursorX, cursorY });
+			if (opt.selected) {
+				const ImVec2 screenPos = ImGui::GetCursorScreenPos();
+				ImGui::GetWindowDrawList()->AddCircleFilled(
+					{ screenPos.x + 3.5f * dpiScale, screenPos.y + ImGui::GetTextLineHeight() * 0.5f },
+					3.0f * dpiScale,
+					IM_COL32(76, 194, 255, 255));
+			}
+			ImGui::SetCursorPos({ baseCursorX + indent, cursorY });
+			ImGui::PushTextWrapPos(wrapRight);
+			ImGui::PushStyleColor(ImGuiCol_Text, opt.selected
+				? ImVec4(0.55f, 0.88f, 1.0f, 1.0f)
+				: ImVec4(0.95f, 0.96f, 0.98f, 0.95f));
+			ImGui::TextUnformatted(opt.label);
+			ImGui::PopStyleColor();
+			ImGui::PopTextWrapPos();
+			cursorY = ImGui::GetItemRectMax().y - ImGui::GetWindowPos().y;
+		}
+
+		if (hasDesc) {
+			if (hasLabel) cursorY += titleDescGap;
+			ImGui::SetCursorPos({ baseCursorX + indent, cursorY });
+			ImGui::PushTextWrapPos(wrapRight);
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, opt.selected ? 0.84f : 0.74f));
+			float oldFontScale = ImGui::GetIO().FontGlobalScale;
+			ImGui::GetIO().FontGlobalScale *= DESCRIPTION_SCALE;
+			ImGui::PushFont(ImGui::GetFont());
+			ImGui::TextUnformatted(opt.description);
+			ImGui::GetIO().FontGlobalScale = oldFontScale;
+			ImGui::PopFont();
+			ImGui::PopStyleColor();
+			ImGui::PopTextWrapPos();
+			cursorY = ImGui::GetItemRectMax().y - ImGui::GetWindowPos().y;
+		}
+	}
+
+	if (hasFooter) {
+		if (renderedAny) {
+			cursorY += footerSepGap;
+			const ImVec2 winPos = ImGui::GetWindowPos();
+			ImGui::GetWindowDrawList()->AddLine(
+				{ winPos.x + baseCursorX, winPos.y + cursorY },
+				{ winPos.x + windowSize.x - padding.x, winPos.y + cursorY },
+				IM_COL32(255, 255, 255, 34),
+				1.0f);
+			cursorY += 1.0f + footerSepGap;
+		}
+		ImGui::SetCursorPos({ baseCursorX, cursorY });
+		ImGui::PushTextWrapPos(windowSize.x - padding.x);
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.96f, 0.78f, 0.36f, 0.96f));
+		float oldFontScale = ImGui::GetIO().FontGlobalScale;
+		ImGui::GetIO().FontGlobalScale *= DESCRIPTION_SCALE;
+		ImGui::PushFont(ImGui::GetFont());
+		ImGui::TextUnformatted(footerNote);
+		ImGui::GetIO().FontGlobalScale = oldFontScale;
+		ImGui::PopFont();
+		ImGui::PopStyleColor();
+		ImGui::PopTextWrapPos();
+	}
 
 	ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
 	ImGui::End();
@@ -651,6 +889,7 @@ void ImGuiImpl::ClearStates() noexcept {
 	_stagedHasOpenPopup = false;
 	_presentedHasOpenPopup = false;
 	_lastDrawHadGeometry = false;
+	_backend.ClearCachedDrawData();
 
 	if (ImGui::GetCurrentContext()) {
 		ImGuiIO& io = ImGui::GetIO();

@@ -96,6 +96,54 @@ int main() {
 		const auto p = PlanNvidiaVfxExecution(fullChain, BuildHdrComponentPlan(fullChain));
 		assert(p.enabled && p.error == NvidiaVfxPlanError::None && p.generatorIndex == 2 && p.postStart == 3);
 	}
+	{
+		// [VSR, VFG, TrueHDR]: VSR is pre-VFG (index 0), VFG at 1, TrueHDR starts post-processing at 2.
+		std::vector<StoredEffect> vsrVfgTrueHdr{
+			{std::string(NVIDIA_VFX_VSR_ID)},
+			{std::string(NVIDIA_VFX_VFG_ID), {{"multiplier", 2.f}}},
+			{std::string(NVIDIA_VFX_TRUE_HDR_ID)}
+		};
+		const auto p = PlanNvidiaVfxExecution(vsrVfgTrueHdr, BuildHdrComponentPlan(vsrVfgTrueHdr));
+		assert(p.enabled && p.error == NvidiaVfxPlanError::None && p.generatorIndex == 1 && p.postStart == 2 && p.settings.multiplier == 2);
+		vsrVfgTrueHdr.push_back({"CAS\\CAS"});
+		const auto pWithCas = PlanNvidiaVfxExecution(vsrVfgTrueHdr, BuildHdrComponentPlan(vsrVfgTrueHdr));
+		assert(pWithCas.enabled && pWithCas.error == NvidiaVfxPlanError::None && pWithCas.generatorIndex == 1 && pWithCas.postStart == 2);
+	}
+	{
+		// [VSR, TrueHDR, VFG]: VFG stays on SDR input from VSR (postStart=1), with TrueHDR at 1 and VFG marker at 2.
+		std::vector<StoredEffect> vsrTrueHdrVfg{
+			{std::string(NVIDIA_VFX_VSR_ID)},
+			{std::string(NVIDIA_VFX_TRUE_HDR_ID)},
+			{std::string(NVIDIA_VFX_VFG_ID), {{"multiplier", 3.f}}}
+		};
+		const auto p = PlanNvidiaVfxExecution(vsrTrueHdrVfg, BuildHdrComponentPlan(vsrTrueHdrVfg));
+		assert(p.enabled && p.error == NvidiaVfxPlanError::None && p.generatorIndex == 2 && p.postStart == 1 && p.settings.multiplier == 3);
+		vsrTrueHdrVfg.push_back({"CAS\\CAS"});
+		const auto pWithCas = PlanNvidiaVfxExecution(vsrTrueHdrVfg, BuildHdrComponentPlan(vsrTrueHdrVfg));
+		assert(pWithCas.enabled && pWithCas.error == NvidiaVfxPlanError::None && pWithCas.generatorIndex == 2 && pWithCas.postStart == 1);
+	}
+	{
+		// [Upscale, VFG, TrueHDR] and [Upscale, TrueHDR, VFG] follow the same pre/post boundary contract.
+		std::vector<StoredEffect> upscaleVfgTrueHdr{
+			{std::string(NVIDIA_VFX_UPSCALE_ID)},
+			{std::string(NVIDIA_VFX_VFG_ID), {{"multiplier", 4.f}}},
+			{std::string(NVIDIA_VFX_TRUE_HDR_ID)}
+		};
+		const auto p1 = PlanNvidiaVfxExecution(upscaleVfgTrueHdr, BuildHdrComponentPlan(upscaleVfgTrueHdr));
+		assert(p1.enabled && p1.error == NvidiaVfxPlanError::None && p1.generatorIndex == 1 && p1.postStart == 2 && p1.settings.multiplier == 4);
+		std::swap(upscaleVfgTrueHdr[1], upscaleVfgTrueHdr[2]);
+		const auto p2 = PlanNvidiaVfxExecution(upscaleVfgTrueHdr, BuildHdrComponentPlan(upscaleVfgTrueHdr));
+		assert(p2.enabled && p2.error == NvidiaVfxPlanError::None && p2.generatorIndex == 2 && p2.postStart == 1 && p2.settings.multiplier == 4);
+	}
+	{
+		// [VSR, VFG] without HDR post-processing keeps postStart at effects.size().
+		std::vector<StoredEffect> vsrVfg{
+			{std::string(NVIDIA_VFX_VSR_ID)},
+			{std::string(NVIDIA_VFX_VFG_ID)}
+		};
+		const auto p = PlanNvidiaVfxExecution(vsrVfg, BuildHdrComponentPlan(vsrVfg));
+		assert(p.enabled && p.error == NvidiaVfxPlanError::None && p.generatorIndex == 1 && p.postStart == 2);
+	}
 	unsafe[0].parameters["multiplier"]=std::numeric_limits<float>::quiet_NaN();
 	assert(PlanNvidiaVfxExecution(unsafe,BuildHdrComponentPlan(unsafe)).error==NvidiaVfxPlanError::InvalidSettings);
 

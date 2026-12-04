@@ -61,11 +61,8 @@ private:
 	[[maybe_unused]] ID3D11Device5* _device = nullptr;
 	[[maybe_unused]] ID3D11DeviceContext4* _d3dDC = nullptr;
 	[[maybe_unused]] winrt::com_ptr<ID3D11Texture2D> _zeroMotionVectors;
-	[[maybe_unused]] winrt::com_ptr<ID3D11UnorderedAccessView> _zeroMotionVectorsUav;
 	[[maybe_unused]] winrt::com_ptr<ID3D11Texture2D> _zeroDepth;
-	[[maybe_unused]] winrt::com_ptr<ID3D11UnorderedAccessView> _zeroDepthUav;
 	[[maybe_unused]] winrt::com_ptr<ID3D11Texture2D> _biasCurrentColorMask;
-	[[maybe_unused]] winrt::com_ptr<ID3D11UnorderedAccessView> _biasCurrentColorMaskUav;
 	[[maybe_unused]] void* _parameters = nullptr;
 	[[maybe_unused]] void* _feature = nullptr;
 	[[maybe_unused]] bool _ngxInitialized = false;

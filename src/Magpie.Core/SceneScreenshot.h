@@ -35,7 +35,8 @@ struct SceneScreenshotRequest {
 	decltype(ScalingOptions::reportErrorDetails) report = nullptr;
 	decltype(ScalingOptions::showToast) toast = nullptr;
 	HWND target = nullptr;
-	std::wstring savedMessage, pairSavedMessage, partialMessage;
+	HWND toastTarget = nullptr;
+	std::wstring savedMessage, savedAndCopiedMessage, pairSavedMessage, pairSavedAndCopiedMessage, partialMessage;
 };
 
 // A new immutable native-size input candidate exists only while requested.

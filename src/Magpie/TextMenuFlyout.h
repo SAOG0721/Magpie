@@ -37,6 +37,7 @@ private:
 	MenuFlyoutItemBase _selectAll{ nullptr };
 	// 只适用于可编辑的控件的条目
 	MenuFlyoutItemBase _cut{ nullptr };
+	MenuFlyoutItemBase _paste{ nullptr };
 	MenuFlyoutItemBase _undo{ nullptr };
 	MenuFlyoutItemBase _redo{ nullptr };
 };

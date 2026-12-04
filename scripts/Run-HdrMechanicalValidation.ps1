@@ -52,11 +52,6 @@ Assert-Contains (Join-Path $app 'AppSettings.cpp') @(
     'JsonHelper::ReadBoolFlag(profileObj, "enableHdrCompatibility", ScalingFlags::EnableHdrCompatibility, profile.scalingFlags);'
 ) 'Profile save/load'
 
-Assert-Contains (Join-Path $app 'ProfilePage.xaml') @(
-    'x:Uid="Profile_General_HdrCompatibility"',
-    'IsHdrCompatibilityEnabled'
-) 'Profile UI'
-
 Assert-Contains (Join-Path $app 'ProfileViewModel.idl') @('Boolean IsHdrCompatibilityEnabled;') 'ProfileViewModel idl'
 Assert-Contains (Join-Path $app 'ProfileViewModel.h') @('bool IsHdrCompatibilityEnabled() const noexcept;') 'ProfileViewModel header'
 Assert-Contains (Join-Path $app 'ProfileViewModel.cpp') @('ProfileViewModel::IsHdrCompatibilityEnabled') 'ProfileViewModel cpp'
@@ -126,15 +121,44 @@ Assert-Contains (Join-Path $core 'HdrCaptureProcessor.h') @(
 ) 'HdrCaptureProcessor interface'
 
 Assert-Contains (Join-Path $core 'DLSSNRFilter.cpp') @(
-    'const float hdrScale = hdrEnabled ? getParameter("experimentalHdrScale", 1.0f) : 1.0f;',
-    'const bool hdrPath = hdrEnabled && getParameter("experimentalHdrPath", 0.0f) >= 0.5f;'
-) 'DLSSNR HDR setting boundary'
+    '.experimentalHdr = DlssnrExperimentProtocol{ .enabled = hdrEnabled, .scale = 1.0f }',
+    'static_assert(sizeof(ResampleConstants) == 128);',
+    'void EncodeHdrProxyInput(',
+    'ComputeHdrProxyParams('
+) 'DLSSNR HDR Scheme B boundary'
+
+Assert-Contains (Join-Path $core 'GroupBHdrRoutes.cpp') @(
+    'MakeRoute("DLSSNR", "hdr-linear-fp16"',
+    'HdrAdapterProfile::DirectFP16',
+    'route.alphaMode = HdrAlphaMode::Preserve;'
+) 'DLSSNR DirectFP16 HDR route'
+
+Assert-Contains (Join-Path $core 'include\HdrEffectCapability.h') @(
+    '"DLSS\\DLSS_ZeroMV"',
+    '"DLSS\\DLSS_ZeroMV_Jitter"',
+    '"DLSS\\DLSS_OpticalFlow"'
+) 'Legacy DLSS NativeHdr capability'
+
+Assert-Contains (Join-Path $core 'DLSSFrameGenerator.cpp') @(
+    'optionalParams.colorBuffersHDR = impl.colorBuffersHdr;'
+) 'DLSSFG HDR colorBuffersHDR flag'
+
+Assert-Contains (Join-Path $core 'AmdOpticalFlowProvider.cpp') @(
+    'const bool isLinearHdr =',
+    'if (isLinearHdr)'
+) 'AMD OF all-mode HDR luma compression'
+
+Assert-Contains (Join-Path $core 'NvidiaOpticalFlowProvider.cpp') @(
+    'float InvWhiteScale;',
+    'const float invWhiteScale = 80.0f / sdrWhiteNits;'
+) 'NVIDIA OF white-normalized HDR conversion'
 
 Assert-Contains (Join-Path $core 'NativeEffectBackendFactory.cpp') @(
     'if (!hdrEnabled) {',
     'if (IsSuperResolutionEffect(effectName)) {',
-    'const DLSSNRSettings settings = ParseDLSSNRSettings(option, hdrEnabled);'
-) 'Native backend SDR factory path'
+    'auto backend = std::make_unique<DLSSNRMultiPass>();',
+    'backend->SetDlssHdrProtocol(hdrProtocol);'
+) 'Native backend SDR/HDR factory path'
 
 Assert-Contains (Join-Path $core 'Renderer.cpp') @(
     'if (!hdrEnabled) {',
@@ -150,10 +174,8 @@ Assert-Contains (Join-Path $core 'XeSSUpscaler.cpp') @(
 ) 'XeSS SDR U8 contract'
 
 Assert-Contains (Join-Path $core 'XeSSFGPresenter.cpp') @(
-    'return hdr ? HDR_COLOR_FORMAT : LDR_COLOR_FORMAT;',
-    'return hdr ? OVERLAY_FORMAT : LDR_COLOR_FORMAT;',
-    'if (impl->hdrEnabled) {',
-    'DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020'
+    'colorDesc.Format = XeSSFGWorker::ColorFormat(impl.hdrEnabled);',
+    'impl->hdrEnabled = options.IsHdrCompatibilityEnabled();'
 ) 'XeSSFG terminal format boundary'
 
 Assert-Contains (Join-Path $core 'FSR2Upscaler.cpp') @(
@@ -162,8 +184,8 @@ Assert-Contains (Join-Path $core 'FSR2Upscaler.cpp') @(
 ) 'FSR2 exposure boundary'
 
 Assert-Contains (Join-Path $core 'RTXVideoDenoiser.cpp') @(
-    'if (ScalingWindow::Get().Options().IsHdrCompatibilityEnabled()) {',
-    'impl->inputScale = isFloatFormat(inputDesc.Format) ? 255.0f : 1.0f;',
+    'ResolveRtxVideoTransferScales(_hdrBoundary.hdrEnabled',
+    'inputScale = isFloatFormat(inputFormat) ? 255.0f : 1.0f;',
     'if (!_hdrBoundary.hdrEnabled) {'
 ) 'RTX Video SDR U8 boundary'
 
@@ -178,10 +200,10 @@ Assert-Contains (Join-Path $core 'EffectCompiler.cpp') @(
 ) 'Effect shader HDR variants'
 
 Assert-Contains (Join-Path $core 'NvidiaOpticalFlowProvider.cpp') @(
-    'if (!hdrEnabled) {',
-    'if (!HasFormat(inputFormats, DXGI_FORMAT_B8G8R8A8_UNORM)) {',
-    'inputDxgiFormat = DXGI_FORMAT_B8G8R8A8_UNORM;'
-) 'NVIDIA Optical Flow SDR input contract'
+    'HasFormat(inputFormats, DXGI_FORMAT_B8G8R8A8_UNORM)',
+    'inputDxgiFormat = DXGI_FORMAT_B8G8R8A8_UNORM;',
+    'hdrToNvofShader'
+) 'NVIDIA Optical Flow input contract'
 
 Assert-Contains (Join-Path $core 'PassThroughFrames.cpp') @(
     'constexpr char REFERENCE_LDR_HLSL[]',

@@ -77,6 +77,8 @@ prefix += "DuplicateFrameDetectionMode ReadDuplicate(const rapidjson::GenericObj
 prefix += r'''
 struct Options {
     FrameRefreshSettings frameRefresh;
+    RenderSyncMode syncMode = RenderSyncMode::Default;
+    uint32_t targetFrameQueue = 0;
     bool isSimpleFrameRefresh=false, isVRREnabled=false, isFrontEdgeSyncEnabled=false, stats=false;
     FrameSyncMode frameSyncMode{};
     float minFrameRate=0, frontEdgeSyncFrameRate=0;

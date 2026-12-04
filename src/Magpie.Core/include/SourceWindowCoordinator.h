@@ -91,10 +91,14 @@ public:
 		for (auto hook : _hooks) UnhookWinEvent(hook);
 		_hooks.clear();
 		_source = {};
+		_trackedChild = nullptr;
 		_output = nullptr;
 		_destroyed = false;
 		_dirty = false;
 		_mode = WindowCoordinationMode::Preparing;
+	}
+	void SetTrackedChildWindow(HWND child) noexcept {
+		_trackedChild = child;
 	}
 	void RetireOutput() noexcept { _output = nullptr; _mode = WindowCoordinationMode::Preparing; }
 	bool Ready() const noexcept { return _ready && !_destroyed.load(std::memory_order_acquire) && _source.Matches(); }
@@ -126,7 +130,10 @@ public:
 	void Notify(uint64_t epoch, DWORD event, HWND window, LONG object = OBJID_WINDOW, LONG child = 0) noexcept {
 		if (!_ready || epoch != _epoch) return;
 		if (event == EVENT_SYSTEM_FOREGROUND) { _dirty = true; }
-		else {
+		else if (_trackedChild && window == _trackedChild && object == OBJID_WINDOW && child == 0) {
+			if (event != EVENT_OBJECT_LOCATIONCHANGE && event != EVENT_OBJECT_SHOW && event != EVENT_OBJECT_HIDE) return;
+			_dirty = true;
+		} else {
 			if (object != OBJID_WINDOW || child != 0 ||
 				(window != _source.capture && window != _source.root &&
 				 !IsWindowInOwnerChain(window, _source.root))) return;
@@ -205,6 +212,7 @@ private:
 		return true;
 	}
 	SourceWindowIdentity _source;
+	HWND _trackedChild = nullptr;
 	std::vector<HWINEVENTHOOK> _hooks;
 	HWND _output = nullptr;
 	DWORD _thread = 0, _started = 0;

@@ -236,7 +236,29 @@ void ScalingRuntime::UpdateFrameRefreshSettings(FrameRefreshSettings settings, s
 		auto& window = ScalingWindow::Get();
 		if (auto session = window.Options().parameterSession) {
 			session->DesiredFrameRefresh(settings, simpleMode, policyChanged, rtssContentSync, true);
-			if (window) window.RenderOverlay();
+			if (window) {
+				EffectParameterSessionState::Snapshot snap;
+				session->ReadIfChanged(snap);
+				window.ApplyLivePerformanceChanges(snap.desiredPerformance);
+				window.RenderOverlay();
+			}
+		}
+	});
+}
+
+void ScalingRuntime::UpdateSessionPerformanceSettings(const SessionPerformanceSettings& settings,
+	std::optional<bool> simpleMode, bool policyChanged) {
+	if (State() == ScalingState::Idle || State() == ScalingState::Stopping) return;
+	const uint64_t generation = _commandGeneration.load(std::memory_order_acquire);
+	_Dispatcher().TryEnqueue([this, generation, settings, simpleMode, policyChanged]() {
+		if (_commandGeneration.load(std::memory_order_acquire) != generation) return;
+		auto& window = ScalingWindow::Get();
+		if (auto session = window.Options().parameterSession) {
+			session->DesiredPerformance(settings, simpleMode, policyChanged, true);
+			if (window) {
+				window.ApplyLivePerformanceChanges(settings);
+				window.RenderOverlay();
+			}
 		}
 	});
 }
@@ -341,6 +363,32 @@ bool ScalingRuntime::RestartWithEffectParameters(
 	});
 }
 
+bool ScalingRuntime::RestartWithEffectParameters(
+	HWND hwndSource,
+	HWND hwndScaling,
+	uint32_t scalingRunId,
+	std::vector<EffectOption>&& effects,
+	SessionPerformanceSettings performance
+) {
+	if (_quitting.load(std::memory_order_acquire)) return false;
+	const uint64_t generation = _commandGeneration.load(std::memory_order_acquire);
+	return _Dispatcher().TryEnqueue([
+		this, hwndSource, hwndScaling, scalingRunId, generation,
+		effects = std::move(effects), performance = std::move(performance)
+	]() mutable {
+		if (_quitting.load(std::memory_order_acquire) ||
+			_commandGeneration.load(std::memory_order_acquire) != generation ||
+			State() != ScalingState::Scaling) return;
+		ScalingWindow& window = ScalingWindow::Get();
+		if (!window || scalingRunId != ScalingWindow::RunId() ||
+			window.Handle() != hwndScaling ||
+			window.SrcTracker().Handle() != hwndSource) {
+			return;
+		}
+		window.RestartWithEffectParameters(std::move(effects), performance);
+	});
+}
+
 static std::optional<bool> IsSrcRepositioning(HWND hwndSrc) noexcept {
 	if (!IsWindow(hwndSrc)) {
 		Logger::Get().Info("源窗口已销毁");
@@ -380,9 +428,6 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 #ifdef _DEBUG
 	SetThreadDescription(GetCurrentThread(), L"Magpie-缩放线程");
 #endif
-	if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST)) {
-		Logger::Get().Win32Warn("SetThreadPriority(HIGHEST) failed for scaling thread");
-	}
 
 	winrt::init_apartment(winrt::apartment_type::single_threaded);
 
@@ -409,7 +454,8 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 	ScalingWindow& scalingWindow = ScalingWindow::Get();
 	ScalingWindow::Dispatcher(_dispatcher);
 
-	time_point<steady_clock> lastRenderTime;
+	time_point<steady_clock> lastPollTime{};
+	bool capacityReady = false;
 	std::optional<uint64_t> parameterRestartGeneration;
 
 	MSG msg;
@@ -460,7 +506,7 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 			TranslateMessage(&msg);
 			DispatchMessage(&msg);
 			scalingWindow.CompletePendingDestroy();
-			if (scalingWindow.HasUrgentOverlayInput()) {
+			if (scalingWindow.HasCriticalOverlayInput()) {
 				break;
 			}
 		}
@@ -554,49 +600,110 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 			const auto now = steady_clock::now();
 			// Content/input messages wake immediately; periodic cursor checks need
 			// not run at 500 Hz on a lower-refresh display.
-			const nanoseconds timeout = scalingWindow.Renderer().FrontendPollInterval();
-			nanoseconds rest = timeout - (now - lastRenderTime);
-			if (const auto idleWait = scalingWindow.Renderer().TimeUntilIdleRedraw()) rest = std::min(rest, *idleWait);
+			const auto overlayWait = scalingWindow.Renderer().TimeUntilOverlayRedraw();
+			nanoseconds rest;
+			if (overlayWait) {
+				// TimeUntilOverlayRedraw() is already now-relative; never subtract (now - lastPollTime).
+				rest = std::max(nanoseconds::zero(), *overlayWait);
+			} else {
+				const nanoseconds pollInterval = scalingWindow.Renderer().FrontendPollInterval();
+				rest = pollInterval <= nanoseconds::zero()
+					? nanoseconds::zero()
+					: (lastPollTime == time_point<steady_clock>{}
+						? nanoseconds::zero()
+						: pollInterval - (now - lastPollTime));
+			}
+			if (const auto idleWait = scalingWindow.Renderer().TimeUntilIdleRedraw()) {
+				rest = std::min(rest, std::max(nanoseconds::zero(), *idleWait));
+			}
 
 			// One render attempt per pass. Prefer content, which includes the same
 			// input, over submitting an old background and then the new frame.
+			const bool contentDeferred =
+				scalingWindow.Renderer().IsWaitingOnBackendGpu() ||
+				(scalingWindow.Renderer().HasIndependentOverlay() &&
+					scalingWindow.Renderer().IsContentCapacityBusy());
+			bool didDispatch = false;
+			bool rendered = false;
+			bool periodicPoll = false;
 			if (scalingWindow.HasPendingDLSSFGFrame()) {
-				scalingWindow.RenderNextDLSSFGFrame();
-				lastRenderTime = steady_clock::now();
+				rendered = scalingWindow.RenderNextDLSSFGFrame();
+				capacityReady = false;
+				didDispatch = true;
 			} else if (scalingWindow.HasPendingFrontendRender() ||
-				scalingWindow.Renderer().HasPendingContent() ||
+				(scalingWindow.Renderer().HasPendingContent() && !contentDeferred) ||
 				scalingWindow.Renderer().HasPendingPassThrough()) {
-				scalingWindow.Render();
-				lastRenderTime = steady_clock::now();
+				rendered = scalingWindow.Render();
+				capacityReady = false;
+				didDispatch = true;
 			} else if (scalingWindow.HasUrgentOverlayInput() ||
+				(scalingWindow.Renderer().HasIndependentOverlay() && scalingWindow.Renderer().HasPendingOverlayInput()) ||
 				scalingWindow.Renderer().HasPendingOverlayAction()) {
-				scalingWindow.RenderOverlay();
-				lastRenderTime = steady_clock::now();
-			} else if (rest.count() <= 0) {
-				scalingWindow.Render();
-				lastRenderTime = steady_clock::now();
+				rendered = scalingWindow.RenderOverlay();
+				capacityReady = false;
+				didDispatch = true;
+			} else if (capacityReady || rest <= nanoseconds::zero()) {
+				rendered = scalingWindow.Render();
+				capacityReady = false;
+				didDispatch = true;
+				periodicPoll = true;
+			}
+			if (periodicPoll || (rendered && !scalingWindow.Renderer().HasIndependentOverlay())) {
+				lastPollTime = steady_clock::now();
 			}
 			// Rendering may have stopped the window. Do not dereference its
 			// Renderer or sleep on a deadline belonging to the old session.
-			if (!scalingWindow) continue;
+			if (!scalingWindow) {
+				capacityReady = false;
+				continue;
+			}
 			if (scalingWindow.HasPendingSourceTransition() || scalingWindow.IsSourceStateCheckDeferred()) {
 				MsgWaitForMultipleObjectsEx(0, nullptr, 8, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 				continue;
 			}
-			rest = scalingWindow.Renderer().FrontendPollInterval() - (steady_clock::now() - lastRenderTime);
-			if (const auto idleWait = scalingWindow.Renderer().TimeUntilIdleRedraw()) rest = std::min(rest, *idleWait);
-
-			// 值为 1000000
-			constexpr auto ratio = std::ratio_divide<std::milli, std::nano>().num;
-			// 向上取整
-			// Keep retries short without spinning. Any newly queued input wakes this
-			// wait immediately through QS_ALLINPUT.
-			const DWORD restMs = (scalingWindow.HasPendingDLSSFGFrame() ||
-				scalingWindow.Renderer().HasPendingContent() ||
-				scalingWindow.Renderer().HasPendingPassThrough()) ? 1 :
-				DWORD((std::max<int64_t>(rest.count(), 0) + ratio - 1) / ratio);
-			scalingWindow.Renderer().WaitForFrontendWork(std::chrono::milliseconds(std::min(restMs, DWORD(250))));
+			const bool deferredContent =
+				scalingWindow.Renderer().IsWaitingOnBackendGpu() ||
+				(scalingWindow.Renderer().HasIndependentOverlay() &&
+					scalingWindow.Renderer().IsContentCapacityBusy());
+			const bool hasPendingWork = scalingWindow.HasPendingDLSSFGFrame() ||
+				(scalingWindow.Renderer().HasPendingContent() && !deferredContent) ||
+				scalingWindow.Renderer().HasPendingPassThrough();
+			nanoseconds waitDuration;
+			if (hasPendingWork) {
+				waitDuration = milliseconds(1);
+			} else {
+				const auto waitNow = steady_clock::now();
+				const auto nextOverlayWait = scalingWindow.Renderer().TimeUntilOverlayRedraw();
+				const auto idleWait = scalingWindow.Renderer().TimeUntilIdleRedraw();
+				if (nextOverlayWait) {
+					if (*nextOverlayWait > nanoseconds::zero()) {
+						waitDuration = *nextOverlayWait;
+					} else if (didDispatch && !rendered) {
+						waitDuration = milliseconds(1);
+					} else {
+						waitDuration = nanoseconds::zero();
+					}
+				} else {
+					const nanoseconds nextPoll = scalingWindow.Renderer().FrontendPollInterval();
+					waitDuration = nextPoll <= nanoseconds::zero()
+						? (didDispatch && !rendered ? milliseconds(1) : nanoseconds::zero())
+						: (didDispatch
+							? nextPoll
+							: std::max(nanoseconds::zero(), nextPoll - (waitNow - lastPollTime)));
+				}
+				if (idleWait) {
+					const nanoseconds clampedIdle = std::max(nanoseconds::zero(), *idleWait);
+					if (clampedIdle > nanoseconds::zero() || !(didDispatch && !rendered)) {
+						waitDuration = std::min(waitDuration, clampedIdle);
+					}
+				}
+				waitDuration = std::clamp(waitDuration, nanoseconds::zero(), nanoseconds(milliseconds(250)));
+			}
+			if (scalingWindow.Renderer().WaitForFrontendWork(waitDuration)) {
+				capacityReady = true;
+			}
 		} else if (scalingWindow.IsSrcRepositioning()) {
+			capacityReady = false;
 			if (scalingWindow.IsMonitorCapture()) {
 				_State(ScalingState::Scaling);
 				scalingWindow.RestartAfterSrcRepositioned();
@@ -626,7 +733,8 @@ void ScalingRuntime::_ScalingThreadProc() noexcept {
 			if (state != ScalingState::Starting && state != ScalingState::Stopping) {
 				_State(ScalingState::Idle);
 			}
-			lastRenderTime = {};
+			lastPollTime = {};
+			capacityReady = false;
 			WaitMessage();
 		}
 	}

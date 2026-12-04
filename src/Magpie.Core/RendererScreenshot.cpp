@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Renderer.h"
+#include "ClipboardHelper.h"
 #include "FrameSourceBase.h"
 #include "ScalingWindow.h"
 #include "SrcTracker.h"
@@ -13,11 +14,31 @@ using namespace std::chrono_literals;
 
 namespace Magpie {
 
+static void CopyFixedScreenshotOutput(
+	ID3D11Device5* device,
+	ID3D11DeviceContext4* context,
+	ID3D11Texture2D* presentedBase,
+	const HdrFrameMetadata& metadata,
+	const std::shared_ptr<SceneScreenshotRequest>& request
+) {
+	if (!presentedBase) {
+		throw winrt::hresult_error(E_UNEXPECTED);
+	}
+	D3D11_TEXTURE2D_DESC desc{};
+	presentedBase->GetDesc(&desc);
+	winrt::com_ptr<ID3D11Texture2D> output;
+	winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, output.put()));
+	context->CopyResource(output.get(), presentedBase);
+	request->output = std::move(output);
+	request->outputMetadata = metadata;
+}
+
 void Renderer::_QueueScreenshotCleanup(std::shared_ptr<SceneScreenshotRequest> request) noexcept {
 	request->cleanupDispatcher.TryEnqueue([request] {
 		auto& window = ScalingWindow::Get();
 		if (!request->session->IsCurrent(ScalingWindow::RunId()) || !window || !window.TryGetRenderer()) return;
 		auto& renderer = window.Renderer();
+		if (renderer._sceneScreenshotRequest == request) renderer._sceneScreenshotRequest.reset();
 		request->output = nullptr;
 		{
 			std::lock_guard lock(request->inputMutex);
@@ -56,7 +77,7 @@ void Renderer::TakeDisplayedScreenshot() noexcept {
 	auto& window = ScalingWindow::Get();
 	const auto& options = window.Options();
 	if (_sceneScreenshotRequest && _sceneScreenshotRequest->state.load() != SceneScreenshotState::Finished) {
-		if (options.showToast) options.showToast(window.SrcTracker().Handle(),
+		if (options.showToast) options.showToast(window.Handle(),
 			window.GetLocalizedString(L"Message_ScreenshotBusy"));
 		return;
 	}
@@ -73,8 +94,11 @@ void Renderer::TakeDisplayedScreenshot() noexcept {
 	request->report = options.reportErrorDetails;
 	request->toast = options.showToast;
 	request->target = window.SrcTracker().Handle();
+	request->toastTarget = window.Handle();
 	request->savedMessage = window.GetLocalizedString(L"Message_ScreenshotSaved");
+	request->savedAndCopiedMessage = window.GetLocalizedString(L"Message_ScreenshotSavedAndCopied");
 	request->pairSavedMessage = window.GetLocalizedString(L"Message_ScreenshotPairSaved");
+	request->pairSavedAndCopiedMessage = window.GetLocalizedString(L"Message_ScreenshotPairSavedAndCopied");
 	request->partialMessage = window.GetLocalizedString(L"Message_ScreenshotPartialSaved");
 	_sceneScreenshotRequest = request;
 	Logger::Get().Info(fmt::format(
@@ -82,7 +106,8 @@ void Renderer::TakeDisplayedScreenshot() noexcept {
 		request->id, request->runId, static_cast<uint32_t>(request->content),
 		_frontendPresentedFrameMetadata.frameId, request->captureSequence,
 		request->resourceGeneration, _frontendPresentedFrameMetadata.generated));
-	if (request->content != ScreenshotContent::InputOnly && !_frontendPresentedBaseValid) {
+	if (request->content != ScreenshotContent::InputOnly &&
+		(!_frontendPresentedBaseValid || !_EnsurePresentedBaseTextureFromPinnedSlot() || !_frontendPresentedBaseTexture)) {
 		_FailScreenshotRequest(request, "No successfully presented final scene available");
 		return;
 	}
@@ -96,7 +121,15 @@ void Renderer::TakeDisplayedScreenshot() noexcept {
 		return;
 	}
 	try {
-		if (request->content == ScreenshotContent::InputAndOutput) _FixScreenshotOutput(request);
+		if (request->content == ScreenshotContent::InputAndOutput) {
+			CopyFixedScreenshotOutput(
+				_frontendResources.GetD3DDevice(),
+				_frontendResources.GetD3DDC(),
+				_frontendPresentedBaseTexture.get(),
+				_frontendPresentedFrameMetadata,
+				request
+			);
+		}
 	} catch (const winrt::hresult_error& error) {
 		_FailScreenshotRequest(request, "Fix displayed screenshot output", static_cast<uint32_t>(error.code().value));
 		return;
@@ -112,13 +145,16 @@ void Renderer::TakeDisplayedScreenshot() noexcept {
 }
 
 void Renderer::_FixScreenshotOutput(const std::shared_ptr<SceneScreenshotRequest>& request) {
-	D3D11_TEXTURE2D_DESC desc{};
-	_frontendPresentedBaseTexture->GetDesc(&desc);
-	winrt::com_ptr<ID3D11Texture2D> output;
-	winrt::check_hresult(_frontendResources.GetD3DDevice()->CreateTexture2D(&desc, nullptr, output.put()));
-	_frontendResources.GetD3DDC()->CopyResource(output.get(), _frontendPresentedBaseTexture.get());
-	request->output = std::move(output);
-	request->outputMetadata = _frontendPresentedFrameMetadata;
+	if (!_EnsurePresentedBaseTextureFromPinnedSlot() || !_frontendPresentedBaseTexture) {
+		throw winrt::hresult_error(E_UNEXPECTED);
+	}
+	CopyFixedScreenshotOutput(
+		_frontendResources.GetD3DDevice(),
+		_frontendResources.GetD3DDC(),
+		_frontendPresentedBaseTexture.get(),
+		_frontendPresentedFrameMetadata,
+		request
+	);
 }
 
 void Renderer::_TryCompleteSceneScreenshot() noexcept {
@@ -364,17 +400,54 @@ winrt::fire_and_forget Renderer::_SaveSceneScreenshot(
 					StrHelper::UTF16ToUTF8(path.native()), error.fileWriteFailed ? "write" : "encode", lastCode);
 			}
 		}
-		Logger::Get().Info(fmt::format("Screenshot completed: request={} run={} saved={}/{}",
-			request->id, request->runId, saved.size(), images.size()));
+		bool copiedToClipboard = false;
+		const Image* clipboardImage = nullptr;
+		for (const auto& image : images) {
+			if (image.side == L"output") {
+				clipboardImage = &image;
+				break;
+			}
+		}
+		if (!clipboardImage && request->content == ScreenshotContent::InputOnly) {
+			for (const auto& image : images) {
+				if (image.side == L"input") {
+					clipboardImage = &image;
+					break;
+				}
+			}
+		}
+		if (clipboardImage) {
+			const bool clipHdr = clipboardImage->color.transfer == HdrTransferFunction::Linear ||
+				clipboardImage->color.transfer == HdrTransferFunction::PQ;
+			copiedToClipboard = ClipboardHelper::CopyProcessedImageToClipboard(
+				clipboardImage->desc.Width,
+				clipboardImage->desc.Height,
+				clipboardImage->desc.Format,
+				clipboardImage->pixels,
+				clipboardImage->rowPitch,
+				clipHdr ? &clipboardImage->color : nullptr
+			);
+		}
+		Logger::Get().Info(fmt::format("Screenshot completed: request={} run={} saved={}/{} copiedToClipboard={}",
+			request->id, request->runId, saved.size(), images.size(), copiedToClipboard));
 		if (!failures.empty() && request->report)
 			request->report(request->target, lastError, fmt::format("Screenshot request={} run={} / saved={} / {}",
 				request->id, request->runId, saved.size(), failures), lastCode);
 		if (request->toast && !saved.empty()) {
-			if (saved.size() == 2) request->toast(request->target,
-				fmt::format(fmt::runtime(request->pairSavedMessage), saved[0], saved[1]));
-			else if (images.size() == 2) request->toast(request->target,
-				fmt::format(fmt::runtime(request->partialMessage), saved[0], failedSide));
-			else request->toast(request->target, fmt::format(fmt::runtime(request->savedMessage), saved[0]));
+			const HWND toastTarget = request->toastTarget ? request->toastTarget : request->target;
+			if (saved.size() == 2) {
+				const auto& message = (copiedToClipboard && !request->pairSavedAndCopiedMessage.empty())
+					? request->pairSavedAndCopiedMessage
+					: request->pairSavedMessage;
+				request->toast(toastTarget, fmt::format(fmt::runtime(message), saved[0], saved[1]));
+			} else if (images.size() == 2) {
+				request->toast(toastTarget, fmt::format(fmt::runtime(request->partialMessage), saved[0], failedSide));
+			} else {
+				const auto& message = (copiedToClipboard && !request->savedAndCopiedMessage.empty())
+					? request->savedAndCopiedMessage
+					: request->savedMessage;
+				request->toast(toastTarget, fmt::format(fmt::runtime(message), saved[0]));
+			}
 		}
 	} catch (const winrt::hresult_error& error) {
 		_FailScreenshotRequest(request, stage, static_cast<uint32_t>(error.code().value));

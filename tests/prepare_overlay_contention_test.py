@@ -68,16 +68,19 @@ struct Renderer {
     } presenter;
     Presenter* _presenter=&presenter;
     bool _hasFrameGeneration=false, action=false, contentPending=false;
+    bool _inFrontEdgeGapRedraw=false, _frontendWaitingOnBackendGpu=false;
     std::atomic<bool> _backendContentInFlight=false;
     std::optional<TestClock::time_point> _overlayContentionUntil;
     OverlayPresentationClock _overlayPresentationClock;
     struct Cursor {
-        bool minimum=false,visibility=false,original=false;
-        bool IsMinimumRefreshDue() const { return minimum; }
+        bool visibility=false;
         bool HasVisibilityTransition() const { return visibility; }
-        bool HasOriginalRefreshPending() const { return original; }
     } _cursorDrawer;
-    struct Overlay { bool critical=false; bool HasCriticalInput() const { return critical; } } _overlayDrawer;
+    struct Overlay {
+        bool critical=false, urgent=false;
+        bool HasCriticalInput() const { return critical; }
+        bool HasUrgentInput() const { return urgent; }
+    } _overlayDrawer;
     bool _HasPendingOverlayAction() const { return action; }
     bool HasPendingContent() const { return contentPending; }
     bool _CanRenderOverlay() noexcept;
@@ -104,7 +107,7 @@ int main() {
         render._backendContentInFlight=true;
         Check(!render._CanRenderOverlay());
         const auto until=render._overlayContentionUntil;
-        Check(until && *until-TestClock::now()<=8ms);
+        Check(until && *until-TestClock::now()<=2ms);
         TestClock::current=*until-1ns;
         Check(!render._CanRenderOverlay() && render._overlayContentionUntil==until);
         TestClock::current=*until;
@@ -113,25 +116,33 @@ int main() {
         Check(render._CanRenderOverlay() && !render._overlayContentionUntil);
         render.contentPending=true;
         Check(!render._CanRenderOverlay()); // FrontEdge queued content also owns priority.
+        render._inFrontEdgeGapRedraw=true;
+        Check(render._CanRenderOverlay() && !render._overlayContentionUntil); // Explicit FrontEdge pacing gap never yields.
+        render._inFrontEdgeGapRedraw=false;
         render.contentPending=false;
         Check(render._CanRenderOverlay() && !render._overlayContentionUntil);
         render._backendContentInFlight=true;
         Check(!render._CanRenderOverlay());
-        for (unsigned critical=0;critical<7;++critical) {
+        for (unsigned critical=0;critical<6;++critical) {
             render.action=critical==0; render._overlayDrawer.critical=critical==1;
             render.presenter.recovery=critical==2; ScalingWindow::Get().resizing=critical==3;
-            render._cursorDrawer.minimum=critical==4; render._cursorDrawer.visibility=critical==5;
-            render._cursorDrawer.original=critical==6;
+            render._cursorDrawer.visibility=critical==4; render._overlayDrawer.urgent=critical==5;
             Check(render._CanRenderOverlay() && !render._overlayContentionUntil);
         }
-        render._cursorDrawer.original=false;
+        render._overlayDrawer.urgent=false;
         render.presenter.independent=true;
         Check(render._CanRenderOverlay() && !render._overlayContentionUntil);
         render.presenter.independent=false; render._hasFrameGeneration=true;
         Check(render._CanRenderOverlay() && !render._overlayContentionUntil);
         render._hasFrameGeneration=false; render._backendContentInFlight=false;
         render._overlayPresentationClock.Presented(TestClock::now());
-        Check(!render._CanRenderOverlay()); // Existing overlay cadence still applies.
+        Check(!render._CanRenderOverlay()); // Existing 60 Hz floor cadence still applies.
+        // Standalone floor never yields to background content once its 60 Hz slot is due.
+        TestClock::current += 17ms;
+        render._backendContentInFlight=true;
+        Check(render._overlayPresentationClock.InStandaloneFloor());
+        Check(render._CanRenderOverlay() && !render._overlayContentionUntil);
+        render._backendContentInFlight=false;
     }
     {
         FrameReadySignal signal; signal.traceEnabled=true;
@@ -175,6 +186,6 @@ int main() {
 source = prefix.replace("/* CLOCK */", clock).replace("/* ADMISSION */", admission).replace("/* SIGNAL */", signal) + suffix
 source = "#define MP_ENABLE_FRAME_TRACE\n" + source
 (out / "overlay-contention.cpp").write_text(source, encoding="utf-8")
-needle = "!_backendContentInFlight.load(std::memory_order_acquire)"
+needle = "_backendContentInFlight.load(std::memory_order_acquire)"
 assert needle in source
-(out / "overlay-contention-negative.cpp").write_text(source.replace(needle, "true"), encoding="utf-8")
+(out / "overlay-contention-negative.cpp").write_text(source.replace(needle, "false"), encoding="utf-8")

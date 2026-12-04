@@ -253,6 +253,43 @@ const Profile* ProfileService::GetProfileForWindow(HWND hWnd, bool forAutoScale)
 	return forAutoScale ? nullptr : &DefaultProfile();
 }
 
+Profile* ProfileService::FindProfileByIdentity(const std::weak_ptr<const uint8_t>& identity) noexcept {
+	const auto locked = identity.lock();
+	if (!locked) {
+		return nullptr;
+	}
+
+	Profile& defaultProfile = DefaultProfile();
+	if (defaultProfile.runtimeIdentity == locked) {
+		return &defaultProfile;
+	}
+
+	for (Profile& profile : AppSettings::Get().Profiles()) {
+		if (profile.runtimeIdentity == locked) {
+			return &profile;
+		}
+	}
+
+	return nullptr;
+}
+
+bool ProfileService::ApplyProfileCropping(
+	const std::weak_ptr<const uint8_t>& profileIdentity,
+	const Cropping& cropping,
+	bool enable
+) noexcept {
+	Profile* profile = FindProfileByIdentity(profileIdentity);
+	if (!profile) {
+		return false;
+	}
+
+	profile->isCroppingEnabled = enable;
+	profile->cropping = cropping;
+	AppSettings::Get().SaveAsync();
+	CroppingChanged.Invoke(*profile);
+	return true;
+}
+
 Profile& ProfileService::DefaultProfile() noexcept {
 	return AppSettings::Get().DefaultProfile();
 }

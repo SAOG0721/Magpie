@@ -88,6 +88,35 @@
 					</local:SettingsCard.HeaderIcon>
 					<Button x:Name="CaptureSourceButton" Click="CaptureSourceButton_Click" />
 				</local:SettingsCard>
+				<local:SettingsCard x:Uid="Home_Activation_RegionScaling"
+				                    IsWrapEnabled="True">
+					<local:SettingsCard.HeaderIcon>
+						<FontIcon Glyph="&#xE7A8;" />
+					</local:SettingsCard.HeaderIcon>
+					<local:WrapPanel HorizontalSpacing="10"
+					                 Orientation="Horizontal"
+					                 VerticalSpacing="6">
+						<Button x:Name="RegionPickButton"
+						        VerticalAlignment="Center"
+						        Click="RegionPickButton_Click">
+							<local:SimpleStackPanel Orientation="Horizontal"
+							                        Spacing="8">
+								<FontIcon FontSize="{StaticResource StandardIconSize}"
+								          Glyph="&#xE7A8;" />
+								<TextBlock x:Uid="Home_Activation_RegionScaling_Button" />
+							</local:SimpleStackPanel>
+						</Button>
+						<Border Width="1"
+						        Height="20"
+						        VerticalAlignment="Center"
+						        Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+						<local:ShortcutControl x:Uid="Home_Activation_RegionScaling_ShortcutControl">
+							<local:ShortcutControl.Action>
+								<local:ShortcutAction>RegionScale</local:ShortcutAction>
+							</local:ShortcutControl.Action>
+						</local:ShortcutControl>
+					</local:WrapPanel>
+				</local:SettingsCard>
 				<local:SettingsCard x:Uid="Home_Activation_FullscreenScaling"
 				                    IsWrapEnabled="True">
 					<local:SettingsCard.HeaderIcon>

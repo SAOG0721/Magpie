@@ -129,6 +129,7 @@
     <ClInclude Include="include\WindowHelper.h" />
     <ClInclude Include="include\Event.h" />
     <ClInclude Include="OverlayDrawer.h" />
+    <ClInclude Include="IndependentOverlayLayer.h" />
     <ClInclude Include="PresenterBase.h" />
     <ClInclude Include="ForegroundCompatibilityState.h" />
     <ClInclude Include="VRRPerformance.h" />
@@ -151,12 +152,15 @@
     <ClInclude Include="StepTimer.h" />
     <ClInclude Include="AdaptivePresenter.h" />
     <ClInclude Include="XeSSFGPresenter.h" />
+    <ClInclude Include="XeSSFGStateMachine.h" />
+    <ClInclude Include="XeSSFGWorker.h" />
     <ClInclude Include="XeSSFGCompatibility.h" />
     <ClInclude Include="XeSSFGPatchTransaction.h" />
     <ClInclude Include="XeSSFGPacing.h" />
     <ClInclude Include="XeSSFGTiming.h" />
     <ClInclude Include="include\XeSSFGParameters.h" />
     <ClInclude Include="TextureHelper.h" />
+    <ClInclude Include="ClipboardHelper.h" />
     <ClInclude Include="YasHelper.h" />
     <ClInclude Include="DLSSSRUpscaler.h" />
     <ClInclude Include="include\DLSSSRParameters.h" />
@@ -293,6 +297,7 @@
     <ClCompile Include="HdrSourceTestBridge.cpp" />
     <ClCompile Include="GroupAHdrRoutes.cpp" />
     <ClCompile Include="GroupBHdrRoutes.cpp" />
+    <ClCompile Include="IndependentOverlayLayer.cpp" />
     <ClCompile Include="PresenterBase.cpp" />
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="RendererScreenshot.cpp" />
@@ -302,7 +307,9 @@
     <ClCompile Include="ScalingWindow.cpp" />
     <ClCompile Include="NvidiaForegroundCompatibility.cpp" />
     <ClCompile Include="XeSSFGPresenter.cpp" />
+    <ClCompile Include="XeSSFGWorker.cpp" />
     <ClCompile Include="ScreenshotHelper.cpp" />
+    <ClCompile Include="ClipboardHelper.cpp" />
     <ClCompile Include="SrcTracker.cpp" />
     <ClCompile Include="StepTimer.cpp" />
     <ClCompile Include="AdaptivePresenter.cpp" />

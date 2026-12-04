@@ -145,7 +145,6 @@ int main() {
 	Check(!p.HasNewOriginal(), "Disabled cursor policy reported new original");
 	Check(p.PollInterval(epoch) == std::chrono::nanoseconds::max(), "Disabled cursor policy clamped poll interval");
 	p.SetDisplayRate(240);
-	p.SetSharedSwapChainFrameGen(true);
 	p.ResetVisual();
 	p.ObserveContent({99, 1, 1}, false);
 	Check(p.Prepare(Cursor(5), epoch + 1s).handle == 0, "Disabled cursor policy prepared a cursor");
@@ -156,5 +155,81 @@ int main() {
 		"Disabled cursor policy became active after lifecycle calls");
 	p.Configure({false, true, 60}, 144);
 	Check(p.IsEnabled() && p.NeedsRedraw(Cursor(1), epoch), "Configure did not re-enable cursor policy");
+
+	// Beta 0.7.1 regressions: overdue remaining <= 0 returns 0ns (no full-interval stall),
+	// and phase-anchored publication eliminates drift at high display refresh rates.
+	{
+		CursorRefreshPolicy hi;
+		hi.Configure({true, true, 60, true}, 144);
+		hi.ObserveContent({1, 1, 1}, false);
+		Publish(hi, Cursor(1), epoch);
+		// Slight +0.8ms late wake: phase-anchored next deadline stays at 2 * 6.944ms = 13.889ms.
+		Publish(hi, Cursor(2), epoch + 7744us);
+		Check(hi.PollInterval(epoch + 14ms) == 0ns, "Overdue cursor must return 0ns, not a full poll interval");
+		Check(hi.MinimumDue(Cursor(3), epoch + 14ms), "Phase-anchored 144 Hz cursor due without drift even with shared FG");
+		// Automatic refresh rate tracks 240 Hz displays cleanly.
+		hi.SetDisplayRate(240);
+		Publish(hi, Cursor(4), epoch + 100ms);
+		Check(hi.MinimumDue(Cursor(5), epoch + 100ms + 4200us), "240 Hz cursor due within one 4.17ms refresh");
+		Check(hi.PollInterval(epoch + 100ms + 5ms) == 0ns, "Overdue 240 Hz cursor returns 0ns");
+	}
+
+	// Independent overlay unified piggyback + 60 Hz floor contract, plus software-FG
+	// generated-frame piggyback via allowGeneratedFrames + presentSequence.
+	{
+		CursorRefreshPolicy indep;
+		indep.Configure({true, true, 60.0f, false, true}, 300.0);
+		indep.SetIndependentOverlay(true);
+		indep.ObserveContent({1, 1, 1, 1}, false);
+		Check(indep.HasNewOriginal(), "Independent overlay piggybacks proxy content submissions");
+		Publish(indep, Cursor(0), epoch);
+		Check(!indep.HasNewOriginal(), "Committed content consumed");
+
+		// Stationary cursor has no scheduled redraw deadline.
+		Check(!indep.RemainingUntilDue(Cursor(0), epoch + 1ms).has_value(),
+			"Stationary cursor must return nullopt for RemainingUntilDue");
+
+		// Between content frames (< 16.667 ms), move waits for 60 Hz floor (NOT 300 Hz).
+		Check(!indep.NeedsRedraw(Cursor(5), epoch + 4ms), "Mid-interval move must wait for 60 Hz floor");
+		const auto rem = indep.RemainingUntilDue(Cursor(5), epoch + 4ms);
+		Check(rem.has_value() && *rem > 12ms && *rem < 13ms,
+			"RemainingUntilDue returns remaining until 60 Hz floor");
+
+		// Proxy content arrival at 120 FPS (+8.333 ms) immediately admits cursor piggyback!
+		indep.ObserveContent({2, 1, 1, 2}, false);
+		Check(indep.HasNewOriginal(), "120 FPS proxy content arms cursor piggyback");
+		Check(indep.NeedsRedraw(Cursor(6), epoch + 8333us), "120 FPS proxy content updates cursor immediately");
+		Check(indep.Prepare(Cursor(6), epoch + 8333us).x == 6, "Piggyback prepares new coordinates");
+		indep.Presented(true, epoch + 8333us);
+
+		// At 0-59 FPS with no new content, 60 Hz floor fires at +16.667 ms.
+		const auto due = indep.RemainingUntilDue(Cursor(7), epoch + 8333us + 16700us);
+		Check(due.has_value() && *due == 0ns, "60 Hz floor cursor returns 0ns when due");
+		Check(indep.NeedsRedraw(Cursor(7), epoch + 8333us + 16700us), "60 Hz floor publishes moved cursor");
+		Check(indep.Prepare(Cursor(7), epoch + 8333us + 16700us).x == 7, "60 Hz floor prepares new coordinates");
+		indep.Presented(true, epoch + 8333us + 16700us);
+
+		// Software-FG generated frames with distinct presentSequence carry cursor updates when allowGeneratedFrames=true.
+		indep.SetIndependentOverlay(false);
+		indep.ObserveContent({3, 1, 1, 10}, true);
+		Check(indep.HasNewOriginal(), "Generated subframe with allowGeneratedFrames=true arms piggyback");
+		Check(indep.Prepare(Cursor(8), epoch + 30ms).x == 8, "Generated subframe carries fresh cursor");
+		indep.Presented(true, epoch + 30ms);
+		indep.ObserveContent({3, 1, 1, 11}, true);
+		Check(indep.HasNewOriginal(), "Second generated subframe with distinct presentSequence arms piggyback");
+		Check(indep.Prepare(Cursor(9), epoch + 34ms).x == 9, "Second generated subframe carries fresh cursor");
+		indep.Presented(true, epoch + 34ms);
+
+		// Visibility transition is immediately due (0ns) even mid-interval.
+		auto hidden = Cursor(9, 0);
+		hidden.suppressed = true;
+		const auto transDue = indep.RemainingUntilDue(hidden, epoch + 35ms);
+		Check(transDue.has_value() && *transDue == 0ns, "Visibility transition must return 0ns immediately");
+
+		// Disabled policy always returns nullopt for RemainingUntilDue.
+		indep.Disable();
+		Check(!indep.RemainingUntilDue(Cursor(10), epoch + 45ms).has_value(),
+			"Disabled policy must return nullopt for RemainingUntilDue");
+	}
 	std::cout << "Cursor publication policy: " << checks << " checks passed\n";
 }

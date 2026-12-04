@@ -9,11 +9,27 @@
 #include <condition_variable>
 #include <thread>
 #include <mutex>
+#include <unordered_map>
 
 #if defined(MP_ENABLE_RTX_VIDEO_DENOISE) || defined(MP_ENABLE_NVIDIA_VFX)
 // Used by the SDK's proxy loader; the application path is selected explicitly.
 char* g_nvVFXSDKPath = nullptr;
 namespace Magpie {
+
+namespace {
+struct D3DTextureInteropKey {
+	void* cudaContext = nullptr;
+	ID3D11Texture2D* texture = nullptr;
+	bool operator==(const D3DTextureInteropKey&) const noexcept = default;
+};
+struct D3DTextureInteropKeyHash {
+	size_t operator()(const D3DTextureInteropKey& k) const noexcept {
+		return std::hash<void*>{}(k.cudaContext) ^ (std::hash<ID3D11Texture2D*>{}(k.texture) * 0x9e3779b97f4a7c15ULL);
+	}
+};
+std::mutex g_d3dInteropRegistryMutex;
+std::unordered_map<D3DTextureInteropKey, NvidiaVfxSession*, D3DTextureInteropKeyHash> g_d3dInteropRegistry;
+}
 
 struct NvidiaVfxDiagnosticState {
 	std::mutex mutex;
@@ -326,6 +342,12 @@ bool NvidiaVfxSession::Initialize(DeviceResources& resources, const wchar_t* lib
 	return scope && _synchronize && NvidiaVfxSucceeded(Call("CudaStreamCreate", [&] { return NvVFX_CudaStreamCreate(&stream); }, true), "CudaStreamCreate");
 }
 NvidiaVfxSession::~NvidiaVfxSession() {
+	auto purgeRegistry = wil::scope_exit([this] {
+		std::scoped_lock lock(g_d3dInteropRegistryMutex);
+		std::erase_if(g_d3dInteropRegistry, [this](const auto& entry) {
+			return entry.second == this;
+		});
+	});
 	NvidiaVfxContextScope scope(_context);
 	if (!scope) return;
 	if (stream && !Synchronize()) Logger::Get().Warn("Nvidia VFX teardown synchronization failed; releasing failed session on its owner thread");
@@ -350,6 +372,11 @@ NvidiaVfxSession::~NvidiaVfxSession() {
 		{"DeallocInputBridge", &_inputBridge}, {"DeallocOutputBridge", &_outputBridge}
 	};
 	for (const auto& [name, image] : images) Call(name, [&] { NvCVImage_Dealloc(image); }, true);
+	if (_inputTexture) {
+		_ForgetD3DTexture(_inputTexture.get());
+		_inputTexture = nullptr;
+		_inputDesc = {};
+	}
 	_ClearOutputCache("UnregisterOutputD3D");
 	if (stream) { Call("CudaStreamDestroy", [&] { NvVFX_CudaStreamDestroy(stream); }, true); stream = nullptr; }
 }
@@ -432,30 +459,101 @@ NvidiaVfxRuntimeMeasurements NvidiaVfxSession::TakeMeasurements() noexcept {
 	return std::exchange(_measurements, {});
 }
 NvidiaVfxSession::OutputD3DCacheEntry* NvidiaVfxSession::_FindOutputCache(ID3D11Texture2D* texture) noexcept {
-	for (size_t i = 0; i < _outputCacheCount; ++i) {
+	for (size_t i = 0; i < OutputD3DCacheCapacity; ++i) {
 		if (_outputCache[i].texture.get() == texture) return &_outputCache[i];
 	}
 	return nullptr;
 }
 void NvidiaVfxSession::_ClearOutputCache(const char* unregisterStage) noexcept {
-	for (size_t i = 0; i < _outputCacheCount; ++i) {
+	for (size_t i = 0; i < OutputD3DCacheCapacity; ++i) {
+		if (!_outputCache[i].texture) continue;
+		ID3D11Texture2D* const tex = _outputCache[i].texture.get();
 		Call(unregisterStage, [&] { NvCVImage_Dealloc(&_outputCache[i].d3dImage); }, true);
 		_outputCache[i].texture = nullptr;
 		_outputCache[i].desc = {};
+		_ForgetD3DTexture(tex);
 	}
 	_outputCacheCount = 0;
 }
+void NvidiaVfxSession::_ForgetD3DTexture(ID3D11Texture2D* texture) noexcept {
+	if (!texture || !_context.Handle()) return;
+	std::scoped_lock lock(g_d3dInteropRegistryMutex);
+	const auto it = g_d3dInteropRegistry.find({ _context.Handle(), texture });
+	if (it != g_d3dInteropRegistry.end() && it->second == this) {
+		g_d3dInteropRegistry.erase(it);
+	}
+}
+void NvidiaVfxSession::_ReleaseD3DTexture(ID3D11Texture2D* texture) noexcept {
+	if (!texture) return;
+	const bool hasInput = _inputTexture.get() == texture;
+	bool hasOutput = false;
+	for (size_t i = 0; i < OutputD3DCacheCapacity; ++i) {
+		if (_outputCache[i].texture.get() == texture) {
+			hasOutput = true;
+			break;
+		}
+	}
+	if (hasInput || hasOutput) {
+		if (stream && !Synchronize()) {
+			Logger::Get().Warn("Nvidia VFX interop handoff synchronization failed; releasing texture registration");
+		}
+		if (hasInput) {
+			Call("UnregisterHandoffD3D", [&] { NvCVImage_Dealloc(&_inputD3D); }, true);
+			_inputTexture = nullptr;
+			_inputDesc = {};
+		}
+		if (hasOutput) {
+			for (size_t i = 0; i < OutputD3DCacheCapacity; ++i) {
+				if (_outputCache[i].texture.get() != texture) continue;
+				Call("UnregisterHandoffD3D", [&] { NvCVImage_Dealloc(&_outputCache[i].d3dImage); }, true);
+				_outputCache[i].texture = nullptr;
+				_outputCache[i].desc = {};
+				if (_outputCacheCount > 0) --_outputCacheCount;
+			}
+		}
+	}
+	_ForgetD3DTexture(texture);
+}
+bool NvidiaVfxSession::_ClaimD3DTexture(ID3D11Texture2D* texture) noexcept {
+	if (!texture || !_context.Handle()) return false;
+	const D3DTextureInteropKey key{ _context.Handle(), texture };
+	NvidiaVfxSession* prevOwner = nullptr;
+	{
+		std::scoped_lock lock(g_d3dInteropRegistryMutex);
+		if (const auto it = g_d3dInteropRegistry.find(key); it != g_d3dInteropRegistry.end()) {
+			prevOwner = it->second;
+		}
+	}
+	if (prevOwner) {
+		prevOwner->_ReleaseD3DTexture(texture);
+	}
+	{
+		std::scoped_lock lock(g_d3dInteropRegistryMutex);
+		g_d3dInteropRegistry[key] = this;
+	}
+	return true;
+}
 NvidiaVfxSession::OutputD3DCacheEntry* NvidiaVfxSession::_BindOutputD3D(ID3D11Texture2D* texture, const D3D11_TEXTURE2D_DESC& desc) noexcept {
 	if (auto* existing = _FindOutputCache(texture)) return existing;
-	if (_outputCacheCount >= OutputD3DCacheCapacity) {
+	size_t slotIndex = OutputD3DCacheCapacity;
+	for (size_t i = 0; i < OutputD3DCacheCapacity; ++i) {
+		if (!_outputCache[i].texture) {
+			slotIndex = i;
+			break;
+		}
+	}
+	if (slotIndex >= OutputD3DCacheCapacity) {
 		if (!Synchronize()) return nullptr;
 		_ClearOutputCache("UnregisterReboundD3D");
+		slotIndex = 0;
 	}
-	auto& slot = _outputCache[_outputCacheCount];
+	if (!_ClaimD3DTexture(texture)) return nullptr;
+	auto& slot = _outputCache[slotIndex];
 	Logger::Get().Info(fmt::format("Nvidia VFX interop binding: output DXGI={} {}x{} texture={:#x} slot={}",
-		uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture), _outputCacheCount));
+		uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture), slotIndex));
 	if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&slot.d3dImage, texture); }, true), "InitFromD3D11Texture")) {
 		NvCVImage_Dealloc(&slot.d3dImage);
+		_ForgetD3DTexture(texture);
 		return nullptr;
 	}
 	slot.texture.copy_from(texture);
@@ -500,12 +598,19 @@ bool NvidiaVfxSession::_PrepareD3D(ID3D11Texture2D* texture, NvCVImage& image, b
 	if (importing) {
 		if (_inputTexture.get() != texture) {
 			if (!Synchronize()) return false;
+			ID3D11Texture2D* const prevInput = _inputTexture.get();
 			Call("UnregisterReboundD3D", [&] { NvCVImage_Dealloc(&_inputD3D); }, true);
 			_inputTexture = nullptr;
 			_inputDesc = {};
+			if (prevInput) _ForgetD3DTexture(prevInput);
+			if (!_ClaimD3DTexture(texture)) return false;
 			Logger::Get().Info(fmt::format("Nvidia VFX interop binding: input DXGI={} {}x{} texture={:#x}",
 				uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture)));
-			if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&_inputD3D, texture); }, true), "InitFromD3D11Texture")) return false;
+			if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&_inputD3D, texture); }, true), "InitFromD3D11Texture")) {
+				NvCVImage_Dealloc(&_inputD3D);
+				_ForgetD3DTexture(texture);
+				return false;
+			}
 			_inputTexture.copy_from(texture);
 			_inputDesc = desc;
 		}
@@ -536,6 +641,7 @@ bool NvidiaVfxSession::_PrepareD3D(ID3D11Texture2D* texture, NvCVImage& image, b
 }
 
 bool NvidiaVfxSession::ExecuteD3D11(ID3D11Texture2D* inputTex, ID3D11Texture2D* outputTex, std::string_view operation) noexcept {
+	if (!inputTex || !outputTex || inputTex == outputTex) return false;
 	bool convertIn = false;
 	bool convertOut = false;
 	NvCVImage* inputWrapper = nullptr;
@@ -645,12 +751,19 @@ bool NvidiaVfxSession::_Transfer(ID3D11Texture2D* texture, NvCVImage& image, boo
 	if (importing) {
 		if (_inputTexture.get() != texture) {
 			if (!Synchronize()) return false;
+			ID3D11Texture2D* const prevInput = _inputTexture.get();
 			Call("UnregisterReboundD3D", [&] { NvCVImage_Dealloc(&_inputD3D); }, true);
 			_inputTexture = nullptr;
 			_inputDesc = {};
+			if (prevInput) _ForgetD3DTexture(prevInput);
+			if (!_ClaimD3DTexture(texture)) return false;
 			Logger::Get().Info(fmt::format("Nvidia VFX interop binding: input DXGI={} {}x{} texture={:#x}",
 				uint32_t(desc.Format), desc.Width, desc.Height, uintptr_t(texture)));
-			if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&_inputD3D, texture); }, true), "InitFromD3D11Texture")) return false;
+			if (!NvidiaVfxSucceeded(Call("InitFromD3D11Texture", [&] { return NvCVImage_InitFromD3D11Texture(&_inputD3D, texture); }, true), "InitFromD3D11Texture")) {
+				NvCVImage_Dealloc(&_inputD3D);
+				_ForgetD3DTexture(texture);
+				return false;
+			}
 			_inputTexture.copy_from(texture);
 			_inputDesc = desc;
 		}
@@ -698,6 +811,11 @@ bool NvidiaVfxSession::_Transfer(ID3D11Texture2D* texture, NvCVImage& image, boo
 }
 bool NvidiaVfxSession::Import(ID3D11Texture2D* texture, NvCVImage& image) noexcept { return _Transfer(texture, image, true); }
 bool NvidiaVfxSession::Export(NvCVImage& image, ID3D11Texture2D* texture) noexcept { return _Transfer(texture, image, false); }
+bool NvidiaVfxSession::CopyCudaImage(NvCVImage& src, NvCVImage& dst) noexcept {
+	return NvidiaVfxSucceeded(Call("CopyCudaImage", [&] {
+		return NvCVImage_Transfer(&src, &dst, 1.f, stream, &_temporary);
+	}), "CopyCudaImage");
+}
 #ifdef MP_ENABLE_NVIDIA_VFX
 bool NvidiaVfxSession::ExportPackedHdr10(NvCVImage& image, ID3D11Texture2D* texture) noexcept {
 	D3D11_TEXTURE2D_DESC desc{};

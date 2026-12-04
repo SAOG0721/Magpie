@@ -25,7 +25,10 @@ enum class Event : uint16_t {
     CursorShapeRequest, CursorShapeComplete, CursorShapeCancel, ReflexSleep,
     NativeNrStageBegin, NativeNrStageEnd, CaptureLink, OutputTarget,
     GpuEffectsSample, GpuPassSample, GpuSampleSkipped, GpuSampleInvalid, EffectWork,
-    FgPresented, FgDropped, FgRetry, Count
+    FgPresented, FgDropped, FgRetry, OverlayPresent, OverlayPresentGap,
+    XeLLSleep, XeSSFGInputFenceWait,
+    MainFrameStats, OverlayFrameStats, DCompFrameStats, DwmTimingStats, OverlayBeginRejected,
+    Count
 };
 
 // CaptureLink joins an accepted frame to its pre-acceptance candidate (a) and
@@ -80,7 +83,10 @@ enum class CursorRepositionReason : int64_t {
 #ifdef MP_ENABLE_FRAME_TRACE
 bool Start() noexcept; // Frontend, before starting the backend thread.
 void BindBackend() noexcept;
-void Stop() noexcept;  // Frontend, AFTER joining the backend thread.
+void BindPresenterThread() noexcept;
+void BindPresenter() noexcept;
+void UnbindPresenter() noexcept;
+void Stop() noexcept;  // Frontend, AFTER joining the backend and presenter threads.
 bool Enabled() noexcept;
 bool NativeNrStagesEnabled() noexcept;
 int64_t Tick() noexcept;
@@ -90,9 +96,13 @@ void Record(Event event, int64_t start, int64_t end, uint64_t frameId,
     int64_t a = 0, int64_t b = 0) noexcept;
 void Mark(Event event, int64_t a = 0, int64_t b = 0) noexcept;
 void Presentation(int64_t start, int64_t end, int64_t result, uintptr_t swapchain) noexcept;
+void OverlayPresentation(int64_t start, int64_t end, int64_t result) noexcept;
 #else
 inline bool Start() noexcept { return false; }
 inline void BindBackend() noexcept {}
+inline void BindPresenterThread() noexcept {}
+inline void BindPresenter() noexcept {}
+inline void UnbindPresenter() noexcept {}
 inline void Stop() noexcept {}
 inline bool Enabled() noexcept { return false; }
 inline bool NativeNrStagesEnabled() noexcept { return false; }
@@ -102,6 +112,7 @@ inline uint64_t Frame() noexcept { return 0; }
 inline void Record(Event, int64_t, int64_t, uint64_t, int64_t = 0, int64_t = 0) noexcept {}
 inline void Mark(Event, int64_t = 0, int64_t = 0) noexcept {}
 inline void Presentation(int64_t, int64_t, int64_t, uintptr_t) noexcept {}
+inline void OverlayPresentation(int64_t, int64_t, int64_t) noexcept {}
 #endif
 
 class Scope {

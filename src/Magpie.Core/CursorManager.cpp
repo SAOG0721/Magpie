@@ -253,7 +253,7 @@ void CursorManager::_ShowSystemCursor(bool show, bool onDestory) {
 
 void CursorManager::_AdjustCursorSpeed() noexcept {
 	const ScalingOptions& options = ScalingWindow::Get().Options();
-	if (!options.IsAdjustCursorSpeed() || options.IsDebugMode()) {
+	if (!options.IsAdjustCursorSpeed() || options.IsDebugMode() || IsNativeHardwareCursorActive()) {
 		return;
 	}
 
@@ -596,47 +596,76 @@ winrt::fire_and_forget CursorManager::_SrcHitTestAsync(POINT screenPos) noexcept
 	// Retain the creation-time session, including queries requested during cleanup.
 	const auto lifetime = _lifetime;
 	if (!lifetime->IsCurrent(ScalingWindow::RunId())) co_return;
-	const uint32_t id = _nextHitTestId++;
-	const auto traceRequest = FrameTrace::Tick();
-	FrameTrace::Mark(FrameTrace::Event::HitTestRequest, id);
-	const HWND hwndSrc = ScalingWindow::Get().SrcTracker().Handle();
-
-	co_await winrt::resume_background();
-
-	const int16_t area = Win32Helper::AdvancedWindowHitTest(hwndSrc, screenPos, 100);
-
-	if (lifetime->IsStopping()) co_return;
-	try {
-		co_await ScalingWindow::Get().Dispatcher();
-	} catch (...) {
-		// The scaling dispatcher may be shutting down while the hit test returns.
+	if (_isSrcHitTestInFlight) {
+		_nextSrcHitTestPos = screenPos;
 		co_return;
 	}
+	_nextSrcHitTestPos.reset();
+	_isSrcHitTestInFlight = true;
+	const uint32_t workerEpoch = ++_hitTestWorkerEpoch;
+	const auto dispatcher = ScalingWindow::Dispatcher();
+	for (;;) {
+		const uint32_t id = _nextHitTestId++;
+		const auto traceRequest = FrameTrace::Tick();
+		FrameTrace::Mark(FrameTrace::Event::HitTestRequest, id);
+		const HWND hwndSrc = ScalingWindow::Get().SrcTracker().Handle();
 
-	// Check the retained token before touching this; the original cursor manager
-	// may already be destroyed, or its address reused by a successor session.
-	if (!lifetime->IsCurrent(ScalingWindow::RunId())) co_return;
-	auto& window = ScalingWindow::Get();
-	if (!window || !window.TryGetRenderer() || window.TryGetCursorManager() != this) co_return;
-	FrameTrace::Record(FrameTrace::Event::HitTestComplete, traceRequest, FrameTrace::Tick(),
-		FrameTrace::Frame(), id, area);
-	if (id <= _lastCompletedHitTestId) {
-		co_return;
-	}
+		co_await winrt::resume_background();
 
-	_lastCompletedHitTestId = id;
-	_lastCompletedHitTestPos = screenPos;
-	if (_lastCompletedHitTestResult != area) {
-		_lastCompletedHitTestResult = area;
-		// 命中测试变化则立刻重新计算捕获
-		_UpdateCursorState();
+		const int16_t area = Win32Helper::AdvancedWindowHitTest(hwndSrc, screenPos, 100);
+
+		if (lifetime->IsStopping()) co_return;
+		try {
+			co_await dispatcher;
+		} catch (...) {
+			// The scaling dispatcher may be shutting down while the hit test returns.
+			co_return;
+		}
+
+		// Check the retained token before touching this; the original cursor manager
+		// may already be destroyed, or its address reused by a successor session.
+		if (!lifetime->IsCurrent(ScalingWindow::RunId())) co_return;
+		auto& window = ScalingWindow::Get();
+		if (!window || !window.TryGetRenderer() || window.TryGetCursorManager() != this) co_return;
+		FrameTrace::Record(FrameTrace::Event::HitTestComplete, traceRequest, FrameTrace::Tick(),
+			FrameTrace::Frame(), id, area);
+		if (workerEpoch != _hitTestWorkerEpoch) {
+			co_return;
+		}
+		if (id > _lastCompletedHitTestId) {
+			_lastCompletedHitTestId = id;
+			_lastCompletedHitTestPos = screenPos;
+			if (_lastCompletedHitTestResult != area) {
+				_lastCompletedHitTestResult = area;
+				// 命中测试变化则立刻重新计算捕获
+				_UpdateCursorState();
+				_UpdateCursorPos();
+				if (workerEpoch != _hitTestWorkerEpoch) {
+					co_return;
+				}
+			}
+		}
+
+		if (!_nextSrcHitTestPos) {
+			break;
+		}
+		const POINT nextPos = *_nextSrcHitTestPos;
+		_nextSrcHitTestPos.reset();
+		if (nextPos == _lastCompletedHitTestPos) {
+			break;
+		}
+		screenPos = nextPos;
 	}
+	_isSrcHitTestInFlight = false;
 }
 
 void CursorManager::_ClearHitTestResult() noexcept {
 	_lastCompletedHitTestId = _nextHitTestId++;
 	_lastCompletedHitTestPos.x = std::numeric_limits<LONG>::max();
 	_lastCompletedHitTestResult = HTNOWHERE;
+	_nextSrcHitTestPos.reset();
+	_isSrcHitTestInFlight = false;
+	++_hitTestWorkerEpoch;
 }
 
 static bool PtInWindow(HWND hWnd, POINT pt) noexcept {
@@ -811,6 +840,7 @@ void CursorManager::_UpdateCursorState() noexcept {
 			_shouldDrawCursor = true;
 			return;
 		}
+		const bool nativeCursor = IsNativeHardwareCursorActive();
 		if (!_isUnderCapture) {
 			POINT cursorPos;
 			GetCursorPos(&cursorPos);
@@ -818,11 +848,13 @@ void CursorManager::_UpdateCursorState() noexcept {
 			_ReliableSetCursorPos(cursorPos);
 
 			_shouldDrawCursor = true;
-			_ShowSystemCursor(false);
+			_ShowSystemCursor(nativeCursor || !_shouldDrawCursor);
 
 			// 缩放窗口始终透明
 			HWND hwndScaling = ScalingWindow::Get().Handle();
 			_SetScalingWindowTransparent(hwndScaling, GetWindowExStyle(hwndScaling), true);
+		} else {
+			_ShowSystemCursor(nativeCursor || !_shouldDrawCursor);
 		}
 
 		// 开启“在 3D 游戏中限制光标”则每帧都限制一次光标
@@ -925,7 +957,7 @@ void CursorManager::_UpdateCursorState() noexcept {
 
 		if (_shouldDrawCursor) {
 			// 缩放窗口未被遮挡
-			bool stopCapture = _isOnOverlay;
+			bool stopCapture = _isOnOverlay || (!options.Is3DGameMode() && !PtInRect(&srcRect, cursorPos));
 
 			if (!stopCapture) {
 				// 检查源窗口是否被遮挡
@@ -1080,8 +1112,9 @@ void CursorManager::_UpdateCursorState() noexcept {
 	}
 
 	// 只要光标缩放后的位置在缩放窗口上，且该位置未被其他窗口遮挡，便可以隐藏光标。
-	// 即使当前并未捕获光标也是如此。
-	_ShowSystemCursor(!_shouldDrawCursor);
+	// 即使当前并未捕获光标也是如此。1:1 独立叠加层下保留原生系统硬件光标。
+	const bool nativeCursor = IsNativeHardwareCursorActive();
+	_ShowSystemCursor(nativeCursor || !_shouldDrawCursor);
 
 	_ClipCursorForMonitors(cursorPos);
 
@@ -1089,9 +1122,67 @@ void CursorManager::_UpdateCursorState() noexcept {
 	if (cursorPos != originCursorPos) {
 		_ReliableSetCursorPos(cursorPos);
 	}
+}
 
-	// 光标位置可能改变，需要更新
-	_UpdateCursorPos();
+static bool TryGetOccluderRect(
+	HWND hWnd,
+	const RECT& rectA,
+	const RECT* rectB,
+	RECT& outRect
+) noexcept {
+	if (!IsWindowVisible(hWnd)) {
+		return false;
+	}
+	if (!GetWindowRect(hWnd, &outRect)) {
+		return false;
+	}
+	if (!Win32Helper::IsRectOverlap(outRect, rectA) &&
+		(!rectB || !Win32Helper::IsRectOverlap(outRect, *rectB))) {
+		return false;
+	}
+	if (GetWindowExStyle(hWnd) & WS_EX_TRANSPARENT) {
+		return false;
+	}
+	UINT isCloaked = 0;
+	const HRESULT hr = DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, &isCloaked, sizeof(isCloaked));
+	if (SUCCEEDED(hr) && isCloaked) {
+		return false;
+	}
+	return true;
+}
+
+static bool CheckSrcTargetFastPath(HWND hwndSrc, RECT& outBounds) noexcept {
+	if (!hwndSrc || !IsWindowVisible(hwndSrc)) {
+		return false;
+	}
+	RECT targetWinRect{};
+	if (!GetWindowRect(hwndSrc, &targetWinRect)) {
+		return false;
+	}
+	const DWORD exStyle = GetWindowExStyle(hwndSrc);
+	if (exStyle & WS_EX_TRANSPARENT) {
+		return false;
+	}
+	if (exStyle & WS_EX_LAYERED) {
+		BYTE alpha = 0;
+		DWORD flags = 0;
+		if (!GetLayeredWindowAttributes(hwndSrc, nullptr, &alpha, &flags) ||
+			!(flags & LWA_ALPHA) || (flags & LWA_COLORKEY) || alpha == 0) {
+			return false;
+		}
+	}
+	UINT isCloaked = 0;
+	const HRESULT hr = DwmGetWindowAttribute(hwndSrc, DWMWA_CLOAKED, &isCloaked, sizeof(isCloaked));
+	if (SUCCEEDED(hr) && isCloaked) {
+		return false;
+	}
+	static HRGN hRgn = CreateRectRgn(0, 0, 0, 0);
+	const int regionType = GetWindowRgn(hwndSrc, hRgn);
+	if (regionType == SIMPLEREGION || regionType == COMPLEXREGION) {
+		return false;
+	}
+	outBounds = targetWinRect;
+	return true;
 }
 
 HWND CursorManager::_CachedWindowFromPoint(
@@ -1105,31 +1196,239 @@ HWND CursorManager::_CachedWindowFromPoint(
 	DWORD style
 ) noexcept {
 	const auto now = std::chrono::steady_clock::now();
-	WindowFromPointCacheEntry& entry = _windowFromPointCache[clickThroughHost ? 1u : 0u];
-	if (entry.valid &&
-		(now - entry.timestamp) < std::chrono::milliseconds(100) &&
-		entry.hwndScaling == hwndScaling &&
-		entry.rendererRect == rendererRect &&
-		entry.pt == pt &&
-		entry.hwndFore == hwndFore &&
-		entry.hwndSrc == hwndSrc &&
-		entry.srcRect == srcRect &&
-		entry.scalingExStyle == style) {
-		return entry.result;
+	const bool snapshotValid = _occlusionCache.valid &&
+		(now - _occlusionCache.snapshotTimestamp) < std::chrono::milliseconds(200) &&
+		_occlusionCache.hwndScaling == hwndScaling &&
+		_occlusionCache.rendererRect == rendererRect &&
+		_occlusionCache.hwndFore == hwndFore &&
+		_occlusionCache.hwndSrc == hwndSrc &&
+		_occlusionCache.srcRect == srcRect &&
+		_occlusionCache.scalingExStyle == style;
+
+	if (!snapshotValid) {
+		_occlusionCache.hwndScaling = hwndScaling;
+		_occlusionCache.rendererRect = rendererRect;
+		_occlusionCache.hwndFore = hwndFore;
+		_occlusionCache.hwndSrc = hwndSrc;
+		_occlusionCache.srcRect = srcRect;
+		_occlusionCache.scalingExStyle = style;
+		_occlusionCache.occludersAboveScaling.clear();
+		_occlusionCache.occludersBetweenScalingAndSrc.clear();
+		_occlusionCache.scalingTargetFound = false;
+		_occlusionCache.srcTargetFound = false;
+		_occlusionCache.scalingAboveSrc = true;
+		_occlusionCache.srcTargetBounds = srcRect;
+		_occlusionCache.snapshotTimestamp = now;
+		_occlusionCache.valid = true;
+		_occlusionCache.pointCache[0].valid = false;
+		_occlusionCache.pointCache[1].valid = false;
+
+		constexpr size_t MAX_GW_STEPS = 128;
+		bool fallbackToEnum = false;
+
+		// Walk 1: upward from hwndScaling to top of Z-order.
+		if (hwndScaling && IsWindow(hwndScaling)) {
+			_occlusionCache.scalingTargetFound = true;
+			size_t steps = 0;
+			HWND cur = hwndScaling;
+			for (;;) {
+				SetLastError(0);
+				HWND prev = GetWindow(cur, GW_HWNDPREV);
+				if (!prev) {
+					if (GetLastError() != 0) {
+						fallbackToEnum = true;
+					}
+					break;
+				}
+				if (++steps > MAX_GW_STEPS) {
+					fallbackToEnum = true;
+					break;
+				}
+				RECT windowRect{};
+				if (TryGetOccluderRect(prev, rendererRect, &srcRect, windowRect)) {
+					_occlusionCache.occludersAboveScaling.push_back(windowRect);
+				}
+				cur = prev;
+			}
+		} else {
+			fallbackToEnum = true;
+		}
+
+		// Walk 2: upward from hwndSrc to hwndScaling (or top of Z-order if hwndSrc is above hwndScaling).
+		if (!fallbackToEnum && hwndSrc && IsWindow(hwndSrc)) {
+			RECT srcBounds{};
+			if (CheckSrcTargetFastPath(hwndSrc, srcBounds)) {
+				bool hitScaling = false;
+				size_t steps = 0;
+				HWND cur = hwndSrc;
+				for (;;) {
+					SetLastError(0);
+					HWND prev = GetWindow(cur, GW_HWNDPREV);
+					if (!prev) {
+						if (GetLastError() != 0) {
+							fallbackToEnum = true;
+						}
+						break;
+					}
+					if (prev == hwndScaling) {
+						hitScaling = true;
+						break;
+					}
+					if (++steps > MAX_GW_STEPS) {
+						fallbackToEnum = true;
+						break;
+					}
+					RECT windowRect{};
+					if (TryGetOccluderRect(prev, srcRect, nullptr, windowRect)) {
+						_occlusionCache.occludersBetweenScalingAndSrc.push_back(windowRect);
+					}
+					cur = prev;
+				}
+				if (!fallbackToEnum) {
+					_occlusionCache.srcTargetFound = true;
+					_occlusionCache.srcTargetBounds = srcBounds;
+					_occlusionCache.scalingAboveSrc = hitScaling;
+				}
+			}
+		}
+
+		if (fallbackToEnum) {
+			_occlusionCache.occludersAboveScaling.clear();
+			_occlusionCache.occludersBetweenScalingAndSrc.clear();
+			_occlusionCache.scalingTargetFound = false;
+			_occlusionCache.srcTargetFound = false;
+			_occlusionCache.scalingAboveSrc = true;
+			_occlusionCache.srcTargetBounds = srcRect;
+
+			struct UnifiedEnumData {
+				HWND hwndScaling;
+				HWND hwndSrc;
+				RECT rendererRect;
+				RECT srcRect;
+				std::vector<RECT>* occludersAboveScaling;
+				std::vector<RECT>* occludersBetweenScalingAndSrc;
+				bool scalingTargetFound;
+				bool srcTargetFound;
+				bool sawSrc;
+				bool scalingAboveSrc;
+				RECT srcTargetBounds;
+			} enumData{
+				hwndScaling,
+				hwndSrc,
+				rendererRect,
+				srcRect,
+				&_occlusionCache.occludersAboveScaling,
+				&_occlusionCache.occludersBetweenScalingAndSrc,
+				false,
+				false,
+				false,
+				true,
+				srcRect
+			};
+
+			EnumWindows([](HWND hWnd, LPARAM lParam) -> BOOL {
+				UnifiedEnumData& data = *(UnifiedEnumData*)lParam;
+				if (hWnd == data.hwndScaling) {
+					data.scalingTargetFound = true;
+					if (data.sawSrc || !data.hwndSrc) {
+						return FALSE;
+					}
+					return TRUE;
+				}
+				if (hWnd == data.hwndSrc) {
+					data.sawSrc = true;
+					data.scalingAboveSrc = data.scalingTargetFound;
+					data.srcTargetFound = CheckSrcTargetFastPath(hWnd, data.srcTargetBounds);
+					if (!data.scalingTargetFound) {
+						// hwndSrc is above hwndScaling: copy occluders already seen above hwndSrc
+						// into occludersBetweenScalingAndSrc so clickThroughHost=true only tests them.
+						for (const RECT& r : *data.occludersAboveScaling) {
+							if (Win32Helper::IsRectOverlap(r, data.srcRect)) {
+								data.occludersBetweenScalingAndSrc->push_back(r);
+							}
+						}
+						RECT windowRect{};
+						if (TryGetOccluderRect(hWnd, data.rendererRect, nullptr, windowRect)) {
+							data.occludersAboveScaling->push_back(windowRect);
+						}
+						return TRUE;
+					}
+					return FALSE;
+				}
+
+				if (!data.scalingTargetFound) {
+					RECT windowRect{};
+					if (TryGetOccluderRect(hWnd, data.rendererRect, data.sawSrc ? nullptr : &data.srcRect, windowRect)) {
+						data.occludersAboveScaling->push_back(windowRect);
+					}
+				} else if (!data.sawSrc) {
+					RECT windowRect{};
+					if (TryGetOccluderRect(hWnd, data.srcRect, nullptr, windowRect)) {
+						data.occludersBetweenScalingAndSrc->push_back(windowRect);
+					}
+				}
+				return TRUE;
+			}, (LPARAM)&enumData);
+
+			_occlusionCache.scalingTargetFound = enumData.scalingTargetFound;
+			_occlusionCache.srcTargetFound = enumData.srcTargetFound;
+			_occlusionCache.scalingAboveSrc = enumData.scalingAboveSrc;
+			_occlusionCache.srcTargetBounds = enumData.srcTargetBounds;
+		}
 	}
+
+	if (!clickThroughHost) {
+		if (_occlusionCache.scalingTargetFound && PtInRect(&rendererRect, pt)) {
+			bool occluded = false;
+			for (const RECT& occluder : _occlusionCache.occludersAboveScaling) {
+				if (PtInRect(&occluder, pt)) {
+					occluded = true;
+					break;
+				}
+			}
+			if (!occluded) {
+				return hwndScaling;
+			}
+		}
+	} else {
+		if (_occlusionCache.srcTargetFound &&
+			PtInRect(&srcRect, pt) &&
+			PtInRect(&_occlusionCache.srcTargetBounds, pt)) {
+			bool occluded = false;
+			if (_occlusionCache.scalingAboveSrc) {
+				for (const RECT& occluder : _occlusionCache.occludersAboveScaling) {
+					if (PtInRect(&occluder, pt)) {
+						occluded = true;
+						break;
+					}
+				}
+			}
+			if (!occluded) {
+				for (const RECT& occluder : _occlusionCache.occludersBetweenScalingAndSrc) {
+					if (PtInRect(&occluder, pt)) {
+						occluded = true;
+						break;
+					}
+				}
+			}
+			if (!occluded) {
+				return hwndSrc;
+			}
+		}
+	}
+
+	auto& pointEntry = _occlusionCache.pointCache[clickThroughHost ? 1u : 0u];
+	if (pointEntry.valid &&
+		(now - pointEntry.timestamp) < std::chrono::milliseconds(50) &&
+		pointEntry.pt == pt) {
+		return pointEntry.result;
+	}
+
 	const HWND res = WindowFromPoint(hwndScaling, rendererRect, pt, clickThroughHost);
-	entry = WindowFromPointCacheEntry{
-		.hwndScaling = hwndScaling,
-		.rendererRect = rendererRect,
-		.pt = pt,
-		.hwndFore = hwndFore,
-		.hwndSrc = hwndSrc,
-		.srcRect = srcRect,
-		.scalingExStyle = style,
-		.result = res,
-		.timestamp = now,
-		.valid = true
-	};
+	pointEntry.pt = pt;
+	pointEntry.result = res;
+	pointEntry.timestamp = now;
+	pointEntry.valid = true;
 	return res;
 }
 
@@ -1178,6 +1477,7 @@ static bool AnyIntersectedMonitor(std::span<const RECT> monitorRects, const RECT
 void CursorManager::_ClipCursorForMonitors(POINT cursorPos) noexcept {
 	if (!_shouldDrawCursor) {
 		_RestoreClipCursor();
+		return;
 	}
 
 	const RECT& rendererRect = ScalingWindow::Get().RendererRect();
@@ -1399,6 +1699,45 @@ void CursorManager::_ClipCursorOnSrcMoving() noexcept {
 	}
 }
 
+bool CursorManager::IsNativeHardwareCursorActive() const noexcept {
+	auto& scalingWindow = ScalingWindow::Get();
+	const Renderer* rendererPtr = scalingWindow.TryGetRenderer();
+	if (!rendererPtr || !rendererPtr->HasIndependentOverlay()) {
+		return false;
+	}
+	const Renderer& renderer = *rendererPtr;
+	const ScalingOptions& options = scalingWindow.Options();
+	const RECT& srcRect = renderer.SrcRect();
+	const RECT& destRect = renderer.DestRect();
+	const RECT& rendererRect = scalingWindow.RendererRect();
+	if (IsRectEmpty(&srcRect) ||
+		!EqualRect(&srcRect, &destRect) ||
+		!EqualRect(&destRect, &rendererRect)) {
+		return false;
+	}
+	if (options.cursorScaling >= FLOAT_EPSILON<float> &&
+		std::abs(options.cursorScaling - 1.0f) > 1e-3f) {
+		return false;
+	}
+	if (options.autoHideCursorDelay.has_value()) {
+		return false;
+	}
+	if (renderer.VirtualCursorPos().has_value() || _is3DInteractiveSuspended) {
+		return false;
+	}
+	if (scalingWindow.IsResizingOrMoving() || scalingWindow.SrcTracker().IsMoving()) {
+		return false;
+	}
+	if (options.captureMethod == CaptureMethod::DesktopDuplication) {
+		return false;
+	}
+	if (options.captureMethod == CaptureMethod::GraphicsCapture &&
+		!Win32Helper::GetOSVersion().Is20H1OrNewer()) {
+		return false;
+	}
+	return true;
+}
+
 void CursorManager::Set3DInteractiveSuspended(bool suspended) noexcept {
 	if (_is3DInteractiveSuspended == suspended) return;
 	_is3DInteractiveSuspended = suspended;
@@ -1430,6 +1769,14 @@ void CursorManager::_UpdateCursorPos() noexcept {
 			: renderer.IsToolbarMoveCursor()
 				? LoadCursor(NULL, IDC_SIZEALL)
 				: LoadCursor(NULL, IDC_ARROW);
+		_RecordObservedCursor();
+		return;
+	}
+	if (IsNativeHardwareCursorActive()) {
+		_hCursor = NULL;
+		if (!GetCursorPos(&_cursorPos)) {
+			return;
+		}
 		_RecordObservedCursor();
 		return;
 	}

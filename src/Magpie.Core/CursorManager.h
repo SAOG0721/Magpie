@@ -73,6 +73,8 @@ public:
 
 	void Set3DInteractiveSuspended(bool suspended) noexcept;
 
+	bool IsNativeHardwareCursorActive() const noexcept;
+
 	int16_t SrcHitTest() const noexcept {
 		return _lastCompletedHitTestResult;
 	}
@@ -117,17 +119,29 @@ private:
 
 	void _SetScalingWindowTransparent(HWND hwndScaling, DWORD style, bool transparent) noexcept;
 
-	struct WindowFromPointCacheEntry {
+	struct OcclusionSnapshotCache {
 		HWND hwndScaling = nullptr;
 		RECT rendererRect{};
-		POINT pt{};
 		HWND hwndFore = nullptr;
 		HWND hwndSrc = nullptr;
 		RECT srcRect{};
 		DWORD scalingExStyle = 0;
-		HWND result = nullptr;
-		std::chrono::steady_clock::time_point timestamp{};
+		std::vector<RECT> occludersAboveScaling;
+		std::vector<RECT> occludersBetweenScalingAndSrc;
+		bool scalingTargetFound = false;
+		bool srcTargetFound = false;
+		bool scalingAboveSrc = true;
+		RECT srcTargetBounds{};
+		std::chrono::steady_clock::time_point snapshotTimestamp{};
 		bool valid = false;
+
+		struct PointFallback {
+			POINT pt{};
+			HWND result = nullptr;
+			std::chrono::steady_clock::time_point timestamp{};
+			bool valid = false;
+		};
+		std::array<PointFallback, 2> pointCache{};
 	};
 	HWND _CachedWindowFromPoint(
 		HWND hwndScaling,
@@ -141,12 +155,13 @@ private:
 	) noexcept;
 	const std::vector<RECT>& _ObtainMonitorRectsCached() noexcept;
 	void _InvalidateOcclusionCache() noexcept {
-		_windowFromPointCache[0].valid = false;
-		_windowFromPointCache[1].valid = false;
+		_occlusionCache.valid = false;
+		_occlusionCache.pointCache[0].valid = false;
+		_occlusionCache.pointCache[1].valid = false;
 	}
 	void _RecordObservedCursor() noexcept;
 
-	std::array<WindowFromPointCacheEntry, 2> _windowFromPointCache{};
+	OcclusionSnapshotCache _occlusionCache{};
 	std::vector<RECT> _cachedMonitorRects;
 	std::chrono::steady_clock::time_point _monitorRectsCachedAt{};
 	POINT _lastObservedCursorPos{ std::numeric_limits<LONG>::max(), std::numeric_limits<LONG>::max() };
@@ -192,8 +207,11 @@ private:
 
 	uint32_t _nextHitTestId = 0;
 	uint32_t _lastCompletedHitTestId = 0;
+	uint32_t _hitTestWorkerEpoch = 0;
 	POINT _lastCompletedHitTestPos{ std::numeric_limits<LONG>::max() };
 	int16_t _lastCompletedHitTestResult = HTNOWHERE;
+	bool _isSrcHitTestInFlight = false;
+	std::optional<POINT> _nextSrcHitTestPos;
 
 	bool _isUnderCapture = false;
 	// 当缩放后的光标位置在交换链窗口上且没有被其他窗口挡住时应绘制光标

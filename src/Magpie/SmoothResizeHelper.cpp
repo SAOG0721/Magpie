@@ -16,6 +16,13 @@ DECLARE_INTERFACE_IID_(IFrameworkApplicationPrivate, IInspectable, "B3AB45D8-6A4
 namespace Magpie {
 
 bool SmoothResizeHelper::EnableResizeSync(HWND hWnd, const winrt::Application& app) noexcept {
+	// Win11 24H2+ (Build 26100+) 下未公开的 user32!2615 与
+	// IFrameworkApplicationPrivate::SetSynchronizationWindow 会在交互拖拽调整
+	// 窗口尺寸时令 DesktopWindowXamlSource 合成裁剪滞留于中间宽度，导致右侧截断。
+	if (Win32Helper::GetOSVersion().Is24H2OrNewer()) {
+		return false;
+	}
+
 	// UWP 使用这个未记录的接口实现平滑调整尺寸
 	// https://gist.github.com/apkipa/20cae438aef2a8633f99e10e0b90b11e
 	static auto enableResizeLayoutSynchronization =

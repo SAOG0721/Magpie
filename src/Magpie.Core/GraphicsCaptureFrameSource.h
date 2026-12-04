@@ -84,8 +84,9 @@ private:
 	winrt::com_ptr<ID3D11UnorderedAccessView> _outputUav;
 	winrt::com_ptr<ID3D11ComputeShader> _swizzleShader;
 	winrt::com_ptr<ID3D11Buffer> _swizzleParams;
-	std::array<std::pair<ID3D11Texture2D*, winrt::com_ptr<ID3D11ShaderResourceView>>, 4> _wgcSrvCache{};
-	size_t _wgcSrvCacheNext = 0;
+	winrt::com_ptr<ID3D11Texture2D> _swizzleTemp;
+	winrt::com_ptr<ID3D11ShaderResourceView> _swizzleTempSrv;
+	winrt::com_ptr<ID3D11Buffer> _swizzleTempCb;
 };
 
 }

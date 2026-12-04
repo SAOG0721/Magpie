@@ -16,6 +16,7 @@ struct DLSSNRTemporal::Impl {
 	int mode = 0;
 	float timeMs = DLSSNR_ANTI_FLICKER_TIME_DEFAULT_MS;
 	bool hdr = false;
+	float hdrWhiteScale = 1.0f;
 	float chromaStrength = 0;
 	bool enforceZero = false;
 	bool lastMotion = false;
@@ -102,6 +103,14 @@ void DLSSNRTemporal::SetTimeConstant(float timeMs) noexcept {
 	if (_impl->timeMs == timeMs) return;
 	_impl->timeMs = timeMs;
 	Logger::Get().Info(fmt::format("DLSSNR anti-flicker time constant: {}ms (next capture)", timeMs));
+}
+
+void DLSSNRTemporal::SetHdrWhiteScale(float whiteScale) noexcept {
+	if (!_impl) return;
+	whiteScale = (std::isfinite(whiteScale) && whiteScale > 1e-4f) ? whiteScale : 1.0f;
+	if (_impl->hdrWhiteScale == whiteScale) return;
+	_impl->hdrWhiteScale = whiteScale;
+	Reset();
 }
 
 void DLSSNRTemporal::ConfigureDetail(float strength, bool enforceZero) noexcept {
@@ -343,12 +352,15 @@ bool DLSSNRTemporal::Draw(const NativeEffectDrawContext& context, bool bypassHis
 		uint32_t width, height, motion, hdr;
 		float weight; uint32_t route, lowWidth, lowHeight;
 		uint32_t left, top, right, bottom;
-		float chromaStrength; uint32_t enforceZero, useReuseValidity, bypassHistory;
+		float chromaStrength; uint32_t enforceZero, useReuseValidity; float hdrWhiteScale;
 	} constants{impl.extent.width, impl.extent.height, motion ? 1u : 0u, impl.hdr ? 1u : 0u,
 		weight, static_cast<uint32_t>(impl.mode), (impl.extent.width+1)/2, (impl.extent.height+1)/2,
 		region.x, region.y, region.x+region.width, region.y+region.height,
-		impl.chromaStrength, (impl.enforceZero ? 1u : 0u) | (impl.rawIsResidual ? 2u : 0u) | (impl.baseFollowsInput ? 4u : 0u),
-		(impl.reuseValidity ? 1u : 0u) | (impl.sparseHistory ? 2u : 0u), discardHistory ? 1u : 0u};
+		impl.chromaStrength,
+		(impl.enforceZero ? 1u : 0u) | (impl.rawIsResidual ? 2u : 0u) |
+			(impl.baseFollowsInput ? 4u : 0u) | (discardHistory ? 8u : 0u),
+		(impl.reuseValidity ? 1u : 0u) | (impl.sparseHistory ? 2u : 0u),
+		impl.hdr ? impl.hdrWhiteScale : 1.0f};
 	static_assert(sizeof(constants) == 64);
 	{
 		FrameTrace::NativeNrScope trace(FrameTrace::NativeNrStage::TemporalConstants, context.frameId);

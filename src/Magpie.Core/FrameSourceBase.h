@@ -1,5 +1,7 @@
 #pragma once
 #include "HdrCaptureProcessor.h"
+#include "ScalingOptions.h"
+#include <atomic>
 #include <optional>
 
 namespace Magpie {
@@ -89,6 +91,7 @@ public:
 	bool IsHdrFrameReady() const noexcept { return !_hdrEnabled || _hdrFrameReady; }
 
 	std::pair<uint32_t, uint32_t> GetStatisticsForDynamicDetection() const noexcept;
+	void SetDuplicateFrameDetectionMode(DuplicateFrameDetectionMode mode, bool dynamicStatsEnabled) noexcept;
 
 	virtual const char* Name() const noexcept = 0;
 
@@ -173,6 +176,8 @@ private:
 
 	// (预测错误帧数, 总计跳过帧数)
 	std::atomic<std::pair<uint32_t, uint32_t>> _statistics{ std::pair{ 0u, 0u } };
+	std::atomic<DuplicateFrameDetectionMode> _liveDuplicateDetectionMode{ DuplicateFrameDetectionMode::Never };
+	std::atomic<bool> _liveDynamicStatsEnabled{ false };
 
 	// 用于检查重复帧
 	winrt::com_ptr<ID3D11Texture2D> _prevFrame;

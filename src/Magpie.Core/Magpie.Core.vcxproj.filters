@@ -219,6 +219,15 @@
     <ClInclude Include="PresenterBase.h">
       <Filter>Presenter</Filter>
     </ClInclude>
+    <ClInclude Include="IndependentOverlayLayer.h">
+      <Filter>Presenter</Filter>
+    </ClInclude>
+    <ClInclude Include="XeSSFGStateMachine.h">
+      <Filter>Presenter</Filter>
+    </ClInclude>
+    <ClInclude Include="XeSSFGWorker.h">
+      <Filter>Presenter</Filter>
+    </ClInclude>
     <ClInclude Include="ForegroundCompatibilityState.h" />
     <ClInclude Include="VRRPerformance.h" />
     <ClInclude Include="VRROutputProbe.h" />
@@ -227,6 +236,9 @@
       <Filter>Presenter</Filter>
     </ClInclude>
     <ClInclude Include="ScreenshotHelper.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="ClipboardHelper.h">
       <Filter>Helpers</Filter>
     </ClInclude>
     <ClInclude Include="TextureHelper.h">
@@ -359,7 +371,16 @@
     <ClCompile Include="PresenterBase.cpp">
       <Filter>Presenter</Filter>
     </ClCompile>
+    <ClCompile Include="IndependentOverlayLayer.cpp">
+      <Filter>Presenter</Filter>
+    </ClCompile>
+    <ClCompile Include="XeSSFGWorker.cpp">
+      <Filter>Presenter</Filter>
+    </ClCompile>
     <ClCompile Include="ScreenshotHelper.cpp">
+      <Filter>Helpers</Filter>
+    </ClCompile>
+    <ClCompile Include="ClipboardHelper.cpp">
       <Filter>Helpers</Filter>
     </ClCompile>
     <ClCompile Include="TextureHelper.cpp">

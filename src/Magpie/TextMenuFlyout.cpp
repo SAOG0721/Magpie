@@ -24,8 +24,7 @@ void TextMenuFlyout::MenuFlyout_Opening(IInspectable const&, IInspectable const&
 	bool hasText = false;
 	bool canUndo = false;
 	bool canRedo = false;
-	// 目前使用的 TextBox 和 NumberBox 都支持修改
-	constexpr bool writable = true;
+	bool writable = true;
 
 	{
 		TextBox textBox = target.try_as<TextBox>();
@@ -37,6 +36,7 @@ void TextMenuFlyout::MenuFlyout_Opening(IInspectable const&, IInspectable const&
 			}
 		}
 		if (textBox) {
+			writable = !textBox.IsReadOnly();
 			hasSelection = !textBox.SelectedText().empty();
 			hasText = !textBox.Text().empty();
 			canUndo = textBox.CanUndo();
@@ -51,15 +51,13 @@ void TextMenuFlyout::MenuFlyout_Opening(IInspectable const&, IInspectable const&
 		ResourceLoader resourceLoader =
 			ResourceLoader::GetForCurrentView(CommonSharedConstants::APP_RESOURCE_MAP_ID);
 
-		if (writable) {
-			_cut = items.emplace_back(_CreateMenuItem(
-				Symbol::Cut,
-				resourceLoader.GetString(L"TextMenuFlyout_Cut"),
-				{ this, &TextMenuFlyout::Cut_Click },
-				VirtualKeyModifiers::Control,
-				VirtualKey::X
-			));
-		}
+		_cut = items.emplace_back(_CreateMenuItem(
+			Symbol::Cut,
+			resourceLoader.GetString(L"TextMenuFlyout_Cut"),
+			{ this, &TextMenuFlyout::Cut_Click },
+			VirtualKeyModifiers::Control,
+			VirtualKey::X
+		));
 		_copy = items.emplace_back(_CreateMenuItem(
 			Symbol::Copy,
 			resourceLoader.GetString(L"TextMenuFlyout_Copy"),
@@ -67,31 +65,29 @@ void TextMenuFlyout::MenuFlyout_Opening(IInspectable const&, IInspectable const&
 			VirtualKeyModifiers::Control,
 			VirtualKey::C
 		));
-		if (writable) {
-			items.emplace_back(_CreateMenuItem(
-				Symbol::Paste,
-				resourceLoader.GetString(L"TextMenuFlyout_Paste"),
-				{ this, &TextMenuFlyout::Paste_Click },
-				VirtualKeyModifiers::Control,
-				VirtualKey::V
-			));
-			_undo = _CreateMenuItem(
-				Symbol::Undo,
-				resourceLoader.GetString(L"TextMenuFlyout_Undo"),
-				{ this, &TextMenuFlyout::Undo_Click },
-				VirtualKeyModifiers::Control,
-				VirtualKey::Z
-			);
-			items.emplace_back(_undo);
-			_redo = _CreateMenuItem(
-				Symbol::Redo,
-				resourceLoader.GetString(L"TextMenuFlyout_Redo"),
-				{ this, &TextMenuFlyout::Redo_Click },
-				VirtualKeyModifiers::Control,
-				VirtualKey::Y
-			);
-			items.emplace_back(_redo);
-		}
+		_paste = items.emplace_back(_CreateMenuItem(
+			Symbol::Paste,
+			resourceLoader.GetString(L"TextMenuFlyout_Paste"),
+			{ this, &TextMenuFlyout::Paste_Click },
+			VirtualKeyModifiers::Control,
+			VirtualKey::V
+		));
+		_undo = _CreateMenuItem(
+			Symbol::Undo,
+			resourceLoader.GetString(L"TextMenuFlyout_Undo"),
+			{ this, &TextMenuFlyout::Undo_Click },
+			VirtualKeyModifiers::Control,
+			VirtualKey::Z
+		);
+		items.emplace_back(_undo);
+		_redo = _CreateMenuItem(
+			Symbol::Redo,
+			resourceLoader.GetString(L"TextMenuFlyout_Redo"),
+			{ this, &TextMenuFlyout::Redo_Click },
+			VirtualKeyModifiers::Control,
+			VirtualKey::Y
+		);
+		items.emplace_back(_redo);
 		_selectAll = _CreateMenuItem(
 			Symbol{},
 			resourceLoader.GetString(L"TextMenuFlyout_SelectAll"),
@@ -106,11 +102,10 @@ void TextMenuFlyout::MenuFlyout_Opening(IInspectable const&, IInspectable const&
 
 	_copy.Visibility(hasSelection ? Visibility::Visible : Visibility::Collapsed);
 	_selectAll.Visibility(hasText ? Visibility::Visible : Visibility::Collapsed);
-	if (writable) {
-		_cut.Visibility(hasSelection ? Visibility::Visible : Visibility::Collapsed);
-		_undo.Visibility(canUndo ? Visibility::Visible : Visibility::Collapsed);
-		_redo.Visibility(canRedo ? Visibility::Visible : Visibility::Collapsed);
-	}
+	_cut.Visibility(writable && hasSelection ? Visibility::Visible : Visibility::Collapsed);
+	_paste.Visibility(writable ? Visibility::Visible : Visibility::Collapsed);
+	_undo.Visibility(writable && canUndo ? Visibility::Visible : Visibility::Collapsed);
+	_redo.Visibility(writable && canRedo ? Visibility::Visible : Visibility::Collapsed);
 }
 
 void TextMenuFlyout::Cut_Click(IInspectable const&, RoutedEventArgs const&) {

@@ -38,11 +38,17 @@ enum class ManualCaptureBlockReason {
 	Busy
 };
 
+struct RegionCropOverride {
+	Cropping cropping{};
+	HWND trackedChildHwnd = nullptr;
+};
+
 struct ManualCaptureOptions {
 	std::wstring_view outputDisplayId;
 	std::optional<bool> windowedOverride;
 	std::optional<bool> preferredWindowed;
 	std::optional<int> scalingModeOverride;
+	std::optional<RegionCropOverride> regionOverride;
 };
 
 struct ManualCapturePreview {
@@ -143,13 +149,15 @@ private:
 		std::optional<MonitorCaptureTarget> monitorCapture = {},
 		std::optional<OverlaySessionState> initialOverlayState = {},
 		StartupReason startupReason = StartupReason::InitialStart,
-		std::wstring_view startupTargetLabel = {});
+		std::wstring_view startupTargetLabel = {},
+		std::optional<RegionCropOverride> regionOverride = {});
 
 	ScalingError _StartScaleImpl(HWND hWnd, const Profile& profile, bool windowedMode, bool force,
 		std::optional<MonitorCaptureTarget> monitorCapture,
 		std::optional<OverlaySessionState> initialOverlayState = {},
 		StartupReason startupReason = StartupReason::InitialStart,
-		std::wstring_view startupTargetLabel = {});
+		std::wstring_view startupTargetLabel = {},
+		std::optional<RegionCropOverride> regionOverride = {});
 	uint64_t _BeginScalingLoading(
 		StartupReason reason,
 		const RECT& monitorRect,
@@ -158,6 +166,7 @@ private:
 	) noexcept;
 	void _SaveToolbarDock(std::weak_ptr<const uint8_t> profileIdentity,
 		bool windowed, ToolbarDock dock, uint32_t runId);
+	void _SyncActiveRtssSession(const Profile& profile);
 	void _HandleEffectParametersRequest(
 		ScalingOptions&& sessionOptions,
 		EffectParametersRequest&& request
@@ -182,6 +191,7 @@ private:
 		std::wstring targetScalingModeName;
 		OverlaySessionState overlayState;
 		ActiveManualCaptureInfo manualCaptureBackup;
+		std::optional<RegionCropOverride> regionOverride;
 	};
 	PendingLiveModeSwitch _pendingLiveModeSwitch;
 
@@ -198,6 +208,14 @@ private:
 	std::weak_ptr<const uint8_t> _activeFrameSyncProfile;
 	int _activeSessionRuntimeModeIdx = -1;
 	int _activeSessionCurrentModeIdx = -1;
+	struct CachedContentTarget {
+		HWND source = nullptr;
+		bool fixed = false;
+		double baseRate = 0.0;
+		bool constrained = false;
+	};
+	uint64_t _activeRtssSession = 0;
+	std::optional<CachedContentTarget> _lastContentTarget;
 
 	std::chrono::steady_clock::time_point _timerStartTimePoint;
 
@@ -211,6 +229,7 @@ private:
 	bool _isManualMonitorCapture = false;
 	bool _isManualCaptureScalingModeOverridden = false;
 	ActiveManualCaptureInfo _activeManualCapture;
+	std::optional<RegionCropOverride> _activeRegionCropOverride;
 	// Task switching requires an explicit user start, even for automatic profiles.
 	bool _isAutoScaleSuspended = false;
 	struct TaskSwitchResumeTarget {
@@ -218,7 +237,10 @@ private:
 		DWORD processId = 0;
 		std::weak_ptr<const uint8_t> profileIdentity;
 		std::optional<int> scalingModeOverride;
+		std::optional<RegionCropOverride> regionOverride;
 		bool isWindowedMode = false;
+		bool wasManualCapture = false;
+		ActiveManualCaptureInfo manualCaptureInfo;
 		std::chrono::steady_clock::time_point focusedSince{};
 	};
 	std::optional<TaskSwitchResumeTarget> _taskSwitchResumeTarget;

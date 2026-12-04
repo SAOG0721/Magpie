@@ -35,8 +35,11 @@ constexpr std::array<const char*, EVENT_COUNT> NAMES{
     "CursorShapeRequest", "CursorShapeComplete", "CursorShapeCancel", "ReflexSleep",
     "NativeNrStageBegin", "NativeNrStageEnd", "CaptureLink", "OutputTarget",
     "GpuEffectsSample", "GpuPassSample", "GpuSampleSkipped", "GpuSampleInvalid", "EffectWork",
-    "FgPresented", "FgDropped", "FgRetry"
+    "FgPresented", "FgDropped", "FgRetry", "OverlayPresent", "OverlayPresentGap",
+    "XeLLSleep", "XeSSFGInputFenceWait",
+    "MainFrameStats", "OverlayFrameStats", "DCompFrameStats", "DwmTimingStats", "OverlayBeginRejected"
 };
+static_assert(NAMES.back() != nullptr);
 struct Entry {
     int64_t start, duration;
     uint64_t frame;
@@ -55,11 +58,12 @@ struct Lane {
     DWORD threadId = 0;
     int64_t lastPresent = 0;
     uintptr_t lastSwapchain = 0;
+    int64_t lastOverlayPresentEnd = 0;
     int64_t origin = 0;
     int64_t overwrittenThrough = 0, firstDroppedStart = 0;
 };
 struct Session {
-    Lane frontend, backend;
+    Lane frontend, backend, presenter;
     bool nativeNrStages = false;
     bool bounded = false;
     int64_t windowTicks = 0;
@@ -188,7 +192,7 @@ bool Start() noexcept {
         LARGE_INTEGER origin{};
         QueryPerformanceCounter(&origin);
         session->origin = origin.QuadPart;
-        session->frontend.origin = session->backend.origin = origin.QuadPart;
+        session->frontend.origin = session->backend.origin = session->presenter.origin = origin.QuadPart;
         FILETIME utc{};
         GetSystemTimePreciseAsFileTime(&utc);
         session->utcFileTime = (uint64_t(utc.dwHighDateTime) << 32) | utc.dwLowDateTime;
@@ -210,6 +214,20 @@ void BindBackend() noexcept {
     if (!session) return;
     lane = &session->backend;
     lane->threadId = GetCurrentThreadId();
+}
+
+void BindPresenterThread() noexcept {
+    if (!session) return;
+    lane = &session->presenter;
+    lane->threadId = GetCurrentThreadId();
+}
+
+void BindPresenter() noexcept {
+    BindPresenterThread();
+}
+
+void UnbindPresenter() noexcept {
+    lane = nullptr;
 }
 
 bool Enabled() noexcept { return lane != nullptr; }
@@ -273,6 +291,17 @@ void Presentation(int64_t start, int64_t end, int64_t result, uintptr_t swapchai
     lane->lastSwapchain = swapchain;
 }
 
+void OverlayPresentation(int64_t start, int64_t end, int64_t result) noexcept {
+    if (!lane) return;
+    Record(Event::OverlayPresent, start, end, lane->frame, result, 0);
+    if (result >= 0) {
+        if (lane->lastOverlayPresentEnd > 0 && end >= lane->lastOverlayPresentEnd) {
+            Record(Event::OverlayPresentGap, lane->lastOverlayPresentEnd, end, lane->frame, 0, 0);
+        }
+        lane->lastOverlayPresentEnd = end;
+    }
+}
+
 void Stop() noexcept {
     const int64_t stopped = Tick();
     lane = nullptr;
@@ -302,6 +331,9 @@ void Stop() noexcept {
         std::fprintf(raw, "stream,thread,event,start_us,duration_us,frame_id,a,b\n");
         WriteLane(raw, "frontend", session->frontend, captureEnd);
         WriteLane(raw, "backend", session->backend, captureEnd);
+        if (session->presenter.total > 0) {
+            WriteLane(raw, "presenter", session->presenter, captureEnd);
+        }
         std::fprintf(raw, "#complete,1\n");
         bool failed = std::ferror(raw) != 0;
         if (std::fclose(file.release()) != 0) failed = true;

@@ -14,7 +14,7 @@ bool PresenterBase::Initialize(HWND hwndAttach, const DeviceResources& deviceRes
 	_deviceResources = &deviceResources;
 	_vrrWindow = hwndAttach;
 	_vrrMonitor = MonitorFromWindow(hwndAttach, MONITOR_DEFAULTTONULL);
-	_vrr.Configure(ScalingWindow::Get().Options().isVRREnabled, deviceResources.IsTearingSupported());
+	_vrr.Configure(ScalingWindow::Get().Options().IsTearingRequested(), deviceResources.IsTearingSupported());
 	_vrrAdapterFlags.reset();
 	_vrrOutputProbe = {};
 	_RefreshVRREnvironment(true);
@@ -85,7 +85,7 @@ void PresenterBase::_RefreshVRREnvironment(bool force) noexcept {
 	if (!_vrr.Requested() || !_vrr.TearingSupported()) return;
 	if (!force && !_vrrEnvironmentDirty) return;
 	_vrrEnvironmentDirty = false;
-	_vrrNextProbe = std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
+	_vrrNextProbe = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
 	VRROutputProbeKey key;
 	key.remote = GetSystemMetrics(SM_REMOTESESSION) != 0;
 	key.topologyCurrent = _deviceResources->GetDXGIFactory()->IsCurrent() != FALSE;
@@ -151,7 +151,7 @@ void PresenterBase::_LogVRRState(std::string_view event) noexcept {
 		"reason={} hwnd=0x{:x} monitor=0x{:x} adapterVendor=0x{:x} adapterLuid={:x}:{:x} realForeground=0x{:x}",
 		event, _vrr.Requested(), _vrr.TearingSupported(),
 		_vrr.Reason() == VRRUnavailableReason::None, _vrr.ResizeFlags(), _PresentSyncInterval(_vrr.PresentFlags()), _vrr.PresentFlags(),
-		_vrr.Requested() && adapterDesc.VendorId == 0x10de,
+		ScalingWindow::Get().Options().isVRREnabled && adapterDesc.VendorId == 0x10de,
 		reason, reinterpret_cast<uintptr_t>(_vrrWindow), reinterpret_cast<uintptr_t>(_vrrMonitor),
 		adapterDesc.VendorId, uint32_t(adapterDesc.AdapterLuid.HighPart), adapterDesc.AdapterLuid.LowPart,
 		uintptr_t(Win32Helper::GetRealForegroundWindow())));
@@ -220,12 +220,60 @@ HRESULT PresenterBase::_PresentWithVRR(IDXGISwapChain4* swapChain, bool retryWit
 	return hr;
 }
 
+PresenterBase::AsyncVRRPresentPlan PresenterBase::_PrepareAsyncVRRPresent() noexcept {
+	_RefreshVRREnvironment(false);
+	const UINT flags = _vrr.PresentFlags();
+	_UpdateForegroundCompatibility();
+	NvidiaForegroundCompatibility::Phase(
+		_firstPresentComplete ? ForegroundQueryPhase::Present : ForegroundQueryPhase::FirstPresent);
+	return { _PresentSyncInterval(flags), flags };
+}
+
+HRESULT PresenterBase::_CompleteAsyncVRRPresent(
+	IDXGISwapChain4* swapChain,
+	const AsyncVRRPresentPlan& plan,
+	bool retryWithoutFlagsOnInvalidCall,
+	bool& outRejectedPresentFlags
+) noexcept {
+	outRejectedPresentFlags = false;
+	HRESULT hr;
+	{
+		VRRPerformance::PresentScope performance(plan.flags != 0);
+		hr = swapChain->Present(plan.syncInterval, plan.flags);
+	}
+	if (plan.flags && hr == DXGI_ERROR_INVALID_CALL) {
+		outRejectedPresentFlags = true;
+		if (retryWithoutFlagsOnInvalidCall) {
+			VRRPerformance::PresentScope performance(false);
+			hr = swapChain->Present(_PresentSyncInterval(0), 0);
+		}
+	}
+	return hr;
+}
+
+void PresenterBase::_ApplyAsyncVRRPresentResult(HRESULT hr, bool rejectedPresentFlags) noexcept {
+	if (rejectedPresentFlags) {
+		_vrr.RejectPresent();
+		_UpdateForegroundCompatibility();
+		Logger::Get().ComWarn("VRR Present contract rejected; disabling tearing submissions for this session", hr);
+		_LogVRRState("present-rejected");
+	}
+	if (FAILED(hr)) {
+		NvidiaForegroundCompatibility::Reject("present-failed");
+	}
+	if (!_firstPresentComplete && SUCCEEDED(hr)) {
+		_firstPresentComplete = true;
+		_LogVRRState("first-present");
+	}
+	NvidiaForegroundCompatibility::Phase(ForegroundQueryPhase::Present);
+}
+
 uint32_t PresenterBase::_CalcBufferCount() noexcept {
 	// 缓冲区数量取决于 ScalingRuntime::_ScalingThreadProc 中检查光标移动的频率
 	return ScalingWindow::Get().Options().Is3DGameMode() ? 4 : 8;
 }
 
-HRESULT PresenterBase::_WaitForGpu() noexcept {
+HRESULT PresenterBase::_WaitForGpu(DWORD timeoutMs) noexcept {
 	ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
 
 	// 等待渲染完成
@@ -234,8 +282,8 @@ HRESULT PresenterBase::_WaitForGpu() noexcept {
 	if (FAILED(hr)) return hr;
 
 	d3dDC->Flush();
-	const HRESULT completion = WaitForGpuFence(_fence.get(), _fenceValue, _fenceEvent.get(), 1000);
-	if (completion == DXGI_ERROR_DEVICE_REMOVED) {
+	const HRESULT completion = WaitForGpuFence(_fence.get(), _fenceValue, _fenceEvent.get(), timeoutMs);
+	if (completion == DXGI_ERROR_DEVICE_REMOVED || completion == HRESULT_FROM_WIN32(ERROR_TIMEOUT)) {
 		const HRESULT reason = _deviceResources->GetD3DDevice()->GetDeviceRemovedReason();
 		if (FAILED(reason)) return reason;
 	}

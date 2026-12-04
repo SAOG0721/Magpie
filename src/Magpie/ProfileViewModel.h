@@ -175,6 +175,16 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 	void ResetFrameRefresh();
 	bool IsVRREnabled() const noexcept;
 	void IsVRREnabled(bool value);
+	int32_t SyncModeIndex() const noexcept;
+	void SyncModeIndex(int32_t value);
+	int32_t TargetFrameQueueIndex() const noexcept;
+	void TargetFrameQueueIndex(int32_t value);
+	int32_t GpuPriorityIndex() const noexcept;
+	void GpuPriorityIndex(int32_t value);
+	int32_t CpuPriorityIndex() const noexcept;
+	void CpuPriorityIndex(int32_t value);
+	int32_t PublicationBufferModeIndex() const noexcept;
+	void PublicationBufferModeIndex(int32_t value);
 
 	bool IsCaptureTitleBar() const noexcept;
 	void IsCaptureTitleBar(bool value);
@@ -195,6 +205,8 @@ struct ProfileViewModel : ProfileViewModelT<ProfileViewModel>,
 
 	double CroppingBottom() const noexcept;
 	void CroppingBottom(double value);
+
+	void PickCroppingFromScreen() noexcept;
 
 	bool IsAdjustCursorSpeed() const noexcept;
 	void IsAdjustCursorSpeed(bool value);
@@ -255,6 +267,7 @@ private:
 	::Magpie::Event<>::EventRevoker _adaptersChangedRevoker;
 	::Magpie::Event<::Magpie::Profile&>::EventRevoker _frameSyncChangedRevoker;
 	::Magpie::Event<::Magpie::Profile&>::EventRevoker _scalingModeChangedRevoker;
+	::Magpie::Event<::Magpie::Profile&>::EventRevoker _croppingChangedRevoker;
 	::Magpie::Event<>::EventRevoker _rtssStatusRevoker;
 	::Magpie::Event<bool>::EventRevoker _scalingStatusRevoker;
 	::Magpie::RtssStatus _rtssPreview;

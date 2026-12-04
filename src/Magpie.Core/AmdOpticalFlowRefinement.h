@@ -13,8 +13,7 @@ public:
 		FrameGuidanceExtent blockGrid) noexcept;
 	bool Evaluate(ID3D11DeviceContext* context, ID3D11ShaderResourceView* color,
 		ID3D11ShaderResourceView* fidelityFx, ID3D11ShaderResourceView* sceneChange,
-		ID3D11UnorderedAccessView* motion, ID3D11UnorderedAccessView* confidence,
-		bool resetHistory) noexcept;
+		ID3D11UnorderedAccessView* motion, bool resetHistory) noexcept;
 
 private:
 	enum class Shader { Luma, Downsample, Fft, Cross, Peak, Search, Block, Fit, Expand, Count };

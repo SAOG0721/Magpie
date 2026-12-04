@@ -11,6 +11,7 @@ namespace Magpie {
 class AdaptivePresenter final : public PresenterBase {
 protected:
 	bool _Initialize(HWND hwndAttach) noexcept override;
+	UINT _PresentSyncInterval(UINT flags) const noexcept override;
 
 public:
 	bool PrepareFrame() noexcept override;
@@ -29,6 +30,7 @@ public:
 	void SetReflexFrame(uint64_t frameId, uint64_t presentId, bool generated) noexcept override;
 	void BeginReflexRender() noexcept override;
 	void CancelReflexRender() noexcept override;
+	void UpdateTargetFrameQueue(uint32_t targetFrameQueue) noexcept override;
 	bool WaitForFrameCapacity(DWORD timeout) noexcept override;
 	bool WasFrameCapacityBusy() const noexcept override { return _frameCapacityBusy; }
 	bool NeedsRedraw() const noexcept override;

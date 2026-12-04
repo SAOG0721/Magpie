@@ -297,6 +297,7 @@ fire_and_forget HomeViewModel::ShowRecentIssueDetails() noexcept {
 		TextBox text;
 		text.Text(technicalText);
 		text.IsReadOnly(true);
+		text.ContextFlyout(winrt::Magpie::TextMenuFlyout());
 		text.AcceptsReturn(true);
 		text.TextWrapping(TextWrapping::Wrap);
 		text.FontFamily(FontFamily(L"Consolas"));

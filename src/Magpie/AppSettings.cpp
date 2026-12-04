@@ -130,6 +130,13 @@ static void WriteProfile(rapidjson::PrettyWriter<rapidjson::StringBuffer>& write
 	writer.Uint(profile.graphicsCardId.deviceId);
 	writer.EndObject();
 
+	writer.Key("gpuPriority");
+	writer.Uint(static_cast<uint32_t>(profile.gpuPriority));
+	writer.Key("cpuPriority");
+	writer.Uint(static_cast<uint32_t>(profile.cpuPriority));
+	writer.Key("publicationBufferMode");
+	writer.Uint(static_cast<uint32_t>(profile.publicationBufferMode));
+
 	writer.Key("3DGameMode");
 	writer.Bool(profile.Is3DGameMode());
 	writer.Key("captureTitleBar");
@@ -784,9 +791,9 @@ void AppSettings::_UpdateWindowPlacement() noexcept {
 		(wp.rcNormalPosition.bottom - wp.rcNormalPosition.top) / dpiFactor,
 	};
 
-	// 最小化时保留最小化前的最大化状态，这样自动重启后恢复窗口时不会
-	// 把“从最大化窗口最小化”误记为普通窗口。
-	if (!IsIconic(hwndMain)) {
+	// 最小化或隐藏时保留原先的最大化状态，这样自动重启或临时隐藏窗口后
+	// 恢复时不会把最大化窗口误记为普通窗口。
+	if (!IsIconic(hwndMain) && IsWindowVisible(hwndMain) && wp.showCmd != SW_HIDE) {
 		_isMainWindowMaximized = wp.showCmd == SW_MAXIMIZE;
 	}
 }
@@ -839,6 +846,8 @@ std::string AppSettings::_Serialize(const _AppSettingsData& data) {
 	writer.Uint(EncodeShortcut(data._shortcuts[(size_t)ShortcutAction::ToolbarPin]));
 	writer.Key("comparison");
 	writer.Uint(EncodeShortcut(data._shortcuts[(size_t)ShortcutAction::Comparison]));
+	writer.Key("regionScale");
+	writer.Uint(EncodeShortcut(data._shortcuts[(size_t)ShortcutAction::RegionScale]));
 
 	writer.EndObject();
 
@@ -1505,6 +1514,25 @@ bool AppSettings::_LoadProfile(
 		}
 	}
 
+	{
+		uint32_t gpuPrio = static_cast<uint32_t>(GpuPriorityMode::High);
+		JsonHelper::ReadUInt(profileObj, "gpuPriority", gpuPrio);
+		if (gpuPrio > static_cast<uint32_t>(GpuPriorityMode::Realtime)) {
+			gpuPrio = static_cast<uint32_t>(GpuPriorityMode::High);
+		}
+		profile.gpuPriority = static_cast<GpuPriorityMode>(gpuPrio);
+
+		uint32_t cpuPrio = static_cast<uint32_t>(CpuPriorityMode::Normal);
+		JsonHelper::ReadUInt(profileObj, "cpuPriority", cpuPrio);
+		if (cpuPrio > static_cast<uint32_t>(CpuPriorityMode::High)) {
+			cpuPrio = static_cast<uint32_t>(CpuPriorityMode::Normal);
+		}
+		profile.cpuPriority = static_cast<CpuPriorityMode>(cpuPrio);
+
+		uint32_t pubBuffer = static_cast<uint32_t>(PublicationBufferMode::DualSlot);
+		JsonHelper::ReadUInt(profileObj, "publicationBufferMode", pubBuffer);
+		profile.publicationBufferMode = NormalizePublicationBufferMode(pubBuffer);
+	}
 
 	JsonHelper::ReadBoolFlag(profileObj, "3DGameMode", ScalingFlags::Is3DGameMode, profile.scalingFlags);
 	if (!JsonHelper::ReadBoolFlag(profileObj, "captureTitleBar", ScalingFlags::CaptureTitleBar, profile.scalingFlags, true)) {
@@ -1617,6 +1645,7 @@ bool AppSettings::_LoadShortcuts(const rapidjson::GenericObject<true, rapidjson:
 	read("screenshot", ShortcutAction::Screenshot);
 	read("toolbarPin", ShortcutAction::ToolbarPin);
 	read("comparison", ShortcutAction::Comparison);
+	read("regionScale", ShortcutAction::RegionScale);
 	return changed;
 }
 
@@ -1629,7 +1658,8 @@ void AppSettings::_SetDefaultShortcuts() noexcept {
 		{ ShortcutAction::EffectParameters, 'E' },
 		{ ShortcutAction::Screenshot, 'S' },
 		{ ShortcutAction::ToolbarPin, 'F' },
-		{ ShortcutAction::Comparison, 'C' }
+		{ ShortcutAction::Comparison, 'C' },
+		{ ShortcutAction::RegionScale, 'X' }
 	};
 	for (const auto& [action, code] : defaults) {
 		_shortcuts[(size_t)action] = { .code = code, .alt = true, .shift = true };

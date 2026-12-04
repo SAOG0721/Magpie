@@ -58,6 +58,7 @@ void ScalingOptions::Log() const noexcept {
 	IsDirectFlipDisabled: {}
 	IsHdrCompatibilityEnabled: {}
 	cropping: {},{},{},{}
+	cropTargetChildHwnd: {:#x}
 	graphicsCardId:
 		idx: {}
 		venderId: {}
@@ -69,6 +70,11 @@ void ScalingOptions::Log() const noexcept {
 	frameSyncMode: {}
 	simpleFrameRefresh: {}
 	vrr: {}
+	syncMode: {}
+	targetFrameQueue: {}
+	gpuPriority: {}
+	cpuPriority: {}
+	publicationBufferMode: {}
 	cursorScaling: {}
 	cursorPreferOriginalFrames: {}
 	cursorMinimumRefreshEnabled: {}
@@ -102,6 +108,7 @@ void ScalingOptions::Log() const noexcept {
 		IsDirectFlipDisabled(),
 		IsHdrCompatibilityEnabled(),
 		cropping.Left, cropping.Top, cropping.Right, cropping.Bottom,
+		reinterpret_cast<uintptr_t>(cropTargetChildHwnd),
 		graphicsCardId.idx,
 		graphicsCardId.vendorId,
 		graphicsCardId.deviceId,
@@ -112,6 +119,11 @@ void ScalingOptions::Log() const noexcept {
 		static_cast<uint32_t>(frameSyncMode),
 		isSimpleFrameRefresh,
 		isVRREnabled,
+		static_cast<uint32_t>(syncMode),
+		targetFrameQueue,
+		static_cast<uint32_t>(gpuPriority),
+		static_cast<uint32_t>(cpuPriority),
+		static_cast<uint32_t>(publicationBufferMode),
 		cursorScaling,
 		cursorRefresh.preferOriginalFrames,
 		cursorRefresh.minimumRefreshEnabled,

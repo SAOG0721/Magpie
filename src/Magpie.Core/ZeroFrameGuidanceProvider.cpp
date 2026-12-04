@@ -40,7 +40,7 @@ bool ZeroFrameGuidanceResources::_CreateTextures(
 	}
 
 	constexpr UINT BIND_FLAGS =
-		D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 	auto depth = DirectXHelper::CreateSharedTexture2D(
 		_device, DXGI_FORMAT_R32_FLOAT, sourceExtent.width, sourceExtent.height,
 		BIND_FLAGS, "Zero/Depth");
@@ -51,25 +51,34 @@ bool ZeroFrameGuidanceResources::_CreateTextures(
 		_device, DXGI_FORMAT_R8_UNORM, sourceExtent.width, sourceExtent.height,
 		BIND_FLAGS, "Zero/Confidence");
 	if (!depth || !motion || !confidence) {
-		Logger::Get().Error("Create zero Frame Guidance textures failed");
+		Logger::Get().Error(fmt::format(
+			"Create zero Frame Guidance textures failed ({}x{}): depth={} motion={} confidence={}",
+			sourceExtent.width, sourceExtent.height,
+			depth != nullptr, motion != nullptr, confidence != nullptr));
 		return false;
 	}
 
-	winrt::com_ptr<ID3D11UnorderedAccessView> depthUav;
-	winrt::com_ptr<ID3D11UnorderedAccessView> motionUav;
-	winrt::com_ptr<ID3D11UnorderedAccessView> confidenceUav;
-	HRESULT hr = _device->CreateUnorderedAccessView(
-		depth.get(), nullptr, depthUav.put());
-	if (SUCCEEDED(hr)) {
-		hr = _device->CreateUnorderedAccessView(
-			motion.get(), nullptr, motionUav.put());
-	}
-	if (SUCCEEDED(hr)) {
-		hr = _device->CreateUnorderedAccessView(
-			confidence.get(), nullptr, confidenceUav.put());
-	}
-	if (FAILED(hr)) {
-		Logger::Get().ComError("Create zero Frame Guidance UAVs failed", hr);
+	auto createRtv = [this, sourceExtent](
+		ID3D11Texture2D* texture,
+		std::string_view role,
+		DXGI_FORMAT format,
+		winrt::com_ptr<ID3D11RenderTargetView>& rtv
+	) noexcept -> bool {
+		const HRESULT hr = _device->CreateRenderTargetView(texture, nullptr, rtv.put());
+		if (FAILED(hr)) {
+			Logger::Get().ComError(fmt::format(
+				"Create zero Frame Guidance RTV failed: role={} format={} extent={}x{}",
+				role, static_cast<uint32_t>(format), sourceExtent.width, sourceExtent.height), hr);
+			return false;
+		}
+		return true;
+	};
+	winrt::com_ptr<ID3D11RenderTargetView> depthRtv;
+	winrt::com_ptr<ID3D11RenderTargetView> motionRtv;
+	winrt::com_ptr<ID3D11RenderTargetView> confidenceRtv;
+	if (!createRtv(depth.get(), "Zero/Depth", DXGI_FORMAT_R32_FLOAT, depthRtv) ||
+		!createRtv(motion.get(), "Zero/Motion", DXGI_FORMAT_R16G16_FLOAT, motionRtv) ||
+		!createRtv(confidence.get(), "Zero/Confidence", DXGI_FORMAT_R8_UNORM, confidenceRtv)) {
 		return false;
 	}
 
@@ -77,9 +86,9 @@ bool ZeroFrameGuidanceResources::_CreateTextures(
 	static constexpr float ONE[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
 	const float* depthClear = (!ScalingWindow::Get().Options().hdrComponents.enabled && ScalingWindow::Get().Options().IsHdrCompatibilityEnabled())
 		? ONE : ZERO;
-	_context->ClearUnorderedAccessViewFloat(depthUav.get(), depthClear);
-	_context->ClearUnorderedAccessViewFloat(motionUav.get(), ZERO);
-	_context->ClearUnorderedAccessViewFloat(confidenceUav.get(), ZERO);
+	_context->ClearRenderTargetView(depthRtv.get(), depthClear);
+	_context->ClearRenderTargetView(motionRtv.get(), ZERO);
+	_context->ClearRenderTargetView(confidenceRtv.get(), ZERO);
 	_depth = std::move(depth);
 	_motion = std::move(motion);
 	_confidence = std::move(confidence);

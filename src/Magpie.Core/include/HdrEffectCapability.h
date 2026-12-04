@@ -80,6 +80,9 @@ inline EffectHdrCapability ClassifyEffectHdrCapability(std::string_view name) no
 
 	// Native SR / NR / FG backends
 	if (name == "DLSS\\DLSS_SR" ||
+		name == "DLSS\\DLSS_ZeroMV" ||
+		name == "DLSS\\DLSS_ZeroMV_Jitter" ||
+		name == "DLSS\\DLSS_OpticalFlow" ||
 		name == "DLSSNR\\DLSSNR_AI_Filter" ||
 		name == "FSR2\\FSR2_SR" ||
 		name == "FSR3\\FSR3_SR" ||

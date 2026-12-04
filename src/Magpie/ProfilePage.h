@@ -1,6 +1,7 @@
 #pragma once
 #include "ProfilePage.g.h"
 #include "ProfileViewModel.h"
+#include <unordered_map>
 
 namespace winrt::Magpie::implementation {
 
@@ -11,7 +12,10 @@ struct ProfilePage : ProfilePageT<ProfilePage> {
 		return *_viewModel;
 	}
 
+	void ComboBox_Loaded(IInspectable const& sender, RoutedEventArgs const&);
+	void ComboBox_PointerEntered(IInspectable const& sender, Input::PointerRoutedEventArgs const&);
 	void ComboBox_DropDownOpened(IInspectable const& sender, IInspectable const&);
+	void ComboBox_DropDownClosed(IInspectable const& sender, IInspectable const&);
 	void ScalingModeFlyout_Opening(IInspectable const& sender, IInspectable const&);
 	void ScalingModeListView_ItemClick(IInspectable const& sender, Controls::ItemClickEventArgs const& args);
 
@@ -31,8 +35,16 @@ struct ProfilePage : ProfilePageT<ProfilePage> {
 	void ProfileRenameTextBox_Loaded(IInspectable const& sender, RoutedEventArgs const&);
 
 private:
+	struct ComboTipCacheState {
+		int32_t selectedIndex = -2;
+		uint32_t itemCount = 0;
+		ElementTheme theme = ElementTheme::Default;
+	};
+
+	void _RefreshComboBoxComparisonToolTip(ComboBox const& combo, bool forceRebuild = false);
 	void _UpdatePairEditor(Grid const& grid);
 	com_ptr<ProfileViewModel> _viewModel;
+	std::unordered_map<uintptr_t, ComboTipCacheState> _comboTipStates;
 };
 
 }

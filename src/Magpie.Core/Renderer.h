@@ -58,7 +58,17 @@ public:
 	bool Render(bool force = false, bool waitForGpu = false) noexcept;
 	bool RenderOverlay() noexcept;
 	bool HasFrameGeneration() const noexcept { return _hasFrameGeneration; }
+	bool HasD3D12Queues() const noexcept { return _hasD3D12Queues; }
+	bool HasSoftwareFrameGenerator() const noexcept { return _HasSoftwareFrameGenerator(); }
+	bool UsesProxyFgDoubleBuffer() const noexcept { return _UsesProxyFgDoubleBuffer(); }
+	void ApplyLivePerformanceSettings(
+		const SessionPerformanceSettings& prevApplied,
+		const SessionPerformanceSettings& nextApplied,
+		GpuPriorityMode requestedGpuPriority,
+		bool updateGpuProcessPriority
+	) noexcept;
 	bool HasIndependentOverlay() const noexcept;
+	double PresentationRefreshRate() const noexcept { return _presentationRefreshRate.load(std::memory_order_acquire); }
 	PresentationRateSnapshot PresentationRate() const noexcept { return _presentationRate.Get(); }
 	PresentationProfilerSnapshot PresentationProfile(ProfilerHistory::Time now) const noexcept {
 		return _presentationRate.Profile(now);
@@ -77,14 +87,19 @@ public:
 	) noexcept;
 	bool HasPendingOverlayInput() const noexcept;
 	bool HasUrgentOverlayInput() const noexcept;
+	bool HasCriticalOverlayInput() const noexcept;
 	bool HasPendingOverlayAction() const noexcept;
 	bool HasPendingPassThrough() const noexcept;
 	bool HasPendingContent() const noexcept;
+	bool IsContentCapacityBusy() const noexcept { return _presenter && _presenter->WasFrameCapacityBusy(); }
+	bool IsWaitingOnBackendGpu() const noexcept { return _frontendWaitingOnBackendGpu; }
 	std::chrono::nanoseconds FrontendPollInterval() const noexcept;
+	std::optional<std::chrono::nanoseconds> TimeUntilOverlayRedraw() const noexcept;
 	std::optional<std::chrono::nanoseconds> TimeUntilIdleRedraw() const noexcept;
 
 	// Sleep in the outer message pump, never inside a prepared frame.
-	void WaitForFrontendWork(std::chrono::nanoseconds maximumWait) noexcept;
+	// Returns true when woken early because presentation frame capacity became available.
+	bool WaitForFrontendWork(std::chrono::nanoseconds maximumWait) noexcept;
 	bool OnResize() noexcept;
 
 	void OnEndResize() noexcept;
@@ -120,6 +135,7 @@ public:
 	bool AllowAutomaticSourceFocus() const noexcept { return _overlayDrawer.AllowAutomaticSourceFocus(); }
 	void UpdateParameterInputHost() noexcept { _overlayDrawer.UpdateParameterInputHost(); }
 	void RefreshOverlay() noexcept { ++_overlayActionRevision; }
+	void SyncOverlayWindow() noexcept;
 	void RestoreOverlayState(const OverlaySessionState& state) noexcept;
 	bool IsPassThroughActive() const noexcept { return _isPassThroughActive; }
 	bool IsPassThroughRequested() const noexcept { return _passThroughRequested; }
@@ -228,7 +244,7 @@ private:
 			(!_frameSyncCaptureAheadEnabled || _pendingFrameSyncOutput);
 	}
 	bool _UsesProxyFgDoubleBuffer() const noexcept {
-		return !_frameSyncEnabled && _HasProxyFrameGenerator();
+		return (!_frameSyncEnabled || !_frameSyncUsesSharedSlot) && _HasProxyFrameGenerator();
 	}
 	bool _UsesNonFgDoubleBuffer() const noexcept;
 	uint32_t _FrontendContentSlot() const noexcept {
@@ -258,6 +274,7 @@ private:
 			SetEvent(_frameSyncConsumedEvent.get());
 		}
 	}
+	uint64_t _FollowSourceGpuGateFence() const noexcept;
 	bool _ProxyFgFollowSourceGpuBusy() const noexcept;
 	bool _StageFrameSyncOutput(ID3D11Texture2D* output, bool isNewCaptureFrame) noexcept;
 	bool _PublishPendingFrameSyncOutput() noexcept;
@@ -265,6 +282,11 @@ private:
 	uint32_t _configuredFrameGenerationMultiplier = 1;
 	std::atomic<double> _presentationRefreshRate = 60.0;
 	std::atomic<double> _existingBaseFrameRateLimit = 0.0;
+	std::atomic<float> _liveFrontEdgeSyncFrameRate{ 60.0f };
+	std::atomic<float> _liveNominalContentRate{ 60.0f };
+	std::atomic<float> _liveUserMaxFrameRate{ 0.0f };
+	std::atomic<uint32_t> _liveTargetFrameQueue{ 0u };
+	bool _hasD3D12Queues = false;
 	double _FrameSyncFrameRate() const noexcept;
 	FrontEdgeSyncClock _frontEdgeClock;
 	std::optional<std::chrono::steady_clock::time_point> _frontendPacingDeadline;
@@ -278,7 +300,7 @@ private:
 	bool _pendingFrameGenerationHasPhysicalCapture = false;
 	bool _backendMayDeferFG = false;
 	void _CompleteBackendFrame(ID3D11Texture2D* effectsOutput, bool isNewCaptureFrame,
-		uint64_t captureSequence) noexcept;
+		uint64_t captureSequence, const NvidiaVfxCudaFrame* vfxInputCuda = nullptr) noexcept;
 	FrameGuidanceConsumerViews _ProcessedGuidance(FrameGuidanceExtent extent,
 		MotionVectorRequest request) noexcept;
 	void _LogHdrTextureStats(ID3D11Texture2D* texture, std::string_view label) noexcept;
@@ -290,6 +312,7 @@ private:
 		bool waitForGpu = false;
 		bool paced = false;
 		bool idleRedraw = false;
+		bool passthroughContent = false;
 		bool overlayDrawn = false;
 		bool directContent = false;
 		uint64_t overlayRevision = 0;
@@ -301,14 +324,11 @@ private:
 	std::optional<PendingFrontendFrame> _pendingFrontendFrame;
 	bool _SubmitFrontendFrame() noexcept;
 	bool _TryIdleRedraw() noexcept;
-	bool _UsesFrontEdgeVrrCaptureRefresh() const noexcept;
-	bool _UsesFollowSourceVrrCaptureBridge() const noexcept;
 	bool _UsesVrrCaptureRefresh() const noexcept;
-	static constexpr std::chrono::nanoseconds _vrrCaptureBridgeInterval{ std::chrono::milliseconds(5) };
+	bool _IsVrrCaptureBridgeActive(std::chrono::steady_clock::time_point now) const noexcept;
 	bool _gpuOrderedPureHlsl = false;
 	std::atomic<uint32_t> _frontendPinnedSlot = std::numeric_limits<uint32_t>::max();
 	std::chrono::steady_clock::time_point _lastFreshContentSubmission{};
-	std::chrono::steady_clock::time_point _lastVrrBridgeSubmission{};
 	std::chrono::steady_clock::time_point _vrrCaptureRefreshRetry{};
 	IdlePresentationClock _idlePresentationClock;
 	std::atomic<double> _idleRedrawRate = 0;
@@ -324,6 +344,8 @@ private:
 	float _overlayMonitorSdrWhiteNits = 0;
 	uint64_t _overlayActionRevision = 0;
 	uint64_t _presentedOverlayActionRevision = 0;
+	uint64_t _cursorPresentSequence = 0;
+	bool _inFrontEdgeGapRedraw = false;
 	bool _HasPendingOverlayAction() const noexcept {
 		return _overlayActionRevision != _presentedOverlayActionRevision;
 	}
@@ -344,10 +366,12 @@ private:
 		bool* droppedFrame = nullptr,
 		bool idleRedraw = false
 	) noexcept;
-	bool _FrontendOverlayRender(bool contentChanged = false) noexcept;
+	bool _FrontendOverlayRender(bool contentChanged = false, bool fromContent = false) noexcept;
+	float _ResolveOverlayHdrWhiteScale(ID3D11Texture2D* target, const HdrFrameMetadata& frame) noexcept;
 	void _DrawOverlay(ID3D11Texture2D* target, const HdrFrameMetadata& frame, POINT drawOffset) noexcept;
 	enum class FrontendBaseResult { Ready, Retry, Dropped };
-	FrontendBaseResult _UpdateFrontendBase(uint32_t sharedTextureSlot) noexcept;
+	FrontendBaseResult _UpdateFrontendBase(uint32_t sharedTextureSlot, bool waitForGpu = false) noexcept;
+	bool _EnsurePresentedBaseTextureFromPinnedSlot() noexcept;
 	void _ActivatePassThrough() noexcept;
 	void _ReconcilePassThroughAvailability() noexcept;
 	bool _TryConsumePendingPassThrough(uint32_t sharedTextureSlot = std::numeric_limits<uint32_t>::max()) noexcept;
@@ -443,6 +467,11 @@ private:
 		uint32_t outputIdx
 	) noexcept;
 
+	static winrt::fire_and_forget _RestoreCursorAfterSnapshot(
+		std::shared_ptr<ScalingSessionLifetime> session,
+		uint32_t runId,
+		winrt::DispatcherQueue dispatcher
+	) noexcept;
 	static LRESULT CALLBACK _LowLevelKeyboardHook(int nCode, WPARAM wParam, LPARAM lParam);
 	static LRESULT CALLBACK _LowLevelMouseHook(int nCode, WPARAM wParam, LPARAM lParam);
 
@@ -456,6 +485,7 @@ private:
 	OverlayDrawer _overlayDrawer;
 	bool _hasHeavyGpuWorkload = false;
 	bool _hasDlssNrAdaptive = false;
+	bool _hasNvidiaVfxBackend = false;
 	void _SyncGpuTelemetryState() noexcept;
 	void _SyncBackendProfilingState() noexcept;
 	PassThroughFrames _passThroughFrames;
@@ -494,6 +524,13 @@ private:
 	bool _frontendPresentedBaseValid = false;
 	bool _frontendBaseIsPresented = false;
 	bool _frontendBaseNeedsPresent = false;
+	bool _frontendWaitingOnBackendGpu = false;
+	winrt::com_ptr<ID3D11Fence> _frontendPublishFence;
+	winrt::com_ptr<ID3D11Fence> _frontendConsumeFence;
+	uint64_t _frontendConsumeFenceValue = 0;
+	std::array<std::atomic<uint64_t>, MAX_SHARED_TEXTURE_SLOTS> _sharedTexturePublishFences{};
+	std::array<std::atomic<uint64_t>, MAX_SHARED_TEXTURE_SLOTS> _slotConsumeFenceValues{};
+	wil::unique_event_nothrow _frontendContentReadyEvent;
 	RECT _destRect{};
 	
 	const std::shared_ptr<ScalingSessionLifetime> _sessionLifetime;
@@ -549,6 +586,7 @@ private:
 	std::vector<PendingEffectParameterUpdate> _pendingEffectParameterUpdates;
 	bool _forceNextRender = false;
 	std::vector<std::unique_ptr<class NativeEffectBackend>> _nativeEffectBackends;
+	std::vector<bool> _effectCudaOutputNeedsD3D11Export;
 	std::unique_ptr<class DLSSFrameGenerator> _dlssFrameGenerator;
 	std::unique_ptr<class NvidiaVfxFrameGenerator> _nvidiaVfxFrameGenerator;
 	NvidiaVfxExecutionPlan _vfxExecutionPlan;
@@ -587,9 +625,11 @@ private:
 	void _EnsureGpuPriority(bool force = false) noexcept;
 	std::chrono::steady_clock::time_point _nextGpuPriorityCheck{};
 	std::chrono::steady_clock::time_point _nextBurstGpuPriorityCheck{};
+	GpuPriorityMode _desiredGpuPriority = GpuPriorityMode::High;
+	std::optional<int> _savedGpuPriorityClass;
+	bool _gpuPriorityRealtimeDenied = false;
 	bool _gpuPriorityVerified = false;
 	bool _gpuPriorityFailureLogged = false;
-	bool _gpuPriorityRealtimeDenied = false;
 	std::array<double, 16> _captureIntervalRingMs{};
 	size_t _captureIntervalRingPos = 0;
 	size_t _captureIntervalRingCount = 0;
@@ -599,6 +639,11 @@ private:
 	EffectsProfiler _effectsProfiler;
 
 	winrt::com_ptr<ID3D11Fence> _d3dFence;
+	winrt::com_ptr<ID3D11Fence> _backendConsumeFence;
+	bool _hasSharedPublicationFences = false;
+	bool _sharedSlotsUseFenceSync = false;
+	wil::unique_handle _publishFenceHandle;
+	wil::unique_handle _consumeFenceHandle;
 	uint64_t _fenceValue = 0;
 	wil::unique_event_nothrow _fenceEvent;
 	// Backend-owned. Only the audited SDR NR path defers publication CPU waits
@@ -606,9 +651,11 @@ private:
 	bool _publicationUsesGpuOrdering = false;
 	uint64_t _lastPublishedContentFence = 0;
 	uint64_t _prevPublishedContentFence = 0;
+	uint64_t _prev2PublishedContentFence = 0;
 	uint64_t _armedFollowSourceFence = 0;
 	std::chrono::steady_clock::time_point _lastPublishedContentSubmitTime{};
 	std::chrono::steady_clock::time_point _prevPublishedContentSubmitTime{};
+	std::chrono::steady_clock::time_point _prev2PublishedContentSubmitTime{};
 	double _lastFollowSourceGpuBurstMs = 0.0;
 	double _followSourceGpuBurstEmaMs = 0.0;
 
@@ -626,6 +673,7 @@ private:
 	std::array<winrt::com_ptr<IDXGIKeyedMutex>, MAX_SHARED_TEXTURE_SLOTS>
 		_backendSharedMotionTextureMutexes;
 	std::array<HANDLE, MAX_SHARED_TEXTURE_SLOTS> _sharedTextureHandles{};
+	std::array<wil::unique_handle, MAX_SHARED_TEXTURE_SLOTS> _sharedTextureNtHandles;
 	std::array<wil::unique_handle, MAX_SHARED_TEXTURE_SLOTS>
 		_sharedMotionTextureHandles;
 	std::array<wil::unique_handle, MAX_SHARED_TEXTURE_SLOTS>

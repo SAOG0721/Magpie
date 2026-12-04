@@ -21,6 +21,7 @@ static_assert(sizeof(PIXEL_CONSTANT_BUFFER) == 16);
 
 bool ImGuiBackend::Initialize(DeviceResources& deviceResources) noexcept {
 	_deviceResources = &deviceResources;
+	_cachedCmds.reserve(16);
 
 	ImGuiIO& io = ImGui::GetIO();
 	io.BackendRendererName = "Magpie";
@@ -35,14 +36,37 @@ bool ImGuiBackend::Initialize(DeviceResources& deviceResources) noexcept {
 	return true;
 }
 
-void ImGuiBackend::_SetupRenderState(const ImDrawData& drawData, POINT viewportOffset) noexcept {
+void ImGuiBackend::ClearCachedDrawData() noexcept {
+	_cachedCmds.clear();
+	_cachedDisplayPos = {};
+	_cachedDisplaySize = {};
+	_hasCachedDrawData = false;
+}
+
+bool ImGuiBackend::HasCachedDrawData(ImVec2 expectedDisplaySize) const noexcept {
+	if (!_hasCachedDrawData) {
+		return false;
+	}
+	if (_cachedDisplaySize.x != expectedDisplaySize.x || _cachedDisplaySize.y != expectedDisplaySize.y) {
+		return false;
+	}
+	return _cachedCmds.empty() || (_vertexBuffer && _indexBuffer);
+}
+
+bool ImGuiBackend::HasCachedDrawData(ImVec2 expectedDisplayPos, ImVec2 expectedDisplaySize) const noexcept {
+	return HasCachedDrawData(expectedDisplaySize) &&
+		_cachedDisplayPos.x == expectedDisplayPos.x &&
+		_cachedDisplayPos.y == expectedDisplayPos.y;
+}
+
+void ImGuiBackend::_SetupRenderState(ImVec2 displaySize, POINT viewportOffset) noexcept {
 	ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
 
 	D3D11_VIEWPORT vp{
 		.TopLeftX = (FLOAT)viewportOffset.x,
 		.TopLeftY = (FLOAT)viewportOffset.y,
-		.Width = drawData.DisplaySize.x,
-		.Height = drawData.DisplaySize.y,
+		.Width = displaySize.x,
+		.Height = displaySize.y,
 		.MinDepth = 0.0f,
 		.MaxDepth = 1.0f
 	};
@@ -83,8 +107,60 @@ void ImGuiBackend::_SetupRenderState(const ImDrawData& drawData, POINT viewportO
 	d3dDC->RSSetState(_rasterizerState.get());
 }
 
+bool ImGuiBackend::_UpdateConstantBuffers(ImVec2 displayPos, ImVec2 displaySize, float hdrWhiteScale) noexcept {
+	ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
+
+	// Setup orthographic projection matrix into our constant buffer
+	// Our visible imgui space lies from DisplayPos (top left) to DisplayPos+DisplaySize (bottom right).
+	{
+		const float left = displayPos.x;
+		const float right = displayPos.x + displaySize.x;
+		const float top = displayPos.y;
+		const float bottom = displayPos.y + displaySize.y;
+		const VERTEX_CONSTANT_BUFFER data{
+			.mvp{
+				{ 2.0f / (right - left), 0.0f, 0.0f, 0.0f },
+				{ 0.0f, 2.0f / (top - bottom), 0.0f, 0.0f },
+				{ 0.0f, 0.0f, 0.5f, 0.0f },
+				{ (right + left) / (left - right), (top + bottom) / (bottom - top), 0.5f, 1.0f },
+			}
+		};
+
+		D3D11_MAPPED_SUBRESOURCE ms;
+		HRESULT hr = d3dDC->Map(_vertexConstantBuffer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms);
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Map 失败", hr);
+			return false;
+		}
+
+		std::memcpy(ms.pData, &data, sizeof(data));
+		d3dDC->Unmap(_vertexConstantBuffer.get(), 0);
+	}
+
+	{
+		const PIXEL_CONSTANT_BUFFER data{ hdrWhiteScale };
+		D3D11_MAPPED_SUBRESOURCE mapped;
+		const HRESULT hr = d3dDC->Map(_pixelConstantBuffer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+		if (FAILED(hr)) {
+			Logger::Get().ComError("Map UI color constants failed", hr);
+			return false;
+		}
+		std::memcpy(mapped.pData, &data, sizeof(data));
+		d3dDC->Unmap(_pixelConstantBuffer.get(), 0);
+	}
+
+	return true;
+}
+
 void ImGuiBackend::RenderDrawData(const ImDrawData& drawData, POINT viewportOffset, float hdrWhiteScale) noexcept {
+	ClearCachedDrawData();
+	if (drawData.DisplaySize.x <= 0.0f || drawData.DisplaySize.y <= 0.0f) {
+		return;
+	}
 	if (drawData.TotalVtxCount == 0 || drawData.TotalIdxCount == 0) {
+		_cachedDisplayPos = drawData.DisplayPos;
+		_cachedDisplaySize = drawData.DisplaySize;
+		_hasCachedDrawData = true;
 		return;
 	}
 	ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
@@ -157,59 +233,26 @@ void ImGuiBackend::RenderDrawData(const ImDrawData& drawData, POINT viewportOffs
 		d3dDC->Unmap(_indexBuffer.get(), 0);
 	}
 
-	// Setup orthographic projection matrix into our constant buffer
-	// Our visible imgui space lies from drawData->DisplayPos (top left) to drawData->DisplayPos+data_data->DisplaySize (bottom right). DisplayPos is (0,0) for single viewport apps.
-	{
-		const float left = drawData.DisplayPos.x;
-		const float right = drawData.DisplayPos.x + drawData.DisplaySize.x;
-		const float top = drawData.DisplayPos.y;
-		const float bottom = drawData.DisplayPos.y + drawData.DisplaySize.y;
-		const VERTEX_CONSTANT_BUFFER data{
-			.mvp{
-				{ 2.0f / (right - left), 0.0f, 0.0f, 0.0f },
-				{ 0.0f, 2.0f / (top - bottom), 0.0f, 0.0f },
-				{ 0.0f, 0.0f, 0.5f, 0.0f },
-				{ (right + left) / (left - right), (top + bottom) / (bottom - top), 0.5f, 1.0f },
-			}
-		};
-
-		D3D11_MAPPED_SUBRESOURCE ms;
-		HRESULT hr = d3dDC->Map(_vertexConstantBuffer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms);
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Map 失败", hr);
-			return;
-		}
-		
-		std::memcpy(ms.pData, &data, sizeof(data));
-		d3dDC->Unmap(_vertexConstantBuffer.get(), 0);
+	if (!_UpdateConstantBuffers(drawData.DisplayPos, drawData.DisplaySize, hdrWhiteScale)) {
+		return;
 	}
 
-	{
-		const PIXEL_CONSTANT_BUFFER data{ hdrWhiteScale };
-		D3D11_MAPPED_SUBRESOURCE mapped;
-		const HRESULT hr = d3dDC->Map(_pixelConstantBuffer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-		if (FAILED(hr)) {
-			Logger::Get().ComError("Map UI color constants failed", hr);
-			return;
-		}
-		std::memcpy(mapped.pData, &data, sizeof(data));
-		d3dDC->Unmap(_pixelConstantBuffer.get(), 0);
-	}
-
-	_SetupRenderState(drawData, viewportOffset);
+	_SetupRenderState(drawData.DisplaySize, viewportOffset);
 
 	// Render command lists
 	// (Because we merged all buffers into a single one, we maintain our own offset into them)
 	int globalIdxOffset = 0;
 	int globalVtxOffset = 0;
+	bool sawUserCallback = false;
 	const ImVec2& clipOff = drawData.DisplayPos;
 	for (const ImDrawList* cmdList : drawData.CmdLists) {
 		for (const ImDrawCmd& drawCmd : cmdList->CmdBuffer) {
 			if (drawCmd.UserCallback) {
+				sawUserCallback = true;
 				// User callback, registered via ImDrawList::AddCallback()
 				// (ImDrawCallback_ResetRenderState is a special callback value used by the user to request the renderer to reset render state.)
 				if (drawCmd.UserCallback == ImDrawCallback_ResetRenderState) {
-					_SetupRenderState(drawData, viewportOffset);
+					_SetupRenderState(drawData.DisplaySize, viewportOffset);
 				} else {
 					drawCmd.UserCallback(cmdList, &drawCmd);
 				}
@@ -231,17 +274,78 @@ void ImGuiBackend::RenderDrawData(const ImDrawData& drawData, POINT viewportOffs
 
 				// Bind texture, Draw
 				ID3D11ShaderResourceView* textureSrv = (ID3D11ShaderResourceView*)drawCmd.GetTexID();
+				const UINT idxOffset = static_cast<UINT>(drawCmd.IdxOffset + globalIdxOffset);
+				const INT vtxOffset = static_cast<INT>(drawCmd.VtxOffset + globalVtxOffset);
 				d3dDC->PSSetShaderResources(0, 1, &textureSrv);
-				d3dDC->DrawIndexed(drawCmd.ElemCount, drawCmd.IdxOffset + globalIdxOffset, drawCmd.VtxOffset + globalVtxOffset);
+				d3dDC->DrawIndexed(drawCmd.ElemCount, idxOffset, vtxOffset);
+
+				if (!sawUserCallback) {
+					CachedDrawCmd cached{};
+					cached.clipRect = drawCmd.ClipRect;
+					cached.textureSrv.copy_from(textureSrv);
+					cached.elemCount = drawCmd.ElemCount;
+					cached.idxOffset = idxOffset;
+					cached.vtxOffset = vtxOffset;
+					_cachedCmds.push_back(std::move(cached));
+				}
 			}
 		}
 		
 		globalIdxOffset += cmdList->IdxBuffer.Size;
 		globalVtxOffset += cmdList->VtxBuffer.Size;
 	}
+
+	if (!sawUserCallback) {
+		_cachedDisplayPos = drawData.DisplayPos;
+		_cachedDisplaySize = drawData.DisplaySize;
+		_hasCachedDrawData = true;
+	} else {
+		_cachedCmds.clear();
+	}
+}
+
+bool ImGuiBackend::RenderCachedDrawData(POINT viewportOffset, float hdrWhiteScale) noexcept {
+	if (!_hasCachedDrawData) {
+		return false;
+	}
+	if (_cachedCmds.empty()) {
+		return true;
+	}
+	if (!_deviceResources || !_vertexBuffer || !_indexBuffer) {
+		return false;
+	}
+	if (!_UpdateConstantBuffers(_cachedDisplayPos, _cachedDisplaySize, hdrWhiteScale)) {
+		return false;
+	}
+
+	_SetupRenderState(_cachedDisplaySize, viewportOffset);
+
+	ID3D11DeviceContext4* d3dDC = _deviceResources->GetD3DDC();
+	const ImVec2& clipOff = _cachedDisplayPos;
+	for (const CachedDrawCmd& cmd : _cachedCmds) {
+		const ImVec2 clipMin(cmd.clipRect.x - clipOff.x, cmd.clipRect.y - clipOff.y);
+		const ImVec2 clipMax(cmd.clipRect.z - clipOff.x, cmd.clipRect.w - clipOff.y);
+		if (clipMax.x <= clipMin.x || clipMax.y <= clipMin.y) {
+			continue;
+		}
+		const D3D11_RECT r = {
+			(LONG)clipMin.x + viewportOffset.x,
+			(LONG)clipMin.y + viewportOffset.y,
+			(LONG)clipMax.x + viewportOffset.x,
+			(LONG)clipMax.y + viewportOffset.y
+		};
+		d3dDC->RSSetScissorRects(1, &r);
+
+		ID3D11ShaderResourceView* textureSrv = cmd.textureSrv.get();
+		d3dDC->PSSetShaderResources(0, 1, &textureSrv);
+		d3dDC->DrawIndexed(cmd.elemCount, cmd.idxOffset, cmd.vtxOffset);
+	}
+
+	return true;
 }
 
 bool ImGuiBackend::_CreateDeviceObjects() noexcept {
+	ClearCachedDrawData();
 	ID3D11Device5* d3dDevice = _deviceResources->GetD3DDevice();
 
 	HRESULT hr = d3dDevice->CreateVertexShader(ImGuiImplVS, std::size(ImGuiImplVS), nullptr, _vertexShader.put());
@@ -330,6 +434,7 @@ bool ImGuiBackend::_CreateDeviceObjects() noexcept {
 }
 
 bool ImGuiBackend::BuildFonts() noexcept {
+	ClearCachedDrawData();
 	ID3D11Device5* d3dDevice = _deviceResources->GetD3DDevice();
 	ImGuiIO& io = ImGui::GetIO();
 

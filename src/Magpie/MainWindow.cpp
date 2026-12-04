@@ -158,7 +158,9 @@ bool MainWindow::Create(bool startMinimized) noexcept {
 }
 
 void MainWindow::Show() const noexcept {
-	if (IsIconic(Handle())) {
+	if (!IsWindowVisible(Handle())) {
+		ShowWindow(Handle(), IsZoomed(Handle()) ? SW_SHOWMAXIMIZED : SW_SHOW);
+	} else if (IsIconic(Handle())) {
 		ShowWindow(Handle(), SW_RESTORE);
 	}
 
@@ -180,6 +182,18 @@ LRESULT MainWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noex
 			// 以最大化显示时实际上是先窗口化显示然后改为最大化，确保最大化按钮状态正确
 			Content()->TitleBar().CaptionButtons().IsWindowMaximized(
 				_IsMaximized() || _IsInitialMaximized());
+		}
+
+		return 0;
+	}
+	case WM_EXITSIZEMOVE:
+	{
+		base_type::_MessageHandler(WM_EXITSIZEMOVE, wParam, lParam);
+
+		if (_LastExitSizeMoveResized() && !IsIconic(Handle()) && Content()) {
+			_ResizeTitleBarWindow();
+			Content()->InvalidateMeasure();
+			Content()->UpdateLayout();
 		}
 
 		return 0;

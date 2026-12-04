@@ -31,6 +31,9 @@ public:
 	ScalingError Set(HWND hWnd, const ScalingOptions& options, bool& isInvisibleOrMinimized) noexcept;
 	void ClearWindow() noexcept {
 		_hWnd = nullptr;
+		_trackedChildHwnd = nullptr;
+		_hasTrackedChildRelRect = false;
+		_childChangeDeferred = false;
 		_isSessionForeground = false;
 		_isSourceForeground = false;
 	}
@@ -89,7 +92,7 @@ public:
 	}
 
 	bool IsPlacementChangeDeferred() const noexcept {
-		return _placementChangeDeferred;
+		return _placementChangeDeferred || _childChangeDeferred;
 	}
 
 private:
@@ -100,6 +103,12 @@ private:
 	) noexcept;
 
 	HWND _hWnd = NULL;
+	HWND _trackedChildHwnd = nullptr;
+	RECT _trackedChildRelRect{};
+	bool _hasTrackedChildRelRect = false;
+	RECT _pendingChildRelRect{};
+	std::chrono::steady_clock::time_point _pendingChildChangeSince{};
+	bool _childChangeDeferred = false;
 	RECT _windowRect{};
 	RECT _windowFrameRect{};
 	RECT _srcRect{};

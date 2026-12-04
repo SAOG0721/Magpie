@@ -54,18 +54,20 @@ HdrFormatRoutes GetGroupBHdrRoutes(
 	float dlssnrScale
 ) noexcept {
 	if (effectGroup == "DLSSNR") {
-		if (experimentalDlssnr && (dlssnrScale == 1.0f ||
-			dlssnrScale == 2.0f || dlssnrScale == 4.5f)) {
-			return { MakeRoute("DLSSNR", "experimental-fp16-scale",
+		(void)dlssnrScale;
+		if (experimentalDlssnr) {
+			HdrFormatRoute route = MakeRoute("DLSSNR", "hdr-linear-fp16",
 				DXGI_FORMAT_R16G16B16A16_FLOAT,
 				DXGI_FORMAT_R16G16B16A16_FLOAT,
-				HdrAdapterProfile::BoundedHDR,
+				HdrAdapterProfile::DirectFP16,
 				HdrTransferFunction::Linear,
 				HdrTransferFunction::Linear,
 				HdrColorRange::SceneLinear,
 				HdrColorRange::SceneLinear,
 				HdrEvidenceLevel::LocalValidation,
-				false, dlssnrScale) };
+				true);
+			route.alphaMode = HdrAlphaMode::Preserve;
+			return { std::move(route) };
 		}
 		return { MakeSdr("DLSSNR", "sdr-r8") };
 	}
