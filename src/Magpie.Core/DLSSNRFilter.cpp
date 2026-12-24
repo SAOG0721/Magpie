@@ -3302,7 +3302,7 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 	const auto acquireStart = std::chrono::steady_clock::now();
 	if (useExternal) {
 		if (settings.motionRequest.method == OpticalFlowMethod::Nvidia) {
-			Logger::Get().Warn("DLSSNR on non-NVIDIA adapter: NVIDIA Optical Flow is unsupported; switch optical flow to AMD Optical Flow or None");
+			Logger::Get().Warn("DLSSNR on non-NVIDIA adapter: NVIDIA Optical Flow is unsupported; switch optical flow to Laminar, AMD Optical Flow, or None");
 		}
 		impl->failure = { DlssNrStage::InitializeLibrary, DlssNrReason::Unknown,
 			DlssNrCodeKind::None, 0, "Acquire external DLSSNR runtime session" };

@@ -15,18 +15,28 @@ struct Effect { std::wstring name; std::map<std::wstring, float> parameters; int
 struct Mode { std::wstring name; std::vector<Effect> effects; };
 
 static void Migration() {
+    // Legacy x2 allows {0, 1, 2, 3, 4}; legacy MFG allows {0, 1, 3, 4} and maps 2 -> 0 (never clamped to 3/4).
     for (const auto* id : {L"XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV", L"XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV"}) {
-        for (int method = 0; method < 3; ++method) for (int amd = 0; amd <= AMD_OPTICAL_FLOW_MAX_QUALITY; ++amd) for (int nv = 1; nv <= 5; ++nv) {
+        const bool isMfg = std::wstring_view(id) == L"XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV";
+        for (int method = 0; method <= 4; ++method)
+        for (int amd = 0; amd <= AMD_OPTICAL_FLOW_MAX_QUALITY; ++amd)
+        for (int nv = 1; nv <= NVIDIA_OPTICAL_FLOW_MAX_QUALITY; ++nv)
+        for (int lam = 0; lam <= LAMINAR_OPTICAL_FLOW_MAX_QUALITY; ++lam) {
             std::vector<Mode> modes{{L"Custom", {{L"First"}, {id, {{L"multiplier",4.0f},
-                {L"opticalFlowMethod",float(method)}, {L"amdOpticalFlowMode",float(amd)}, {L"nvidiaOpticalFlowQuality",float(nv)}}},
+                {L"opticalFlowMethod",float(method)}, {L"amdOpticalFlowMode",float(amd)},
+                {L"nvidiaOpticalFlowQuality",float(nv)}, {L"laminarOpticalFlowQuality",float(lam)}}},
                 {L"Last"}, {id}}}};
             assert(MigrateXeSSFGEffects(modes));
             uint32_t oldFlowVersion = 0;
             ApplyOpticalFlowDefaultsMigration(modes, oldFlowVersion);
             auto& e = modes[0].effects[1];
+            const int expectedMethod = (isMfg && method == 2) ? 0 : method;
             assert(modes.size()==1 && modes[0].name==L"Custom" && modes[0].effects.size()==3);
             assert(e.name==XESS_FG_EFFECT && e.scale==7 && e.parameters[L"multiplier"]==2);
-            assert(e.parameters[L"opticalFlowMethod"]==method && e.parameters[L"amdOpticalFlowMode"]==amd && e.parameters[L"nvidiaOpticalFlowQuality"]==nv);
+            assert(e.parameters[L"opticalFlowMethod"]==expectedMethod &&
+                e.parameters[L"amdOpticalFlowMode"]==amd &&
+                e.parameters[L"nvidiaOpticalFlowQuality"]==nv &&
+                e.parameters[L"laminarOpticalFlowQuality"]==lam);
             e.parameters[L"multiplier"] = 4;
             assert(!MigrateXeSSFGEffects(modes));
             assert(e.parameters[L"multiplier"]==4);
@@ -34,15 +44,38 @@ static void Migration() {
         std::vector<Mode> missing{{L"Missing", {{id}}}};
         assert(MigrateXeSSFGEffects(missing));
         assert(missing[0].effects[0].parameters[L"opticalFlowMethod"]==0);
+        assert(missing[0].effects[0].parameters[L"laminarOpticalFlowQuality"]==
+            float(static_cast<uint8_t>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY)));
+    }
+    // Existing v4e legacy 0/1/2 selections on unified XeSS_FrameGeneration stay untouched while
+    // missing laminarOpticalFlowQuality defaults to 2 (Quality).
+    for (int method : {0, 1, 2, 3, 4}) {
+        std::vector<Mode> existing{{L"Existing", {{std::wstring(XESS_FG_EFFECT),
+            {{L"multiplier", 2.0f}, {L"opticalFlowMethod", float(method)},
+             {L"amdOpticalFlowMode", 2.0f}, {L"nvidiaOpticalFlowQuality", 4.0f}}}}}};
+        assert(MigrateXeSSFGEffects(existing));
+        auto& ep = existing[0].effects[0].parameters;
+        assert(ep[L"opticalFlowMethod"] == float(method));
+        assert(ep[L"amdOpticalFlowMode"] == 2.0f && ep[L"nvidiaOpticalFlowQuality"] == 4.0f);
+        assert(ep[L"laminarOpticalFlowQuality"] == float(static_cast<uint8_t>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY)));
+        assert(!MigrateXeSSFGEffects(existing));
     }
     std::vector<Mode> fresh{{L"New", {{std::wstring(XESS_FG_EFFECT)}}}};
     assert(MigrateXeSSFGEffects(fresh));
     auto& p=fresh[0].effects[0].parameters;
-    assert(p[L"multiplier"]==2 && p[L"opticalFlowMethod"]==0 && p[L"amdOpticalFlowMode"]==1);
+    assert(p[L"multiplier"]==2 && p[L"opticalFlowMethod"]==0 && p[L"amdOpticalFlowMode"]==1 &&
+        p[L"laminarOpticalFlowQuality"]==float(static_cast<uint8_t>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY)));
     p[L"opticalFlowMethod"] = NAN;
+    p[L"laminarOpticalFlowQuality"] = 9.0f;
     p[L"multiplier"] = 3.5f;
     assert(MigrateXeSSFGEffects(fresh));
-    assert(p[L"opticalFlowMethod"]==0 && p[L"multiplier"]==2);
+    assert(p[L"opticalFlowMethod"]==0 && p[L"multiplier"]==2 &&
+        p[L"laminarOpticalFlowQuality"]==float(static_cast<uint8_t>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY)));
+    p[L"opticalFlowMethod"] = 5.0f;
+    p[L"laminarOpticalFlowQuality"] = -1.0f;
+    assert(MigrateXeSSFGEffects(fresh));
+    assert(p[L"opticalFlowMethod"]==0 &&
+        p[L"laminarOpticalFlowQuality"]==float(static_cast<uint8_t>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY)));
 }
 struct FaultBackend {
     std::array<uint8_t, 8> memory{};

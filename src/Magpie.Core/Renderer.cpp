@@ -53,6 +53,7 @@
 #include "NativeEffectBackendFactory.h"
 #include "NvidiaOpticalFlowProvider.h"
 #include "AmdOpticalFlowProvider.h"
+#include "LaminarOpticalFlowProvider.h"
 #include "XeSSFGPresenter.h"
 #include "FSR3FGPresenter.h"
 #include "FSR3FGPolicy.h"
@@ -657,7 +658,7 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		}
 		const int defaultFlowMethod = kind == FrameGenerationEffectKind::FSR3 ? 1 : 0;
 		const int method = ReadIntegralEffectParameter(
-			effect, "opticalFlowMethod", defaultFlowMethod, 2, defaultFlowMethod);
+			effect, "opticalFlowMethod", defaultFlowMethod, 4, defaultFlowMethod);
 		if (method == static_cast<int>(OpticalFlowMethod::Amd)) {
 			const int quality = ReadIntegralEffectParameter(
 				effect, "amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1);
@@ -668,6 +669,14 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 				effect, "nvidiaOpticalFlowQuality", 1, NVIDIA_OPTICAL_FLOW_MAX_QUALITY, 2);
 			_proxyMotionRequest = MotionVectorRequest::Nvidia(
 				static_cast<NvidiaOpticalFlowQuality>(quality));
+		} else if (method == static_cast<int>(OpticalFlowMethod::LaminarDis) ||
+			method == static_cast<int>(OpticalFlowMethod::LaminarCpmLk)) {
+			const int quality = ReadIntegralEffectParameter(
+				effect, "laminarOpticalFlowQuality", 0, LAMINAR_OPTICAL_FLOW_MAX_QUALITY,
+				static_cast<int>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+			_proxyMotionRequest = method == static_cast<int>(OpticalFlowMethod::LaminarDis)
+				? MotionVectorRequest::LaminarDis(static_cast<LaminarOpticalFlowQuality>(quality))
+				: MotionVectorRequest::LaminarCpmLk(static_cast<LaminarOpticalFlowQuality>(quality));
 		}
 	}
 	_isXeSSFrameGenerationActive = xessVariant.has_value();
@@ -858,10 +867,28 @@ ScalingError Renderer::Initialize(HWND hwndAttach, OverlayOptions& overlayOption
 		const auto selected = requested.PreferredMotion();
 		std::wstring method;
 		{
-			const bool nvidia = selected.method == OpticalFlowMethod::Nvidia;
-			const auto qualityKey = nvidia ? fmt::format(L"Motion_Nvidia_{}", selected.quality) :
-				fmt::format(L"Motion_Amd_{}", selected.quality);
-			const auto methodName = window.GetLocalizedString(nvidia ? L"Motion_Method_Nvidia" : L"Motion_Method_Amd");
+			std::wstring_view methodKey = L"Motion_Method_Amd";
+			std::wstring qualityKey;
+			switch (selected.method) {
+			case OpticalFlowMethod::Nvidia:
+				methodKey = L"Motion_Method_Nvidia";
+				qualityKey = fmt::format(L"Motion_Nvidia_{}", selected.quality);
+				break;
+			case OpticalFlowMethod::LaminarDis:
+				methodKey = L"Motion_Method_LaminarDis";
+				qualityKey = fmt::format(L"Motion_Laminar_{}", selected.quality);
+				break;
+			case OpticalFlowMethod::LaminarCpmLk:
+				methodKey = L"Motion_Method_LaminarCpmLk";
+				qualityKey = fmt::format(L"Motion_Laminar_{}", selected.quality);
+				break;
+			case OpticalFlowMethod::Amd:
+			default:
+				methodKey = L"Motion_Method_Amd";
+				qualityKey = fmt::format(L"Motion_Amd_{}", selected.quality);
+				break;
+			}
+			const auto methodName = window.GetLocalizedString(methodKey);
 			method = fmt::format(L"{} / {}", std::wstring_view(methodName),
 				std::wstring_view(window.GetLocalizedString(qualityKey)));
 		}
@@ -6457,6 +6484,13 @@ HANDLE Renderer::_InitBackend() noexcept {
 					std::make_unique<AmdOpticalFlowProvider>(static_cast<AmdOpticalFlowMode>(request.quality)));
 			}
 #endif
+#if MAGPIE_HAVE_LAMINAR_OPTICAL_FLOW
+			if (IsLaminarOpticalFlowMethod(request.method)) {
+				_frameGuidanceService.SetMotionVectorProvider(request,
+					std::make_unique<LaminarOpticalFlowProvider>(
+						request.method, static_cast<LaminarOpticalFlowQuality>(request.quality)));
+			}
+#endif
 		});
 		if (ofStage != StartupStage::COUNT) {
 			_ReportStartupProgress(ofStage);
@@ -6477,8 +6511,10 @@ HANDLE Renderer::_InitBackend() noexcept {
 #else
 			constexpr bool AMD_OPTICAL_FLOW_AVAILABLE = false;
 #endif
+			constexpr bool LAMINAR_OPTICAL_FLOW_AVAILABLE = MAGPIE_HAVE_LAMINAR_OPTICAL_FLOW != 0;
 			const auto failure = MapFrameGuidanceInitFailure(
-				method, error, NVIDIA_OPTICAL_FLOW_AVAILABLE, AMD_OPTICAL_FLOW_AVAILABLE);
+				method, error, NVIDIA_OPTICAL_FLOW_AVAILABLE, AMD_OPTICAL_FLOW_AVAILABLE,
+				LAMINAR_OPTICAL_FLOW_AVAILABLE);
 			_backendInitError = failure.error;
 			_backendInitContext = failure.context;
 			_backendInitContext += "\n" + backendDiagnostic.Details();

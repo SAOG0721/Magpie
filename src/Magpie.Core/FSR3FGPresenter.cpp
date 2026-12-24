@@ -729,7 +729,7 @@ void FSR3FGPresenter::SetFrameGuidance(ID3D11Texture2D* motion, FrameGuidanceFra
 	if (hr == S_FALSE) {
 		++impl.invalidMotionSamples;
 		if (impl.motionAvailability != FrameGuidanceAvailability::ResetOnly)
-			impl.Fail("FSR3 FG requires valid AMDOF/NVOF motion for new interpolation input");
+			impl.Fail("FSR3 FG requires valid AMDOF/NVOF/Laminar motion for new interpolation input");
 		if (impl.externalMotionReset) impl.decision.reset |= static_cast<uint32_t>(FSR3FGReset::Guidance);
 		if (impl.geometryReset) impl.decision.reset |= static_cast<uint32_t>(FSR3FGReset::Geometry);
 		return;

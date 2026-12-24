@@ -16,7 +16,8 @@ constexpr FrameGuidanceInitFailure<ScalingErrorT> MapFrameGuidanceInitFailure(
 	OpticalFlowMethod method,
 	OpticalFlowInitializationError error,
 	bool nvidiaProviderAvailable,
-	bool amdProviderAvailable
+	bool amdProviderAvailable,
+	bool laminarProviderAvailable = false
 ) noexcept {
 	if (method == OpticalFlowMethod::None) {
 		return {
@@ -52,6 +53,20 @@ constexpr FrameGuidanceInitFailure<ScalingErrorT> MapFrameGuidanceInitFailure(
 				ScalingErrorT::OpticalFlowInteropFailed :
 				ScalingErrorT::AmdOpticalFlowUnsupported,
 			"Optical flow initialization"
+		};
+	}
+	if (IsLaminarOpticalFlowMethod(method)) {
+		if (error == OpticalFlowInitializationError::ProviderUnavailable && !laminarProviderAvailable) {
+			return {
+				ScalingErrorT::OpticalFlowProviderUnavailable,
+				"Laminar optical flow failed to initialize"
+			};
+		}
+		return {
+			error == OpticalFlowInitializationError::InteropFailed ?
+				ScalingErrorT::OpticalFlowInteropFailed :
+				ScalingErrorT::EffectResourceFailed,
+			"Laminar optical flow failed to initialize"
 		};
 	}
 	return {

@@ -1247,7 +1247,7 @@ Saved to: {}</value>
 1. Click “Open effect groups”.
 2. Keep only one frame generation effect in the group and remove the others.</value></data>
   <data name="Message_XeSSMfgOpticalFlowUnsupported" xml:space="preserve"><value>XeSSFG 3x/4x does not currently support NVIDIA Optical Flow
-1. Open effect groups and switch XeSSFG optical flow to None or AMD Optical Flow.
+1. Open effect groups and switch XeSSFG optical flow to None, AMD Optical Flow, or Laminar OF.
 2. Or set the XeSSFG multiplier to 2x when using NVIDIA Optical Flow.</value></data>
   <data name="Message_XeSSMfgCompatibilityUnavailable" xml:space="preserve"><value>XeSSFG multi-frame compatibility could not be enabled
 1. Verify the complete XeSS runtime files are in the program folder.
@@ -1967,7 +1967,7 @@ Saved to: {}</value>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualLowFrequencyGain_Description" xml:space="preserve"><value>Adjust broad NR corrections.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualDetailGain_Description" xml:space="preserve"><value>Adjust detailed NR corrections.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualDebugView_Description" xml:space="preserve"><value>View correction and protection effects.</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Description" xml:space="preserve"><value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Description" xml:space="preserve"><value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_amdOpticalFlowMode_Description" xml:space="preserve"><value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_style_Description" xml:space="preserve"><value>Select the NR processing style for this pass.</value></data>
@@ -2498,7 +2498,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_middleGray_Description" xml:space="preserve"><value>Adjusts overall and midtone brightness; adjust this first if the whole image looks too bright or too dark. Applies live.</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_peakNits_Description" xml:space="preserve"><value>Sets the highlight ceiling (400–4000 nits) for bright speculars only without changing midtone brightness; values above the SDK's 1000-nit ceiling apply smooth highlight expansion while preserving midtones, and values above the display's actual HDR peak are clipped by the monitor with little visible change. Applies live.</value></data>
   <data name="EffectParam_RTXVideo_RTXVideo_HDR_debanding_Description" xml:space="preserve"><value>Smooths steps in gradients to reduce banding. Applies live.</value></data>
-  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value></data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve"><value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve"><value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_nvidiaOpticalFlowQuality_Description" xml:space="preserve"><value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_multiplier_Description" xml:space="preserve"><value>Sets the target output multiplier relative to the base frame rate. Higher multipliers cost more processing; actual output depends on hardware and display pacing. Restart scaling to apply changes.</value></data>
@@ -2523,7 +2523,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_xBR_xBR_4x_paramPreserveSmallDetails_Description" xml:space="preserve"><value>Uses edge detection aimed at isolated pixels and thin lines to help retain small details. Applies live.</value></data>
   <data name="EffectParam_xBR_xBR_NoBlend_3x_paramXbrLv2Coefficient_Description" xml:space="preserve"><value>Adjusts diagonal-edge detection; reconstruction selects colors from the input palette. Applies live.</value></data>
   <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSS_DLSS_SR_amdOpticalFlowMode_Description" xml:space="preserve">
     <value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value>
@@ -2532,7 +2532,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR2_FSR2_SR_amdOpticalFlowMode_Description" xml:space="preserve">
     <value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value>
@@ -2541,7 +2541,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR3_FSR3_SR_amdOpticalFlowMode_Description" xml:space="preserve">
     <value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value>
@@ -2550,7 +2550,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_FSR4_FSR4_SR_amdOpticalFlowMode_Description" xml:space="preserve">
     <value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value>
@@ -2559,7 +2559,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSS_XeSS_SR_amdOpticalFlowMode_Description" xml:space="preserve">
     <value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value>
@@ -2568,7 +2568,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve">
     <value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value>
@@ -2577,7 +2577,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Applies when NVIDIA Optical Flow is selected. Higher presets improve motion precision at higher GPU cost. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Description" xml:space="preserve">
-    <value>Selects how motion between frames is estimated. AMD Optical Flow works across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
+    <value>Selects how motion between frames is estimated. AMD Optical Flow and in-house Laminar OF (DIS++ for balanced speed/quality, CPM-LK for sharp edges and large displacements) work across GPU vendors; NVIDIA Optical Flow requires a supported NVIDIA GPU. Restart scaling to apply changes.</value>
   </data>
   <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_amdOpticalFlowMode_Description" xml:space="preserve">
     <value>Applies when AMD Optical Flow is selected. Performance lowers GPU cost, Quality balances speed and accuracy, and High Quality uses finer motion estimation at higher GPU cost. Restart scaling to apply changes.</value>
@@ -2635,7 +2635,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_1" xml:space="preserve"><value>A (Standard)</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_2" xml:space="preserve"><value>B (UI Recomposition - No Effect)</value></data>
   <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_renderPreset_Option_3" xml:space="preserve"><value>C - Performance Mode (Requires Motion Vectors)</value></data>
-  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_FlowRequired" xml:space="preserve"><value>Preset C (Performance Mode) requires motion vectors. Select AMDOF or NVOF, or switch to another preset.</value></data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_FlowRequired" xml:space="preserve"><value>Preset C (Performance Mode) requires motion vectors. Select AMDOF, NVOF, or Laminar OF, or switch to another preset.</value></data>
   <data name="Overlay_Profiler_GraphFPS" xml:space="preserve"><value>Frame rate</value></data>
   <data name="Overlay_Profiler_GraphInterval" xml:space="preserve"><value>Frame interval</value></data>
   <data name="Overlay_Profiler_GraphEffects" xml:space="preserve"><value>Effect time</value></data>
@@ -2670,7 +2670,7 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualMidtoneStrength_Description" xml:space="preserve"><value>Adjust NR lightness changes in midtones.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_processingMode_Description" xml:space="preserve"><value>Every Frame runs NR on each new capture. Alternating Frames runs NR at the selected interval and reuses the enhancement between updates.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_residualTransfer_Description" xml:space="preserve"><value>Reuses the historical frame’s NR correction at the same position, or aligns it with optical flow.</value></data>
-  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>Select AMD Optical Flow or NVIDIA Optical Flow to use this option.</value></data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired" xml:space="preserve"><value>Select AMD Optical Flow, NVIDIA Optical Flow, or Laminar OF to use this option.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_InvalidConfiguration" xml:space="preserve"><value>Select compatible processing, Multi Pass, anti-flicker and optical-flow options.</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Label" xml:space="preserve"><value>Model Preset</value></data>
   <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_modelPreset_Option_0" xml:space="preserve"><value>Automatic (DLL Default)</value></data>
@@ -4653,5 +4653,256 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="Loading_FrayxelFG_3" xml:space="preserve">
     <value>Aligning Frayxel frame-gen pacing, smooth motion inbound…</value>
+  </data>
+  <data name="Motion_Method_LaminarDis" xml:space="preserve">
+    <value>Laminar Optical Flow (DIS++)</value>
+  </data>
+  <data name="Motion_Method_LaminarCpmLk" xml:space="preserve">
+    <value>Laminar Optical Flow (CPM-LK)</value>
+  </data>
+  <data name="Motion_Laminar_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="Motion_Laminar_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="Motion_Laminar_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="Message_LaminarOpticalFlowUnsupported" xml:space="preserve">
+    <value>Laminar optical flow failed to initialize
+1. Open the effect group and switch optical flow to None or another method.
+2. Expand Technical details below to inspect capability diagnostics.</value>
+  </data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_DLSS_DLSS_SR_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_DLSS_DLSS_SR_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_DLSS_DLSS_SR_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_DLSS_DLSS_SR_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_DLSS_DLSS_SR_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_DLSS_DLSS_SR_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_FSR2_FSR2_SR_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_FSR2_FSR2_SR_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_FSR2_FSR2_SR_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_FSR2_FSR2_SR_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_FSR2_FSR2_SR_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_FSR2_FSR2_SR_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_FSR3_FSR3_SR_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_FSR3_FSR3_SR_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_FSR3_FSR3_SR_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_FSR3_FSR3_SR_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_FSR3_FSR3_SR_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_FSR3_FSR3_SR_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_FSR4_FSR4_SR_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_FSR4_FSR4_SR_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_FSR4_FSR4_SR_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_FSR4_FSR4_SR_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_FSR4_FSR4_SR_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_FSR4_FSR4_SR_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_XeSS_XeSS_SR_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_XeSS_XeSS_SR_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_XeSS_XeSS_SR_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_XeSS_XeSS_SR_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_XeSS_XeSS_SR_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_XeSS_XeSS_SR_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_DLSSFG_DLSS_FrameGeneration_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_XeSSFG_XeSS_FrameGeneration_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_FSR3FG_FSR3_FrameGeneration_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>Optical Flow Quality</value>
+  </data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_DLSSNR_DLSSNR_AI_Filter_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Motion_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_3" xml:space="preserve">
+    <value>Laminar OF DIS++ (In-house)</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_opticalFlowMethod_Option_4" xml:space="preserve">
+    <value>Laminar OF CPM-LK (In-house)</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_laminarOpticalFlowQuality_Label" xml:space="preserve">
+    <value>OF Quality</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_laminarOpticalFlowQuality_Option_0" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_laminarOpticalFlowQuality_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_laminarOpticalFlowQuality_Option_2" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="EffectParam_Diagnostics_FrameGuidance_Confidence_laminarOpticalFlowQuality_Description" xml:space="preserve">
+    <value>Applies when Laminar OF (DIS++ or CPM-LK) is selected. Performance minimizes GPU cost, Balanced offers a fast mid-tier option, and Quality (default) delivers the highest motion accuracy. Restart scaling to apply changes.</value>
   </data>
 </root>

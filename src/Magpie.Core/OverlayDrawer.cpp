@@ -4082,7 +4082,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					"resolutionControl", "inputResolutionPercent", "processingMode", "sparseUpdateInterval", "residualTransfer"
 				});
 				renderNrSection("nrFlowStab", L"EffectParam_DLSSNR_Section_FlowStability", {
-					"opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality", "antiFlicker", "antiFlickerTimeMs"
+					"opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality", "laminarOpticalFlowQuality", "antiFlicker", "antiFlickerTimeMs"
 				});
 			}
 		} else if (description.name == "Color\\HDR_to_SDR" &&
@@ -5626,10 +5626,18 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 		}
 		const ImColor flowColor(0, 172, 193, 255);
 		constexpr int FLOW_TIMELINE_IDX = -2;
+		const auto opticalFlowMethodKey = [](OpticalFlowMethod method) noexcept -> std::wstring_view {
+			switch (method) {
+			case OpticalFlowMethod::Nvidia: return L"Motion_Method_Nvidia";
+			case OpticalFlowMethod::LaminarDis: return L"Motion_Method_LaminarDis";
+			case OpticalFlowMethod::LaminarCpmLk: return L"Motion_Method_LaminarCpmLk";
+			case OpticalFlowMethod::Amd:
+			default: return L"Motion_Method_Amd";
+			}
+		};
 		const std::string flowLabel = hasOpticalFlowTiming
 			? fmt::format(fmt::runtime(_GetResourceString(L"Overlay_Profiler_OpticalFlow")),
-				_GetResourceString(profile.opticalFlowMethod == OpticalFlowMethod::Nvidia
-					? L"Motion_Method_Nvidia" : L"Motion_Method_Amd"))
+				_GetResourceString(opticalFlowMethodKey(profile.opticalFlowMethod)))
 			: std::string{};
 
 		if (nEffect > 1 || showPasses || hasOpticalFlowTiming) {

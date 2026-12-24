@@ -97,16 +97,29 @@ int main() {
 		assert(ParseDlssOpticalFlowRequest({{{"motionVectorQuality", 5.0f}, {"nvidiaOpticalFlowQuality", invalid}}}) == nvBalanced);
 		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 1.0f}, {"amdOpticalFlowMode", invalid}}}) ==
 			MotionVectorRequest::Amd(AmdOpticalFlowMode::Quality));
+		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 3.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
+			MotionVectorRequest::LaminarDis(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 4.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
+			MotionVectorRequest::LaminarCpmLk(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+		assert(ParseOpticalFlowRequest({{{"opticalFlowMethod", 3.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
+			MotionVectorRequest::LaminarDis(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+		assert(ParseOpticalFlowRequest({{{"opticalFlowMethod", 4.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
+			MotionVectorRequest::LaminarCpmLk(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
 	}
 	DLSSNRFilter::Impl impl;
 	DLSSNRFilter nr{&impl};
 	DLSSFrameGenerator fg;
 	FrameGuidanceDiagnostics diagnostic;
 	assert(ParseOpticalFlowRequest({}) == MotionVectorRequest{});
-	for (int method = 0; method <= 2; ++method) {
-		for (int quality = (method == 2 ? 1 : 0); quality <= (method == 2 ? NVIDIA_OPTICAL_FLOW_MAX_QUALITY : AMD_OPTICAL_FLOW_MAX_QUALITY); ++quality) {
+	for (int method = 0; method <= 4; ++method) {
+		const int minQ = (method == 2) ? 1 : 0;
+		const int maxQ = (method == 2) ? NVIDIA_OPTICAL_FLOW_MAX_QUALITY
+			: (method >= 3 ? LAMINAR_OPTICAL_FLOW_MAX_QUALITY : AMD_OPTICAL_FLOW_MAX_QUALITY);
+		for (int quality = minQ; quality <= maxQ; ++quality) {
 			const EffectOption option{{{"opticalFlowMethod", float(method)},
-				{"amdOpticalFlowMode", float(quality)}, {"nvidiaOpticalFlowQuality", float(quality)}}};
+				{"amdOpticalFlowMode", float(quality)},
+				{"nvidiaOpticalFlowQuality", float(quality)},
+				{"laminarOpticalFlowQuality", float(quality)}}};
 			const auto request = ParseDlssOpticalFlowRequest(option);
 			assert(ParseOpticalFlowRequest(option) == request);
 			assert(request.method == static_cast<OpticalFlowMethod>(method));
@@ -124,12 +137,14 @@ int main() {
 			combined.Resolved().ForEachMotion([&](auto) { ++providers; });
 			assert(providers == (method != 0));
 			const EffectOption gainUpdate{{{"opticalFlowMethod", float(method)},
-				{"amdOpticalFlowMode", float(quality)}, {"nvidiaOpticalFlowQuality", float(quality)}, {"gain", 0.5f}}};
+				{"amdOpticalFlowMode", float(quality)},
+				{"nvidiaOpticalFlowQuality", float(quality)},
+				{"laminarOpticalFlowQuality", float(quality)}, {"gain", 0.5f}}};
 			const std::string gainName[]{"gain"};
 			assert(diagnostic.ApplyLiveParameters(gainUpdate, gainName));
 			assert(diagnostic._settings.gain == 0.5f);
 			auto changedProvider = gainUpdate;
-			changedProvider.parameters["opticalFlowMethod"] = float((method + 1) % 3);
+			changedProvider.parameters["opticalFlowMethod"] = float((method + 1) % 5);
 			changedProvider.parameters["gain"] = 0.75f;
 			assert(!diagnostic.ApplyLiveParameters(changedProvider, gainName));
 			assert(diagnostic._settings.gain == 0.5f);
@@ -154,6 +169,24 @@ int main() {
 	assert(!resolved.Contains(MotionVectorRequest::Amd(AmdOpticalFlowMode::Quality)));
 	assert(FrameGuidanceRequirements::ResolveConsumer(
 		MotionVectorRequest::Amd(AmdOpticalFlowMode::Performance), nvBalanced) == nvBalanced);
+	// Laminar arbitration: LaminarDis (2..0) > LaminarCpmLk (2..0) > Nvidia (5..1) > Amd (2..0).
+	const auto lamCpmBal = MotionVectorRequest::LaminarCpmLk(LaminarOpticalFlowQuality::Balanced);
+	const auto lamCpmQual = MotionVectorRequest::LaminarCpmLk(LaminarOpticalFlowQuality::Quality);
+	const auto lamDisPerf = MotionVectorRequest::LaminarDis(LaminarOpticalFlowQuality::Performance);
+	const auto lamDisQual = MotionVectorRequest::LaminarDis(LaminarOpticalFlowQuality::Quality);
+	mixed.Add(lamCpmBal);
+	assert(mixed.PreferredMotion() == lamCpmBal);
+	mixed.Add(lamCpmQual);
+	assert(mixed.PreferredMotion() == lamCpmQual);
+	mixed.Add(lamDisPerf);
+	assert(mixed.PreferredMotion() == lamDisPerf);
+	mixed.Add(lamDisQual);
+	assert(mixed.PreferredMotion() == lamDisQual);
+	{
+		unsigned lamProviders = 0;
+		mixed.Resolved().ForEachMotion([&](auto request) { ++lamProviders; assert(request == lamDisQual); });
+		assert(lamProviders == 1 && mixed.Resolved().Contains(lamDisQual));
+	}
 	impl.disabled = false;
 	nr._settings.motionRequest = MotionVectorRequest::Amd(AmdOpticalFlowMode::Performance);
 	for (unsigned percent : {25u, 75u, 100u}) {
@@ -161,20 +194,21 @@ int main() {
 		assert(nr.GetFrameGuidanceRequirements().FirstMotion() == nr._settings.motionRequest);
 	}
 	assert(FrameGuidanceRequirements::ResolveConsumer({}, nvBalanced) == MotionVectorRequest{});
-	for (auto name : {"opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality"}) {
+	for (auto name : {"opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality", "laminarOpticalFlowQuality"}) {
 		assert(nr.GetParameterRestartReason(name) == EffectParameterRestartReason::FrameGuidance);
 		assert(diagnostic.GetParameterRestartReason(name) == EffectParameterRestartReason::FrameGuidance);
 		assert(diagnostic.GetParameterApplyMode(name) == EffectParameterApplyMode::RestartRequired);
 	}
 	assert(diagnostic.GetParameterApplyMode("gain") == EffectParameterApplyMode::Live);
 	for (auto id : {"DLSSNR\\DLSSNR_AI_Filter", "DLSSFG\\DLSS_FrameGeneration", "Diagnostics\\FrameGuidance_Motion", "Diagnostics\\FrameGuidance_Confidence"}) {
-		for (int method = 0; method <= 2; ++method) {
+		for (int method = 0; method <= 4; ++method) {
 			auto get = [&](auto name, float fallback) {
 				if (std::string_view(name) == "performanceShowAdvanced") return 1.f;
 				return std::string_view(name) == "opticalFlowMethod" ? float(method) : fallback;
 			};
 			assert(IsEffectParameterVisible(id, "amdOpticalFlowMode", get) == (method == 1));
 			assert(IsEffectParameterVisible(id, "nvidiaOpticalFlowQuality", get) == (method == 2));
+			assert(IsEffectParameterVisible(id, "laminarOpticalFlowQuality", get) == (method == 3 || method == 4));
 			assert(IsEffectParameterVisible(id, "opticalFlowMethod", get));
 		}
 	}
@@ -191,5 +225,5 @@ int main() {
 	modes[0].effects[0].parameters[L"opticalFlowMethod"] = 1;
 	assert(!ApplyOpticalFlowDefaultsMigration(modes, defaultsVersion));
 	assert(modes[0].effects[0].parameters.at(L"opticalFlowMethod") == 1);
-	std::cout << "DLSS and motion diagnostic optical flow: migration, defaults, invalid values, AMD/NVIDIA/None routing, shared requests, visibility and live gain isolation passed.\n";
+	std::cout << "DLSS and motion diagnostic optical flow: migration, defaults, invalid values, AMD/NVIDIA/Laminar/None routing, arbitration, shared requests, visibility and live gain isolation passed.\n";
 }

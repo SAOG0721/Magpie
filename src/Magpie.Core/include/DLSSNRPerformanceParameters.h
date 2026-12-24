@@ -48,6 +48,7 @@ inline bool IsDLSSNRPerformanceParameter(std::string_view name) noexcept {
 	return name == "resolutionControl" || name == "inputResolutionPercent" ||
 		name == "processingMode" || name == "opticalFlowMethod" ||
 		name == "amdOpticalFlowMode" || name == "nvidiaOpticalFlowQuality" ||
+		name == "laminarOpticalFlowQuality" ||
 		name == "residualTransfer" || name == "sparseUpdateInterval";
 }
 
@@ -61,7 +62,7 @@ bool IsDLSSNRChoiceEnabled(std::string_view parameter, int value, GetValue&& get
 		if (parameter == "opticalFlowMethod" && value == 0) return false;
 	}
 	const float flow = getValue("opticalFlowMethod", 0.f);
-	if (flow == 1.f || flow == 2.f) return true;
+	if (flow == 1.f || flow == 2.f || flow == 3.f || flow == 4.f) return true;
 	return !((parameter == "residualTransfer" && value == 1) ||
 		(parameter == "antiFlicker" && value >= 2 && value <= 4));
 }
@@ -116,14 +117,16 @@ bool IsDLSSNRPerformanceConfigurationValid(GetValue&& getValue) noexcept {
 	const float antiFlicker = getValue("antiFlicker", 0.f);
 	const float amdQuality = getValue("amdOpticalFlowMode", 1.f);
 	const float nvidiaQuality = getValue("nvidiaOpticalFlowQuality", 2.f);
+	const float laminarQuality = getValue("laminarOpticalFlowQuality", 2.f);
 	if (!(mode == 0.f || mode == 1.f) ||
 		!(transfer == 0.f || transfer == 1.f) ||
-		!(flow == 0.f || flow == 1.f || flow == 2.f) ||
+		!(flow == 0.f || flow == 1.f || flow == 2.f || flow == 3.f || flow == 4.f) ||
 		!std::isfinite(antiFlicker) || antiFlicker < 0 || antiFlicker > 4 ||
 		antiFlicker != std::floor(antiFlicker)) return false;
 	if (flow == 1.f && !(amdQuality == 0.f || amdQuality == 1.f || amdQuality == 2.f)) return false;
 	if (flow == 2.f && (!std::isfinite(nvidiaQuality) || nvidiaQuality < 1 ||
 		nvidiaQuality > 5 || nvidiaQuality != std::floor(nvidiaQuality))) return false;
+	if ((flow == 3.f || flow == 4.f) && !(laminarQuality == 0.f || laminarQuality == 1.f || laminarQuality == 2.f)) return false;
 	if (IsDLSSNRSparseProcessingMode(DLSSNRMode(getValue))) {
 		if (resolutionControl != 1.f || transfer != 1.f || flow == 0.f) return false;
 	}
@@ -147,12 +150,12 @@ bool IsDLSSNRPerformanceOptionValid(const Option& option) noexcept {
 // Gate live edits only on controls that require a rebuilt performance session.
 template<class Option>
 bool SameDLSSNRPerformanceControls(const Option& a, const Option& b) noexcept {
-	constexpr std::array<std::pair<std::string_view, float>, 8> controls{{
+	constexpr std::array<std::pair<std::string_view, float>, 9> controls{{
 		{"modelPreset", 0.f},
 		{"resolutionControl", 1.f},
 		{"processingMode", 0.f}, {"opticalFlowMethod", 0.f}, {"amdOpticalFlowMode", 1.f},
-		{"nvidiaOpticalFlowQuality", 2.f}, {"residualTransfer", 0.f},
-		{"sparseUpdateInterval", 2.f}
+		{"nvidiaOpticalFlowQuality", 2.f}, {"laminarOpticalFlowQuality", 2.f},
+		{"residualTransfer", 0.f}, {"sparseUpdateInterval", 2.f}
 	}};
 	const auto modeValue = a.parameters.find("processingMode");
 	const float mode = modeValue == a.parameters.end() ? 0.f : modeValue->second;

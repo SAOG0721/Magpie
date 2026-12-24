@@ -31,6 +31,9 @@
       <AdditionalIncludeDirectories Condition="$(EnableFSR3ZeroMV) And '$(Platform)' == 'x64'">$(FSR3SdkDir)\Kits\FidelityFX\api\include;$(FSR3SdkDir)\Kits\FidelityFX\upscalers\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions Condition="$(EnableAmdOpticalFlow) And '$(Platform)' == 'x64'">MP_ENABLE_AMD_OPTICAL_FLOW;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories Condition="$(EnableAmdOpticalFlow) And '$(Platform)' == 'x64'">$(FSR3SdkDir)\Kits\FidelityFX\api\include;$(FSR3SdkDir)\Kits\FidelityFX\api\internal;$(FSR3SdkDir)\Kits\FidelityFX\backend\dx12;$(FSR3SdkDir)\Kits\FidelityFX\framegeneration\fsr3\include;$(FSR3SdkDir)\Kits\FidelityFX\framegeneration\fsr3\internal;$(IntDir)FidelityFXOpticalFlow;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(_HasLaminarOpticalFlow)' == 'true'">MP_ENABLE_LAMINAR_OPTICAL_FLOW;MAGPIE_HAVE_LAMINAR_OPTICAL_FLOW=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(_HasLaminarOpticalFlow)' != 'true'">MAGPIE_HAVE_LAMINAR_OPTICAL_FLOW=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories Condition="'$(_HasLaminarOpticalFlow)' == 'true'">$(LaminarDir)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions Condition="$(EnableXeSSZeroMV) And '$(Platform)' == 'x64'">MP_ENABLE_XESS_ZEROMV;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories Condition="$(EnableXeSSZeroMV) And '$(Platform)' == 'x64'">$(XeSSSdkDir)\inc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
 	  <PreprocessorDefinitions Condition="$(EnableXeSSFrameGeneration) And '$(Platform)' == 'x64'">MP_ENABLE_XESS_FRAME_GENERATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>

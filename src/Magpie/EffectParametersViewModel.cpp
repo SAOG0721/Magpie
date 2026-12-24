@@ -173,7 +173,7 @@ EffectParametersViewModel::EffectParametersViewModel(uint32_t scalingModeIdx, ui
 				i,
 				hstring(StrHelper::UTF8ToUTF16(
 					param.label.empty() ? param.name : param.label)),
-				isDlssnr && (IsDLSSNRPerformanceParameter(param.name) || param.name == "antiFlicker" || param.name == "modelPreset")
+				isDlssnr && (IsDLSSNRPerformanceParameter(param.name) || param.name == "laminarOpticalFlowQuality" || param.name == "antiFlicker" || param.name == "modelPreset")
 					? double(paramValue.value_or(defaultValue)) : double(normalizedValue),
 				std::move(choices),
 				double(defaultValue));
@@ -516,7 +516,7 @@ void EffectParametersViewModel::_RebuildDLSSNRGroups() {
 		addCard(L"EffectParam_DLSSNR_Section_ResolutionCadence",
 			{ "resolutionControl", "inputResolutionPercent", "processingMode", "sparseUpdateInterval", "residualTransfer" });
 		addCard(L"EffectParam_DLSSNR_Section_FlowStability",
-			{ "opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality", "antiFlicker", "antiFlickerTimeMs" });
+			{ "opticalFlowMethod", "amdOpticalFlowMode", "nvidiaOpticalFlowQuality", "laminarOpticalFlowQuality", "antiFlicker", "antiFlickerTimeMs" });
 	}
 	_visibleParameters.clear();
 }
@@ -832,7 +832,8 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 		if (_dlssnrTab == 1) {
 			return IsDLSSNRResidualParameter(paramName);
 		}
-		return IsDLSSNRPerformanceParameter(paramName) || paramName == "antiFlicker" || paramName == "antiFlickerTimeMs";
+		return IsDLSSNRPerformanceParameter(paramName) || paramName == "laminarOpticalFlowQuality" ||
+			paramName == "antiFlicker" || paramName == "antiFlickerTimeMs";
 	};
 	for (const auto& parameter : _parameterImpls) {
 		const auto& name = _effectInfo->params[parameter->Index()].name;
@@ -909,6 +910,7 @@ void EffectParametersViewModel::_RefreshConditionalVisibility() {
 				else if (name == "sparseUpdateInterval" && !SupportsDLSSNRUpdateInterval(mode)) visible = false;
 				else if (name == "amdOpticalFlowMode" && method != 1.0f) visible = false;
 				else if (name == "nvidiaOpticalFlowQuality" && method != 2.0f) visible = false;
+				else if (name == "laminarOpticalFlowQuality" && method != 3.0f && method != 4.0f) visible = false;
 				else if (name == "antiFlickerTimeMs" && DLSSNRAntiFlickerMode(getValue) == 0) visible = false;
 				else visible = isDlssnrTabMatch(name);
 			}

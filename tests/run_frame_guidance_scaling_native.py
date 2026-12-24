@@ -16,6 +16,8 @@ args = parser.parse_args()
 repo = Path(__file__).resolve().parents[1]
 root, output = args.build_root.resolve(), args.output.resolve()
 runtime = root / "Magpie-Experimental-x64"
+if not runtime.is_dir() and (root / "bin/x64/Release").is_dir():
+    runtime = root / "bin/x64/Release"
 if output == runtime or runtime in output.parents:
     parser.error("Probe output must remain outside the deployed runtime")
 output.mkdir(parents=True, exist_ok=True)
@@ -59,8 +61,8 @@ if result.returncode:
     sys.exit(result.returncode)
 env = dict(os.environ)
 env["PATH"] = str(runtime) + os.pathsep + env.get("PATH", "")
-cases = [(method, quality) for method, qualities in ((1, (0, 1, 2)), (2, (1, 2, 3, 4, 5)))
-         for quality in qualities] + [("mixed",)]
+cases = [(method, quality) for method, qualities in ((1, (0, 1, 2)), (2, (1, 2, 3, 4, 5)), (3, (0, 1, 2)), (4, (0, 1, 2)))
+         for quality in qualities] + [("mixed",), ("mixed-laminar",), ("adapter-confidence",)]
 cases += [(1, 0, 127, 127), (1, 1, 64, 64), (1, 2, 255, 257), (1, 0, 126, 126), (1, 1, 63, 63)]
 results = []
 with (output / "FrameGuidanceScalingNativeTests.stdout.log").open("w", encoding="utf-8") as stdout:
@@ -80,7 +82,8 @@ with (output / "FrameGuidanceScalingNativeTests.stdout.log").open("w", encoding=
             (output / ("provider-" + "-".join(map(str, case)) + ".log")).write_bytes(native_log.read_bytes())
 result = int(any(case["exitCode"] for case in results))
 paths = ["src/Magpie.Core/" + name for name in ("FrameGuidanceService.cpp", "FrameGuidanceService.h",
-         "MotionVectorRequest.h", "AmdOpticalFlowProvider.cpp", "NvidiaOpticalFlowProvider.cpp")]
+         "MotionVectorRequest.h", "AmdOpticalFlowProvider.cpp", "NvidiaOpticalFlowProvider.cpp",
+         "LaminarOpticalFlowProvider.cpp")]
 report = {"exitCode": result, "coreLibrary": str(args.core_library.resolve()), "runtimeSearchPath": str(runtime),
           "cases": results,
           "testHost": "Immutable default SDR ScalingOptions lookup; no XAML ResourceLoader or user configuration",

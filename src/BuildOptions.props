@@ -46,6 +46,9 @@
     <FSR3SdkDir></FSR3SdkDir>
     <!-- Cross-vendor FidelityFX Optical Flow frame-guidance provider. -->
     <EnableAmdOpticalFlow></EnableAmdOpticalFlow>
+    <!-- Cross-vendor pure D3D11 SM 5.0 optical-flow provider (Project Laminar). -->
+    <EnableLaminarOpticalFlow>false</EnableLaminarOpticalFlow>
+    <LaminarDir></LaminarDir>
     <!-- Cross-vendor XeSS-SR through D3D11/D3D12 shared resources. -->
     <EnableXeSSZeroMV>false</EnableXeSSZeroMV>
 	<!-- Cross-vendor XeSS Frame Generation x2 through a D3D12 proxy swap chain. -->
@@ -88,6 +91,12 @@
     <DlssnrAmdRuntimeDir Condition="'$(DlssnrAmdRuntimeDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\dependencies\dlssnr-amd-runtime\dlssnr_core.dll')">$(MSBuildThisFileDirectory)..\..\..\dependencies\dlssnr-amd-runtime</DlssnrAmdRuntimeDir>
     <FrayxelFgRuntimeDir Condition="'$(FrayxelFgRuntimeDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\dependencies\frayxel-fg-runtime\frayxel_gpu.dll')">$(MSBuildThisFileDirectory)..\..\dependencies\frayxel-fg-runtime</FrayxelFgRuntimeDir>
     <FrayxelFgRuntimeDir Condition="'$(FrayxelFgRuntimeDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\dependencies\frayxel-fg-runtime\frayxel_gpu.dll')">$(MSBuildThisFileDirectory)..\..\..\dependencies\frayxel-fg-runtime</FrayxelFgRuntimeDir>
+    <LaminarDir Condition="'$(LaminarDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\dependencies\laminar\include\laminar\laminar_engine.h')">$(MSBuildThisFileDirectory)..\..\dependencies\laminar</LaminarDir>
+    <LaminarDir Condition="'$(LaminarDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\dependencies\laminar\include\laminar\laminar_engine.h')">$(MSBuildThisFileDirectory)..\..\..\dependencies\laminar</LaminarDir>
+    <LaminarDir Condition="'$(LaminarDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\..\Laminar\include\laminar\laminar_engine.h')">$(MSBuildThisFileDirectory)..\..\..\..\Laminar</LaminarDir>
+    <LaminarDir Condition="'$(LaminarDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\Laminar\include\laminar\laminar_engine.h')">$(MSBuildThisFileDirectory)..\..\..\Laminar</LaminarDir>
+    <_HasLaminarOpticalFlow>false</_HasLaminarOpticalFlow>
+    <_HasLaminarOpticalFlow Condition="'$(EnableLaminarOpticalFlow)' == 'true' And '$(LaminarDir)' != '' And Exists('$(LaminarDir)\include\laminar\laminar_engine.h')">true</_HasLaminarOpticalFlow>
     <!-- Preserve existing local/CI overrides while using the accurate name internally. -->
     <EnableDLSSSR Condition="'$(EnableDLSSSR)' == ''">$(EnableDLSSZeroMV)</EnableDLSSSR>
     <EnableAmdOpticalFlow Condition="'$(EnableAmdOpticalFlow)' == '' And '$(EnableFSR3FrameGeneration)' == 'true'">$(EnableFSR3FrameGeneration)</EnableAmdOpticalFlow>

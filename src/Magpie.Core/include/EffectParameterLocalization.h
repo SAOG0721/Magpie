@@ -28,12 +28,12 @@ struct EffectParameterLocalization {
 	template<class GetValue>
 	static std::string DLSSNRChoiceReason(std::string_view /*parameter*/, GetValue&& /*getValue*/) {
 		return Resource(L"EffectParam_DLSSNR_DLSSNR_AI_Filter_FlowRequired",
-			"Select AMDOF or NVOF to use this option.");
+			"Select AMDOF, NVOF, or Laminar OF to use this option.");
 	}
 
 	static std::string DLSSFGChoiceReason() {
 		return Resource(L"EffectParam_DLSSFG_DLSS_FrameGeneration_FlowRequired",
-			"Preset C (Performance Mode) requires motion vectors. Select AMDOF or NVOF, or switch to another preset.");
+			"Preset C (Performance Mode) requires motion vectors. Select AMDOF, NVOF, or Laminar OF, or switch to another preset.");
 	}
 
 	// Display-only help shared by XAML and the runtime overlay. DLSSNR names
@@ -112,7 +112,7 @@ struct EffectParameterLocalization {
 						translate(key + L"_Option_" + std::to_wstring(choice.value), choice.label);
 					}
 				} else if (baseName == "opticalFlowMethod" || baseName == "amdOpticalFlowMode" ||
-					baseName == "nvidiaOpticalFlowQuality") {
+					baseName == "nvidiaOpticalFlowQuality" || baseName == "laminarOpticalFlowQuality") {
 					for (auto& choice : parameter.choices) {
 						translate(key + L"_Option_" + std::to_wstring(choice.value), choice.label);
 					}

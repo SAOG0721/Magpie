@@ -486,9 +486,10 @@ static V065NormalizationStats NormalizeV065ScalingModes(
 					effect.parameters.try_emplace(L"nvidiaOpticalFlowQuality", quality >= 1.0f && quality <= 5.0f ? quality : 2.0f);
 				}
 				for (const auto& [name, minimum, maximum, fallback] : {
-					std::tuple{ L"opticalFlowMethod", 0.0f, 2.0f, 0.0f },
+					std::tuple{ L"opticalFlowMethod", 0.0f, 4.0f, 0.0f },
 					std::tuple{ L"amdOpticalFlowMode", 0.0f, float(AMD_OPTICAL_FLOW_MAX_QUALITY), 1.0f },
-					std::tuple{ L"nvidiaOpticalFlowQuality", 1.0f, 5.0f, 2.0f } }) {
+					std::tuple{ L"nvidiaOpticalFlowQuality", 1.0f, 5.0f, 2.0f },
+					std::tuple{ L"laminarOpticalFlowQuality", 0.0f, 2.0f, 2.0f } }) {
 					auto [it, inserted] = effect.parameters.try_emplace(name, fallback);
 					if (inserted || !std::isfinite(it->second) || it->second < minimum ||
 						it->second > maximum || std::round(it->second) != it->second) {
@@ -522,24 +523,65 @@ static V065NormalizationStats NormalizeV065ScalingModes(
 				};
 
 				if (effect.name == L"XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV") {
-					normalizeChoice(L"opticalFlowMethod", 0, 2, 0,
+					normalizeChoice(L"opticalFlowMethod", 0, 4, 0,
 						stats.migratedMotionVectorChoices);
 					normalizeChoice(L"amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1,
 						stats.migratedMotionVectorChoices);
 					normalizeChoice(L"nvidiaOpticalFlowQuality", 1, 5, 2,
 						stats.migratedMotionVectorChoices);
+					normalizeChoice(L"laminarOpticalFlowQuality", 0, 2, 2,
+						stats.migratedMotionVectorChoices);
 				} else {
 					// MFG method 2 used to mean NVOF. It must fall back to None,
-					// never clamp to AMDOF. MFG x2 is a valid cross-vendor request.
-					normalizeChoice(L"opticalFlowMethod", 0, 1, 0,
-						stats.migratedXeSSMfgSettings);
+					// never clamp to AMDOF or Laminar. Allowed set is {0, 1, 3, 4}.
+					{
+						auto [it, inserted] = effect.parameters.try_emplace(
+							std::wstring(L"opticalFlowMethod"), 0.0f);
+						if (inserted) {
+							++stats.migratedXeSSMfgSettings;
+						} else {
+							const int value = std::isfinite(it->second) ?
+								static_cast<int>(std::lround(it->second)) : -1;
+							const bool allowed = value == 0 || value == 1 || value == 3 || value == 4;
+							if (!allowed || it->second != static_cast<float>(value)) {
+								it->second = 0.0f;
+								++stats.normalizedOpticalFlowChoices;
+							}
+						}
+					}
 					normalizeChoice(L"amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1,
+						stats.migratedMotionVectorChoices);
+					normalizeChoice(L"laminarOpticalFlowQuality", 0, 2, 2,
 						stats.migratedMotionVectorChoices);
 					normalizeChoice(L"multiplier", 2, 4, 3,
 						stats.migratedXeSSMfgSettings);
 					stats.removedXeSSMfgNvidiaParameters +=
 						static_cast<uint32_t>(effect.parameters.erase(
 							L"nvidiaOpticalFlowQuality"));
+				}
+			} else if (effect.name == L"Diagnostics\\FrameGuidance_Motion" ||
+				effect.name == L"Diagnostics\\FrameGuidance_Confidence") {
+				for (const auto& [name, minimum, maximum, fallback] : {
+					std::tuple{ L"opticalFlowMethod", 0.0f, 4.0f, 0.0f },
+					std::tuple{ L"amdOpticalFlowMode", 0.0f, float(AMD_OPTICAL_FLOW_MAX_QUALITY), 1.0f },
+					std::tuple{ L"nvidiaOpticalFlowQuality", 1.0f, 5.0f, 2.0f },
+					std::tuple{ L"laminarOpticalFlowQuality", 0.0f, 2.0f, 2.0f } }) {
+					auto [it, inserted] = effect.parameters.try_emplace(name, fallback);
+					if (inserted || !std::isfinite(it->second) || it->second < minimum ||
+						it->second > maximum || std::round(it->second) != it->second) {
+						it->second = fallback;
+						++stats.normalizedOpticalFlowChoices;
+					}
+				}
+			} else if (effect.name == L"DLSSNR\\DLSSNR_AI_Filter" ||
+				effect.name == L"DLSSFG\\DLSS_FrameGeneration" ||
+				effect.name == L"FSR3FG\\FSR3_FrameGeneration" ||
+				effect.name == L"XeSSFG\\XeSS_FrameGeneration") {
+				auto [it, inserted] = effect.parameters.try_emplace(L"laminarOpticalFlowQuality", 2.0f);
+				if (inserted || !std::isfinite(it->second) || it->second < 0.0f ||
+					it->second > 2.0f || std::round(it->second) != it->second) {
+					it->second = 2.0f;
+					++stats.normalizedOpticalFlowChoices;
 				}
 			}
 		}

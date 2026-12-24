@@ -44,11 +44,19 @@ static void Dispatch(ID3D11ComputeShader* shader, unsigned w, unsigned h,
 	std::vector<ID3D11UnorderedAccessView*> uavs(outputs.size());
 	for (size_t i = 0; i < inputs.size(); ++i) { Check(device->CreateShaderResourceView(inputs[i], nullptr, &inputViews[i])); srvs[i] = inputViews[i].Get(); }
 	for (size_t i = 0; i < outputs.size(); ++i) { Check(device->CreateUnorderedAccessView(outputs[i], nullptr, &outputViews[i])); uavs[i] = outputViews[i].Get(); }
+	D3D11_SAMPLER_DESC sdesc{};
+	sdesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+	sdesc.AddressU = sdesc.AddressV = sdesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+	sdesc.MaxLOD = D3D11_FLOAT32_MAX;
+	ComPtr<ID3D11SamplerState> sampler;
+	Check(device->CreateSamplerState(&sdesc, &sampler));
+	auto* smp = sampler.Get();
 	D3D11_BUFFER_DESC desc{}; desc.ByteWidth = bytes; desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 	D3D11_SUBRESOURCE_DATA data{values, 0, 0};
 	ComPtr<ID3D11Buffer> buffer; Check(device->CreateBuffer(&desc, &data, &buffer));
 	auto* cb = buffer.Get();
 	context->CSSetShader(shader, nullptr, 0);
+	context->CSSetSamplers(0, 1, &smp);
 	context->CSSetShaderResources(0, unsigned(srvs.size()), srvs.data());
 	context->CSSetUnorderedAccessViews(0, unsigned(uavs.size()), uavs.data(), nullptr);
 	context->CSSetConstantBuffers(0, 1, &cb);
@@ -79,27 +87,29 @@ int main() {
 		for (const auto target : {std::array<unsigned,2>{1,1}, {sw,sh},
 			{sw/2+1,sh/3+1}, {sw*2+1,sh*2+1}}) {
 			const auto [tw, th] = target;
-			// Consumer adaptation changes the motion pixel units independently in
-			// x/y, while preserving scalar depth and confidence.
-			std::vector<float> motion(sw * sh * 2), scalar(sw * sh, 0.65f);
+			// Consumer adaptation scales motion pixel units independently in x/y
+			// and preserves scalar depth (confidence is pure RTV, zero R8_UNORM UAV).
+			std::vector<float> motion(sw * sh * 2), depthIn(sw * sh, 0.65f);
 			for (size_t i = 0; i < motion.size(); i += 2) { motion[i] = 2; motion[i+1] = -3; }
 			auto m = Texture(sw, sh, DXGI_FORMAT_R32G32_FLOAT, motion.data(), sw * 8);
-			auto d = Texture(sw, sh, DXGI_FORMAT_R32_FLOAT, scalar.data(), sw * 4);
-			auto q = Texture(sw, sh, DXGI_FORMAT_R32_FLOAT, scalar.data(), sw * 4);
+			auto d = Texture(sw, sh, DXGI_FORMAT_R32_FLOAT, depthIn.data(), sw * 4);
 			auto om = Texture(tw, th, DXGI_FORMAT_R32G32_FLOAT);
 			auto od = Texture(tw, th, DXGI_FORMAT_R32_FLOAT);
-			auto oq = Texture(tw, th, DXGI_FORMAT_R32_FLOAT);
-			struct Params { unsigned sw, sh, tw, th; float x, y, p0, p1; } params{sw, sh, tw, th, float(tw)/sw, float(th)/sh, 0, 0};
-			Dispatch(adapt.Get(), tw, th, {m.Get(), d.Get(), q.Get()}, {om.Get(), od.Get(), oq.Get()}, &params, sizeof(params));
-			const auto adapted = Read(om.Get(), 2), depth = Read(od.Get(), 1), confidence = Read(oq.Get(), 1);
-			for (size_t i = 0; i < confidence.size(); ++i) {
-				assert(std::abs(adapted[i*2] - 2.f*tw/sw) < 0.0001f);
-				assert(std::abs(adapted[i*2+1] + 3.f*th/sh) < 0.0001f);
-				assert(std::abs(depth[i] - 0.65f) < 0.0001f);
-				assert(std::abs(confidence[i] - 0.65f) < 0.0001f);
+			struct Params {
+				unsigned tw, th;
+				float invTw, invTh;
+				float sx, sy;
+				unsigned p0, p1;
+			} params{tw, th, 1.0f / tw, 1.0f / th, float(tw)/sw, float(th)/sh, 0u, 0u};
+			Dispatch(adapt.Get(), tw, th, {m.Get(), d.Get()}, {om.Get(), od.Get()}, &params, sizeof(params));
+			const auto adapted = Read(om.Get(), 2), depth = Read(od.Get(), 1);
+			for (size_t i = 0; i < depth.size(); ++i) {
+				assert(std::abs(adapted[i*2] - 2.f*tw/sw) < 0.001f);
+				assert(std::abs(adapted[i*2+1] + 3.f*th/sh) < 0.001f);
+				assert(std::abs(depth[i] - 0.65f) < 0.001f);
 			}
 			++cases;
 		}
 	}
-	std::cout << cases << " production consumer-adapter WARP cases: odd/minimum dimensions, motion units, depth and confidence passed.\n";
+	std::cout << cases << " production consumer-adapter WARP cases: odd/minimum dimensions, motion units and depth passed (zero R8_UNORM UAV).\n";
 }

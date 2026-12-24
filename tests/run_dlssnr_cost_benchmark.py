@@ -23,7 +23,7 @@ options, benchmark_args = parser.parse_known_args()
 repo = Path(__file__).resolve().parents[1]
 root = options.build_root.resolve()
 output = options.output.resolve()
-runtime = next((root / folder for folder in ("build", "Magpie-Experimental-x64", "runtime")
+runtime = next((root / folder for folder in ("build", "Magpie-Experimental-x64", "runtime", "bin/x64/Release")
                 if (root / folder / "nvngx_dlssnr.dll").is_file()), None)
 if runtime is None:
     parser.error("Runtime DLL directory missing")
@@ -49,7 +49,6 @@ dispatch_start = "\t\tauto* dc = composition.context11;\n"
 assert source.count(dispatch_start) == 1
 source = source.replace(dispatch_start, dispatch_start + '''\t\tconst char* costStage = shader == publishShader.get() ? "publish_residual_shader" :
             shader == composeShader.get() ? "compose_current_shader" :
-            shader == checkShader.get() ? "check_reuse_shader" :
             shader == motionShader.get() ? "motion_history_shader" :
             shader == coverageShader.get() ? "coverage_reduce_shader" : "other_performance_shader";
         CostBenchmark::Region costDispatch(costStage, dc, values.width, values.height);
@@ -61,7 +60,7 @@ if source.count(prepared_copy) != 1:
 source = source.replace(prepared_copy, '{ CostBenchmark::Region costPreparedCopy("prepared_input_copy", impl.context11, impl.width, impl.height); ' + prepared_copy + ' }')
 (output / "DLSSNRCostBenchmarkFilter.generated.cpp").write_text(source, encoding="utf-8")
 performance=(repo / "src/Magpie.Core/DLSSNRPerformance.inl").read_text(encoding="utf-8-sig")
-publication='bool DLSSNRFilter::PublishPerformanceResult() noexcept {'
+publication='bool DLSSNRFilter::PublishPerformanceResult(bool asyncFlush) noexcept {'
 assert performance.count(publication)==1
 performance=performance.replace(publication,publication+'\n    CostBenchmark::Region costPublish("publish_result_span_including_wait", _impl->context11, _impl->width, _impl->height);\n    CostBenchmark::CpuRegion costPublishCpu("publish_result_cpu", _impl->width, _impl->height);')
 # Publish flushes internally. Finish its GPU marker before that existing flush,
@@ -70,8 +69,8 @@ performance=performance.replace(publication,publication+'\n    CostBenchmark::Re
 start=performance.index(publication)
 end=performance.index('bool DLSSNRFilter::SubmitPerformanceInput',start)
 body=performance[start:end]
-assert body.count('\tdc->Flush();')==1
-body=body.replace('\tdc->Flush();','\tcostPublish.Stop();\n\tdc->Flush();')
+assert body.count('dc->Flush();')==1
+body=body.replace('dc->Flush();','costPublish.Stop();\n\t\tdc->Flush();')
 performance=performance[:start]+body+performance[end:]
 (output / "DLSSNRCostBenchmarkPerformance.generated.inl").write_text(performance,encoding="utf-8")
 

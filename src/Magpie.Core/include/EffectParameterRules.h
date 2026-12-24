@@ -49,6 +49,7 @@ bool IsEffectParameterVisible(std::string_view effect, std::string_view paramete
 		const float method = getValue("opticalFlowMethod", defaultMethod);
 		if (parameter == "amdOpticalFlowMode") return method == 1.0f;
 		if (parameter == "nvidiaOpticalFlowQuality") return method == 2.0f;
+		if (parameter == "laminarOpticalFlowQuality") return method == 3.0f || method == 4.0f;
 	}
 	if (effect == "DLSSNR\\DLSSNR_AI_Filter") {
 		if (parameter == "antiFlickerTimeMs") return DLSSNRAntiFlickerMode(getValue) != 0;

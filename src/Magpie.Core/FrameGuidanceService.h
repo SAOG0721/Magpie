@@ -6,6 +6,7 @@ namespace Magpie {
 
 class AmdOpticalFlowProvider;
 class DeviceResources;
+class LaminarOpticalFlowProvider;
 class NvidiaOpticalFlowProvider;
 
 struct FrameGuidanceConsumerViews {
@@ -33,6 +34,10 @@ public:
 	bool SetMotionVectorProvider(
 		MotionVectorRequest request,
 		std::unique_ptr<NvidiaOpticalFlowProvider> provider
+	) noexcept;
+	bool SetMotionVectorProvider(
+		MotionVectorRequest request,
+		std::unique_ptr<LaminarOpticalFlowProvider> provider
 	) noexcept;
 	void SetTimingEnabled(bool enabled) noexcept;
 

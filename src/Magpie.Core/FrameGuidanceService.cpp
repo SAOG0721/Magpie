@@ -6,6 +6,7 @@
 #include "NativeBackendTiming.h"
 #include "ScalingWindow.h"
 #include "AmdOpticalFlowProvider.h"
+#include "LaminarOpticalFlowProvider.h"
 #include "NvidiaOpticalFlowProvider.h"
 
 namespace Magpie {
@@ -711,6 +712,22 @@ bool FrameGuidanceService::SetMotionVectorProvider(
 	return true;
 }
 
+bool FrameGuidanceService::SetMotionVectorProvider(
+	MotionVectorRequest request, std::unique_ptr<LaminarOpticalFlowProvider> provider
+) noexcept {
+	if (IsInitialized() || !provider || request.method == OpticalFlowMethod::None) return false;
+	for (const auto& entry : _providers) if (entry.request == request) return false;
+	provider->SetTimingEnabled(_timingEnabled);
+	_providers.push_back({
+		request,
+		std::move(provider),
+		[](IMotionVectorProvider* p, bool enabled) noexcept {
+			static_cast<LaminarOpticalFlowProvider*>(p)->SetTimingEnabled(enabled);
+		}
+	});
+	return true;
+}
+
 void FrameGuidanceService::SetTimingEnabled(bool enabled) noexcept {
 	_timingEnabled = enabled;
 	for (auto& entry : _providers) {
@@ -796,6 +813,15 @@ bool FrameGuidanceService::PrepareMotionRequest(MotionVectorRequest request) noe
 		candidate.provider = std::make_unique<AmdOpticalFlowProvider>(static_cast<AmdOpticalFlowMode>(request.quality));
 		candidate.setTimingEnabled = [](IMotionVectorProvider* p, bool enabled) noexcept {
 			static_cast<AmdOpticalFlowProvider*>(p)->SetTimingEnabled(enabled);
+		};
+	}
+#endif
+#if MAGPIE_HAVE_LAMINAR_OPTICAL_FLOW
+	if (IsLaminarOpticalFlowMethod(request.method)) {
+		candidate.provider = std::make_unique<LaminarOpticalFlowProvider>(
+			request.method, static_cast<LaminarOpticalFlowQuality>(request.quality));
+		candidate.setTimingEnabled = [](IMotionVectorProvider* p, bool enabled) noexcept {
+			static_cast<LaminarOpticalFlowProvider*>(p)->SetTimingEnabled(enabled);
 		};
 	}
 #endif
@@ -1097,11 +1123,19 @@ const FrameGuidanceView& FrameGuidanceService::_Produce(
 		return result;
 	};
 
+	const auto methodDisplayName = [](OpticalFlowMethod method) noexcept -> std::string_view {
+		switch (method) {
+		case OpticalFlowMethod::Nvidia: return "NVOF";
+		case OpticalFlowMethod::Amd: return "AMD OF";
+		case OpticalFlowMethod::LaminarDis: return "Laminar OF (DIS++)";
+		case OpticalFlowMethod::LaminarCpmLk: return "Laminar OF (CPM-LK)";
+		default: return "Unknown OF";
+		}
+	};
 	for (auto& entry : _providers) {
 		if (!requirements.Contains(entry.request)) continue;
 		entry.view = produceMethod(frame, _zeroView, entry.provider.get(), entry.ready, entry.fallbackActive,
-			entry.consecutiveFailures, true,
-			entry.request.method == OpticalFlowMethod::Nvidia ? "NVOF" : "AMD OF");
+			entry.consecutiveFailures, true, methodDisplayName(entry.request.method));
 	}
 	const auto primary = std::ranges::find(_providers, requirements.FirstMotion(), &ProviderEntry::request);
 	_view = primary == _providers.end() ? _zeroView : primary->view;

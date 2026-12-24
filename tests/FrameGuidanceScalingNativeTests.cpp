@@ -127,6 +127,7 @@ static bool Case(DeviceResources& resources, const std::vector<MotionVectorReque
 	bool supported = false, passed = false;
 	{
 		FrameGuidanceService service;
+		service.SetTimingEnabled(true);
 		FrameGuidanceRequirements requirements{.zero = true};
 		for (auto request : requests) requirements.Add(request);
 		requirements = requirements.Resolved();
@@ -185,6 +186,81 @@ static bool Case(DeviceResources& resources, const std::vector<MotionVectorReque
 	return clean && (passed || !supported);
 }
 
+static bool AdapterConfidenceCase(DeviceResources& resources) {
+	std::cout << "BEGIN adapter-confidence method=3 quality=2 source=513x289 target=257x145" << std::endl;
+	bool passed = false;
+	{
+		FrameGuidanceService service;
+		const MotionVectorRequest request = MotionVectorRequest::LaminarDis(LaminarOpticalFlowQuality::Quality);
+		FrameGuidanceRequirements requirements{.zero = true};
+		requirements.Add(request);
+		requirements = requirements.Resolved();
+		const FrameGuidanceExtent sourceExtent{513, 289};
+		const FrameGuidanceExtent targetExtent{257, 145};
+		auto input = Color(resources, sourceExtent, 0);
+		if (!service.Initialize(resources, input.get(), requirements)) {
+			std::cout << "FAILED adapter-confidence init error=" << int(service.InitializationError()) << std::endl;
+			return false;
+		}
+		try {
+			auto readAndCheckPureRtvU8 = [&](ID3D11Texture2D* tex, FrameGuidanceExtent ext) {
+				D3D11_TEXTURE2D_DESC d{}; tex->GetDesc(&d);
+				Require(d.Width == ext.width && d.Height == ext.height && d.Format == DXGI_FORMAT_R8_UNORM,
+					"Unexpected confidence texture desc");
+				// Issue #85 guard: pure RTV|SRV shared texture, zero R8_UNORM UAV.
+				Require((d.BindFlags & D3D11_BIND_RENDER_TARGET) != 0, "Confidence missing D3D11_BIND_RENDER_TARGET");
+				Require((d.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0, "Confidence missing D3D11_BIND_SHADER_RESOURCE");
+				Require((d.BindFlags & D3D11_BIND_UNORDERED_ACCESS) == 0, "Confidence must NOT have R8_UNORM UAV (Issue #85)");
+				Require((d.MiscFlags & (D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE)) ==
+					(D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE),
+					"Confidence missing SHARED | SHARED_NTHANDLE");
+				d.BindFlags = d.MiscFlags = 0; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+				winrt::com_ptr<ID3D11Texture2D> staging;
+				Check(resources.GetD3DDevice()->CreateTexture2D(&d, nullptr, staging.put()), "Create conf staging");
+				resources.GetD3DDC()->CopyResource(staging.get(), tex);
+				D3D11_MAPPED_SUBRESOURCE mapped{};
+				Check(resources.GetD3DDC()->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped), "Map conf staging");
+				std::vector<uint8_t> values(size_t(ext.width) * ext.height);
+				for (uint32_t y = 0; y < ext.height; ++y)
+					std::memcpy(values.data() + size_t(y) * ext.width,
+						static_cast<const uint8_t*>(mapped.pData) + y * mapped.RowPitch, ext.width);
+				resources.GetD3DDC()->Unmap(staging.get(), 0);
+				return values;
+			};
+
+			for (uint64_t frame = 1; frame <= 7; ++frame) {
+				if (frame == 7) service.ResetHistory(FrameGuidanceResetReason::SceneChange);
+				input = Color(resources, sourceExtent, unsigned(frame));
+				const bool reset = (frame == 1 || frame == 7);
+				service.BeginFrame(frame, input.get(), requirements, CAPTURE_SESSION, 9, int64_t(frame * 166667));
+				auto adapted = service.GetConsumerViews(frame, targetExtent, request);
+				Validate(resources, adapted, frame, targetExtent, reset, 9);
+				Require(service.View().confidence.metadata.isZero == reset, "Source confidence isZero mismatch");
+				Require(adapted.produced.confidence.metadata.isZero == reset, "Adapted confidence isZero mismatch");
+				if (frame == 1 || frame == 2 || frame == 6 || frame == 7) {
+					const auto srcConf = readAndCheckPureRtvU8(service.View().confidence.texture, sourceExtent);
+					const auto dstConf = readAndCheckPureRtvU8(adapted.produced.confidence.texture, targetExtent);
+					uint8_t srcMin = 255, srcMax = 0, dstMin = 255, dstMax = 0;
+					for (uint8_t v : srcConf) { srcMin = std::min(srcMin, v); srcMax = std::max(srcMax, v); }
+					for (uint8_t v : dstConf) { dstMin = std::min(dstMin, v); dstMax = std::max(dstMax, v); }
+					const uint8_t expected = reset ? 0u : 255u;
+					std::cout << "ADAPTER_CONFIDENCE frame=" << frame << " reset=" << (reset ? 1 : 0)
+						<< " src=[" << int(srcMin) << ".." << int(srcMax)
+						<< "] adapted=[" << int(dstMin) << ".." << int(dstMax) << "]" << std::endl;
+					Require(srcMin == expected && srcMax == expected, "Source RTV confidence value mismatch");
+					Require(dstMin == expected && dstMax == expected, "Adapted RTV confidence value mismatch");
+				}
+				Require(DebugClean(), "GPU debug warning/error");
+			}
+			passed = true;
+		} catch (const std::exception& error) { std::cout << "FAILED " << error.what() << std::endl; }
+	}
+	const bool clean = DebugClean() && !debugFailure;
+	if (!clean) std::cout << "FAILED GPU debug gate" << std::endl;
+	if (passed && clean) std::cout << "PASS" << std::endl;
+	return passed && clean;
+}
+
 int main(int argc, char** argv) {
 	try {
 		winrt::init_apartment();
@@ -213,7 +289,13 @@ int main(int argc, char** argv) {
 		messages12 = device12.as<ID3D12InfoQueue>();
 		AddVectoredExceptionHandler(1, RecordFailure);
 		unsigned cases = 0, failed = 0, unsupported = 0;
-		if (argc == 3 || argc == 5) {
+		if (argc == 2 && std::string_view(argv[1]) == "adapter-confidence") {
+			++cases;
+			if (!AdapterConfidenceCase(resources)) ++failed;
+		} else if (argc == 2 && std::string_view(argv[1]) == "mixed-laminar") {
+			++cases;
+			if (!Case(resources, {{OpticalFlowMethod::Amd, 0}, {OpticalFlowMethod::Nvidia, 2}, {OpticalFlowMethod::LaminarDis, 1}}, unsupported)) ++failed;
+		} else if (argc == 3 || argc == 5) {
 			++cases;
 			const FrameGuidanceExtent extent = argc == 5 ? FrameGuidanceExtent{uint32_t(std::atoi(argv[3])), uint32_t(std::atoi(argv[4]))} : FrameGuidanceExtent{513, 289};
 			if (!Case(resources, {{static_cast<OpticalFlowMethod>(std::atoi(argv[1])),
@@ -225,8 +307,13 @@ int main(int argc, char** argv) {
 			for (uint8_t quality : {1, 2, 3, 4, 5}) {
 				++cases; if (!Case(resources, {{OpticalFlowMethod::Nvidia, quality}}, unsupported)) ++failed;
 			}
+			for (uint8_t quality = 0; quality <= LAMINAR_OPTICAL_FLOW_MAX_QUALITY; ++quality) {
+				++cases; if (!Case(resources, {{OpticalFlowMethod::LaminarDis, quality}}, unsupported)) ++failed;
+				++cases; if (!Case(resources, {{OpticalFlowMethod::LaminarCpmLk, quality}}, unsupported)) ++failed;
+			}
+			++cases; if (!AdapterConfidenceCase(resources)) ++failed;
 		}
-		if (argc != 3 && argc != 5) {
+		if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "mixed")) {
 			++cases;
 			if (!Case(resources, {{OpticalFlowMethod::Amd, 0}, {OpticalFlowMethod::Nvidia, 2}}, unsupported)) ++failed;
 		}

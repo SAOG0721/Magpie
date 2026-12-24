@@ -39,7 +39,9 @@ public:
 		std::string_view parameterName
 	) const noexcept override {
 		return parameterName == "opticalFlowMethod" ||
-			parameterName == "amdOpticalFlowMode" || parameterName == "nvidiaOpticalFlowQuality"
+			parameterName == "amdOpticalFlowMode" ||
+			parameterName == "nvidiaOpticalFlowQuality" ||
+			parameterName == "laminarOpticalFlowQuality"
 			? EffectParameterRestartReason::FrameGuidance
 			: EffectParameterRestartReason::NativeBackend;
 	}

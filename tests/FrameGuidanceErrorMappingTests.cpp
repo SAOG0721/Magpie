@@ -35,10 +35,11 @@ static void CheckFailure(
 	bool amdAvailable,
 	ScalingError expectedError,
 	std::string_view expectedContext,
-	const char* label
+	const char* label,
+	bool laminarAvailable = false
 ) {
 	const auto actual = MapFrameGuidanceInitFailure(
-		method, initError, nvidiaAvailable, amdAvailable);
+		method, initError, nvidiaAvailable, amdAvailable, laminarAvailable);
 	if (actual.error != expectedError || std::string_view(actual.context) != expectedContext) {
 		throw std::runtime_error(std::string("Mismatch for ") + label);
 	}
@@ -132,7 +133,46 @@ int main(int argc, char** argv) {
 		"Optical flow initialization",
 		"AmdInteropFailed");
 
-	// 5. Unknown method defensive fallback.
+	// 5. Laminar OF (DIS++ & CPM-LK) build-disabled and runtime error mapping.
+	for (const auto method : { OpticalFlowMethod::LaminarDis, OpticalFlowMethod::LaminarCpmLk }) {
+		CheckFailure(
+			method, OpticalFlowInitializationError::ProviderUnavailable,
+			true, true,
+			ScalingError::OpticalFlowProviderUnavailable,
+			"Laminar optical flow failed to initialize",
+			"LaminarBuildDisabled",
+			false);
+		CheckFailure(
+			method, OpticalFlowInitializationError::ProviderUnavailable,
+			true, true,
+			ScalingError::EffectResourceFailed,
+			"Laminar optical flow failed to initialize",
+			"LaminarRuntimeUnavailable",
+			true);
+		CheckFailure(
+			method, OpticalFlowInitializationError::CapabilityUnsupported,
+			true, true,
+			ScalingError::EffectResourceFailed,
+			"Laminar optical flow failed to initialize",
+			"LaminarCapabilityUnsupported",
+			true);
+		CheckFailure(
+			method, OpticalFlowInitializationError::QualityUnsupported,
+			true, true,
+			ScalingError::EffectResourceFailed,
+			"Laminar optical flow failed to initialize",
+			"LaminarQualityUnsupported",
+			true);
+		CheckFailure(
+			method, OpticalFlowInitializationError::InteropFailed,
+			true, true,
+			ScalingError::OpticalFlowInteropFailed,
+			"Laminar optical flow failed to initialize",
+			"LaminarInteropFailed",
+			true);
+	}
+
+	// 6. Unknown method defensive fallback.
 	CheckFailure(
 		static_cast<OpticalFlowMethod>(99), OpticalFlowInitializationError::None,
 		true, true,
@@ -140,7 +180,7 @@ int main(int argc, char** argv) {
 		"Optical flow initialization",
 		"UnknownMethodFallback");
 
-	// 6. Verify Renderer.cpp wires MapFrameGuidanceInitFailure with compile-time availability flags.
+	// 7. Verify Renderer.cpp wires MapFrameGuidanceInitFailure with compile-time availability flags.
 	if (argc >= 2) {
 		const std::string renderer = ReadFileText(argv[1]);
 		Check(renderer.find("#include \"FrameGuidanceErrorMapping.h\"") != std::string::npos,
@@ -148,7 +188,8 @@ int main(int argc, char** argv) {
 		Check(renderer.find("MapFrameGuidanceInitFailure(") != std::string::npos,
 			"Renderer.cpp does not call MapFrameGuidanceInitFailure");
 		Check(renderer.find("NVIDIA_OPTICAL_FLOW_AVAILABLE") != std::string::npos &&
-			renderer.find("AMD_OPTICAL_FLOW_AVAILABLE") != std::string::npos,
+			renderer.find("AMD_OPTICAL_FLOW_AVAILABLE") != std::string::npos &&
+			renderer.find("LAMINAR_OPTICAL_FLOW_AVAILABLE") != std::string::npos,
 			"Renderer.cpp missing compile-time provider availability flags");
 		Check(renderer.find("_backendInitContext = failure.context;") != std::string::npos,
 			"Renderer.cpp does not assign failure.context");

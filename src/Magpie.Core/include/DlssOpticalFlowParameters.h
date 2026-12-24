@@ -11,6 +11,7 @@ struct DlssOpticalFlowChoices {
 	int method = 0;
 	int amdQuality = 1;
 	int nvidiaQuality = 2;
+	int laminarQuality = static_cast<int>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY);
 };
 
 // New provider choices take precedence over legacy NVIDIA-only settings.
@@ -28,10 +29,12 @@ DlssOpticalFlowChoices ReadDlssOpticalFlowChoices(GetValue&& getValue) noexcept 
 		!getValue("motionVectorQuality") && legacyEnabled &&
 		std::isfinite(*legacyEnabled) && *legacyEnabled >= 0.5f ? 2 : 0);
 	const int method = getValue("opticalFlowMethod")
-		? choice("opticalFlowMethod", 0, 2, 0) : (legacyQuality == 0 ? 0 : 2);
+		? choice("opticalFlowMethod", 0, 4, 0) : (legacyQuality == 0 ? 0 : 2);
 	return { method, choice("amdOpticalFlowMode", 0, AMD_OPTICAL_FLOW_MAX_QUALITY, 1),
-		choice("nvidiaOpticalFlowQuality", 1, 5,
-			!getValue("nvidiaOpticalFlowQuality") && legacyQuality > 0 ? legacyQuality : 2) };
+		choice("nvidiaOpticalFlowQuality", 1, NVIDIA_OPTICAL_FLOW_MAX_QUALITY,
+			!getValue("nvidiaOpticalFlowQuality") && legacyQuality > 0 ? legacyQuality : 2),
+		choice("laminarOpticalFlowQuality", 0, LAMINAR_OPTICAL_FLOW_MAX_QUALITY,
+			static_cast<int>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY)) };
 }
 
 template<class Effect>
@@ -53,6 +56,7 @@ bool MigrateDlssOpticalFlowParameters(Effect& effect) {
 	store(L"opticalFlowMethod", choices.method);
 	store(L"amdOpticalFlowMode", choices.amdQuality);
 	store(L"nvidiaOpticalFlowQuality", choices.nvidiaQuality);
+	store(L"laminarOpticalFlowQuality", choices.laminarQuality);
 	changed |= effect.parameters.erase(L"motionVectorQuality") != 0;
 	changed |= effect.parameters.erase(L"useMotionVectors") != 0;
 	return changed;
@@ -60,7 +64,7 @@ bool MigrateDlssOpticalFlowParameters(Effect& effect) {
 
 inline bool IsOpticalFlowParameter(std::string_view name) noexcept {
 	return name == "opticalFlowMethod" || name == "amdOpticalFlowMode" ||
-		name == "nvidiaOpticalFlowQuality";
+		name == "nvidiaOpticalFlowQuality" || name == "laminarOpticalFlowQuality";
 }
 
 }
