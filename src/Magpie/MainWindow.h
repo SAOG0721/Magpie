@@ -12,6 +12,10 @@ public:
 
 	void Show() const noexcept;
 
+	bool IsPlacementReady() const noexcept {
+		return _isPlacementReady;
+	}
+
 protected:
 	LRESULT _MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
 
@@ -33,6 +37,7 @@ private:
 	bool _trackingMouse = false;
 
 	bool _smoothResizedEnabled = false;
+	bool _isPlacementReady = false;
 };
 
 }

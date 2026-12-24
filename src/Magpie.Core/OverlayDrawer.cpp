@@ -9,6 +9,7 @@
 #include "EffectParameterPopupLayout.h"
 #include "EffectParameterRules.h"
 #include "DLSSFGParameters.h"
+#include "FrayxelFGParameters.h"
 #include "EffectParameterLocalization.h"
 #include "FrameSourceBase.h"
 #include "ImGuiFontsCacheManager.h"
@@ -53,6 +54,7 @@ static bool IsHeavyAiOrFrameGenEffect(std::string_view name) noexcept {
 		name.starts_with("FSR2\\") ||
 		name.starts_with("FSR3\\") ||
 		name.starts_with("FSR3FG\\") ||
+		name.starts_with("FrayxelFG\\") ||
 		name.starts_with("FSR4\\") ||
 		name.starts_with("NvidiaVFX\\") ||
 		name.starts_with("RTXVideo\\");
@@ -1146,6 +1148,7 @@ static std::string_view GetEffectDisplayName(const EffectDesc& effectDesc) noexc
 	// Match the picker aliases without changing saved IDs or effect filenames.
 	if (effectDesc.name == OKLab::EffectId) return "OKLab Image Adjustment";
 	if (effectDesc.name == "XeSSFG\\XeSS_FrameGeneration") return "XeSS_FrameGeneration";
+	if (effectDesc.name == FRAYXEL_FG_EFFECT_NAME) return "Frayxel FrameGeneration";
 	if (!effectDesc.sortName.empty()) {
 		return effectDesc.sortName;
 	}
@@ -3066,7 +3069,7 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 		perfChoice("##gpuPriority", L"Profile_RenderPerformance_GpuPriority/Header",
 			_draftPerformance.gpuPriority, gpuPrioKeys, gpuPrioTips,
 			!hasD3D12Queues, gpuPrioPending,
-			_draftPerformance.gpuPriority != GpuPriorityMode::High,
+			_draftPerformance.gpuPriority != GpuPriorityMode::Realtime,
 			false, hasD3D12Queues ? L"Overlay_GpuPriority_D3D12QueueNote" : nullptr);
 
 		static constexpr const wchar_t* cpuPrioKeys[]{
@@ -3667,11 +3670,18 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 						std::abs(displayVal) < 0.5f * std::pow(10.0f, -displayPrecision)) {
 						displayVal = 0.0f;
 					}
-					const std::string displayValue =
+					std::string displayValue =
 						parameter.constant.index() == 0
 							? fmt::format("{:.{}f}", displayVal, displayPrecision)
 							: fmt::format("{}",
 								static_cast<int>(std::lround(value)));
+					if (effectName == FRAYXEL_FG_EFFECT_NAME) {
+						if (parameter.name == "adaptiveRefreshRatio") {
+							displayValue += "%%";
+						} else if (parameter.name == "adaptiveTargetFps") {
+							displayValue += " FPS";
+						}
+					}
 					const float previousValue = value;
 					const bool showInlineInput = parameter.inputStep > 0;
 					const float inlineInputW = showInlineInput ? 72.0f * parameterScale : 0.0f;
@@ -4206,6 +4216,201 @@ bool OverlayDrawer::_DrawEffectParameters([[maybe_unused]] int& itemId) noexcept
 					renderParameter(parameterIdx, true, false);
 				}
 				break;
+			}
+		} else if (description.name == FRAYXEL_FG_EFFECT_NAME) {
+			const auto frayxelDraftLookup = [&](std::string_view name, float fallback) {
+				return getDraftValue(effectIdx, description, name, fallback);
+			};
+			for (size_t parameterIdx = 0; parameterIdx < description.params.size(); ++parameterIdx) {
+				const auto& rawParam = _localizedEffectParameters[effectIdx][parameterIdx];
+				if (rawParam.name == "qualityPreset") continue;
+				if (!IsEffectParameterVisible(ScalingWindow::Get().Options().effects[effectIdx].name, rawParam.name, frayxelDraftLookup)) continue;
+				renderParameter(parameterIdx, true, false);
+			}
+			if (auto presetIdx = findParamIdx("qualityPreset")) {
+				const size_t pIdx = *presetIdx;
+				const bool hasStorage = effectIdx < _draftEffectParameterValues.size() &&
+					pIdx < _draftEffectParameterValues[effectIdx].size();
+				const bool hasApplied = effectIdx < _appliedEffectParameterValues.size() &&
+					pIdx < _appliedEffectParameterValues[effectIdx].size();
+				const bool isLive = isSessionLive(effectIdx, pIdx);
+				float rawDraft = hasStorage ? _draftEffectParameterValues[effectIdx][pIdx] : 1.0f;
+				int selectedPreset = static_cast<int>(NormalizeFrayxelQualityPreset(rawDraft));
+				const float appliedVal = hasApplied ? _appliedEffectParameterValues[effectIdx][pIdx] : rawDraft;
+				const int appliedPreset = static_cast<int>(NormalizeFrayxelQualityPreset(appliedVal));
+				const bool isModifiedFromApplied = hasStorage && hasApplied &&
+					!ParameterValuesEqual(static_cast<float>(selectedPreset), appliedVal);
+				const bool isModifiedFromDefault = selectedPreset != 1;
+				const bool pendingRestart = isModifiedFromApplied && !isLive;
+
+				layout.Group("frayxelPreset");
+				ImGui::PushID(int(pIdx));
+				if (isModifiedFromApplied || isModifiedFromDefault) {
+					const ImVec2 pMin = ImGui::GetCursorScreenPos();
+					ImGui::GetWindowDrawList()->AddRectFilled(
+						{ pMin.x - 5.5f * parameterScale, pMin.y + 2.0f * parameterScale },
+						{ pMin.x - 3.0f * parameterScale, pMin.y + ImGui::GetFrameHeight() - 2.0f * parameterScale },
+						pendingRestart ? IM_COL32(242, 180, 56, 235) : IM_COL32(76, 194, 255, 220),
+						1.5f * parameterScale);
+				}
+				const std::string& presetLabel = _GetResourceString(
+					L"EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Label");
+				const std::string& presetTip = _GetResourceString(
+					L"EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Description");
+				ImGui::TextUnformatted(presetLabel.c_str());
+				bool presetHeaderHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNone);
+				ImGui::SameLine(0.0f, 4.0f * parameterScale);
+				ImGui::TextDisabled("(?)");
+				presetHeaderHovered = presetHeaderHovered ||
+					ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNone);
+				if (presetHeaderHovered && !presetTip.empty()) {
+					_imguiImpl.Tooltip(presetTip.c_str(), parameterScale);
+				}
+				static constexpr std::array<const wchar_t*, 3> kPresetTabKeys{
+					L"EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_0",
+					L"EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_1",
+					L"EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_2"
+				};
+				std::string badge = _GetResourceString(isLive
+					? L"Overlay_EffectParameters_Live"
+					: L"Overlay_EffectParameters_RestartRequired");
+				if (isModifiedFromApplied) {
+					badge += " \xC2\xB7 " + fmt::format(fmt::runtime(_GetResourceString(
+						L"Overlay_EffectParameters_NotApplied")), _GetResourceString(kPresetTabKeys[size_t(appliedPreset)]));
+				}
+				if (!isLive || isModifiedFromApplied) {
+					const float rem = ImGui::GetContentRegionAvail().x -
+						(ImGui::GetItemRectMax().x - ImGui::GetCursorScreenPos().x) - style.ItemSpacing.x;
+					if (ImGui::CalcTextSize(badge.c_str()).x <= rem) ImGui::SameLine();
+					if (pendingRestart) {
+						ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.22f, 1.0f), "%s", badge.c_str());
+					} else {
+						ImGui::TextDisabled("%s", badge.c_str());
+					}
+				}
+				auto commitPreset = [&](int nextPreset) {
+					if (!hasStorage || nextPreset == selectedPreset) return;
+					selectedPreset = nextPreset;
+					_draftEffectParameterValues[effectIdx][pIdx] = static_cast<float>(nextPreset);
+					parameterEdited = true;
+					needRedraw = true;
+					if (isLive) {
+						liveUpdates.emplace_back(static_cast<uint32_t>(effectIdx),
+							static_cast<uint32_t>(pIdx), static_cast<float>(nextPreset));
+					}
+				};
+				if (isModifiedFromDefault) {
+					const float btnSize = std::ceil(ImGui::GetTextLineHeight() + 4.0f * parameterScale);
+					const float availRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+					if (availRight - ImGui::GetItemRectMax().x - style.ItemSpacing.x >= btnSize) {
+						ImGui::SameLine(0.0f, 4.0f * parameterScale);
+						ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2.0f * parameterScale);
+					}
+					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+					ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+					const bool resetClicked = ImGui::Button("##resetPreset", ImVec2(btnSize, btnSize));
+					ImGui::PopStyleVar();
+					ImGui::PopStyleColor();
+					const ImVec2 bMin = ImGui::GetItemRectMin();
+					const ImVec2 bMax = ImGui::GetItemRectMax();
+					const std::string resetIcon = IconLabel(OverlayHelper::SegoeIcons::Reset);
+					const float iconSize = std::max(9.0f, ImGui::GetFontSize() * 0.78f);
+					ImFont* iconFont = _fontIcons ? _fontIcons : ImGui::GetFont();
+					const ImVec2 glyphSize = iconFont->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, resetIcon.c_str());
+					const ImVec2 glyphPos{
+						std::floor(bMin.x + (bMax.x - bMin.x - glyphSize.x) * 0.5f),
+						std::floor(bMin.y + (bMax.y - bMin.y - glyphSize.y) * 0.5f)
+					};
+					const bool hovered = ImGui::IsItemHovered();
+					ImGui::GetWindowDrawList()->AddText(iconFont, iconSize, glyphPos,
+						ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), resetIcon.c_str());
+					if (hovered) {
+						_imguiImpl.Tooltip(_GetResourceString(L"Overlay_EffectParameters_ResetItem").c_str(), parameterScale);
+					}
+					if (resetClicked) commitPreset(1);
+				}
+
+				// 3-segment preset tab bar
+				float tabBarX = 0.0f;
+				const float availW = ImGui::GetContentRegionAvail().x;
+				const float equalBtnW = std::floor((availW - style.ItemSpacing.x * 2.0f) / 3.0f);
+				bool fitsSingleRow = true;
+				for (int t = 0; t < 3; ++t) {
+					const float minW = ImGui::CalcTextSize(_GetResourceString(kPresetTabKeys[size_t(t)]).c_str()).x + style.FramePadding.x * 2.0f;
+					if (minW > equalBtnW) { fitsSingleRow = false; break; }
+				}
+				for (int t = 0; t < 3; ++t) {
+					const std::string& tabLabel = _GetResourceString(kPresetTabKeys[size_t(t)]);
+					const float btnW = fitsSingleRow ? equalBtnW
+						: (ImGui::CalcTextSize(tabLabel.c_str()).x + style.FramePadding.x * 2.0f);
+					if (t > 0 && (fitsSingleRow || tabBarX + style.ItemSpacing.x + btnW <= availW)) {
+						ImGui::SameLine();
+						tabBarX += style.ItemSpacing.x + btnW;
+					} else {
+						tabBarX = btnW;
+					}
+					const bool active = selectedPreset == t;
+					if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.47f, 0.83f, 0.90f));
+					if (ImGui::Button((tabLabel + "##frayxelPreset_" + std::to_string(t)).c_str(),
+						fitsSingleRow ? ImVec2(btnW, 0.0f) : ImVec2(0.0f, 0.0f))) {
+						commitPreset(t);
+					}
+					if (active) ImGui::PopStyleColor();
+				}
+
+				// Read-only 5-item capability card synced live from GetFrayxelPresetCapabilities
+				const auto cap = GetFrayxelPresetCapabilities(static_cast<FrayxelQualityPreset>(selectedPreset));
+				struct FrayxelCapRow {
+					const wchar_t* labelKey;
+					const wchar_t* statusKey;
+					bool active;
+				};
+				const std::array<FrayxelCapRow, 5> capRows{{
+					{ L"FrayxelFG_Cap_FullResFlow", cap.fullResFlow ? L"FrayxelFG_CapStatus_FullRes" : L"FrayxelFG_CapStatus_HalfRes", cap.fullResFlow },
+					{ L"FrayxelFG_Cap_FullPrecisionLuma", cap.fullPrecisionLuma ? L"FrayxelFG_CapStatus_FullFp16" : L"FrayxelFG_CapStatus_SdrCompact", cap.fullPrecisionLuma },
+					{ L"FrayxelFG_Cap_OcclusionGuard", cap.occlusionEdgeGuard ? L"FrayxelFG_CapStatus_On" : L"FrayxelFG_CapStatus_Off", cap.occlusionEdgeGuard },
+					{ L"FrayxelFG_Cap_ColoredHud", cap.coloredHudProtection ? L"FrayxelFG_CapStatus_On" : L"FrayxelFG_CapStatus_Off", cap.coloredHudProtection },
+					{ L"FrayxelFG_Cap_GuardedPan", cap.guardedPan ? L"FrayxelFG_CapStatus_Auto" : L"FrayxelFG_CapStatus_Off", cap.guardedPan }
+				}};
+				ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.14f, 0.15f, 0.175f, 0.72f));
+				if (ImGui::BeginChild("##frayxelCaps", ImVec2(0.0f, 0.0f),
+					ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar)) {
+					const float iconBox = std::ceil(12.0f * parameterScale);
+					const float lineH = ImGui::GetTextLineHeight();
+					ImDrawList* dl = ImGui::GetWindowDrawList();
+					for (const auto& row : capRows) {
+						const ImVec2 pos = ImGui::GetCursorScreenPos();
+						const float localStartX = ImGui::GetCursorPosX();
+						const float availRowW = ImGui::GetContentRegionAvail().x;
+						const float cx = pos.x + iconBox * 0.45f;
+						const float cy = pos.y + lineH * 0.52f;
+						const float r = 3.5f * parameterScale;
+						if (row.active) {
+							const ImU32 okCol = IM_COL32(92, 214, 128, 255);
+							dl->AddLine({ cx - r, cy }, { cx - r * 0.25f, cy + r * 0.75f }, okCol, 1.6f * parameterScale);
+							dl->AddLine({ cx - r * 0.25f, cy + r * 0.75f }, { cx + r * 1.05f, cy - r * 0.75f }, okCol, 1.6f * parameterScale);
+						} else {
+							const ImU32 offCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+							dl->AddLine({ cx - r * 0.7f, cy - r * 0.7f }, { cx + r * 0.7f, cy + r * 0.7f }, offCol, 1.4f * parameterScale);
+							dl->AddLine({ cx - r * 0.7f, cy + r * 0.7f }, { cx + r * 0.7f, cy - r * 0.7f }, offCol, 1.4f * parameterScale);
+						}
+						const std::string& statusStr = _GetResourceString(row.statusKey);
+						const float statusW = ImGui::CalcTextSize(statusStr.c_str()).x;
+						const float labelStartX = localStartX + iconBox + 4.0f * parameterScale;
+						ImGui::SetCursorPosX(labelStartX);
+						ImGui::PushTextWrapPos(std::max(labelStartX + 40.0f * parameterScale, localStartX + availRowW - statusW - 8.0f * parameterScale));
+						ImGui::TextUnformatted(_GetResourceString(row.labelKey).c_str());
+						ImGui::PopTextWrapPos();
+						const float afterY = ImGui::GetCursorPosY();
+						ImGui::SetCursorScreenPos({ std::max(pos.x + iconBox + 4.0f * parameterScale, pos.x + availRowW - statusW), pos.y });
+						ImGui::TextDisabled("%s", statusStr.c_str());
+						ImGui::SetCursorPosY(std::max(afterY, ImGui::GetCursorPosY()));
+					}
+				}
+				ImGui::EndChild();
+				ImGui::PopStyleColor();
+				ImGui::PopID();
+				layout.End();
 			}
 		} else {
 			std::string currentGroup;

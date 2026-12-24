@@ -10,6 +10,7 @@ If you just want smooth results without digging into every toggle, start with **
 
 - **Gaming without Frame Generation**: Set **Content rate** to **Follow source** (or **Custom** matching your game's frame-rate cap, e.g. `60 FPS`).
 - **Gaming with Frame Generation (e.g. 2× FG on a 120 Hz monitor)**: Set **Content rate** to your **base real frame rate** (e.g. **Custom `60 FPS`**, *not* `120 FPS`), and cap the game to the same `60 FPS` (in-game limiter or Magpie's built-in **RTSS** sync). Frame generation multiplies the base rate automatically.
+- **Gaming with FrayxelFG Adaptive Target FPS (v0.8.3+)**: For games with fluctuating frame rates, leave **Content rate** on **Follow source** and switch Frayxel's **Generation Mode** to **Adaptive target FPS**. Keep **Refresh Rate Ratio** at `100%` on fixed-Hz monitors, or set **90%–95%** with **G-Sync / FreeSync / VRR** so output stays below the refresh ceiling and avoids VSync latency.
 - **Video playback (24 / 30 / 60 FPS)**: Use **Follow source** and keep **Static-picture redraw** on (`30 FPS`). Normal 24/30 FPS video will not falsely trigger idle mode.
 
 > [!NOTE]
@@ -36,7 +37,7 @@ If you just want smooth results without digging into every toggle, start with **
 | **Static-picture redraw** | `Off` / `Custom` *(inline FPS control)* | Periodically re-presents the cached image when the source window stops updating (`15–360 FPS`). |
 | **Pacing** *(Advanced)* | `Front Edge` *(default)* / `Async` / `NVIDIA Reflex` | How Magpie times frame capture and submission when using a fixed target rate. |
 | **Cursor refresh** *(Advanced)* | `Response first` / `Original frames only` / `Prefer original frames with supplementation` | Inline control for how smoothly Magpie updates the system cursor independently of game/video frames. |
-| **General duplicate detection** *(Advanced)* | `Never` / `Dynamic` *(default)* / `Always` | Shared duplicate-frame filter used across all four frame generators (DLSSFG, XeSSFG, FSR3FG, VFG) and normal paths. |
+| **General duplicate detection** *(Advanced)* | `Never` / `Dynamic` *(default)* / `Always` | Shared duplicate-frame filter used across all five frame generators (DLSSFG, XeSSFG, FSR3FG, VFG, FrayxelFG) and normal paths. |
 | **RTSS management** | Global status under **Settings → External tools** + per-profile **RTSS sync content rate** | Automatically configures RivaTuner Statistics Server (RTSS) to cap the source app to your fixed Content rate. |
 
 ---
@@ -74,14 +75,14 @@ For smooth frame pacing—especially with **Frame Generation**—the source game
 ### Static-Picture Redraw & Idle Behavior
 When the source window has no new frames (such as a paused video or static menu):
 - **Normal paths (no FG)**: Follow Magpie's standard cached-redraw rules.
-- **Frame Generation paths (DLSSFG / XeSSFG / FSR3FG / VFG)**: After roughly **0.5 seconds** with no new content, Magpie refreshes the completed cached frame at the redraw rate **without** re-running effects or optical flow. This 0.5 s delay prevents normal 24/30 FPS video from being mistaken for an idle screen. As soon as new content resumes, FG history resets cleanly.
+- **Frame Generation paths (DLSSFG / XeSSFG / FSR3FG / VFG / FrayxelFG)**: After roughly **0.5 seconds** with no new content, Magpie refreshes the completed cached frame at the redraw rate **without** re-running effects or optical flow. This 0.5 s delay prevents normal 24/30 FPS video from being mistaken for an idle screen. As soon as new content resumes, FG history resets cleanly.
 - If **Static-picture redraw** is turned **Off**, Magpie simply holds the last frame until new content arrives.
 - Effective redraw rate is capped by your content rate and display refresh rate, and is **not** multiplied by FG.
 
 ### Reading the Profiler & Toolbar Metrics
 - **`R/s`**: Counts cached static-picture redraws separately from real new frames.
 - **`FSR3 Submitted`**: Counts frames successfully submitted to FSR3 FG; it is not necessarily equal to physical monitor FPS or unique interpolated frames.
-- **Duplicate detection**: Shared across DLSSFG, XeSSFG, FSR3FG, and VFG in Advanced mode.
+- **Duplicate detection**: Shared across DLSSFG, XeSSFG, FSR3FG, VFG, and FrayxelFG in Advanced mode.
 - **GPU headroom hints**: When an uncapped game saturates the GPU and starves Magpie, the overlay can display a dismissible hint recommending an in-game, driver, or RTSS frame cap.
 
 ---
@@ -120,6 +121,7 @@ When the source window has no new frames (such as a paused video or static menu)
 
 - **玩游戏（不开补帧）**：将**内容帧率**设为**跟随源**，或设为**自定义**并与游戏内限帧保持一致（例如 `60 FPS`）。
 - **玩游戏（开补帧，例如 120 Hz 显示器开 2× 补帧）**：将**内容帧率**设为**基础真实帧率**（例如自定义 **`60 FPS`**，**不要**填 `120 FPS`），同时在游戏内或用 Magpie 的 **RTSS 联动**把游戏也限在 `60 FPS`。补帧倍率会自动乘在基础帧率上。
+- **玩游戏（使用 FrayxelFG 自适应目标帧率，v0.8.3+）**：若游戏帧率波动较大，可将**内容帧率**保持**跟随源**，并在 Frayxel 参数中切换为**自适应目标帧率**。普通固定刷新率屏幕保持 **100%** 刷新率比例即可；搭配 **G-Sync / FreeSync / VRR** 时建议设为 **90%–95%**，留出余量以避免触顶引入 VSync 延迟。
 - **看视频（24 / 30 / 60 FPS）**：用**跟随源**，保持**静态画面重绘**开启（`30 FPS`）。正常的 24/30 FPS 视频不会被误判成静止画面。
 
 > [!NOTE]
@@ -146,7 +148,7 @@ When the source window has no new frames (such as a paused video or static menu)
 | **静态画面重绘** | `关闭` / `自定义` *（单卡内联 FPS）* | 画面长时间没变化时，按该频率重新提交缓存画面（`15–360 FPS`）。 |
 | **节奏方式** *（高级）* | `Front Edge` *（默认）* / `Async` / `NVIDIA Reflex` | 控制指定固定目标帧率时 Magpie 取帧与提交画面的时机策略。 |
 | **光标刷新** *（高级）* | `响应优先` / `仅随原始内容帧` / `原始帧优先并补充` | 单卡内联控件，控制 Magpie 绘制的系统鼠标光标刷新流畅度。 |
-| **通用重复检测** *（高级）* | `从不` / `动态` *（默认）* / `总是` | 四种补帧后端（DLSSFG / XeSSFG / FSR3FG / VFG）及常规路径共用的重复帧过滤。 |
+| **通用重复检测** *（高级）* | `从不` / `动态` *（默认）* / `总是` | 五种补帧后端（DLSSFG / XeSSFG / FSR3FG / VFG / FrayxelFG）及常规路径共用的重复帧过滤。 |
 | **RTSS 接管** | 全局在**「设置 → 外部工具」**管理 + 配置页**「RTSS 同步内容帧率」** | 自动通过 RivaTuner Statistics Server（RTSS）将目标应用限帧同步为固定内容帧率。 |
 
 ---
@@ -185,14 +187,14 @@ When the source window has no new frames (such as a paused video or static menu)
 ### 静态画面重绘与空闲逻辑
 当源窗口没有新画面变化（比如暂停视频或静止菜单）时：
 - **无补帧路径**：沿用常规缓存重绘规则。
-- **补帧路径（DLSSFG / XeSSFG / FSR3FG / VFG）**：连续约 **0.5 秒**没有新内容后，才开始按重绘率刷新已完成缓存，**不会**重跑效果器或光流。这个 0.5 秒缓冲专门用来避免把正常的 24/30 FPS 视频误判为空闲；一旦新内容恢复，补帧历史会自动重置。
+- **补帧路径（DLSSFG / XeSSFG / FSR3FG / VFG / FrayxelFG）**：连续约 **0.5 秒**没有新内容后，才开始按重绘率刷新已完成缓存，**不会**重跑效果器或光流。这个 0.5 秒缓冲专门用来避免把正常的 24/30 FPS 视频误判为空闲；一旦新内容恢复，补帧历史会自动重置。
 - 如果关闭**静态画面重绘**，Magpie 会保持最后一帧不动，直到有新画面到达。
 - 实际重绘率受内容帧率和显示刷新率限制，**不会**乘以补帧倍率。
 
 ### 工具栏与性能分析器指标
 - **`R/s`**：单独统计静态缓存重绘的提交次数，不混入真实新内容帧率。
 - **`FSR3 Submitted`**：表示成功提交给 FSR3 补帧的次数，不能直接等同于显示器物理刷新帧率或有效插值帧数。
-- **通用重复检测**：在高级模式下由四类补帧共用（旧版效果器内的独立重复检测选项已迁移合并）。
+- **通用重复检测**：在高级模式下由五类补帧共用（旧版效果器内的独立重复检测选项已迁移合并）。
 - **高负载性能提示**：当游戏未锁帧导致显卡接近满载并抢占 Magpie 性能时，覆盖层会给出可关闭或「不再提示」的锁帧余量建议。
 
 ---

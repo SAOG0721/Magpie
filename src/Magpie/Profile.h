@@ -158,7 +158,7 @@ struct Profile {
 	int scalingMode = -1;
 	CaptureMethod captureMethod = CaptureMethod::GraphicsCapture;
 	GraphicsCardId graphicsCardId;
-	GpuPriorityMode gpuPriority = GpuPriorityMode::High;
+	GpuPriorityMode gpuPriority = GpuPriorityMode::Realtime;
 	CpuPriorityMode cpuPriority = CpuPriorityMode::Normal;
 	PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot;
 	MultiMonitorUsage multiMonitorUsage = MultiMonitorUsage::Closest;

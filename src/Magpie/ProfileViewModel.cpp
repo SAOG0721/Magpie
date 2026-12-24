@@ -1101,6 +1101,7 @@ constexpr std::wstring_view HEAVY_GPU_EFFECTS[] = {
 	L"DLSSFG\\DLSS_FrameGeneration",
 	L"FSR3FG\\FSR3_FrameGeneration",
 	L"XeSSFG\\XeSS_FrameGeneration",
+	L"FrayxelFG\\Frayxel_FrameGeneration",
 	L"NvidiaVFX\\VFG",
 	L"DLSSNR\\DLSSNR_AI_Filter",
 	L"DLSS\\DLSS_SR",

@@ -2318,31 +2318,31 @@
     <value>效果組已停止；DLSSNR 未處理畫面。</value>
   </data>
   <data name="DlssNr_Reason_Adapter" xml:space="preserve">
-    <value>目前選取的算繪顯示卡並非 NVIDIA 顯示卡。</value>
+    <value>目前選取的算繪顯示卡並非受支援的 NVIDIA RTX 或 AMD RDNA3/3.5/RDNA4 顯示卡。</value>
   </data>
   <data name="DlssNr_Reason_Missing" xml:space="preserve">
-    <value>程式目錄中找不到 nvngx_dlssnr.dll。</value>
+    <value>程式目錄中找不到必需的 DLSSNR 執行檔（nvngx_dlssnr.dll 或 dlssnr-amd\dlssnr_core.dll）。</value>
   </data>
   <data name="DlssNr_Reason_Load" xml:space="preserve">
-    <value>無法載入 DLSSNR 執行程式庫（檔案可能損壞或缺少相依元件）。</value>
+    <value>無法載入 DLSSNR 執行程式庫、其相依元件，或首次為 AMD 顯示卡擷取模型權重至本機快取失敗。</value>
   </data>
   <data name="DlssNr_Reason_Exports" xml:space="preserve">
-    <value>程式目錄中的 nvngx_dlssnr.dll 版本不相容，缺少必要介面。</value>
+    <value>載入的 DLSSNR 執行程式庫版本不相容，缺少必要 NGX 介面。</value>
   </data>
   <data name="DlssNr_Reason_Compatibility" xml:space="preserve">
-    <value>目前顯示卡、驅動程式、系統或圖形介面與此 DLSSNR 執行檔不相容。</value>
+    <value>目前顯示卡（如舊款 AMD RDNA2/RDNA1/GCN）、驅動程式、系統或圖形介面與此 DLSSNR 執行檔不相容。</value>
   </data>
   <data name="DlssNr_Reason_Version" xml:space="preserve">
-    <value>顯示卡驅動程式或 DLSSNR 執行檔版本過舊，NGX 拒絕載入。</value>
+    <value>顯示卡驅動程式或 DLSSNR 執行檔版本過舊，無法載入。</value>
   </data>
   <data name="DlssNr_Reason_Memory" xml:space="preserve">
     <value>顯示記憶體或系統記憶體不足，無法建立 DLSSNR 執行個體。</value>
   </data>
   <data name="DlssNr_Reason_Access" xml:space="preserve">
-    <value>無法讀取執行檔或寫入 NGX 資料目錄（存取遭拒）。</value>
+    <value>無法讀取執行檔或寫入 DLSSNR 快取資料目錄（存取遭拒）。</value>
   </data>
   <data name="DlssNr_Reason_Fault" xml:space="preserve">
-    <value>NVIDIA NGX 執行期間發生例外，已於本次程式中保護性停用。</value>
+    <value>DLSSNR 執行程式庫期間發生例外，已於本次程式中保護性停用。</value>
   </data>
   <data name="DlssNr_Reason_Build" xml:space="preserve">
     <value>目前 Magpie 組建未包含 DLSSNR 支援。</value>
@@ -2355,16 +2355,16 @@
 2. 重啟後重新啟用效果組，確認顯示「DLSSNR 正在執行」。</value>
   </data>
   <data name="DlssNr_Advice_Files" xml:space="preserve">
-    <value>1. 開啟「程式目錄」與「復原說明」，核對 nvngx_dlssnr.dll 及配套檔案；
-2. 結束 Magpie 並從完整發行套件還原相容檔案後重開驗證。</value>
+    <value>1. 開啟「程式目錄」與「復原說明」，核對 nvngx_dlssnr.dll（NVIDIA）或 dlssnr-amd\dlssnr_core.dll 與 dlssnr_extract_model.exe（AMD）；
+2. 於 AMD 顯示卡請確認 %LOCALAPPDATA%\Magpie\dlssnr-amd\models 可寫入且保留至少 200 MB 空間；否則結束 Magpie 並從完整發行套件還原檔案後重開。</value>
   </data>
   <data name="DlssNr_Advice_Adapter" xml:space="preserve">
-    <value>1. 點選「開啟此設定檔」，於「效能 → 算繪顯示卡」選取相容的 NVIDIA 顯示卡；
-2. 若無相容顯示卡，請於效果組中移除 DLSSNR。</value>
+    <value>1. 點選「開啟此設定檔」，於「效能 → 算繪顯示卡」選取相容的 NVIDIA RTX 或 AMD RDNA3/3.5/RDNA4 顯示卡；
+2. 於 AMD 顯示卡請將光流設為「AMD 光流」或「無」；若無相容顯示卡，請於效果組中移除 DLSSNR。</value>
   </data>
   <data name="DlssNr_Advice_Version" xml:space="preserve">
     <value>1. 展開下方技術細節核對驅動程式與 DLL 版本；
-2. 更新 NVIDIA 驅動程式或還原隨附 DLL 後重啟 Magpie 再試。</value>
+2. 更新 NVIDIA 或 AMD 顯示卡驅動程式（AMD 需支援 Vulkan/ACO）或還原隨附 DLL 後重啟 Magpie 再試。</value>
   </data>
   <data name="DlssNr_Advice_Memory" xml:space="preserve">
     <value>1. 關閉其他占用顯存的程式，或調降來源視窗解析度；
@@ -3114,8 +3114,8 @@
   <data name="Profile_RenderPerformance_GpuPriority.Description" xml:space="preserve"><value>遊戲高負載時優先保障 Magpie 算繪，減少掉幀。</value></data>
   <data name="Profile_RenderPerformance_GpuPriority_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>GPU 優先順序</value></data>
   <data name="Profile_RenderPerformance_GpuPriority_Normal.Content" xml:space="preserve"><value>正常</value></data>
-  <data name="Profile_RenderPerformance_GpuPriority_High.Content" xml:space="preserve"><value>高（推薦）</value></data>
-  <data name="Profile_RenderPerformance_GpuPriority_Realtime.Content" xml:space="preserve"><value>即時（需系統管理員權限）</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_High.Content" xml:space="preserve"><value>高</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_Realtime.Content" xml:space="preserve"><value>即時（推薦）</value></data>
   <data name="Profile_RenderPerformance_CpuPriority.Header" xml:space="preserve"><value>CPU 優先順序</value></data>
   <data name="Profile_RenderPerformance_CpuPriority.Description" xml:space="preserve"><value>僅在縮放期間提升 Magpie 的 CPU 排程優先順序。</value></data>
   <data name="Profile_RenderPerformance_CpuPriority_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>CPU 優先順序</value></data>
@@ -4312,10 +4312,10 @@
     <value>使用預設顯示卡排程優先順序，與遊戲及其他應用程式平等競爭 GPU 資源。</value>
   </data>
   <data name="Profile_RenderPerformance_GpuPriority_High.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>提高 Magpie 的顯示卡排程優先順序，減少遊戲滿載時的縮放/補幀掉幀（推薦）。</value>
+    <value>提高 Magpie 的顯示卡排程優先順序，減少遊戲滿載時的縮放/補幀掉幀。</value>
   </data>
   <data name="Profile_RenderPerformance_GpuPriority_Realtime.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>請求最高級別 GPU 即時排程，需要系統管理員權限；權限不足時自動退回至高優先順序。</value>
+    <value>請求最高級別 GPU 即時排程，需要系統管理員權限；權限不足時自動退回至高優先順序（推薦）。</value>
   </data>
   <data name="Profile_RenderPerformance_CpuPriority_Normal.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>維持預設處理程序 CPU 優先順序，不做額外排程提升。</value>
@@ -4462,10 +4462,10 @@
     <value>使用預設顯示卡排程優先順序，與遊戲及其他應用程式平等競爭 GPU 資源。</value>
   </data>
   <data name="Overlay_Tip_GpuPrio_High" xml:space="preserve">
-    <value>提高 Magpie 的顯示卡排程優先順序，減少遊戲滿載時的縮放/補幀掉幀（推薦）。</value>
+    <value>提高 Magpie 的顯示卡排程優先順序，減少遊戲滿載時的縮放/補幀掉幀。</value>
   </data>
   <data name="Overlay_Tip_GpuPrio_Realtime" xml:space="preserve">
-    <value>請求最高級別 GPU 即時排程，需要系統管理員權限；權限不足時自動退回至高優先順序。</value>
+    <value>請求最高級別 GPU 即時排程，需要系統管理員權限；權限不足時自動退回至高優先順序（推薦）。</value>
   </data>
   <data name="Overlay_Tip_CpuPrio_Normal" xml:space="preserve">
     <value>維持預設處理程序 CPU 優先順序，不做額外排程提升。</value>
@@ -4487,5 +4487,110 @@
   </data>
   <data name="Profile_DestAlignment_Edges_GroupTip" xml:space="preserve">
     <value>全螢幕模式下若輸出畫面未鋪滿螢幕，可將畫面貼靠對應的螢幕邊緣或四角。</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_generationMode_Label" xml:space="preserve">
+    <value>補幀模式</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_generationMode_Description" xml:space="preserve">
+    <value>固定倍率（2×–4×）適合穩定鎖幀場景；自適應目標影格率會依來源影格率波動動態插入 0–5 幀以貼近目標影格率，來源影格率達到目標時自動直通。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_generationMode_Option_0" xml:space="preserve">
+    <value>固定倍率</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_generationMode_Option_1" xml:space="preserve">
+    <value>自適應目標影格率</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_multiplier_Label" xml:space="preserve">
+    <value>影格倍率</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_multiplier_Description" xml:space="preserve">
+    <value>設定相對於基礎影格率的目標輸出倍率（2×–4×）；較高倍率會增加 GPU 處理開銷，實際輸出受硬體與顯示節奏影響。修改後需重新啟動縮放。</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetSource_Label" xml:space="preserve">
+    <value>目標影格率來源</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetSource_Description" xml:space="preserve">
+    <value>依目前顯示器重新整理率的比例自動計算目標影格率，或手動指定固定目標影格率（30–360 FPS）。修改即時生效。</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetSource_Option_0" xml:space="preserve">
+    <value>依顯示器重新整理率比例</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetSource_Option_1" xml:space="preserve">
+    <value>自訂影格率</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveRefreshRatio_Label" xml:space="preserve">
+    <value>重新整理率比例</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveRefreshRatio_Description" xml:space="preserve">
+    <value>依目前顯示器重新整理率的百分比設定目標影格率（50%–100%）。一般固定重新整理率螢幕建議保持 100%；使用 G-Sync / FreeSync / VRR 時建議設為 90%–95%，保留餘量以避免觸頂引入 VSync 延遲。修改即時生效。</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetFps_Label" xml:space="preserve">
+    <value>目標影格率</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetFps_Description" xml:space="preserve">
+    <value>手動指定自適應補幀的目標輸出影格率（30–360 FPS）；在非撕裂同步模式下，有效輸出節奏上限會自動貼合顯示器重新整理率。修改即時生效。</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Label" xml:space="preserve">
+    <value>品質預設</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Description" xml:space="preserve">
+    <value>基礎遮擋修復與白色 HUD 保護在三檔均常開；三檔均支援 HDR，均衡與效能檔在 HDR 下自動使用 FP16 亮度，SDR 下分別提速約 17% / 62%。</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_0" xml:space="preserve">
+    <value>標準</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_1" xml:space="preserve">
+    <value>均衡</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_2" xml:space="preserve">
+    <value>效能</value>
+  </data>
+  <data name="FrayxelFG_Cap_FullResFlow" xml:space="preserve">
+    <value>全解析度光流</value>
+  </data>
+  <data name="FrayxelFG_Cap_FullPrecisionLuma" xml:space="preserve">
+    <value>FP16 高精度細層亮度</value>
+  </data>
+  <data name="FrayxelFG_Cap_OcclusionGuard" xml:space="preserve">
+    <value>遮擋邊緣保護</value>
+  </data>
+  <data name="FrayxelFG_Cap_ColoredHud" xml:space="preserve">
+    <value>彩色 HUD 保護</value>
+  </data>
+  <data name="FrayxelFG_Cap_GuardedPan" xml:space="preserve">
+    <value>大範圍平移保護</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_FullRes" xml:space="preserve">
+    <value>全解析度</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_HalfRes" xml:space="preserve">
+    <value>半解析度</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_FullFp16" xml:space="preserve">
+    <value>全程 FP16</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_SdrCompact" xml:space="preserve">
+    <value>SDR 精簡</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_On" xml:space="preserve">
+    <value>開啟</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_Off" xml:space="preserve">
+    <value>關閉</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_Auto" xml:space="preserve">
+    <value>自動</value>
+  </data>
+  <data name="Loading_FrayxelFG_0" xml:space="preserve">
+    <value>正在初始化 Frayxel 補幀執行庫…</value>
+  </data>
+  <data name="Loading_FrayxelFG_1" xml:space="preserve">
+    <value>正在準備 Frayxel 雙向光流計算著色器…</value>
+  </data>
+  <data name="Loading_FrayxelFG_2" xml:space="preserve">
+    <value>正在預熱 Frayxel 補幀管線，絲滑影格率準備就緒…</value>
+  </data>
+  <data name="Loading_FrayxelFG_3" xml:space="preserve">
+    <value>正在校準 Frayxel 補幀節奏，馬上高影格開跑…</value>
   </data>
 </root>

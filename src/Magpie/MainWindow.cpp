@@ -17,6 +17,7 @@ using namespace winrt::Magpie::implementation;
 namespace Magpie {
 
 bool MainWindow::Create(bool startMinimized) noexcept {
+	_isPlacementReady = false;
 	[[maybe_unused]] static Ignore _ = [] {
 		const HINSTANCE hInstance = wil::GetModuleInstanceHandle();
 
@@ -105,6 +106,8 @@ bool MainWindow::Create(bool startMinimized) noexcept {
 		} else {
 			SetForegroundWindow(Handle());
 		}
+
+		_isPlacementReady = true;
 	});
 
 	const HINSTANCE hInstance = wil::GetModuleInstanceHandle();
@@ -345,6 +348,7 @@ LRESULT MainWindow::_MessageHandler(UINT msg, WPARAM wParam, LPARAM lParam) noex
 	{
 		ScalingService::Get().MainUIChanged(nullptr);
 		AppSettings::Get().Save();
+		_isPlacementReady = false;
 		_appThemeChangedRevoker.Revoke();
 		// 标题栏窗口经常使用 Content()，确保在关闭 DWXS 前销毁
 		_hwndTitleBar.reset();

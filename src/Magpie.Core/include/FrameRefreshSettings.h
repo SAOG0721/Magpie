@@ -48,7 +48,7 @@ inline uint32_t NormalizeTargetFrameQueue(uint32_t value) noexcept {
 inline GpuPriorityMode NormalizeGpuPriorityMode(uint32_t value) noexcept {
 	return value <= static_cast<uint32_t>(GpuPriorityMode::Realtime)
 		? static_cast<GpuPriorityMode>(value)
-		: GpuPriorityMode::High;
+		: GpuPriorityMode::Realtime;
 }
 
 inline CpuPriorityMode NormalizeCpuPriorityMode(uint32_t value) noexcept {

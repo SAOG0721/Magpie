@@ -139,6 +139,7 @@ bool GraphicsCaptureFrameSource::_Initialize() noexcept {
 				}
 			} else if (effect.name == "RTXVideo\\RTXVideo_VSR" ||
 				effect.name == "RTXVideo\\RTXVideo_HDR" ||
+				effect.name == "FrayxelFG\\Frayxel_FrameGeneration" ||
 				effect.name.starts_with("NvidiaVFX\\") ||
 				effect.name.starts_with("XeSS\\")) {
 				hasRgbaConsumer = true;

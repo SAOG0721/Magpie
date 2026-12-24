@@ -3387,6 +3387,23 @@
       "search": "FSR3FG\\FSR3_FrameGeneration FSR3_FrameGeneration FSR3FG FSR 3 FG FSR3_FrameGeneration AMD FidelityFX opticalFlowMethod Optical Flow Method 1 AMDOF 2 NVOF amdOpticalFlowMode OF Quality 0 Performance 1 Quality nvidiaOpticalFlowQuality OF Quality 1 Performance 2 Balanced (Recommended) 3 Quality 4 High Quality (High Cost) 5 Highest Quality (Very High Cost) FSR3 FrameGeneration Frame generation and frame rate Frame generation Generates intermediate SDR frames at a fixed 2x multiplier. Adds intermediate frames for smoother motion in games and video while keeping the image size. Start with the default AMDOF Quality setting and adjust optical-flow quality to suit processing headroom. Experimental; requires an x64 build with this feature, a supported rendering GPU, and matching runtimes. SDR and compatible effect chains only; the image must fit entirely within the output area. AMD optical flow Higher Quality AMD FSR 3 fixed 2x frame generation for native HDR & SDR on D3D12 GPUs (experimental).",
       "family": null,
       "subfamily": null
+    },
+    {
+      "id": "FrayxelFG\\Frayxel_FrameGeneration",
+      "name": "Frayxel FrameGeneration",
+      "category": "frame",
+      "purposes": [
+        "frame"
+      ],
+      "subcategory": "Frame generation",
+      "family": null,
+      "subfamily": null,
+      "level": "advanced",
+      "summary": "Vendor-agnostic D3D11 compute-shader optical-flow FG (v0.8.3) with Fixed 2x–4x & Adaptive Target FPS for HDR (scRGB) & SDR (MIT).",
+      "details": "Pure D3D11 compute-shader bidirectional optical-flow frame generation powered by Frayxel Frame Generation v0.8.3 (MIT). Runs across NVIDIA, AMD, and Intel D3D11 (Feature Level 11_0) GPUs with zero external model files or external optical-flow dependency.\n\nSupports both Fixed multiplier (2x–4x) and Adaptive target FPS (50%–100% of display refresh rate—90%–95% recommended for G-Sync / FreeSync / VRR—or custom 30–360 FPS), dynamically generating 0–5 intermediate frames as source FPS fluctuates and passing through cleanly when source FPS meets target.\n\nSupports native HDR (linear scRGB FP16) and SDR across all three presets (Standard, Balanced, Performance). Base occlusion repair and white HUD protection stay active in all presets; Balanced and Performance automatically use full FP16 luma in HDR while running ~17% and ~62% faster in SDR.",
+      "reviewStatus": "source-reviewed",
+      "recommendationBasis": "vendor-agnostic-d3d11-compute-fg",
+      "search": "FrayxelFG\\Frayxel_FrameGeneration Frayxel_FrameGeneration FrayxelFG Frayxel FrameGeneration Frame generation adaptive target FPS refresh ratio optical flow compute shader D3D11 HDR scRGB SDR 2x 3x 4x generationMode multiplier adaptiveTargetSource adaptiveRefreshRatio adaptiveTargetFps qualityPreset Standard Balanced Performance G-Sync VRR MIT vendor-agnostic"
     }
   ]
 }

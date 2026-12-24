@@ -39,6 +39,7 @@ namespace Magpie {
 // Enhanced settings use an isolated v4e directory; legacy v4 is import-only.
 static constexpr uint32_t EXPERIMENTAL_DLSSNR_SETTINGS_VERSION = 2;
 static constexpr uint32_t EXPERIMENTAL_DLSS_SR_SETTINGS_VERSION = 1;
+static constexpr uint32_t EXPERIMENTAL_GPU_PRIORITY_DEFAULTS_VERSION = 1;
 
 _AppSettingsData::_AppSettingsData() {}
 
@@ -746,8 +747,9 @@ void AppSettings::ScreenshotsDir(const std::filesystem::path& value) noexcept {
 }
 
 void AppSettings::_UpdateWindowPlacement() noexcept {
-	const HWND hwndMain = implementation::App::Get().MainWindow().Handle();;
-	if (!hwndMain) {
+	const auto& mainWindow = implementation::App::Get().MainWindow();
+	const HWND hwndMain = mainWindow.Handle();
+	if (!hwndMain || !mainWindow.IsPlacementReady()) {
 		return;
 	}
 
@@ -760,7 +762,7 @@ void AppSettings::_UpdateWindowPlacement() noexcept {
 	// rcNormalPosition 使用工作区坐标，应转换为屏幕坐标。
 	// 见 https://github.com/Blinue/nt5src/blob/daad8a087a4e75422ec96b7911f1df4669989611/Source/XPSP1/NT/windows/core/ntuser/kernel/winmgr.c#L752
 	HMONITOR hMon = MonitorFromWindow(hwndMain, MONITOR_DEFAULTTOPRIMARY);
-	if (wp.showCmd == SW_MAXIMIZE) {
+	if (wp.showCmd == SW_MAXIMIZE || wp.showCmd == SW_SHOWMINIMIZED) {
 		if (HMONITOR normalMon = MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST)) {
 			hMon = normalMon;
 		}
@@ -779,7 +781,7 @@ void AppSettings::_UpdateWindowPlacement() noexcept {
 	};
 
 	UINT dpi = GetDpiForWindow(hwndMain);
-	if (wp.showCmd == SW_MAXIMIZE) {
+	if (wp.showCmd == SW_MAXIMIZE || wp.showCmd == SW_SHOWMINIMIZED) {
 		UINT monDpiX = dpi, monDpiY = dpi;
 		if (SUCCEEDED(GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, &monDpiX, &monDpiY)) && monDpiX > 0) {
 			dpi = monDpiX;
@@ -791,9 +793,11 @@ void AppSettings::_UpdateWindowPlacement() noexcept {
 		(wp.rcNormalPosition.bottom - wp.rcNormalPosition.top) / dpiFactor,
 	};
 
-	// 最小化或隐藏时保留原先的最大化状态，这样自动重启或临时隐藏窗口后
-	// 恢复时不会把最大化窗口误记为普通窗口。
-	if (!IsIconic(hwndMain) && IsWindowVisible(hwndMain) && wp.showCmd != SW_HIDE) {
+	// WM_DESTROY 在窗口隐藏之后触发，不能依赖 IsWindowVisible；
+	// 最小化时通过 WPF_RESTORETOMAXIMIZED 还原最小化前的最大化状态。
+	if (wp.showCmd == SW_SHOWMINIMIZED) {
+		_isMainWindowMaximized = (wp.flags & WPF_RESTORETOMAXIMIZED) != 0;
+	} else if (wp.showCmd != SW_HIDE) {
 		_isMainWindowMaximized = wp.showCmd == SW_MAXIMIZE;
 	}
 }
@@ -905,6 +909,8 @@ std::string AppSettings::_Serialize(const _AppSettingsData& data) {
 	writer.Uint(data._experimentalXeSSFGSettingsVersion);
 	writer.Key("experimentalOpticalFlowDefaultsVersion");
 	writer.Uint(data._experimentalOpticalFlowDefaultsVersion);
+	writer.Key("experimentalGpuPriorityDefaultsVersion");
+	writer.Uint(data._experimentalGpuPriorityDefaultsVersion);
 
 	ScalingModesService::Export(writer, data._scalingModes);
 
@@ -998,6 +1004,9 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 	_experimentalOpticalFlowDefaultsVersion = 0;
 	JsonHelper::ReadUInt(root, "experimentalOpticalFlowDefaultsVersion",
 		_experimentalOpticalFlowDefaultsVersion);
+	_experimentalGpuPriorityDefaultsVersion = 0;
+	JsonHelper::ReadUInt(root, "experimentalGpuPriorityDefaultsVersion",
+		_experimentalGpuPriorityDefaultsVersion);
 	_experimentalDepthRemovalVersion = 0;
 	JsonHelper::ReadUInt(root, "experimentalDepthRemovalVersion",
 		_experimentalDepthRemovalVersion);
@@ -1271,6 +1280,27 @@ void AppSettings::_LoadSettings(const rapidjson::GenericObject<true, rapidjson::
 		}
 	}
 
+	if (_experimentalGpuPriorityDefaultsVersion < EXPERIMENTAL_GPU_PRIORITY_DEFAULTS_VERSION) {
+		uint32_t migratedProfiles = 0;
+		const auto migrateGpuPriority = [&](Profile& profile) {
+			if (profile.gpuPriority == GpuPriorityMode::High) {
+				profile.gpuPriority = GpuPriorityMode::Realtime;
+				++migratedProfiles;
+			}
+		};
+		migrateGpuPriority(_defaultProfile);
+		for (Profile& profile : _profiles) {
+			migrateGpuPriority(profile);
+		}
+		Logger::Get().Info(fmt::format(
+			"GPU priority config migration v{}->v{}: upgraded {} profile(s) from High to Realtime",
+			_experimentalGpuPriorityDefaultsVersion,
+			EXPERIMENTAL_GPU_PRIORITY_DEFAULTS_VERSION,
+			migratedProfiles));
+		_experimentalGpuPriorityDefaultsVersion = EXPERIMENTAL_GPU_PRIORITY_DEFAULTS_VERSION;
+		_isConfigMigrationNeeded = true;
+	}
+
 	_screenshotContent = ::Magpie::ScreenshotContent::OutputOnly;
 	auto overlayNode = root.FindMember("overlay");
 	if (overlayNode != root.MemberEnd() && overlayNode->value.IsObject()) {
@@ -1515,10 +1545,10 @@ bool AppSettings::_LoadProfile(
 	}
 
 	{
-		uint32_t gpuPrio = static_cast<uint32_t>(GpuPriorityMode::High);
+		uint32_t gpuPrio = static_cast<uint32_t>(GpuPriorityMode::Realtime);
 		JsonHelper::ReadUInt(profileObj, "gpuPriority", gpuPrio);
 		if (gpuPrio > static_cast<uint32_t>(GpuPriorityMode::Realtime)) {
-			gpuPrio = static_cast<uint32_t>(GpuPriorityMode::High);
+			gpuPrio = static_cast<uint32_t>(GpuPriorityMode::Realtime);
 		}
 		profile.gpuPriority = static_cast<GpuPriorityMode>(gpuPrio);
 

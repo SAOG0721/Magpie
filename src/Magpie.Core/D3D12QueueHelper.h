@@ -20,7 +20,7 @@ enum class D3D12QueueRole : uint8_t {
 
 namespace detail {
 inline std::atomic<uint8_t>& ConfiguredD3D12GpuPriorityMode() noexcept {
-	static std::atomic<uint8_t> mode{ static_cast<uint8_t>(GpuPriorityMode::High) };
+	static std::atomic<uint8_t> mode{ static_cast<uint8_t>(GpuPriorityMode::Realtime) };
 	return mode;
 }
 

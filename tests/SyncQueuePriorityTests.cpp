@@ -77,7 +77,9 @@ void TestNormalizationAndHelpers() {
 	assert(NormalizeGpuPriorityMode(0) == GpuPriorityMode::Normal);
 	assert(NormalizeGpuPriorityMode(1) == GpuPriorityMode::High);
 	assert(NormalizeGpuPriorityMode(2) == GpuPriorityMode::Realtime);
-	assert(NormalizeGpuPriorityMode(3) == GpuPriorityMode::High);
+	assert(NormalizeGpuPriorityMode(3) == GpuPriorityMode::Realtime);
+	assert(SessionPerformanceSettings{}.gpuPriority == GpuPriorityMode::Realtime);
+	assert(ScalingOptions{}.gpuPriority == GpuPriorityMode::Realtime);
 
 	assert(NormalizeCpuPriorityMode(0) == CpuPriorityMode::Normal);
 	assert(NormalizeCpuPriorityMode(1) == CpuPriorityMode::AboveNormal);
@@ -330,7 +332,7 @@ void TestSessionPerformanceAndEffectParameterState() {
 	assert(!(base == copy));
 	copy = base;
 
-	copy.gpuPriority = GpuPriorityMode::Realtime;
+	copy.gpuPriority = GpuPriorityMode::High;
 	assert(!(base == copy));
 	copy = base;
 

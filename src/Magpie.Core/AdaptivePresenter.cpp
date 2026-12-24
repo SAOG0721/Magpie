@@ -172,18 +172,14 @@ bool AdaptivePresenter::_Initialize(HWND hwndAttach) noexcept {
 		}
 	}
 
-	bool hasDlssFg = false;
-	for (const EffectOption& effect : options.effects) {
-		if (effect.name == "DLSSFG\\DLSS_FrameGeneration") {
-			hasDlssFg = true;
-			break;
-		}
-	}
+	const bool hasSoftwareFg = std::ranges::any_of(options.effects, [](const EffectOption& effect) {
+		return IsSoftwareFrameGenerationEffectKind(ClassifyFrameGenerationEffect(effect.name));
+	});
 	uint32_t maximumFrameLatency = !options.IsBenchmarkMode()
 		? 1u : bufferCount - 1;
 	if (options.targetFrameQueue > 0u && !options.IsBenchmarkMode()) {
 		maximumFrameLatency = std::min<uint32_t>(bufferCount - 1, options.targetFrameQueue);
-	} else if (hasDlssFg) {
+	} else if (hasSoftwareFg) {
 		maximumFrameLatency = 1;
 	} else if (!options.isFrontEdgeSyncEnabled && !options.IsBenchmarkMode()) {
 		// Allow a 3-slot queue in Follow Source so GPU-ordered pipelines
@@ -246,18 +242,14 @@ void AdaptivePresenter::UpdateTargetFrameQueue(uint32_t targetFrameQueue) noexce
 			? std::min<uint32_t>(defaultLatency, targetFrameQueue)
 			: defaultLatency;
 	} else {
-		bool hasDlssFg = false;
-		for (const EffectOption& effect : options.effects) {
-			if (effect.name == "DLSSFG\\DLSS_FrameGeneration") {
-				hasDlssFg = true;
-				break;
-			}
-		}
+		const bool hasSoftwareFg = std::ranges::any_of(options.effects, [](const EffectOption& effect) {
+			return IsSoftwareFrameGenerationEffectKind(ClassifyFrameGenerationEffect(effect.name));
+		});
 		maximumFrameLatency = !options.IsBenchmarkMode()
 			? 1u : bufferCount - 1u;
 		if (targetFrameQueue > 0u && !options.IsBenchmarkMode()) {
 			maximumFrameLatency = std::min<uint32_t>(bufferCount - 1u, targetFrameQueue);
-		} else if (hasDlssFg) {
+		} else if (hasSoftwareFg) {
 			maximumFrameLatency = 1u;
 		} else if (!options.isFrontEdgeSyncEnabled && !options.IsBenchmarkMode()) {
 			maximumFrameLatency = std::min<uint32_t>(bufferCount - 1u, 3u);

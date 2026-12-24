@@ -165,6 +165,9 @@
     <ClInclude Include="DLSSSRUpscaler.h" />
     <ClInclude Include="include\DLSSSRParameters.h" />
     <ClInclude Include="DLSSFrameGenerator.h" />
+    <ClInclude Include="FrayxelFrameGenerator.h" />
+    <ClInclude Include="include\FrayxelFGParameters.h" />
+    <ClInclude Include="include\AdaptiveFrameScheduler.h" />
     <ClInclude Include="include\DlssgSm86Runtime.h" />
     <ClInclude Include="NgxFeatureDiscovery.h" />
     <ClInclude Include="include\DlssgSm86Policy.h" />
@@ -178,6 +181,7 @@
     <ClInclude Include="include\NvidiaVfxParameterPolicy.h" />
     <ClInclude Include="GroupBEffectProtocol.h" />
     <ClInclude Include="DLSSNRFilter.h" />
+    <ClInclude Include="DlssNrRuntime.h" />
     <ClInclude Include="DLSSNRColorShader.h" />
     <ClInclude Include="DLSSNRLocalHistoryShader.h" />
     <ClInclude Include="DLSSNRDetailShader.h" />
@@ -195,6 +199,7 @@
     <ClInclude Include="include\DLSSNRSubmissionWorker.h" />
     <ClInclude Include="FrameGuidanceProvider.h" />
     <ClInclude Include="FrameGuidanceService.h" />
+    <ClInclude Include="FrameGuidanceErrorMapping.h" />
     <ClInclude Include="MotionVectorRequest.h" />
     <ClInclude Include="OpticalFlowSettings.h" />
     <ClInclude Include="include\EffectParameterRules.h" />
@@ -318,8 +323,10 @@
     <ClCompile Include="WindowHelper.cpp" />
     <ClCompile Include="DLSSSRUpscaler.cpp" />
     <ClCompile Include="DLSSFrameGenerator.cpp" />
+    <ClCompile Include="FrayxelFrameGenerator.cpp" />
     <ClCompile Include="DlssgSm86Runtime.cpp" />
     <ClCompile Include="DLSSNRFilter.cpp" />
+    <ClCompile Include="DlssNrRuntime.cpp" />
     <ClCompile Include="DLSSNRTemporal.cpp" />
     <ClCompile Include="FrameGuidanceService.cpp" />
     <ClCompile Include="ZeroFrameGuidanceProvider.cpp" />

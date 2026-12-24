@@ -33,6 +33,7 @@ enum class StartupStage : uint8_t {
 	NvidiaVfx,
 	DLSSFG,
 	NvidiaVfxFG,
+	FrayxelFG,
 	AmdOpticalFlow,
 	NvidiaOpticalFlow,
 	OverlayFonts,

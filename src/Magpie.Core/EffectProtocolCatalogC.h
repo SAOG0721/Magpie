@@ -239,6 +239,25 @@ inline HdrFormatRoutes FSR3FG() {
 	} };
 }
 
+inline HdrFormatRoutes FrayxelFG() {
+	return { HdrFormatRoute{
+		.effectId = "FrayxelFG",
+		.optionId = "scRGB-R16G16B16A16_FLOAT",
+		.inputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT,
+		.outputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT,
+		.inputTransfer = HdrTransferFunction::Linear,
+		.outputTransfer = HdrTransferFunction::Linear,
+		.inputRange = HdrColorRange::SceneLinear,
+		.outputRange = HdrColorRange::SceneLinear,
+		.alphaMode = HdrAlphaMode::ForceOpaque,
+		.evidenceLevel = HdrEvidenceLevel::PublicApiContract,
+		.hdrNative = true,
+		.adapterProfile = HdrAdapterProfile::PresentationTerminal,
+		.defaultForHdr = true,
+		.defaultForSdr = false
+	} };
+}
+
 inline HdrFormatRoutes NvidiaOpticalFlow() {
 	// Optical flow produces auxiliary vectors, so this route records the input
 	// boundary only. The vector output remains R16G16_FLOAT/S10.5-decoded data.
@@ -263,6 +282,7 @@ inline HdrFormatRoutes GetGroupCHdrRoutes(std::string_view effectGroup) {
     if (effectGroup == "XeSSFG") return XeSSFG();
     if (effectGroup == "DLSSFG") return DLSSFG();
     if (effectGroup == "FSR3FG") return FSR3FG();
+    if (effectGroup == "FrayxelFG") return FrayxelFG();
     if (effectGroup == "NVIDIA Optical Flow") return NvidiaOpticalFlow();
     return {};
 }

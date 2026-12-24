@@ -19,7 +19,8 @@ bool NormalizeFrameGenerationParameters(Effect& effect) {
 		effect.name == key("XeSSFG\\XeSS_FrameGeneration") ||
 		effect.name == key("XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV") ||
 		effect.name == key("XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV") ||
-		effect.name == key("NvidiaVFX\\VFG");
+		effect.name == key("NvidiaVFX\\VFG") ||
+		effect.name == key("FrayxelFG\\Frayxel_FrameGeneration");
 	if (!fg) return false;
 	bool changed = effect.parameters.erase(key("duplicateFrameFiltering")) != 0;
 	if (!fsr) return changed;

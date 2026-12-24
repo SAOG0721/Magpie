@@ -2384,31 +2384,31 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>The effect group has stopped; DLSSNR is not processing frames.</value>
   </data>
   <data name="DlssNr_Reason_Adapter" xml:space="preserve">
-    <value>The selected rendering GPU is not an NVIDIA adapter.</value>
+    <value>The selected rendering GPU is not a supported NVIDIA RTX or AMD RDNA3/3.5/RDNA4 adapter.</value>
   </data>
   <data name="DlssNr_Reason_Missing" xml:space="preserve">
-    <value>nvngx_dlssnr.dll is missing from the program folder.</value>
+    <value>The required DLSSNR runtime file (nvngx_dlssnr.dll or dlssnr-amd\dlssnr_core.dll) is missing.</value>
   </data>
   <data name="DlssNr_Reason_Load" xml:space="preserve">
-    <value>Failed to load the DLSSNR runtime library or its dependencies.</value>
+    <value>Failed to load the DLSSNR runtime library, its dependencies, or extract AMD model weights into local cache.</value>
   </data>
   <data name="DlssNr_Reason_Exports" xml:space="preserve">
-    <value>The loaded nvngx_dlssnr.dll lacks required entry points.</value>
+    <value>The loaded DLSSNR runtime DLL lacks required NGX entry points.</value>
   </data>
   <data name="DlssNr_Reason_Compatibility" xml:space="preserve">
-    <value>Current GPU, driver, OS, or graphics environment is incompatible with this DLSSNR library.</value>
+    <value>Current GPU (e.g. older AMD RDNA2/RDNA1/GCN), driver, OS, or graphics environment is incompatible with this DLSSNR library.</value>
   </data>
   <data name="DlssNr_Reason_Version" xml:space="preserve">
-    <value>NGX requires a newer NVIDIA driver or DLSSNR runtime library.</value>
+    <value>DLSSNR requires a newer GPU driver or matching DLSSNR runtime library.</value>
   </data>
   <data name="DlssNr_Reason_Memory" xml:space="preserve">
     <value>Insufficient GPU or system memory for DLSSNR.</value>
   </data>
   <data name="DlssNr_Reason_Access" xml:space="preserve">
-    <value>Access denied while loading the runtime or writing NGX cache data.</value>
+    <value>Access denied while loading the runtime or writing DLSSNR cache data.</value>
   </data>
   <data name="DlssNr_Reason_Fault" xml:space="preserve">
-    <value>NVIDIA NGX encountered a fault and is disabled for this Magpie process.</value>
+    <value>DLSSNR runtime encountered a fault and is disabled for this Magpie process.</value>
   </data>
   <data name="DlssNr_Reason_Build" xml:space="preserve">
     <value>This Magpie build does not include DLSSNR support.</value>
@@ -2421,16 +2421,16 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
 2. Enable the effect group again and confirm “DLSSNR is running”.</value>
   </data>
   <data name="DlssNr_Advice_Files" xml:space="preserve">
-    <value>1. Open the program folder and recovery guide to inspect nvngx_dlssnr.dll.
-2. Exit Magpie, restore matching runtime files from the package, and reopen Magpie.</value>
+    <value>1. Open the program folder and recovery guide to inspect nvngx_dlssnr.dll (NVIDIA) or dlssnr-amd\dlssnr_core.dll and dlssnr_extract_model.exe (AMD).
+2. On AMD GPUs ensure %LOCALAPPDATA%\Magpie\dlssnr-amd\models is writable (200 MB+ free); otherwise exit Magpie, restore runtime files from the package, and reopen Magpie.</value>
   </data>
   <data name="DlssNr_Advice_Adapter" xml:space="preserve">
-    <value>1. Open this profile → Performance → Graphics card and choose a compatible NVIDIA GPU.
-2. Otherwise remove DLSSNR from the effect group.</value>
+    <value>1. Open this profile → Performance → Graphics card and choose a compatible NVIDIA RTX or AMD RDNA3/3.5/RDNA4 GPU.
+2. On AMD GPUs, set DLSSNR Optical Flow to AMD Optical Flow or None; otherwise remove DLSSNR from the effect group.</value>
   </data>
   <data name="DlssNr_Advice_Version" xml:space="preserve">
     <value>1. Expand Technical details below to inspect driver and DLL versions.
-2. Update your NVIDIA driver or restore the bundled DLL, then restart Magpie.</value>
+2. Update your NVIDIA or AMD graphics driver (Vulkan/ACO support on AMD) or restore the bundled DLL, then restart Magpie.</value>
   </data>
   <data name="DlssNr_Advice_Memory" xml:space="preserve">
     <value>1. Close other VRAM-heavy apps or reduce source resolution.
@@ -3175,8 +3175,8 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Profile_RenderPerformance_GpuPriority.Description" xml:space="preserve"><value>Prioritizes Magpie rendering under heavy game load to reduce frame drops.</value></data>
   <data name="Profile_RenderPerformance_GpuPriority_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>GPU priority</value></data>
   <data name="Profile_RenderPerformance_GpuPriority_Normal.Content" xml:space="preserve"><value>Normal</value></data>
-  <data name="Profile_RenderPerformance_GpuPriority_High.Content" xml:space="preserve"><value>High (Recommended)</value></data>
-  <data name="Profile_RenderPerformance_GpuPriority_Realtime.Content" xml:space="preserve"><value>Realtime (Admin required)</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_High.Content" xml:space="preserve"><value>High</value></data>
+  <data name="Profile_RenderPerformance_GpuPriority_Realtime.Content" xml:space="preserve"><value>Realtime (Recommended)</value></data>
   <data name="Profile_RenderPerformance_CpuPriority.Header" xml:space="preserve"><value>CPU priority</value></data>
   <data name="Profile_RenderPerformance_CpuPriority.Description" xml:space="preserve"><value>Raises Magpie CPU scheduling priority only while scaling is active.</value></data>
   <data name="Profile_RenderPerformance_CpuPriority_Input.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>CPU priority</value></data>
@@ -4373,10 +4373,10 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Uses standard GPU scheduling priority, competing equally with games and other applications.</value>
   </data>
   <data name="Profile_RenderPerformance_GpuPriority_High.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Elevates Magpie GPU scheduling priority to prevent scaling or frame-generation drops under heavy game load (Recommended).</value>
+    <value>Elevates Magpie GPU scheduling priority to prevent scaling or frame-generation drops under heavy game load.</value>
   </data>
   <data name="Profile_RenderPerformance_GpuPriority_Realtime.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Requests highest realtime GPU scheduling priority (requires administrator privileges; falls back to High if unavailable).</value>
+    <value>Requests highest realtime GPU scheduling priority (Recommended; requires administrator privileges, falls back to High if unavailable).</value>
   </data>
   <data name="Profile_RenderPerformance_CpuPriority_Normal.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>Keeps the standard process CPU priority without scheduling elevation.</value>
@@ -4523,10 +4523,10 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
     <value>Uses standard GPU scheduling priority, competing equally with games and other applications.</value>
   </data>
   <data name="Overlay_Tip_GpuPrio_High" xml:space="preserve">
-    <value>Elevates Magpie GPU scheduling priority to prevent scaling or frame-generation drops under heavy game load (Recommended).</value>
+    <value>Elevates Magpie GPU scheduling priority to prevent scaling or frame-generation drops under heavy game load.</value>
   </data>
   <data name="Overlay_Tip_GpuPrio_Realtime" xml:space="preserve">
-    <value>Requests highest realtime GPU scheduling priority (requires administrator privileges; falls back to High if unavailable).</value>
+    <value>Requests highest realtime GPU scheduling priority (Recommended; requires administrator privileges, falls back to High if unavailable).</value>
   </data>
   <data name="Overlay_Tip_CpuPrio_Normal" xml:space="preserve">
     <value>Keeps the standard process CPU priority without scheduling elevation.</value>
@@ -4548,5 +4548,110 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="Profile_DestAlignment_Edges_GroupTip" xml:space="preserve">
     <value>When fullscreen output does not fill the screen, aligns the image to the chosen edge or corner.</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_generationMode_Label" xml:space="preserve">
+    <value>Generation Mode</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_generationMode_Description" xml:space="preserve">
+    <value>Choose Fixed multiplier (2x–4x) for steady locked base frame rates, or Adaptive target FPS to dynamically generate 0–5 intermediate frames to hit a target frame rate as game FPS fluctuates. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_generationMode_Option_0" xml:space="preserve">
+    <value>Fixed multiplier</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_generationMode_Option_1" xml:space="preserve">
+    <value>Adaptive target FPS</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_multiplier_Label" xml:space="preserve">
+    <value>Frame Multiplier</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_multiplier_Description" xml:space="preserve">
+    <value>Sets the target output multiplier (2x–4x) relative to the base frame rate. Higher multipliers cost more GPU time; actual output depends on hardware and display pacing. Restart scaling to apply changes.</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetSource_Label" xml:space="preserve">
+    <value>Target Source</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetSource_Description" xml:space="preserve">
+    <value>Set the adaptive target as a percentage of the current display refresh rate, or enter a custom target FPS (30–360). Takes effect live.</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetSource_Option_0" xml:space="preserve">
+    <value>Display refresh ratio</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetSource_Option_1" xml:space="preserve">
+    <value>Custom FPS</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveRefreshRatio_Label" xml:space="preserve">
+    <value>Refresh Rate Ratio</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveRefreshRatio_Description" xml:space="preserve">
+    <value>Target FPS as a percentage of the active display refresh rate (50%–100%). Keep 100% for standard fixed-Hz displays; G-Sync / FreeSync / VRR users often prefer 90%–95% to stay below the refresh ceiling and avoid VSync latency. Takes effect live.</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetFps_Label" xml:space="preserve">
+    <value>Target FPS</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_adaptiveTargetFps_Description" xml:space="preserve">
+    <value>Custom adaptive target frame rate (30–360 FPS). On non-tearing sync modes, effective pacing is clamped to the display refresh rate. Takes effect live.</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Label" xml:space="preserve">
+    <value>Quality Preset</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Description" xml:space="preserve">
+    <value>Base occlusion repair and white HUD protection stay active in all presets. All presets support HDR; Balanced (Recommended) and Performance automatically use FP16 luma in HDR, while running ~17% and ~62% faster in SDR.</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_0" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_1" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="EffectParam_FrayxelFG_Frayxel_FrameGeneration_qualityPreset_Option_2" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="FrayxelFG_Cap_FullResFlow" xml:space="preserve">
+    <value>Full-resolution optical flow</value>
+  </data>
+  <data name="FrayxelFG_Cap_FullPrecisionLuma" xml:space="preserve">
+    <value>Full-precision FP16 fine luma</value>
+  </data>
+  <data name="FrayxelFG_Cap_OcclusionGuard" xml:space="preserve">
+    <value>Occlusion-edge protection</value>
+  </data>
+  <data name="FrayxelFG_Cap_ColoredHud" xml:space="preserve">
+    <value>Colored HUD protection</value>
+  </data>
+  <data name="FrayxelFG_Cap_GuardedPan" xml:space="preserve">
+    <value>Wide-motion pan protection</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_FullRes" xml:space="preserve">
+    <value>Full-res</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_HalfRes" xml:space="preserve">
+    <value>Half-res</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_FullFp16" xml:space="preserve">
+    <value>Full FP16</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_SdrCompact" xml:space="preserve">
+    <value>SDR compact</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_On" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="FrayxelFG_CapStatus_Auto" xml:space="preserve">
+    <value>Auto</value>
+  </data>
+  <data name="Loading_FrayxelFG_0" xml:space="preserve">
+    <value>Initializing Frayxel Frame Generation runtime…</value>
+  </data>
+  <data name="Loading_FrayxelFG_1" xml:space="preserve">
+    <value>Preparing Frayxel bidirectional optical-flow shaders…</value>
+  </data>
+  <data name="Loading_FrayxelFG_2" xml:space="preserve">
+    <value>Warming up Frayxel frame interpolation pipeline…</value>
+  </data>
+  <data name="Loading_FrayxelFG_3" xml:space="preserve">
+    <value>Aligning Frayxel frame-gen pacing, smooth motion inbound…</value>
   </data>
 </root>

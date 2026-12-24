@@ -28,6 +28,7 @@ prefix = r'''
 #include <cstdint>
 #include <deque>
 #include <iostream>
+#include <optional>
 #include <string>
 #ifndef STATUS_SUCCESS
 #define STATUS_SUCCESS ((NTSTATUS)0)
@@ -68,7 +69,8 @@ struct Logger {
 enum class GpuPriorityMode : uint32_t { Normal = 0, High = 1, Realtime = 2 };
 struct Renderer {
   std::chrono::steady_clock::time_point _nextGpuPriorityCheck{};
-  GpuPriorityMode _desiredGpuPriority = GpuPriorityMode::High;
+  GpuPriorityMode _desiredGpuPriority = GpuPriorityMode::Realtime;
+  std::optional<int> _savedGpuPriorityClass;
   bool _gpuPriorityRealtimeDenied = false;
   bool _gpuPriorityVerified=false, _gpuPriorityFailureLogged=false;
   void _EnsureGpuPriority(bool force=false) noexcept;
@@ -77,7 +79,17 @@ struct Renderer {
 tests = r'''
 int main() {
   using namespace std::chrono_literals;
+  // Default-constructed Renderer targets REALTIME.
+  {
+    Renderer defaultMode;
+    priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
+    defaultMode._EnsureGpuPriority(true);
+    assert(defaultMode._gpuPriorityVerified && priority == D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME);
+  }
+  reads = writes = infos = warns = errors = 0;
+  priority = D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL;
   Renderer r;
+  r._desiredGpuPriority = GpuPriorityMode::High;
   r._EnsureGpuPriority(true);
   assert(priority==D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH && reads==2 && writes==1 && r._gpuPriorityVerified);
   // Normal frame loops do no kernel work until the next 100 ms check.
@@ -118,6 +130,7 @@ int main() {
   // Already at HIGH verifies without issuing any write.
   {
     Renderer alreadyHigh;
+    alreadyHigh._desiredGpuPriority = GpuPriorityMode::High;
     priority = D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH;
     const int readsBefore = reads;
     const int writesBefore = writes;
@@ -130,6 +143,7 @@ int main() {
   // Starting at REALTIME repairs down to HIGH immediately on forced check.
   {
     Renderer fromRealtime;
+    fromRealtime._desiredGpuPriority = GpuPriorityMode::High;
     priority = D3DKMT_SCHEDULINGPRIORITYCLASS_REALTIME;
     const int writesBefore = writes;
     fromRealtime._EnsureGpuPriority(true);

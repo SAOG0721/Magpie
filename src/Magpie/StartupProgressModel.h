@@ -44,6 +44,7 @@ inline float StartupStageWeight(StartupStage stage) noexcept {
 	case StartupStage::NvidiaVfx: return 28.0f;
 	case StartupStage::DLSSFG: return 24.0f;
 	case StartupStage::NvidiaVfxFG: return 28.0f;
+	case StartupStage::FrayxelFG: return 16.0f;
 	case StartupStage::AmdOpticalFlow: return 10.0f;
 	case StartupStage::NvidiaOpticalFlow: return 10.0f;
 	case StartupStage::OverlayFonts: return 6.0f;
@@ -73,6 +74,7 @@ inline uint32_t StartupStageMessageCount(StartupStage stage) noexcept {
 	case StartupStage::NvidiaVfx: return 5;
 	case StartupStage::DLSSFG: return 4;
 	case StartupStage::NvidiaVfxFG: return 4;
+	case StartupStage::FrayxelFG: return 4;
 	case StartupStage::AmdOpticalFlow: return 3;
 	case StartupStage::NvidiaOpticalFlow: return 3;
 	case StartupStage::OverlayFonts: return 3;
@@ -102,6 +104,7 @@ inline const wchar_t* StartupStageKeyPrefix(StartupStage stage) noexcept {
 	case StartupStage::NvidiaVfx: return L"Loading_NvidiaVfx";
 	case StartupStage::DLSSFG: return L"Loading_DLSSFG";
 	case StartupStage::NvidiaVfxFG: return L"Loading_NvidiaVfxFG";
+	case StartupStage::FrayxelFG: return L"Loading_FrayxelFG";
 	case StartupStage::AmdOpticalFlow: return L"Loading_AmdOpticalFlow";
 	case StartupStage::NvidiaOpticalFlow: return L"Loading_NvidiaOpticalFlow";
 	case StartupStage::OverlayFonts: return L"Loading_OverlayFonts";
@@ -150,6 +153,10 @@ inline bool IsNvidiaVfxFrameGenerationEffectName(std::string_view name) noexcept
 	return name == "NvidiaVFX\\VFG";
 }
 
+inline bool IsFrayxelFrameGenerationEffectName(std::string_view name) noexcept {
+	return name == "FrayxelFG\\Frayxel_FrameGeneration";
+}
+
 inline StartupStage StartupReasonOpeningStage(StartupReason reason) noexcept {
 	switch (reason) {
 	case StartupReason::ParameterRestart: return StartupStage::ParameterRestart;
@@ -189,6 +196,7 @@ struct StartupProgressPlan {
 		bool hasNvidiaRuntime = false;
 		bool hasDLSSFG = false;
 		bool hasNvidiaVfxFG = false;
+		bool hasFrayxelFG = false;
 		bool hasAmdOF = false;
 		bool hasNvidiaOF = false;
 		std::vector<StartupStage> nativeStages;
@@ -198,6 +206,7 @@ struct StartupProgressPlan {
 			if (IsFSR3FrameGenerationEffectName(ef.name)) hasFSR3FG = true;
 			if (IsDLSSFrameGenerationEffectName(ef.name)) hasDLSSFG = true;
 			if (IsNvidiaVfxFrameGenerationEffectName(ef.name)) hasNvidiaVfxFG = true;
+			if (IsFrayxelFrameGenerationEffectName(ef.name)) hasFrayxelFG = true;
 			if (EffectRequiresNvidiaRuntimeStartup(ef.name)) hasNvidiaRuntime = true;
 			if (ef.usesAmdOpticalFlow) hasAmdOF = true;
 			if (ef.usesNvidiaOpticalFlow) hasNvidiaOF = true;
@@ -217,6 +226,7 @@ struct StartupProgressPlan {
 		}
 		if (hasDLSSFG) stages.push_back(StartupStage::DLSSFG);
 		if (hasNvidiaVfxFG) stages.push_back(StartupStage::NvidiaVfxFG);
+		if (hasFrayxelFG) stages.push_back(StartupStage::FrayxelFG);
 		if (hasNvidiaOF) {
 			stages.push_back(StartupStage::NvidiaOpticalFlow);
 		} else if (hasAmdOF) {

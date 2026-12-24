@@ -77,6 +77,13 @@ namespace Magpie {
 		Boolean IsModified { get; };
 	}
 
+	runtimeclass FrayxelCapabilityItem : Windows.UI.Xaml.Data.INotifyPropertyChanged {
+		String Label { get; };
+		String StatusText { get; };
+		Boolean IsActive { get; };
+		Boolean IsInactive { get; };
+	}
+
 	runtimeclass EffectParametersViewModel : Windows.UI.Xaml.Data.INotifyPropertyChanged {
 		Boolean IsOKLab { get; };
 		Boolean IsNotOKLab { get; };
@@ -174,5 +181,17 @@ namespace Magpie {
 		Boolean ShowMatchDisplayWhite { get; };
 		String MatchDisplayWhiteLabel { get; };
 		void MatchDisplayWhite();
+		Boolean IsFrayxelFG { get; };
+		Boolean IsFrayxelPresetStandard;
+		Boolean IsFrayxelPresetBalanced;
+		Boolean IsFrayxelPresetPerformance;
+		Boolean IsFrayxelPresetModified { get; };
+		void ResetFrayxelPreset();
+		String FrayxelPresetHeader { get; };
+		String FrayxelPresetTooltip { get; };
+		String FrayxelPresetStandardLabel { get; };
+		String FrayxelPresetBalancedLabel { get; };
+		String FrayxelPresetPerformanceLabel { get; };
+		IVector<IInspectable> FrayxelCapabilities { get; };
 	}
 }

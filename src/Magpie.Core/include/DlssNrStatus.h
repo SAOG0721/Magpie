@@ -11,7 +11,8 @@ enum class DlssNrState : uint8_t { Disabled, Starting, Running, Skipped, Stopped
 enum class DlssNrStage : uint8_t { Initialize, LoadLibrary, InitializeLibrary, CreateFeature, Evaluate, Resize };
 enum class DlssNrReason : uint8_t {
 	Unknown, UnsupportedAdapter, LibraryMissing, LibraryLoadFailed, MissingExports,
-	Compatibility, DriverOrLibraryOutOfDate, OutOfMemory, AccessDenied, RuntimeFault, BuildDisabled
+	Compatibility, DriverOrLibraryOutOfDate, OutOfMemory, AccessDenied, RuntimeFault, BuildDisabled,
+	ModelExtractFailed
 };
 enum class DlssNrCodeKind : uint8_t { None, Win32, HResult, Ngx, Seh };
 
@@ -110,7 +111,8 @@ constexpr const wchar_t* DlssNrReasonKey(DlssNrReason reason) noexcept {
 	switch (reason) {
 	case DlssNrReason::UnsupportedAdapter: return L"DlssNr_Reason_Adapter";
 	case DlssNrReason::LibraryMissing: return L"DlssNr_Reason_Missing";
-	case DlssNrReason::LibraryLoadFailed: return L"DlssNr_Reason_Load";
+	case DlssNrReason::LibraryLoadFailed:
+	case DlssNrReason::ModelExtractFailed: return L"DlssNr_Reason_Load";
 	case DlssNrReason::MissingExports: return L"DlssNr_Reason_Exports";
 	case DlssNrReason::Compatibility: return L"DlssNr_Reason_Compatibility";
 	case DlssNrReason::DriverOrLibraryOutOfDate: return L"DlssNr_Reason_Version";
@@ -128,7 +130,8 @@ constexpr const wchar_t* DlssNrAdviceKey(const DlssNrStatus& status) noexcept {
 	case DlssNrReason::LibraryMissing:
 	case DlssNrReason::LibraryLoadFailed:
 	case DlssNrReason::MissingExports:
-	case DlssNrReason::BuildDisabled: return L"DlssNr_Advice_Files";
+	case DlssNrReason::BuildDisabled:
+	case DlssNrReason::ModelExtractFailed: return L"DlssNr_Advice_Files";
 	case DlssNrReason::UnsupportedAdapter: return L"DlssNr_Advice_Adapter";
 	case DlssNrReason::DriverOrLibraryOutOfDate: return L"DlssNr_Advice_Version";
 	case DlssNrReason::OutOfMemory: return L"DlssNr_Advice_Memory";

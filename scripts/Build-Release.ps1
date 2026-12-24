@@ -72,6 +72,26 @@ if ($dlssnrRuntimeDirectory) {
     $dlssnrRuntimeDirectory = $dlssnrRuntimeDirectory.Replace('$(MSBuildThisFileDirectory)', (Join-Path $sourceRoot 'src/'))
     $dlssnrRuntimeDirectory = Get-FullPathCompat $dlssnrRuntimeDirectory (Join-Path $sourceRoot 'src')
 }
+$dlssnrAmdRuntimeNode = $buildOptions.SelectSingleNode("//*[local-name()='DlssnrAmdRuntimeDir' and not(@Condition)]")
+$dlssnrAmdRuntimeDirectory = if ($dlssnrAmdRuntimeNode) { $dlssnrAmdRuntimeNode.InnerText } else { '' }
+if (Test-Path -LiteralPath $userOptionsPath) {
+    $userAmdNode = $userOptions.SelectSingleNode("//*[local-name()='DlssnrAmdRuntimeDir']")
+    if ($userAmdNode -and $userAmdNode.InnerText) { $dlssnrAmdRuntimeDirectory = $userAmdNode.InnerText }
+}
+if ($dlssnrAmdRuntimeDirectory) {
+    $dlssnrAmdRuntimeDirectory = $dlssnrAmdRuntimeDirectory.Replace('$(MSBuildThisFileDirectory)', (Join-Path $sourceRoot 'src/'))
+    $dlssnrAmdRuntimeDirectory = Get-FullPathCompat $dlssnrAmdRuntimeDirectory (Join-Path $sourceRoot 'src')
+}
+$frayxelFgRuntimeNode = $buildOptions.SelectSingleNode("//*[local-name()='FrayxelFgRuntimeDir' and not(@Condition)]")
+$frayxelFgRuntimeDirectory = if ($frayxelFgRuntimeNode) { $frayxelFgRuntimeNode.InnerText } else { '' }
+if (Test-Path -LiteralPath $userOptionsPath) {
+    $userFrayxelNode = $userOptions.SelectSingleNode("//*[local-name()='FrayxelFgRuntimeDir']")
+    if ($userFrayxelNode -and $userFrayxelNode.InnerText) { $frayxelFgRuntimeDirectory = $userFrayxelNode.InnerText }
+}
+if ($frayxelFgRuntimeDirectory) {
+    $frayxelFgRuntimeDirectory = $frayxelFgRuntimeDirectory.Replace('$(MSBuildThisFileDirectory)', (Join-Path $sourceRoot 'src/'))
+    $frayxelFgRuntimeDirectory = Get-FullPathCompat $frayxelFgRuntimeDirectory (Join-Path $sourceRoot 'src')
+}
 # Match the compatibility defaults as well as explicit user overrides.
 if (!$featureOptions.Contains("EnableDLSSSR") -and
     $featureOptions.Contains("EnableDLSSZeroMV")) {
@@ -453,9 +473,36 @@ foreach ($executable in @('Magpie.exe', 'TouchHelper.exe', 'Updater.exe')) {
 
 if ($Platform -eq 'x64' -and $featureOptions['EnableDLSSNR'] -eq 'true') {
     if (!$dlssnrRuntimeDirectory) { throw 'DLSSNRRuntimeDir must point to the prepared DLSSNR distribution inputs.' }
+    if (!$dlssnrAmdRuntimeDirectory) {
+        $defaultAmdRuntime = Join-Path $workspaceRoot 'dependencies\dlssnr-amd-runtime'
+        if (Test-Path -LiteralPath (Join-Path $defaultAmdRuntime 'dlssnr_core.dll') -PathType Leaf) {
+            $dlssnrAmdRuntimeDirectory = $defaultAmdRuntime
+        }
+    }
     # Also refresh -SkipBuild packages so a stale DLL cannot silently survive.
-    & (Join-Path $PSScriptRoot 'Copy-DlssnrDistribution.ps1') `
-        -RuntimeDirectory $dlssnrRuntimeDirectory -PackageDirectory $stagingDir
+    $copyDlssnrArgs = @{
+        RuntimeDirectory = $dlssnrRuntimeDirectory
+        PackageDirectory = $stagingDir
+    }
+    if ($dlssnrAmdRuntimeDirectory) {
+        $copyDlssnrArgs['AmdRuntimeDirectory'] = $dlssnrAmdRuntimeDirectory
+    }
+    & (Join-Path $PSScriptRoot 'Copy-DlssnrDistribution.ps1') @copyDlssnrArgs
+}
+if ($Platform -eq 'x64' -and $featureOptions['EnableFrayxelFG'] -eq 'true') {
+    if (!$frayxelFgRuntimeDirectory) {
+        $defaultFrayxelRuntime = Join-Path $workspaceRoot 'dependencies\frayxel-fg-runtime'
+        if (Test-Path -LiteralPath (Join-Path $defaultFrayxelRuntime 'frayxel_gpu.dll') -PathType Leaf) {
+            $frayxelFgRuntimeDirectory = $defaultFrayxelRuntime
+        }
+    }
+    if (!$frayxelFgRuntimeDirectory) {
+        throw 'FrayxelFgRuntimeDir must point to the prepared Frayxel FG runtime bundle (frayxel_gpu.dll).'
+    }
+    # Also refresh -SkipBuild packages so a stale DLL cannot silently survive.
+    & (Join-Path $PSScriptRoot 'Copy-FrayxelDistribution.ps1') `
+        -RuntimeDirectory $frayxelFgRuntimeDirectory `
+        -PackageDirectory $stagingDir
 }
 
 if ($IncludeSymbols) {
@@ -536,6 +583,10 @@ foreach ($guide in @(
 )) {
     Copy-Item -LiteralPath (Join-Path $sourceRoot $guide.source) -Destination (Join-Path $stagingDir $guide.target)
 }
+$frayxelGuide = Join-Path $sourceRoot 'docs\experimental\effects\FRAYXELFG.md'
+if ($Platform -eq 'x64' -and $featureOptions['EnableFrayxelFG'] -eq 'true' -and (Test-Path -LiteralPath $frayxelGuide -PathType Leaf)) {
+    Copy-Item -LiteralPath $frayxelGuide -Destination (Join-Path $stagingDir 'FRAYXELFG.md')
+}
 
 if ($featureOptions["EnableDLSSFrameGeneration"] -eq 'true') {
     # Includes -SkipBuild: old native/mixed output must not become a new package.
@@ -551,6 +602,9 @@ if ($featureOptions["EnableNvidiaVfx"] -eq 'true') {
 }
 if ($Platform -eq 'x64' -and $featureOptions["EnableFSR3FrameGeneration"] -eq 'true') {
     & (Join-Path $PSScriptRoot 'Test-FSR3FGPackage.ps1') -PackageDirectory $stagingDir
+}
+if ($Platform -eq 'x64' -and $featureOptions["EnableFrayxelFG"] -eq 'true') {
+    & (Join-Path $PSScriptRoot 'Test-FrayxelFGPackage.ps1') -PackageDirectory $stagingDir
 }
 if ($featureOptions["EnableFrameTrace"] -eq "true") {
     $diagnosticsDir = Join-Path $stagingDir "Diagnostics"

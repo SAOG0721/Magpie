@@ -20,6 +20,7 @@
 #include "DirectXHelper.h"
 #include "Logger.h"
 #include "NgxD3D12Core.h"
+#include "DlssNrRuntime.h"
 #include "Win32Helper.h"
 #include "FrameGuidanceD3D12Interop.h"
 #include "FrameGuidancePerformance.h"
@@ -956,6 +957,8 @@ struct DLSSNRFilter::Impl {
 	NVSDK_NGX_Handle* feature = nullptr;
 	// Shared runtime/hook owner survives until the last feature is released.
 	std::shared_ptr<Impl> snippetSession;
+	// Shared external non-NVIDIA NGX runtime session (e.g. DLSSNR-AMD).
+	std::shared_ptr<DlssNrExternalSession> externalSession;
 	// The shared signed-NR runtime owns the sole release worker. Features keep
 	// that runtime alive until their CPU calls and GPU queues have retired.
 	std::unique_ptr<NrResourceReleaseOwner> resourceReleaseOwner;
@@ -1014,6 +1017,7 @@ struct DLSSNRFilter::Impl {
 	bool snippetInitialized = false;
 	bool snippetCallerHookInstalled = false;
 	bool useSignedSnippet = false;
+	bool useExternalRuntime = false;
 	bool resetHistory = true;
 	bool residualParametersDirty = false;
 	bool finalizeOutput = true;
@@ -1855,32 +1859,45 @@ static HRESULT SubmitDlssnrEvaluation(DLSSNRFilter::Impl& impl,
 	// Scope is Evaluate execution. Feature creation retains its initialization
 	// fence, and ReleaseFeature retains the owning queue's existing drain.
 	// These lifecycle calls are not covered by an Evaluate completion ticket.
-	auto* session = impl.useSignedSnippet ? impl.snippetSession.get() : nullptr;
-	if (session) {
+	ID3D12Fence* evalFence = nullptr;
+	uint64_t* evalValue = nullptr;
+	ID3D12CommandQueue** lastQueue = nullptr;
+	bool* evalFaulted = nullptr;
+	if (impl.useSignedSnippet && impl.snippetSession) {
+		evalFence = impl.snippetSession->snippetEvaluateFence.get();
+		evalValue = &impl.snippetSession->snippetEvaluateValue;
+		lastQueue = &impl.snippetSession->lastSnippetQueue;
+		evalFaulted = &impl.snippetSession->snippetEvaluateFaulted;
+	} else if (impl.useExternalRuntime && impl.externalSession) {
+		evalFence = impl.externalSession->EvaluateFence();
+		evalValue = &impl.externalSession->EvaluateValue();
+		lastQueue = &impl.externalSession->LastEvaluateQueue();
+		evalFaulted = &impl.externalSession->EvaluateFaulted();
+	}
+	if (evalValue) {
 		// Execute holds the session lock across recording and ticket reservation.
-		if (!session->snippetEvaluateFence || session->snippetEvaluateFaulted ||
-			session->snippetEvaluateValue == UINT64_MAX) return E_UNEXPECTED;
+		if (!evalFence || *evalFaulted || *evalValue == UINT64_MAX) return E_UNEXPECTED;
 		// The input-ready signal has already been enqueued and flushed on
 		// D3D11 before reaching here, ahead of this job's D3D11 output wait.
 		// Every predecessor ticket is signalled by an earlier submission, so
 		// this GPU-only dependency cannot wait on a future input-ready signal.
 		// Same-queue submissions already execute in FIFO order on D3D12.
-		if (session->snippetEvaluateValue && session->lastSnippetQueue != impl.queue12.get()) {
-			const auto hr = impl.queue12->Wait(session->snippetEvaluateFence.get(), session->snippetEvaluateValue);
-			if (FAILED(hr)) { session->snippetEvaluateFaulted = true; return hr; }
+		if (*evalValue && *lastQueue != impl.queue12.get()) {
+			const auto hr = impl.queue12->Wait(evalFence, *evalValue);
+			if (FAILED(hr)) { *evalFaulted = true; return hr; }
 		}
 	}
 	ID3D12CommandList* lists[]{list};
 	impl.queue12->ExecuteCommandLists(1, lists);
-	if (session) {
-		const auto next = session->snippetEvaluateValue+1;
-		const auto hr = impl.queue12->Signal(session->snippetEvaluateFence.get(), next);
-		if (FAILED(hr)) { session->snippetEvaluateFaulted = true; return hr; }
-		session->snippetEvaluateValue = next;
-		session->lastSnippetQueue = impl.queue12.get();
+	if (evalValue) {
+		const auto next = *evalValue + 1;
+		const auto hr = impl.queue12->Signal(evalFence, next);
+		if (FAILED(hr)) { *evalFaulted = true; return hr; }
+		*evalValue = next;
+		*lastQueue = impl.queue12.get();
 	}
 	const auto hr = impl.queue12->Signal(impl.fence12.get(), outputReady);
-	if (FAILED(hr) && session) session->snippetEvaluateFaulted = true;
+	if (FAILED(hr) && evalFaulted) *evalFaulted = true;
 	return hr;
 }
 
@@ -1944,7 +1961,7 @@ DLSSNRFilter::Impl::~Impl() {
 	if (feature) {
 		const auto featureReleaseStart = std::chrono::steady_clock::now();
 		DWORD sehCode = 0;
-		const auto function = useSignedSnippet ? snippetReleaseFeature :
+		const auto function = (useSignedSnippet || useExternalRuntime) ? snippetReleaseFeature :
 			static_cast<ReleaseFeatureFn>(&NVSDK_NGX_D3D12_ReleaseFeature);
 		const NVSDK_NGX_Result result = function ?
 			CallReleaseFeatureSafely(function, feature, &sehCode,
@@ -1963,7 +1980,11 @@ DLSSNRFilter::Impl::~Impl() {
 				std::chrono::steady_clock::now()-featureReleaseStart).count()));
 	}
 	if (parameters) {
-		if (!coreOwner || !coreOwner->DestroyParameters(parameters, "DLSSNR")) {
+		if (useExternalRuntime) {
+			if (!externalSession || !externalSession->DestroyParameters(parameters)) {
+				Logger::Get().Warn("DLSSNR external runtime parameter destruction failed");
+			}
+		} else if (!coreOwner || !coreOwner->DestroyParameters(parameters, "DLSSNR")) {
 			Logger::Get().Warn("DLSSNR shared Core parameter destruction failed");
 		}
 		parameters = nullptr;
@@ -1972,6 +1993,7 @@ DLSSNRFilter::Impl::~Impl() {
 		"DLSSNR release callback synchronous control summary: owner={:#x} pass={} processCallsSoFar={} direct=true",
 		reinterpret_cast<uintptr_t>(this), releasePassIndex, g_nrResourceReleaseCalls.load(std::memory_order_relaxed)));
 	snippetSession.reset();
+	externalSession.reset();
 	if (snippetInitialized && snippetShutdown && device12) {
 		DWORD sehCode = 0;
 		const NVSDK_NGX_Result result =
@@ -3257,6 +3279,18 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		inputDesc.Height;
 	impl->convertInputToRgba = inputDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
 
+	const std::filesystem::path applicationDirectory =
+		Win32Helper::GetExePath().parent_path();
+	bool unsupportedAdapter = false;
+	const bool useExternal = ShouldUseExternalDlssNr(
+		resources.GetGraphicsAdapter(), applicationDirectory, unsupportedAdapter);
+	if (unsupportedAdapter) {
+		impl->failure = { DlssNrStage::Initialize, DlssNrReason::UnsupportedAdapter,
+			DlssNrCodeKind::None, 0, "Selected adapter is neither NVIDIA nor AMD" };
+		Logger::Get().Error("DLSSNR unavailable: selected adapter is neither NVIDIA nor AMD");
+		return false;
+	}
+
 	auto coreFailure = [&](DlssNrStage stage) {
 		const auto& failure = ngxCore.LastFailure();
 		const auto kind = failure.kind == NgxCallFailure::Kind::Seh ? DlssNrCodeKind::Seh :
@@ -3265,16 +3299,34 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 			failure.kind == NgxCallFailure::Kind::Win32 ? DlssNrCodeKind::Win32 : DlssNrCodeKind::None;
 		return DlssNrApiFailure(stage, kind, failure.code, failure.operation);
 	};
-	impl->failure.operation = "Acquire NGX D3D12 Core";
 	const auto acquireStart = std::chrono::steady_clock::now();
-	if (!ngxCore.Acquire(resources, "DLSSNR")) {
-		impl->failure = coreFailure(DlssNrStage::Initialize);
-		return false;
+	if (useExternal) {
+		if (settings.motionRequest.method == OpticalFlowMethod::Nvidia) {
+			Logger::Get().Warn("DLSSNR on non-NVIDIA adapter: NVIDIA Optical Flow is unsupported; switch optical flow to AMD Optical Flow or None");
+		}
+		impl->failure = { DlssNrStage::InitializeLibrary, DlssNrReason::Unknown,
+			DlssNrCodeKind::None, 0, "Acquire external DLSSNR runtime session" };
+		impl->externalSession = DlssNrExternalSession::Acquire(
+			resources, applicationDirectory, impl->failure, impl->libraryInfo);
+		if (!impl->externalSession) {
+			return false;
+		}
+		impl->useExternalRuntime = true;
+		impl->device12.copy_from(impl->externalSession->Device());
+		impl->snippetCreateFeature = impl->externalSession->CreateFeatureExport();
+		impl->snippetEvaluateFeature = impl->externalSession->EvaluateFeatureExport();
+		impl->snippetReleaseFeature = impl->externalSession->ReleaseFeatureExport();
+	} else {
+		impl->failure.operation = "Acquire NGX D3D12 Core";
+		if (!ngxCore.Acquire(resources, "DLSSNR")) {
+			impl->failure = coreFailure(DlssNrStage::Initialize);
+			return false;
+		}
+		impl->coreRegistered = true;
+		impl->device12.copy_from(ngxCore.Device());
 	}
 	runtimeMs += elapsedMs(acquireStart);
 	const auto graphicsStart = std::chrono::steady_clock::now();
-	impl->coreRegistered = true;
-	impl->device12.copy_from(ngxCore.Device());
 	impl->failure.operation = "Create DLSSNR graphics resources";
 	HRESULT hr = CreatePrioritizedD3D12CommandQueue(
 		impl->device12.get(), D3D12_COMMAND_LIST_TYPE_DIRECT, impl->queue12, "DLSSNR",
@@ -3403,22 +3455,26 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		}
 	}
 
-	const std::filesystem::path applicationDirectory =
-		Win32Helper::GetExePath().parent_path();
 	DWORD sehCode = 0;
 	NVSDK_NGX_Result result = NVSDK_NGX_Result_Success;
 	resourcesMs += elapsedMs(graphicsStart);
 
 	if constexpr (!ENABLE_CORE_FEATURE18_DIAGNOSTIC) {
-		const auto runtimeStart = std::chrono::steady_clock::now();
-		impl->failure = { DlssNrStage::InitializeLibrary, DlssNrReason::Unknown, DlssNrCodeKind::None, 0, "Acquire signed snippet session" };
-		if (!InitializeSignedSnippet(*impl, applicationDirectory)) return false;
-		runtimeMs += elapsedMs(runtimeStart);
+		if (!impl->useExternalRuntime) {
+			const auto runtimeStart = std::chrono::steady_clock::now();
+			impl->failure = { DlssNrStage::InitializeLibrary, DlssNrReason::Unknown, DlssNrCodeKind::None, 0, "Acquire signed snippet session" };
+			if (!InitializeSignedSnippet(*impl, applicationDirectory)) return false;
+			runtimeMs += elapsedMs(runtimeStart);
+		}
 	}
 
 	const auto parametersStart = std::chrono::steady_clock::now();
 	impl->failure = { DlssNrStage::CreateFeature, DlssNrReason::Unknown, DlssNrCodeKind::None, 0, "Allocate NGX parameters" };
-	if (!ngxCore.AllocateParameters(&impl->parameters, "DLSSNR")) {
+	if (impl->useExternalRuntime) {
+		if (!impl->externalSession->AllocateParameters(&impl->parameters, impl->failure)) {
+			return false;
+		}
+	} else if (!ngxCore.AllocateParameters(&impl->parameters, "DLSSNR")) {
 		impl->failure = coreFailure(DlssNrStage::CreateFeature);
 		return false;
 	}
@@ -3437,6 +3493,7 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		NR_UPLOAD_RETENTION_LIMIT_BYTES));
 
 	const Impl::CreateFeatureFn createFeature =
+		impl->useExternalRuntime ? impl->snippetCreateFeature :
 		ENABLE_CORE_FEATURE18_DIAGNOSTIC ?
 		static_cast<Impl::CreateFeatureFn>(&NVSDK_NGX_D3D12_CreateFeature) :
 		impl->snippetCreateFeature;
@@ -3451,6 +3508,7 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 	if (sehCode) {
 		Logger::Get().Error(fmt::format(
 			"DLSSNR {} CreateFeature raised SEH {:#x}",
+			impl->useExternalRuntime ? "external runtime" :
 			ENABLE_CORE_FEATURE18_DIAGNOSTIC ? "Core diagnostic" : "signed snippet",
 			sehCode));
 		impl->failure = DlssNrApiFailure(DlssNrStage::CreateFeature, DlssNrCodeKind::Seh, sehCode, "CreateFeature(18), pass 1");
@@ -3460,6 +3518,7 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		impl->failure = DlssNrApiFailure(DlssNrStage::CreateFeature, DlssNrCodeKind::Ngx, static_cast<uint32_t>(result), "CreateFeature(18), pass 1");
 		Logger::Get().Error(fmt::format(
 			"DLSSNR {} Feature 18 creation failed ({:#x})",
+			impl->useExternalRuntime ? "external runtime" :
 			ENABLE_CORE_FEATURE18_DIAGNOSTIC ? "Core diagnostic" : "signed snippet",
 			(uint32_t)result));
 		return false;
@@ -3477,9 +3536,11 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		child->sharedInput11 = i == 1 ? impl->sharedOutput11 : impl->laterPasses.back()->sharedOutput11;
 		child->sharedInput12 = i == 1 ? impl->sharedOutput12 : impl->laterPasses.back()->sharedOutput12;
 		child->snippetSession = impl->snippetSession;
+		child->externalSession = impl->externalSession;
 		child->snippetReleaseFeature = impl->snippetReleaseFeature;
 		child->snippetEvaluateFeature = impl->snippetEvaluateFeature;
 		child->useSignedSnippet = impl->useSignedSnippet;
+		child->useExternalRuntime = impl->useExternalRuntime;
 		child->diagnosticSynchronousRelease = impl->diagnosticSynchronousRelease;
 		child->releasePassIndex = static_cast<uint32_t>(i) + 1;
 		if (i + 1 == passes.size()) {
@@ -3490,7 +3551,11 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		} else if (!CreatePrivateD3D12Texture(*impl, sharedDesc, child->sharedOutput12)) {
 			return false;
 		}
-		if (!ngxCore.AllocateParameters(&child->parameters, "DLSSNR")) {
+		if (child->useExternalRuntime) {
+			if (!child->externalSession->AllocateParameters(&child->parameters, impl->failure)) {
+				return false;
+			}
+		} else if (!ngxCore.AllocateParameters(&child->parameters, "DLSSNR")) {
 			impl->failure = coreFailure(DlssNrStage::CreateFeature);
 			return false;
 		}
@@ -3567,6 +3632,7 @@ bool DLSSNRFilter::InitializeChainResources(DeviceResources& resources, NgxD3D12
 		"style={} intensity={} localTone={} localStructure={} skinStructure={} "
 		"opticalFlowMethod={} opticalFlowQuality={} autoMask={} uiCorrection={} depth=zero-contract disabled=false "
 		"experimentalHdrPath={} experimentalHdrScale={}",
+		impl->useExternalRuntime ? "external-ngx" :
 		ENABLE_CORE_FEATURE18_DIAGNOSTIC ? "core-diagnostic" : "signed-snippet",
 		impl->sourceWidth, impl->sourceHeight, static_cast<uint32_t>(inputDesc.Format),
 		impl->width, impl->height,
@@ -3706,6 +3772,8 @@ void DLSSNRFilter::Submission::Execute(Job& job) noexcept {
 		// Signed features share runtime CPU/GPU state. Preserve the original
 		// record/Evaluate/submit order across workers, without a CPU fence wait.
 		sessionLock = std::unique_lock(impl.snippetSession->snippetEvaluateMutex);
+	} else if (impl.useExternalRuntime && impl.externalSession) {
+		sessionLock = std::unique_lock(impl.externalSession->EvaluateMutex());
 	}
 	NrResourceReleaseBatch releaseBatch(impl.useSignedSnippet ? SignedReleaseOwner(impl) : nullptr);
 	const auto retireUnsubmittedReleases = wil::scope_exit([&] {
@@ -3766,7 +3834,7 @@ void DLSSNRFilter::Submission::Execute(Job& job) noexcept {
 					list->EndQuery(impl.timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
 				}
 			}
-			function = pass.useSignedSnippet ? pass.snippetEvaluateFeature :
+			function = (pass.useSignedSnippet || pass.useExternalRuntime) ? pass.snippetEvaluateFeature :
 				static_cast<Impl::EvaluateFeatureFn>(&NVSDK_NGX_D3D12_EvaluateFeature);
 		}
 		const auto result = CallEvaluateFeatureSafely(function, list, pass.feature, pass.parameters, &seh,

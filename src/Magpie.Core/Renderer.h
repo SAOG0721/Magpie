@@ -15,6 +15,7 @@
 #include "ReflexController.h"
 #include "PresentationFrameRate.h"
 #include "FramePresentationTiming.h"
+#include "AdaptiveFrameScheduler.h"
 #include "ScalingOptions.h"
 #include "ScalingSessionLifetime.h"
 #include "SceneScreenshot.h"
@@ -392,8 +393,15 @@ private:
 
 	void _BackendThreadProc() noexcept;
 	bool _IsDLSSFGQueueFull() const noexcept {
-		return _HasSoftwareFrameGenerator() && _synchronousFramePresentationEnabled.load(std::memory_order_acquire) &&
-			_pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) >= _sharedTextureSlotCount;
+		if (!_HasSoftwareFrameGenerator() ||
+			!_synchronousFramePresentationEnabled.load(std::memory_order_acquire)) {
+			return false;
+		}
+		const uint32_t pending = _pendingDLSSFGFrontendFrames.load(std::memory_order_acquire);
+		if (_isFrayxelAdaptiveActive) {
+			return pending >= 3u;
+		}
+		return pending >= _sharedTextureSlotCount;
 	}
 
 	HANDLE _InitBackend() noexcept;
@@ -451,6 +459,15 @@ private:
 	) noexcept;
 	void _HandleDLSSFrameGenerationFailure(ID3D11Texture2D* input) noexcept;
 	void _DisableDLSSFrameGenerationForSession() noexcept;
+	bool _InitializeFrayxelFrameGenerator(
+		ID3D11Texture2D* input,
+		const struct FrayxelFrameGenerationSettings& settings
+	) noexcept;
+	void _HandleFrayxelFrameGenerationFailure(ID3D11Texture2D* input) noexcept;
+	void _DisableFrayxelFrameGenerationForSession() noexcept;
+	void _RequestSoftwareFrameGeneratorHistoryReset(bool includeInternalFlow = true) noexcept;
+	bool _DrainSoftwareFrameGenerators() noexcept;
+	void _ResetSoftwareFrameGenerators() noexcept;
 	bool _DrainNgxConsumers() noexcept;
 	bool _DrainBackendPublication() noexcept;
 	bool _WaitForPublicationFence(uint64_t value, HRESULT registration, const char* operation) noexcept;
@@ -589,6 +606,7 @@ private:
 	std::vector<bool> _effectCudaOutputNeedsD3D11Export;
 	std::unique_ptr<class DLSSFrameGenerator> _dlssFrameGenerator;
 	std::unique_ptr<class NvidiaVfxFrameGenerator> _nvidiaVfxFrameGenerator;
+	std::unique_ptr<class FrayxelFrameGenerator> _frayxelFrameGenerator;
 	NvidiaVfxExecutionPlan _vfxExecutionPlan;
 	winrt::com_ptr<ID3D11Texture2D> _vfxSourceTexture, _vfxPostInput;
 	EffectsProfiler _vfxPostProfiler;
@@ -609,7 +627,9 @@ private:
 	mutable std::mutex _vfxDescriptionMutex;
 	std::vector<std::string> _vfxDescriptions;
 	void _UpdateNvidiaVfxDescriptions();
-	bool _HasSoftwareFrameGenerator() const noexcept { return _dlssFrameGenerator || _nvidiaVfxFrameGenerator; }
+	bool _HasSoftwareFrameGenerator() const noexcept {
+		return _dlssFrameGenerator || _nvidiaVfxFrameGenerator || _frayxelFrameGenerator;
+	}
 	uint32_t _SoftwareFrameMultiplier() const noexcept;
 	bool _InitializeNvidiaVfxFrameGenerator() noexcept;
 	bool _DrawNvidiaVfxPostEffects(ID3D11Texture2D* input, uint32_t index, uint32_t multiplier,
@@ -618,6 +638,13 @@ private:
 	void _LogNvidiaVfxMeasurements() noexcept;
 	uint32_t _dlssFgConsecutiveFailures = 0;
 	uint32_t _dlssFgRecoveryAttempts = 0;
+	uint32_t _frayxelFgConsecutiveFailures = 0;
+	uint32_t _frayxelFgRecoveryAttempts = 0;
+	bool _isFrayxelAdaptiveActive = false;
+	AdaptiveFrameScheduler _frayxelAdaptiveScheduler;
+	int64_t _frayxelLastTimestamp100ns = 0;
+	std::chrono::steady_clock::time_point _frayxelLastFrameTime{};
+	std::atomic<bool> _presenterAllowsTearing{ false };
 
 	StepTimer _stepTimer;
 	std::atomic<uint64_t> _successfulPresentCalls = 0, _failedPresentCalls = 0;
@@ -625,7 +652,7 @@ private:
 	void _EnsureGpuPriority(bool force = false) noexcept;
 	std::chrono::steady_clock::time_point _nextGpuPriorityCheck{};
 	std::chrono::steady_clock::time_point _nextBurstGpuPriorityCheck{};
-	GpuPriorityMode _desiredGpuPriority = GpuPriorityMode::High;
+	GpuPriorityMode _desiredGpuPriority = GpuPriorityMode::Realtime;
 	std::optional<int> _savedGpuPriorityClass;
 	bool _gpuPriorityRealtimeDenied = false;
 	bool _gpuPriorityVerified = false;
@@ -749,7 +776,7 @@ private:
 	FramePresentationClock _outputRefreshClock;
 	OutputCadenceStatistics _outputCadenceStatistics;
 	FrameGuidanceFrameId _frontendCaptureFrameId = 0;
-	FrameGuidanceFrameId _lastCountedRealFrameId = 0;
+	PresentedFrameCountFilter _presentedFrameCountFilter;
 	uint32_t _dlssFgFrontendTimingFrames = 0;
 	bool _dlssFgFrontendTimingModeInitialized = false;
 	bool _dlssFgFrontendTimingUsesWaitableObject = false;

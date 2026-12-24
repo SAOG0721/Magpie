@@ -38,8 +38,12 @@ bool DeviceResources::Initialize(bool isForeground) noexcept {
 	}
 	// Prepare before the first NVIDIA backend, including SR/NR and VFX/RTX
 	// Video which may initialize NGX before a later FG session. Ordinary shader
-	// scaling does not load CUDA or the proxy. Preparation failure blocks FG only.
-	if (!isForeground && std::ranges::any_of(ScalingWindow::Get().Options().effects,
+	// scaling and non-NVIDIA adapters do not load CUDA or the sm86 proxy.
+	// Preparation failure blocks FG only.
+	DXGI_ADAPTER_DESC1 adapterDesc{};
+	const bool isNvidiaAdapter = _graphicsAdapter &&
+		SUCCEEDED(_graphicsAdapter->GetDesc1(&adapterDesc)) && adapterDesc.VendorId == 0x10DE;
+	if (!isForeground && isNvidiaAdapter && std::ranges::any_of(ScalingWindow::Get().Options().effects,
 		[](const EffectOption& effect) {
 			return effect.name.starts_with("DLSS") || effect.name.starts_with("RTXVideo\\") ||
 				effect.name.starts_with("NvidiaVFX\\");
@@ -206,8 +210,10 @@ bool DeviceResources::_TryCreateD3DDevice(const winrt::com_ptr<IDXGIAdapter1>& a
 #else
 	constexpr bool rtxHdrDevice = false;
 #endif
+	// Frayxel v0.8.3+ natively supports D3D11_CREATE_DEVICE_SINGLETHREADED via D3D11.1
+	// SwapDeviceContextState (verified bit-exact parity + lower CPU overhead on RTX 5070 Ti & WARP).
 	if (!reflexPresentationDevice && !rtxHdrDevice &&
-		(isForeground || ScalingWindow::Get().Options().captureMethod != CaptureMethod::GraphicsCapture)) {
+		(isForeground || scalingOptions.captureMethod != CaptureMethod::GraphicsCapture)) {
 		createDeviceFlags |= D3D11_CREATE_DEVICE_SINGLETHREADED;
 	}
 #ifdef MP_USE_COMPSWAPCHAIN

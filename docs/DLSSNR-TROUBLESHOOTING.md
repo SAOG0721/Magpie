@@ -52,6 +52,14 @@ v0.6.12+ 的 Graphics Capture 在 Windows 25H2 及之后的 VRR 会话中默认�
 
 自适应分辨率按有效供帧和交付情况试档，收益不足时会恢复上一档。排查频繁调档时，可切换到手动并固定输入比例，以相同场景比较画面和内容帧率。反馈时附上内容帧率模式（跟随源或固定目标）、捕获方式、当前输入比例及对应日志。
 
+## AMD 显卡 DLSSNR Preview（实验性）
+
+自 v0.7.2 起，主发布包在 `dlssnr-amd\` 目录内置无权重的 AMD DLSSNR Preview 运行时（基于 MIT 协议的 `DLSSNR-AMD`，支持 RDNA4 及实验性 RDNA3/3.5；对 NVIDIA 显卡零加载、零影响）：
+
+- **首次启用自动提取模型**：首次在非 NVIDIA 显卡上启用 DLSSNR 时，Magpie 会调用 `dlssnr-amd\dlssnr_extract_model.exe` 直接从同目录已有的 `nvngx_dlssnr.dll` 中校验并提取 `CC_SMALL_FP8.bin`（约 108.6 MiB）到可写缓存目录 `%LOCALAPPDATA%\Magpie\dlssnr-amd\models\`，无需额外下载大文件，也不要求程序目录可写。
+- **光流设置建议**：在 AMD 显卡上请将 DLSSNR 的光流方法设为 **AMD 光流** 或 **无 / 不使用**（选择 NVIDIA 光流会提示不兼容）。
+- **常见排查**：若提示缺少 `dlssnr-amd\dlssnr_core.dll` 或提取失败，请确认已完整解压主包且 `%LOCALAPPDATA%\Magpie\dlssnr-amd\` 可写、剩余磁盘空间充足；RDNA2/RDNA1/GCN 及更早架构暂不受支持。相关运行时日志位于 `%LOCALAPPDATA%\Magpie\dlssnr-amd\dlssnr-amd.log`。
+
 ## English quick steps
 
 The current DLSSNR status is separate from the last diagnostic record. **Skipped** means the group continues without DLSSNR; **stopped** means the whole group stopped. Starting in v0.7.0, DLSSNR supports adaptive/manual scaling, residual controls, Multi Pass, and anti-flicker natively in HDR as well as SDR.
@@ -69,3 +77,11 @@ With duplicate-frame detection enabled, v0.6.12+ reduces polling checks after a 
 If brightness or detail jumps between full inference and reused frames with NVIDIA Optical Flow and Alternating Frames in SDR, shorten the **NR Update Interval** from every 3 or 4 frames to every 2 under **Performance Advanced Adjustments**. For comparison, switch to **Every Frame** in the same scene and at the same input scale. Restart scaling after changing the processing mode or update interval.
 
 Adaptive resolution tries tiers based on effective source delivery and frame timing. It returns to the previous tier if the trial yields too little benefit. To investigate frequent tier changes, use Manual with a fixed input scale and compare the picture and content rate in the same scene. When reporting, include the content-rate mode (Follow source or fixed target), capture method, input scale, and the corresponding log.
+
+### AMD GPU DLSSNR Preview (experimental)
+
+Starting in v0.7.2, the main package bundles a zero-weight AMD DLSSNR Preview runtime under `dlssnr-amd\` (based on MIT-licensed `DLSSNR-AMD`, targeting RDNA4 and experimental RDNA3/3.5; never loaded on NVIDIA GPUs):
+
+- **Automatic first-run weight extraction**: On first launch on a non-NVIDIA GPU, Magpie runs `dlssnr-amd\dlssnr_extract_model.exe` to verify and extract `CC_SMALL_FP8.bin` (~108.6 MiB) directly from the bundled `nvngx_dlssnr.dll` into `%LOCALAPPDATA%\Magpie\dlssnr-amd\models\`, requiring no duplicate DLL download and keeping the install directory read-only safe.
+- **Optical flow**: Select **AMD Optical Flow** or **None** on AMD GPUs (NVIDIA Optical Flow is NVIDIA-only).
+- **Troubleshooting**: If extraction or initialization fails, verify the full package was extracted intact and `%LOCALAPPDATA%\Magpie\dlssnr-amd\` is writable with sufficient disk space; RDNA2/RDNA1/GCN GPUs are not supported. Runtime logs are written to `%LOCALAPPDATA%\Magpie\dlssnr-amd\dlssnr-amd.log`.

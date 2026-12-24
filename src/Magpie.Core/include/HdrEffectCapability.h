@@ -92,7 +92,8 @@ inline EffectHdrCapability ClassifyEffectHdrCapability(std::string_view name) no
 		name == "NIS\\NVSharpen" ||
 		name == "DLSSFG\\DLSS_FrameGeneration" ||
 		name == "XeSSFG\\XeSS_FrameGeneration" ||
-		name == "FSR3FG\\FSR3_FrameGeneration") {
+		name == "FSR3FG\\FSR3_FrameGeneration" ||
+		name == "FrayxelFG\\Frayxel_FrameGeneration") {
 		return EffectHdrCapability::NativeHdr;
 	}
 

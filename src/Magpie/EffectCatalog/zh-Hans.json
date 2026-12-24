@@ -3387,6 +3387,23 @@
       "search": "FSR3FG\\FSR3_FrameGeneration FSR3_FrameGeneration FSR3FG FSR 3 FG FSR3_FrameGeneration AMD FidelityFX opticalFlowMethod Optical Flow Method 1 AMDOF 2 NVOF amdOpticalFlowMode OF Quality 0 Performance 1 Quality nvidiaOpticalFlowQuality OF Quality 1 Performance 2 Balanced (Recommended) 3 Quality 4 High Quality (High Cost) 5 Highest Quality (Very High Cost) FSR3 FrameGeneration 补帧与帧率 补帧 生成中间帧，让 SDR 画面以固定 2× 倍率补帧。 在连续画面之间生成中间帧，适合改善游戏和视频的运动连贯性，保持画面尺寸。从默认 AMDOF 质量档开始，按处理余量调整光流质量。实验性功能，需支持该功能的 x64 程序、渲染 GPU 与配套运行库；仅支持 SDR 及已适配的效果组合，画面须完整位于输出区域内。 AMD 光流 更高质量 AMD FSR 3 固定 2× 补帧，支持原生 HDR 与 SDR，跨厂商 D3D12 显卡可用（实验性）。",
       "family": null,
       "subfamily": null
+    },
+    {
+      "id": "FrayxelFG\\Frayxel_FrameGeneration",
+      "name": "Frayxel FrameGeneration",
+      "category": "frame",
+      "purposes": [
+        "frame"
+      ],
+      "subcategory": "补帧",
+      "family": null,
+      "subfamily": null,
+      "level": "advanced",
+      "summary": "跨厂商纯计算着色器双向光流补帧（v0.8.3），支持固定 2×–4× 与自适应目标帧率，原生 HDR（scRGB）与 SDR（MIT）。",
+      "details": "基于 Frayxel Frame Generation v0.8.3（MIT 开源）的纯 D3D11 计算着色器双向光流补帧后端，兼容任意支持 D3D11（Feature Level 11_0）的 NVIDIA / AMD / Intel 显卡，无需外部神经网络模型或外部光流。\n\n支持两种补帧模式：固定倍率（2×–4×）以及自适应目标帧率（按显示器刷新率比例 50%–100%，或自定义 30–360 FPS；G-Sync / FreeSync / VRR 建议设 90%–95% 避免触顶延迟），源帧率波动时动态插值 0–5 帧、达标时自动直通。\n\n支持原生 HDR（线性 scRGB FP16）与 SDR 链路。提供“标准 / 均衡 / 性能”三档预设：三档均支持 HDR 且常开基础遮挡修复与白色 HUD 保护，默认“均衡”在 SDR 下启用精简亮度提速约 17%（HDR 自动使用完整 FP16），“性能”切换为半分辨率光流以提速约 62%。",
+      "reviewStatus": "source-reviewed",
+      "recommendationBasis": "vendor-agnostic-d3d11-compute-fg",
+      "search": "FrayxelFG\\Frayxel_FrameGeneration Frayxel_FrameGeneration FrayxelFG Frayxel FrameGeneration 补帧 帧生成 自适应 目标帧率 刷新率比例 双向光流 计算着色器 D3D11 HDR scRGB SDR 2x 3x 4x generationMode multiplier adaptiveTargetSource adaptiveRefreshRatio adaptiveTargetFps qualityPreset Standard 标准 Balanced 均衡 Performance 性能 G-Sync VRR MIT 跨厂商"
     }
   ]
 }

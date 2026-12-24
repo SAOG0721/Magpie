@@ -24,6 +24,7 @@ This document is an engineering inventory, not legal advice. A component being d
 | AMD optical flow Higher Quality | GPL-3.0 source adaptation of elefterian's Veyra patch | Retain the source attribution and license in the ported files | The refinement shaders and pipeline are built from the included source. [Original patch and license](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680) |
 | FSR 4.1.1 capability-check override | Experimental code in this fork | Source can be reviewed under this repository's license | **Do not publish a binary using the override until AMD terms and permission for this behavior have been reviewed** |
 | Intel XeSS 3.0.1 | Intel Simplified Software License | Do not commit the binary SDK | Redistribution is for unmodified binaries and requires the Intel notice; verify every shipped file |
+| [Frayxel Frame Generation v0.8.3](https://github.com/shiquc/Frayxel-Frame-Generation) (commit `c521d94`, `FXRT_ABI_V2`) | MIT License (unmodified upstream static `/MT` + `FX_OPTIONAL_COMPILER` D3D11 build from v0.8.3 MIT source; zero local patches) | Do not commit binaries or local `dependencies/frayxel-fg-runtime/` bundle; keep MIT notice and build provenance | Permitted under MIT License (GPLv3-compatible); distribute `LICENSE-FRAYXEL.txt` alongside `frayxel_gpu.dll` and retain copyright/permission notice |
 | NVIDIA DLSS/NGX and DLSS Frame Generation | NVIDIA RTX SDK license | Do not commit SDK headers, libraries, models, or runtime DLLs | **Unresolved/high risk when combined with GPLv3 Magpie; do not publish such a combined binary without a dedicated review or permission** |
 | NVIDIA DLSSNR experimental runtime | Locally supplied NVIDIA proprietary runtime; the tested file may be official or community-modified, and there is no public DLSSNR SDK contract | Do not commit `nvngx_dlssnr.dll`; configure it as a local build input | **Internal testing only until NVIDIA redistribution permission and GPL compatibility are reviewed** |
 | NVIDIA Optical Flow driver API | NVIDIA driver component plus locally supplied SDK-compatible headers | Do not commit or package `nvofapi64.dll`; load the installed display driver's copy from System32 | The driver DLL is not redistributed by this project; review any header provenance before publishing source |
@@ -39,6 +40,7 @@ The controlling texts are the exact license files supplied with each SDK/runtime
 - `dependencies/FSR2-DX11-source/.../LICENSE.txt`
 - `dependencies/FSR-SDK-v2.3.0/docs/license.md`
 - `dependencies/XeSS-SDK-3.0.1/LICENSE.txt`
+- `dependencies/frayxel-fg-runtime/LICENSE-FRAYXEL.txt`
 - `dependencies/nvidia-vfx-python/.../licenses/packaging/`
 
 The community-modified `nvngx_dlssnr.dll` used by the v0.5.7 experimental binary package is a separate Release asset, not project source. It must remain absent from this repository and from GitHub's generated source archives.

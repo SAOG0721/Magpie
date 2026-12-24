@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-24",
+  "scope": "Frayxel Frame Generation v0.8.3 D3D11 integration (Fixed 2x-4x & Adaptive Target FPS 50-100% display refresh / 30-360 custom FPS, Standard/Balanced/Performance presets, SDR & native HDR scRGB)",
+  "effects": [
+    {
+      "id": "FrayxelFG\\Frayxel_FrameGeneration",
+      "category": "frame",
+      "purposes": [
+        "frame"
+      ],
+      "family": null,
+      "subfamily": null,
+      "level": "advanced",
+      "source": {
+        "path": "src/Effects/FrayxelFG/Frayxel_FrameGeneration.hlsl",
+        "output": {
+          "WIDTH": "INPUT_WIDTH",
+          "HEIGHT": "INPUT_HEIGHT"
+        },
+        "passCount": 1,
+        "parameters": [
+          {
+            "name": "generationMode",
+            "type": "int",
+            "label": "Generation Mode",
+            "default": "0",
+            "options": [
+              "0 Fixed multiplier",
+              "1 Adaptive target FPS"
+            ]
+          },
+          {
+            "name": "multiplier",
+            "type": "int",
+            "label": "Frame Multiplier",
+            "default": "2",
+            "min": "2",
+            "max": "4",
+            "step": "1"
+          },
+          {
+            "name": "adaptiveTargetSource",
+            "type": "int",
+            "label": "Target Source",
+            "default": "0",
+            "options": [
+              "0 Display refresh ratio",
+              "1 Custom FPS"
+            ]
+          },
+          {
+            "name": "adaptiveRefreshRatio",
+            "type": "int",
+            "label": "Refresh Rate Ratio",
+            "default": "100",
+            "min": "50",
+            "max": "100",
+            "step": "1"
+          },
+          {
+            "name": "adaptiveTargetFps",
+            "type": "int",
+            "label": "Target FPS",
+            "default": "120",
+            "min": "30",
+            "max": "360",
+            "step": "1"
+          },
+          {
+            "name": "qualityPreset",
+            "type": "int",
+            "label": "Quality Preset",
+            "default": "1",
+            "options": [
+              "0 Standard",
+              "1 Balanced",
+              "2 Performance"
+            ]
+          }
+        ],
+        "includes": []
+      },
+      "review": {
+        "status": "source-reviewed",
+        "recommendationBasis": "vendor-agnostic-d3d11-compute-fg",
+        "runtimeEvidence": [
+          "src/Magpie.Core/FrayxelFrameGenerator.cpp",
+          "src/Magpie.Core/include/FrayxelFGParameters.h",
+          "src/Magpie.Core/include/AdaptiveFrameScheduler.h",
+          "src/Magpie.Core/Renderer.cpp"
+        ],
+        "externalReferences": [
+          "https://github.com/shiquc/Frayxel-Frame-Generation"
+        ]
+      },
+      "zh-Hans": {
+        "name": "Frayxel FrameGeneration",
+        "subcategory": "补帧",
+        "summary": "跨厂商纯计算着色器双向光流补帧（v0.8.3），支持固定 2×–4× 与自适应目标帧率，原生 HDR（scRGB）与 SDR（MIT）。",
+        "details": "基于 Frayxel Frame Generation v0.8.3（MIT 开源）的纯 D3D11 计算着色器双向光流补帧后端，兼容任意支持 D3D11（Feature Level 11_0）的 NVIDIA / AMD / Intel 显卡，无需外部神经网络模型或外部光流。\n\n支持两种补帧模式：固定倍率（2×–4×）以及自适应目标帧率（按显示器刷新率比例 50%–100%，或自定义 30–360 FPS；G-Sync / FreeSync / VRR 建议设 90%–95% 避免触顶延迟），源帧率波动时动态插值 0–5 帧、达标时自动直通。\n\n支持原生 HDR（线性 scRGB FP16）与 SDR 链路。提供“标准 / 均衡 / 性能”三档预设：三档均支持 HDR 且常开基础遮挡修复与白色 HUD 保护，默认“均衡”在 SDR 下启用精简亮度提速约 17%（HDR 自动使用完整 FP16），“性能”切换为半分辨率光流以提速约 62%。",
+        "search": "FrayxelFG\\Frayxel_FrameGeneration Frayxel_FrameGeneration FrayxelFG Frayxel FrameGeneration 补帧 帧生成 自适应 目标帧率 刷新率比例 双向光流 计算着色器 D3D11 HDR scRGB SDR 2x 3x 4x generationMode multiplier adaptiveTargetSource adaptiveRefreshRatio adaptiveTargetFps qualityPreset Standard 标准 Balanced 均衡 Performance 性能 G-Sync VRR MIT 跨厂商"
+      },
+      "en-US": {
+        "name": "Frayxel FrameGeneration",
+        "subcategory": "Frame generation",
+        "summary": "Vendor-agnostic D3D11 compute-shader optical-flow FG (v0.8.3) with Fixed 2x–4x & Adaptive Target FPS for HDR (scRGB) & SDR (MIT).",
+        "details": "Pure D3D11 compute-shader bidirectional optical-flow frame generation powered by Frayxel Frame Generation v0.8.3 (MIT). Runs across NVIDIA, AMD, and Intel D3D11 (Feature Level 11_0) GPUs with zero external model files or external optical-flow dependency.\n\nSupports both Fixed multiplier (2x–4x) and Adaptive target FPS (50%–100% of display refresh rate—90%–95% recommended for G-Sync / FreeSync / VRR—or custom 30–360 FPS), dynamically generating 0–5 intermediate frames as source FPS fluctuates and passing through cleanly when source FPS meets target.\n\nSupports native HDR (linear scRGB FP16) and SDR across all three presets (Standard, Balanced, Performance). Base occlusion repair and white HUD protection stay active in all presets; Balanced and Performance automatically use full FP16 luma in HDR while running ~17% and ~62% faster in SDR.",
+        "search": "FrayxelFG\\Frayxel_FrameGeneration Frayxel_FrameGeneration FrayxelFG Frayxel FrameGeneration Frame generation adaptive target FPS refresh ratio optical flow compute shader D3D11 HDR scRGB SDR 2x 3x 4x generationMode multiplier adaptiveTargetSource adaptiveRefreshRatio adaptiveTargetFps qualityPreset Standard Balanced Performance G-Sync VRR MIT vendor-agnostic"
+      }
+    }
+  ]
+}

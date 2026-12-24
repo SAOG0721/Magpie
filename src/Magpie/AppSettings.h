@@ -38,6 +38,7 @@ struct _AppSettingsData {
 	uint32_t _experimentalDlssSrSettingsVersion = 1;
 	uint32_t _experimentalDepthRemovalVersion = 1;
 	uint32_t _experimentalOpticalFlowDefaultsVersion = 1;
+	uint32_t _experimentalGpuPriorityDefaultsVersion = 1;
 	uint32_t _experimentalXeSSFGSettingsVersion = 1;
 	uint32_t _experimentalProfileScopeVersion = 1;
 

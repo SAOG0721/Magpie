@@ -12,7 +12,8 @@ constexpr IssueAction GetDlssNrIssueAction(const DlssNrStatus& status, bool hasP
 	case DlssNrReason::LibraryMissing:
 	case DlssNrReason::LibraryLoadFailed:
 	case DlssNrReason::MissingExports:
-	case DlssNrReason::BuildDisabled: return IssueAction::ProgramDirectory;
+	case DlssNrReason::BuildDisabled:
+	case DlssNrReason::ModelExtractFailed: return IssueAction::ProgramDirectory;
 	case DlssNrReason::UnsupportedAdapter: return hasProfile ? IssueAction::Profile : IssueAction::Effects;
 	default: return IssueAction::Effects;
 	}

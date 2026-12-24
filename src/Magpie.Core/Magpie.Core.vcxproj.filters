@@ -145,6 +145,9 @@
     <ClInclude Include="FrameGuidanceService.h">
       <Filter>Render</Filter>
     </ClInclude>
+    <ClInclude Include="FrameGuidanceErrorMapping.h">
+      <Filter>Render</Filter>
+    </ClInclude>
     <ClInclude Include="MotionVectorRequest.h" />
     <ClInclude Include="PresentationFrameRate.h" />
     <ClInclude Include="FramePresentationTiming.h" />
@@ -187,6 +190,9 @@
       <Filter>Render</Filter>
     </ClInclude>
     <ClInclude Include="DLSSNRFilter.h">
+      <Filter>Render</Filter>
+    </ClInclude>
+    <ClInclude Include="DlssNrRuntime.h">
       <Filter>Render</Filter>
     </ClInclude>
     <ClInclude Include="GroupBEffectProtocol.h">
@@ -341,6 +347,9 @@
     <ClCompile Include="DLSSNRFilter.cpp">
       <Filter>Render</Filter>
     </ClCompile>
+    <ClCompile Include="DlssNrRuntime.cpp">
+      <Filter>Render</Filter>
+    </ClCompile>
     <ClCompile Include="ExclModeHelper.cpp">
       <Filter>Helpers</Filter>
     </ClCompile>
@@ -441,5 +450,11 @@
     <ClInclude Include="include\DLSSNRPerformanceParameters.h"><Filter>Include</Filter></ClInclude>
     <ClInclude Include="include\DLSSNRPerformanceState.h"><Filter>Include</Filter></ClInclude>
     <ClInclude Include="include\DLSSNRSubmissionWorker.h"><Filter>Include</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="FrayxelFrameGenerator.h"><Filter>Render</Filter></ClInclude>
+    <ClInclude Include="include\FrayxelFGParameters.h"><Filter>Include</Filter></ClInclude>
+    <ClInclude Include="include\AdaptiveFrameScheduler.h"><Filter>Include</Filter></ClInclude>
+    <ClCompile Include="FrayxelFrameGenerator.cpp"><Filter>Render</Filter></ClCompile>
   </ItemGroup>
 </Project>

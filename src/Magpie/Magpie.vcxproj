@@ -781,7 +781,7 @@
     <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\docs\licenses\NVIDIA-NVAPI.txt" DestinationFiles="$(OutDir)\NVIDIA-NVAPI-LICENSE.txt" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="CopyDLSSNRRuntime" AfterTargets="Build" Condition="$(EnableDLSSNR) And '$(Platform)' == 'x64'">
-    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)..\..\scripts\Copy-DlssnrDistribution.ps1&quot; -RuntimeDirectory &quot;$(DLSSNRRuntimeDir)&quot; -PackageDirectory &quot;$(OutDir).&quot;" />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)..\..\scripts\Copy-DlssnrDistribution.ps1&quot; -RuntimeDirectory &quot;$(DLSSNRRuntimeDir)&quot; -PackageDirectory &quot;$(OutDir).&quot; -AmdRuntimeDirectory &quot;$(DlssnrAmdRuntimeDir)&quot;" />
   </Target>
   <Target Name="CopyFSR2ZeroMVRuntime" AfterTargets="Build" Condition="$(EnableFSR2ZeroMV) And '$(Platform)' == 'x64'">
     <Copy SourceFiles="$(FSR2RuntimeDir)\ffx_fsr2_api_x64.dll;$(FSR2RuntimeDir)\ffx_fsr2_api_dx11_x64.dll" DestinationFolder="$(OutDir)" />
@@ -811,6 +811,14 @@
 	  <Copy SourceFiles="$(XeSSSdkDir)\LICENSE.txt" DestinationFiles="$(OutDir)\INTEL-XESS-LICENSE.txt" />
 	  <Copy SourceFiles="$(XeSSSdkDir)\third-party-programs.txt" DestinationFiles="$(OutDir)\INTEL-XESS-THIRD-PARTY.txt" />
 	</Target>
+  <Target Name="ValidateFrayxelFGRuntime" BeforeTargets="PrepareForBuild" Condition="$(EnableFrayxelFG) And '$(Platform)' == 'x64'">
+    <Error Condition="'$(FrayxelFgRuntimeDir)' == '' Or !Exists('$(FrayxelFgRuntimeDir)\frayxel_gpu.dll')" Text="FrayxelFG requires the prepared runtime bundle (frayxel_gpu.dll). Set FrayxelFgRuntimeDir or stage dependencies\frayxel-fg-runtime." />
+    <Error Condition="!Exists('$(FrayxelFgRuntimeDir)\include\frayxel_rt_d3d11.h')" Text="FrayxelFG requires public C headers under $(FrayxelFgRuntimeDir)\include." />
+    <Error Condition="!Exists('$(FrayxelFgRuntimeDir)\LICENSE-FRAYXEL.txt')" Text="FrayxelFG requires LICENSE-FRAYXEL.txt under $(FrayxelFgRuntimeDir)." />
+  </Target>
+  <Target Name="CopyFrayxelFGRuntime" AfterTargets="Build" Condition="$(EnableFrayxelFG) And '$(Platform)' == 'x64'">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\Copy-FrayxelDistribution.ps1&quot; -RuntimeDirectory &quot;$(FrayxelFgRuntimeDir)&quot; -PackageDirectory &quot;$(OutDir).&quot;" />
+  </Target>
   <Import Project="..\NvidiaVfxRuntime.props" />
   <Target Name="ValidateNvidiaVfxRuntime" BeforeTargets="CopyRTXVideoDenoiseRuntime" Condition="$(EnableNvidiaVfx) And '$(Platform)' == 'x64'">
     <Error Condition="'$(NvidiaVfxRuntimeLayout)' != 'Minimal' And '$(NvidiaVfxRuntimeLayout)' != 'Full'" Text="NvidiaVfxRuntimeLayout must be Minimal or Full." />

@@ -366,6 +366,73 @@
 				</Setter.Value>
 			</Setter>
 		</Style>
+		<Style x:Key="SegmentedTabRadioButtonStyle" TargetType="RadioButton">
+			<Setter Property="MinWidth" Value="0" />
+			<Setter Property="MinHeight" Value="30" />
+			<Setter Property="Padding" Value="4,5" />
+			<Setter Property="FontSize" Value="12" />
+			<Setter Property="HorizontalAlignment" Value="Stretch" />
+			<Setter Property="VerticalAlignment" Value="Stretch" />
+			<Setter Property="HorizontalContentAlignment" Value="Center" />
+			<Setter Property="VerticalContentAlignment" Value="Center" />
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="RadioButton">
+						<Grid x:Name="PillRoot" CornerRadius="4" Background="Transparent">
+							<VisualStateManager.VisualStateGroups>
+								<VisualStateGroup x:Name="CommonStates">
+									<VisualState x:Name="Normal" />
+									<VisualState x:Name="PointerOver">
+										<VisualState.Setters>
+											<Setter Target="HoverBackdrop.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+										</VisualState.Setters>
+									</VisualState>
+									<VisualState x:Name="Pressed">
+										<VisualState.Setters>
+											<Setter Target="HoverBackdrop.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+											<Setter Target="CheckedBackdrop.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+										</VisualState.Setters>
+									</VisualState>
+									<VisualState x:Name="Disabled">
+										<VisualState.Setters>
+											<Setter Target="PillRoot.Opacity" Value="0.5" />
+										</VisualState.Setters>
+									</VisualState>
+								</VisualStateGroup>
+								<VisualStateGroup x:Name="CheckStates">
+									<VisualState x:Name="Checked">
+										<VisualState.Setters>
+											<Setter Target="CheckedBackdrop.Opacity" Value="1" />
+											<Setter Target="SelectionPill.Opacity" Value="1" />
+											<Setter Target="PillContent.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+											<Setter Target="PillContent.FontWeight" Value="SemiBold" />
+										</VisualState.Setters>
+									</VisualState>
+									<VisualState x:Name="Unchecked" />
+									<VisualState x:Name="Indeterminate" />
+								</VisualStateGroup>
+							</VisualStateManager.VisualStateGroups>
+							<Border x:Name="HoverBackdrop" CornerRadius="4" Background="Transparent" />
+							<Border x:Name="CheckedBackdrop" CornerRadius="4" BorderThickness="1" Opacity="0"
+							        Background="{ThemeResource ControlFillColorDefaultBrush}"
+							        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" />
+							<ContentPresenter x:Name="PillContent"
+							                  Content="{TemplateBinding Content}"
+							                  ContentTemplate="{TemplateBinding ContentTemplate}"
+							                  ContentTransitions="{TemplateBinding ContentTransitions}"
+							                  Padding="{TemplateBinding Padding}"
+							                  FontSize="{TemplateBinding FontSize}"
+							                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+							                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+							                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+							<Border x:Name="SelectionPill" Width="18" Height="3" CornerRadius="1.5"
+							        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
+							        Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0" />
+						</Grid>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
 		<DataTemplate x:Key="EffectHeaderChoiceTemplate" x:DataType="local:ScalingModeParameter">
 			<StackPanel Width="250" Spacing="4" Visibility="{x:Bind IsVisible, Mode=OneWay}">
 				<Grid HorizontalAlignment="Left" ColumnSpacing="4">
@@ -428,6 +495,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
@@ -885,7 +953,101 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <StackPanel Grid.Row="6" Margin="0,6,0,0" Spacing="6" MaxWidth="260" HorizontalAlignment="Stretch">
+                <StackPanel Grid.Row="6" Margin="0,10,0,0" Spacing="6"
+                            Width="260" HorizontalAlignment="Left"
+                            Visibility="{x:Bind IsFrayxelFG, Mode=OneTime}">
+                    <Grid HorizontalAlignment="Left" ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
+                                    Background="Transparent"
+                                    AutomationProperties.HelpText="{x:Bind FrayxelPresetTooltip, Mode=OneTime}">
+                            <ToolTipService.ToolTip>
+                                <ToolTip MaxWidth="360" Placement="Top">
+                                    <TextBlock Text="{x:Bind FrayxelPresetTooltip, Mode=OneTime}"
+                                               MaxWidth="328" TextWrapping="Wrap" />
+                                </ToolTip>
+                            </ToolTipService.ToolTip>
+                            <TextBlock Text="{x:Bind FrayxelPresetHeader, Mode=OneTime}" VerticalAlignment="Center" />
+                            <FontIcon FontSize="11" Opacity="0.55" Glyph="&#xE946;" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Padding="4" MinWidth="22" MinHeight="22"
+                                VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                Click="{x:Bind ResetFrayxelPreset}"
+                                Visibility="{x:Bind IsFrayxelPresetModified, Mode=OneWay}">
+                            <ToolTipService.ToolTip>
+                                <ToolTip MaxWidth="360" Placement="Top">
+                                    <TextBlock x:Uid="ScalingModes_Parameters_ResetItemTip" TextWrapping="Wrap" />
+                                </ToolTip>
+                            </ToolTipService.ToolTip>
+                            <FontIcon FontSize="11" Glyph="&#xE777;" />
+                        </Button>
+                    </Grid>
+                    <Border CornerRadius="6" Padding="3" HorizontalAlignment="Stretch"
+                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                            BorderThickness="1">
+                        <Grid ColumnSpacing="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <RadioButton Grid.Column="0"
+                                         Style="{StaticResource SegmentedTabRadioButtonStyle}"
+                                         Content="{x:Bind FrayxelPresetStandardLabel, Mode=OneTime}"
+                                         IsChecked="{x:Bind IsFrayxelPresetStandard, Mode=TwoWay}" />
+                            <RadioButton Grid.Column="1"
+                                         Style="{StaticResource SegmentedTabRadioButtonStyle}"
+                                         Content="{x:Bind FrayxelPresetBalancedLabel, Mode=OneTime}"
+                                         IsChecked="{x:Bind IsFrayxelPresetBalanced, Mode=TwoWay}" />
+                            <RadioButton Grid.Column="2"
+                                         Style="{StaticResource SegmentedTabRadioButtonStyle}"
+                                         Content="{x:Bind FrayxelPresetPerformanceLabel, Mode=OneTime}"
+                                         IsChecked="{x:Bind IsFrayxelPresetPerformance, Mode=TwoWay}" />
+                        </Grid>
+                    </Border>
+                    <Border Padding="10,8" CornerRadius="6"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1">
+                        <ItemsControl IsTabStop="False" ItemsSource="{x:Bind FrayxelCapabilities, Mode=OneTime}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="6" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:FrayxelCapabilityItem">
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="14" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Grid.Column="0" FontSize="11" VerticalAlignment="Center"
+                                                  Glyph="&#xE73E;"
+                                                  Foreground="{ThemeResource SystemFillColorAttentionBrush}"
+                                                  Visibility="{x:Bind IsActive, Mode=OneWay}" />
+                                        <FontIcon Grid.Column="0" FontSize="11" VerticalAlignment="Center"
+                                                  Glyph="&#xE711;"
+                                                  Foreground="{ThemeResource TextFillColorDisabledBrush}"
+                                                  Visibility="{x:Bind IsInactive, Mode=OneWay}" />
+                                        <TextBlock Grid.Column="1" FontSize="12" VerticalAlignment="Center"
+                                                   TextWrapping="Wrap"
+                                                   Text="{x:Bind Label, Mode=OneTime}" />
+                                        <TextBlock Grid.Column="2" FontSize="11" VerticalAlignment="Center"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Text="{x:Bind StatusText, Mode=OneWay}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                </StackPanel>
+                <StackPanel Grid.Row="7" Margin="0,6,0,0" Spacing="6" MaxWidth="260" HorizontalAlignment="Stretch">
                     <Button Visibility="{x:Bind ShowMatchDisplayWhite, Mode=OneWay}"
                             Click="{x:Bind MatchDisplayWhite}"
                             HorizontalAlignment="Stretch" Padding="10,5">
@@ -895,7 +1057,7 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
-                <StackPanel Grid.Row="7" Margin="0,8,0,0" Spacing="8"
+                <StackPanel Grid.Row="8" Margin="0,8,0,0" Spacing="8"
                             Visibility="{x:Bind ShowBottomResetAll, Mode=OneTime}">
                     <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Opacity="0.6" />
                     <Button HorizontalAlignment="Right" Padding="10,4"

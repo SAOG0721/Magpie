@@ -297,7 +297,7 @@ private:
 	std::optional<OverlaySessionState> _repositionOverlayState;
 	std::optional<bool> _pendingWindowedMode;
 	std::optional<std::pair<std::vector<EffectOption>, SessionPerformanceSettings>> _pendingManualParameterRestart;
-	GpuPriorityMode _liveRequestedGpuPriority = GpuPriorityMode::High;
+	GpuPriorityMode _liveRequestedGpuPriority = GpuPriorityMode::Realtime;
 	std::unique_ptr<class Renderer> _renderer;
 	std::unique_ptr<class CursorManager> _cursorManager;
 

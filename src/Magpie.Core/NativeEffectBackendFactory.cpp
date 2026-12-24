@@ -5,6 +5,7 @@
 #include "NgxRuntimeGuard.h"
 #include "DLSSNRFilter.h"
 #include "DLSSNRMultiPass.h"
+#include "DlssNrRuntime.h"
 #include "DLSSSRUpscaler.h"
 #include "FSR2ZeroMVUpscaler.h"
 #include "FSR3ZeroMVUpscaler.h"
@@ -56,7 +57,13 @@ static std::string DescribeNativeFailure(DeviceResources& resources, ID3D11Textu
 static std::string DlssNrEnvironment(DeviceResources& resources, ID3D11Texture2D* input,
 	ID3D11Texture2D* output, const Logger::DiagnosticCapture& diagnostic) {
 	std::string result = DescribeNativeFailure(resources, input, output, diagnostic);
-	const auto path = Win32Helper::GetExePath().parent_path() / L"nvngx_dlssnr.dll";
+	const auto appDir = Win32Helper::GetExePath().parent_path();
+	const auto adapterKind = ClassifyDlssNrAdapter(resources.GetGraphicsAdapter());
+	if (adapterKind != DlssNrAdapterKind::Nvidia) {
+		result += "\n" + DescribeExternalDlssNrEnvironment(appDir);
+		return result;
+	}
+	const auto path = appDir / L"nvngx_dlssnr.dll";
 	result += "\nRequested DLSSNR DLL (on disk): " + StrHelper::UTF16ToUTF8(path.native());
 	DWORD unused = 0;
 	const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &unused);
@@ -145,10 +152,7 @@ NativeEffectBackendResult CreateNativeEffectBackend(
 		input->GetDesc(&endpoint);
 		auto backend = std::make_unique<DLSSNRMultiPass>();
 		Logger::DiagnosticCapture diagnostic;
-		DXGI_ADAPTER_DESC1 adapter{};
-		const bool nonNvidia = resources.GetGraphicsAdapter() &&
-			SUCCEEDED(resources.GetGraphicsAdapter()->GetDesc1(&adapter)) && adapter.VendorId != 0x10DE;
-		const bool initialized = !nonNvidia && backend->Initialize(resources, ngxCore, input, output, option,
+		const bool initialized = backend->Initialize(resources, ngxCore, input, output, option,
 			hdrEnabled && endpoint.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
 		const auto environment = DlssNrEnvironment(resources, input, output, diagnostic) + "\n" +
 			(backend->LibraryInfo().empty() ? "DLSSNR loaded module: not reached or unavailable" : backend->LibraryInfo());
@@ -160,9 +164,7 @@ NativeEffectBackendResult CreateNativeEffectBackend(
 			const auto mode = option.parameters.find("processingMode");
 			const bool performance = mode != option.parameters.end() && mode->second != 0;
 			const bool stopped = multiPass || performance || !IsDLSSNRPerformanceOptionValid(option) || NgxRuntimeGuard::IsFaulted();
-			const auto failure = nonNvidia
-				? DlssNrFailure{ DlssNrStage::Initialize, DlssNrReason::UnsupportedAdapter, DlssNrCodeKind::None, 0, "Selected adapter is not NVIDIA" }
-				: backend->GetDlssNrFailure();
+			const auto failure = backend->GetDlssNrFailure();
 			Logger::Get().Warn(fmt::format("DLSSNR STATUS: Feature=18 created=false fallback={}",
 				stopped ? "none-chain-stopped" : "pass-through"));
 			return { stopped, nullptr, stopped ? ScalingError::DlssNrStopped : ScalingError::DlssNrUnavailable,

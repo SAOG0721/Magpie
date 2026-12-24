@@ -1,6 +1,7 @@
 #pragma once
 #include "EffectParameterGroupViewModel.g.h"
 #include "EffectParametersViewModel.g.h"
+#include "FrayxelCapabilityItem.g.h"
 #include "OKLabNavGroup.g.h"
 #include "OKLabSectionItem.g.h"
 #include "OKLabSwatchItem.g.h"
@@ -205,9 +206,10 @@ struct ScalingModeParameter : ScalingModeParameterT<ScalingModeParameter>,
 	}
 	void ConfigureDescriptor(const ::Magpie::EffectParameterDesc& value) { _descriptor = value; }
 	void AllowNumericTextInput(bool value) noexcept { _allowNumericTextInput = value; }
+	void ValueSuffix(std::wstring_view suffix) { _valueSuffix = suffix; }
 	bool IsPreciseInput() const noexcept { return (_descriptor && _descriptor->inputStep > 0) || _allowNumericTextInput; }
 	bool IsLegacyNumeric() const noexcept { return !IsPreciseInput(); }
-	hstring EditableValue() const noexcept { return ValueText(); }
+	hstring EditableValue() const noexcept;
 	void EditableValue(hstring const& value);
 	hstring InputError() const noexcept { return _inputError; }
 	bool HasInputError() const noexcept { return !_inputError.empty(); }
@@ -380,6 +382,7 @@ private:
 	hstring _inputError;
 	hstring _subheader;
 	bool _allowNumericTextInput = false;
+	std::wstring _valueSuffix;
 	double _oklabRowWidth = 300.0;
 };
 
@@ -487,6 +490,35 @@ private:
 	Media::SolidColorBrush _swatchBrush{ nullptr };
 	bool _isSelected = false;
 	bool _isModified = false;
+};
+
+struct FrayxelCapabilityItem :
+		FrayxelCapabilityItemT<FrayxelCapabilityItem>,
+		wil::notify_property_changed_base<FrayxelCapabilityItem> {
+	FrayxelCapabilityItem(hstring label, hstring statusText, bool isActive)
+		: _label(std::move(label)), _statusText(std::move(statusText)), _isActive(isActive) {}
+
+	hstring Label() const noexcept { return _label; }
+	hstring StatusText() const noexcept { return _statusText; }
+	bool IsActive() const noexcept { return _isActive; }
+	bool IsInactive() const noexcept { return !_isActive; }
+
+	void Update(hstring statusText, bool isActive) {
+		if (_statusText != statusText) {
+			_statusText = std::move(statusText);
+			RaisePropertyChanged(L"StatusText");
+		}
+		if (_isActive != isActive) {
+			_isActive = isActive;
+			RaisePropertyChanged(L"IsActive");
+			RaisePropertyChanged(L"IsInactive");
+		}
+	}
+
+private:
+	hstring _label;
+	hstring _statusText;
+	bool _isActive = false;
 };
 
 struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersViewModel>,
@@ -616,6 +648,21 @@ struct EffectParametersViewModel : EffectParametersViewModelT<EffectParametersVi
 	bool ShowMatchDisplayWhite() const noexcept { return _showMatchDisplayWhite; }
 	hstring MatchDisplayWhiteLabel() const noexcept { return _matchDisplayWhiteLabel; }
 	void MatchDisplayWhite();
+	bool IsFrayxelFG() const noexcept;
+	bool IsFrayxelPresetStandard() const noexcept { return _frayxelPresetIndex == 0; }
+	void IsFrayxelPresetStandard(bool value) { if (value) _SetFrayxelPresetIndex(0); }
+	bool IsFrayxelPresetBalanced() const noexcept { return _frayxelPresetIndex == 1; }
+	void IsFrayxelPresetBalanced(bool value) { if (value) _SetFrayxelPresetIndex(1); }
+	bool IsFrayxelPresetPerformance() const noexcept { return _frayxelPresetIndex == 2; }
+	void IsFrayxelPresetPerformance(bool value) { if (value) _SetFrayxelPresetIndex(2); }
+	bool IsFrayxelPresetModified() const noexcept { return _frayxelPresetIndex != 1; }
+	void ResetFrayxelPreset();
+	hstring FrayxelPresetHeader() const;
+	hstring FrayxelPresetTooltip() const;
+	hstring FrayxelPresetStandardLabel() const;
+	hstring FrayxelPresetBalancedLabel() const;
+	hstring FrayxelPresetPerformanceLabel() const;
+	IVector<IInspectable> FrayxelCapabilities() const noexcept { return _frayxelCapabilities; }
 
 	void UpdateLayoutSize(double availableWidth, double availableHeight);
 	void RefreshChainState() {
@@ -668,6 +715,12 @@ private:
 	int32_t _okSection=0,_okColor=0,_okSlot=0,_okCurve=0,_okPreset=0,_okDragPoint=-1;
 	int32_t _okWheel=0;
 	int32_t _dlssnrTab=0;
+	int32_t _frayxelPresetIndex = 1;
+	IVector<IInspectable> _frayxelCapabilities{ nullptr };
+	std::vector<com_ptr<FrayxelCapabilityItem>> _frayxelCapabilityImpls;
+	void _SetFrayxelPresetIndex(int32_t value);
+	void _InitFrayxelCapabilities();
+	void _RefreshFrayxelCapabilities();
 	bool _okWheelDragging=false;
 	bool _okShowRawCurveCoords=false;
 	bool _okViewingA=false;

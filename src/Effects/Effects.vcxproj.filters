@@ -555,4 +555,8 @@
     <CopyFileToFolders Include="FSR3FG\FSR3_FrameGeneration.hlsl"><Filter>FSR3FG</Filter></CopyFileToFolders>
     <Filter Include="FSR3FG"><UniqueIdentifier>{08cf8db3-d339-495f-9a7a-56a2b3a819ec}</UniqueIdentifier></Filter>
   </ItemGroup>
+  <ItemGroup>
+    <CopyFileToFolders Include="FrayxelFG\Frayxel_FrameGeneration.hlsl"><Filter>FrayxelFG</Filter></CopyFileToFolders>
+    <Filter Include="FrayxelFG"><UniqueIdentifier>{5c4a7b2e-9f18-4d63-a42b-7e10c84d6f31}</UniqueIdentifier></Filter>
+  </ItemGroup>
 </Project>

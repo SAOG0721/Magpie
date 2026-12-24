@@ -114,14 +114,24 @@ enum class FrameGenerationEffectKind : uint8_t {
 	XeSSX2,
 	XeSSMultiFrame,
 	NvidiaVfx,
-	FSR3
+	FSR3,
+	Frayxel
 };
+
+inline bool IsSoftwareFrameGenerationEffectKind(
+	FrameGenerationEffectKind kind
+) noexcept {
+	return kind == FrameGenerationEffectKind::DLSS ||
+		kind == FrameGenerationEffectKind::NvidiaVfx ||
+		kind == FrameGenerationEffectKind::Frayxel;
+}
 
 inline FrameGenerationEffectKind ClassifyFrameGenerationEffect(
 	std::string_view name
 ) noexcept {
 	if (name == "FSR3FG\\FSR3_FrameGeneration") return FrameGenerationEffectKind::FSR3;
 	if (name == "NvidiaVFX\\VFG") return FrameGenerationEffectKind::NvidiaVfx;
+	if (name == "FrayxelFG\\Frayxel_FrameGeneration") return FrameGenerationEffectKind::Frayxel;
 	if (name == "DLSSFG\\DLSS_FrameGeneration") {
 		return FrameGenerationEffectKind::DLSS;
 	}
@@ -139,6 +149,7 @@ inline FrameGenerationEffectKind ClassifyFrameGenerationEffect(
 ) noexcept {
 	if (name == L"FSR3FG\\FSR3_FrameGeneration") return FrameGenerationEffectKind::FSR3;
 	if (name == L"NvidiaVFX\\VFG") return FrameGenerationEffectKind::NvidiaVfx;
+	if (name == L"FrayxelFG\\Frayxel_FrameGeneration") return FrameGenerationEffectKind::Frayxel;
 	if (name == L"DLSSFG\\DLSS_FrameGeneration") {
 		return FrameGenerationEffectKind::DLSS;
 	}
@@ -241,7 +252,7 @@ struct OverlaySessionState {
 struct SessionPerformanceSettings {
 	FrameRefreshSettings frameRefresh{};
 	bool rtssContentSync = false;
-	GpuPriorityMode gpuPriority = GpuPriorityMode::High;
+	GpuPriorityMode gpuPriority = GpuPriorityMode::Realtime;
 	CpuPriorityMode cpuPriority = CpuPriorityMode::Normal;
 	PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot;
 	DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Dynamic;
@@ -273,7 +284,7 @@ struct EffectParameterSessionState {
 	explicit EffectParameterSessionState(const std::vector<EffectOption>& effects,
 		FrameRefreshSettings frameRefresh = {}, bool simpleFrameRefresh = false,
 		bool rtssContentSync = false, bool rtssGlobalScope = false,
-		GpuPriorityMode gpuPriority = GpuPriorityMode::High,
+		GpuPriorityMode gpuPriority = GpuPriorityMode::Realtime,
 		CpuPriorityMode cpuPriority = CpuPriorityMode::Normal,
 		PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot,
 		DuplicateFrameDetectionMode duplicateFrameDetectionMode = DuplicateFrameDetectionMode::Dynamic)
@@ -412,8 +423,8 @@ struct EffectParametersRequest {
 	bool rtssContentSync = false;
 	bool previousRtssContentSync = false;
 	bool hasPerformanceFields = false;
-	GpuPriorityMode gpuPriority = GpuPriorityMode::High;
-	GpuPriorityMode previousGpuPriority = GpuPriorityMode::High;
+	GpuPriorityMode gpuPriority = GpuPriorityMode::Realtime;
+	GpuPriorityMode previousGpuPriority = GpuPriorityMode::Realtime;
 	CpuPriorityMode cpuPriority = CpuPriorityMode::Normal;
 	CpuPriorityMode previousCpuPriority = CpuPriorityMode::Normal;
 	PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot;
@@ -654,7 +665,7 @@ struct ScalingOptions {
 	bool isVRREnabled = false;
 	RenderSyncMode syncMode = RenderSyncMode::Default;
 	uint32_t targetFrameQueue = 0;
-	GpuPriorityMode gpuPriority = GpuPriorityMode::High;
+	GpuPriorityMode gpuPriority = GpuPriorityMode::Realtime;
 	CpuPriorityMode cpuPriority = CpuPriorityMode::Normal;
 	PublicationBufferMode publicationBufferMode = PublicationBufferMode::DualSlot;
 	SessionWindowIdentity mainUI;
