@@ -166,7 +166,7 @@ bool GraphicsCaptureFrameSource::_Initialize() noexcept {
 			if (flowMethod == static_cast<int>(OpticalFlowMethod::Nvidia)) {
 				hasNvofConsumer = true;
 			} else if (flowMethod == static_cast<int>(OpticalFlowMethod::Amd)) {
-				// AMDOF Performance (0) already runs Prepare CS on BGRA; Quality (1) / HigherQuality (2) benefit from RGBA8
+				// AMDOF Performance (0) already runs Prepare CS on BGRA; Quality (1) benefits from RGBA8
 				if (readIntParam(effect, "amdOpticalFlowMode", 1) >= 1) {
 					hasRgbaConsumer = true;
 				}

@@ -1555,7 +1555,7 @@
       "details": "将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。 支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++／CPM-LK，性能／均衡／质量三档；与 NVIDIA 光流一致，采用固定 1.0 常规／0.0 重置置信度）。",
       "level": "diagnostic",
       "recommendation": "调试用途",
-      "search": "Diagnostics\\FrameGuidance_Confidence FrameGuidance Confidence 诊断调试 诊断 Diagnostics\\FrameGuidance_Confidence Optical Flow Method OF Quality OF Quality 用色图查看帧间运动估计的可靠程度。 将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "Diagnostics\\FrameGuidance_Confidence FrameGuidance Confidence 诊断调试 诊断 Diagnostics\\FrameGuidance_Confidence Optical Flow Method OF Quality OF Quality 用色图查看帧间运动估计的可靠程度。 将运动估计的置信度显示为色图，帮助定位遮挡、快速运动和低可信区域。用于调试时序处理，保持输入尺寸；放在需要观察的位置查看诊断结果。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -1571,7 +1571,7 @@
       "details": "以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。 兼容性：仅支持 SDR；开启 Windows HDR 时需在前后配合「HDR → SDR」与「SDR → HDR」使用。 支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++／CPM-LK，性能／均衡／质量三档，默认质量档）。",
       "level": "diagnostic",
       "recommendation": "调试用途",
-      "search": "Diagnostics\\FrameGuidance_Motion FrameGuidance Motion 诊断调试 诊断 Diagnostics\\FrameGuidance_Motion Optical Flow Method OF Quality OF Quality Display Gain 用色图查看连续捕获帧的运动方向与幅度。 以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "Diagnostics\\FrameGuidance_Motion FrameGuidance Motion 诊断调试 诊断 Diagnostics\\FrameGuidance_Motion Optical Flow Method OF Quality OF Quality Display Gain 用色图查看连续捕获帧的运动方向与幅度。 以色相表示运动方向，以亮度和饱和度表示位移强弱，适合检查光流估计。保持输入尺寸；先选择可用的光流方式，再用增益调节色图的可见程度。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -1587,7 +1587,7 @@
       "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。模型预设默认 K，可按效果实例选择；修改后重新启动缩放。硬件与 HDR：仅限 NVIDIA RTX 20–50 系列显卡（推荐 40/50 系），支持原生 HDR；默认使用 Preset K 时序重建模型。 光流支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++ 主打低开销与综合均衡，CPM-LK 侧重高速大位移与锐利边缘，均提供性能／均衡／质量三档，默认质量档）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "DLSS\\DLSS_SR DLSS SR 放大与超分 时序重建 DLSS\\DLSS_SR DLSS\\DLSS_ZeroMV DLSS\\DLSS_ZeroMV_Jitter DLSS\\DLSS_OpticalFlow Optical Flow Method OF Quality OF Quality DLSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。 模型预设默认 K，可按效果实例选择；修改后重新启动缩放。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "DLSS\\DLSS_SR DLSS SR 放大与超分 时序重建 DLSS\\DLSS_SR DLSS\\DLSS_ZeroMV DLSS\\DLSS_ZeroMV_Jitter DLSS\\DLSS_OpticalFlow Optical Flow Method OF Quality OF Quality DLSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的 NVIDIA RTX 渲染 GPU 与配套 DLSS 运行库。 模型预设默认 K，可按效果实例选择；修改后重新启动缩放。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -1603,7 +1603,7 @@
       "details": "生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启 Magpie。模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。硬件与 HDR：仅限 NVIDIA RTX 40/50 系列显卡，支持原生 HDR。 光流支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++ 主打综合均衡，CPM-LK 侧重高速大位移与锐利边缘，均提供性能／均衡／质量三档，默认质量档）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration 在连续画面之间补帧，可选 2×～4× 倍率。 生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启 Magpie。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "DLSSFG\\DLSS_FrameGeneration DLSS FrameGeneration 在连续画面之间补帧，可选 2×～4× 倍率。 生成中间帧，让游戏与视频的运动呈现更连贯，保持画面尺寸。先选 2×，并在“帧率与刷新”中设置基础帧率。需要支持相应倍率的 NVIDIA 渲染 GPU、驱动与随附兼容运行库；切换渲染显卡后需重启 Magpie。 模型预设可选自动、A、B、C，默认自动；修改后重新启动缩放。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -1619,7 +1619,7 @@
       "details": "基于 NVIDIA DLSS Neural Rendering 的实时 AI 画面重塑滤镜，可在保持原分辨率下重构质感、光影与结构，支持逐帧与隔帧两种模式及 1～3 次串联处理。\n\n完整支持原生 HDR 与 SDR 链路，包括调整输入分辨率（手动或自适应）、全部 14 项 Oklab 残差细节与色彩保护控制、隔帧复用以及抗闪烁防抖。光流支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++ 主打综合均衡，CPM-LK 侧重高速大位移与锐利边缘；与 NVIDIA 光流一致，采用固定 1.0 常规／0.0 重置置信度，均提供性能／均衡／质量三档，默认质量档）。\n\n硬件要求：仅限 NVIDIA RTX 20–50 系列显卡（推荐 40/50 系）并需配套运行库。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI 画面重塑 Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix 逐帧 隔帧 NR 更新间隔 每 2 帧 每 3 帧 每 4 帧 用 AI 重塑纹理与细节，保持画面尺寸。 支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。 AMD 光流 更高质量 NVIDIA AI 画面重塑滤镜，支持原生 HDR 与 SDR、1～3 次处理、分辨率缩放与细节微调。 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "DLSSNR\\DLSSNR_AI_Filter DLSSNR AI Filter AI 画面重塑 Model Preset Adjust Input Resolution Overall Strength Chroma Strength Overall Lightness Strength Shadow / Structure Strength Midtone Strength Highlight / Glow Strength Residual Performance Low-frequency Range Strength High-frequency Range Strength Hue Protection Chroma Protection Shadow Protection Highlight Protection Overcorrection Suppression Diagnostic View Resolution Control Input Resolution (%) Processing Mode NR Update Interval Residual Reuse Optical Flow Method Optical Flow Quality Optical Flow Quality NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix Multi Pass Anti-flicker Anti-flicker Response Time (ms) NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix NR Style NR Intensity Local Tone Strength Local Structure Strength Skin Structure Strength Auto mask UI fix 逐帧 隔帧 NR 更新间隔 每 2 帧 每 3 帧 每 4 帧 用 AI 重塑纹理与细节，保持画面尺寸。 支持自动、HT、CC Small FP8 模型，可调整明暗、色度与细节。逐帧和隔帧支持 1～3 遍串联处理。隔帧每 2、3 或 4 帧更新完整 NR，期间复用增强。可调整输入分辨率、光流和抗闪烁。 AMD 光流 NVIDIA AI 画面重塑滤镜，支持原生 HDR 与 SDR、1～3 次处理、分辨率缩放与细节微调。 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -1691,7 +1691,7 @@
       "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。 硬件与 HDR：跨厂商支持任意 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。 光流支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++ 主打低开销与综合均衡，CPM-LK 侧重高速大位移与锐利边缘，均提供性能／均衡／质量三档，默认质量档）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "FSR2\\FSR2_SR FSR2 SR 放大与超分 时序重建 FSR2\\FSR2_SR Optical Flow Method OF Quality OF Quality FSR2 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "FSR2\\FSR2_SR FSR2 SR 放大与超分 时序重建 FSR2\\FSR2_SR Optical Flow Method OF Quality OF Quality FSR2 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。需要受支持的渲染 GPU 与配套 FSR2 运行库。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -1707,7 +1707,7 @@
       "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。 硬件与 HDR：跨厂商支持任意 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。相比 FSR4_SR，FSR3_SR 兼容性更广、开销更低。 光流支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++ 主打低开销与综合均衡，CPM-LK 侧重高速大位移与锐利边缘，均提供性能／均衡／质量三档，默认质量档）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "FSR3\\FSR3_SR FSR3 SR 放大与超分 时序重建 FSR3\\FSR3_SR Optical Flow Method OF Quality OF Quality FSR3 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "FSR3\\FSR3_SR FSR3 SR 放大与超分 时序重建 FSR3\\FSR3_SR Optical Flow Method OF Quality OF Quality FSR3 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR3 运行库。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -1723,7 +1723,7 @@
       "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。 硬件与 HDR：跨厂商支持 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。相比 FSR3_SR，FSR4_SR 采用新一代机器学习时序重建，运动边缘更稳但开销更高。 光流支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++ 主打低开销与综合均衡，CPM-LK 侧重高速大位移与锐利边缘，均提供性能／均衡／质量三档，默认质量档）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "FSR4\\FSR4_SR FSR4 SR 放大与超分 时序重建 FSR4\\FSR4_SR Optical Flow Method OF Quality OF Quality FSR4 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "FSR4\\FSR4_SR FSR4 SR 放大与超分 时序重建 FSR4\\FSR4_SR Optical Flow Method OF Quality OF Quality FSR4 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 FSR4 运行库。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -3219,7 +3219,7 @@
       "details": "结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。 硬件与 HDR：跨厂商支持任意 D3D12 显卡（Intel Arc 走 XMX 加速，AMD / NVIDIA 走 DP4a 路径），支持原生 HDR。 光流支持 AMD 光流、NVIDIA 光流与跨厂商自研层流 OF（DIS++ 主打低开销与综合均衡，CPM-LK 侧重高速大位移与锐利边缘，均提供性能／均衡／质量三档，默认质量档）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "XeSS\\XeSS_SR XeSS SR 放大与超分 时序重建 XeSS\\XeSS_SR Optical Flow Method OF Quality OF Quality XeSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "XeSS\\XeSS_SR XeSS SR 放大与超分 时序重建 XeSS\\XeSS_SR Optical Flow Method OF Quality OF Quality XeSS 时序超分，结合连续帧重建放大细节。 结合当前画面与帧历史重建细节，适合游戏和连续视频的放大。在效果组中设置放大尺寸，可通过光流选项加入从捕获画面估计的运动信息。每轴支持 1×～3×，需要受支持的渲染 GPU 与配套 XeSS 运行库。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },
@@ -3235,7 +3235,7 @@
       "details": "在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。 硬件与 HDR：跨厂商支持任意 D3D12 显卡（AMD / NVIDIA / Intel），支持原生 HDR。 光流支持 AMD 光流、NVIDIA 光流（仅 2×）与跨厂商自研层流 OF（2×–4× 全倍率支持；DIS++ 综合均衡，CPM-LK 擅长高速大位移与锐利边缘，均提供性能／均衡／质量三档，默认质量档）。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "XeSSFG\\XeSS_FrameGeneration XeSS FrameGeneration XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV XeSS Frame Generation 为游戏与视频补帧，可选 2×～4× 倍率。 在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。 AMD 光流 更高质量 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "XeSSFG\\XeSS_FrameGeneration XeSS FrameGeneration XeSSFG\\XeSS_FrameGeneration_x2_ZeroMV XeSSFG\\XeSS_MultiFrameGeneration_ZeroMV XeSS Frame Generation 为游戏与视频补帧，可选 2×～4× 倍率。 在连续画面之间生成中间帧，让运动呈现更连贯，保持画面尺寸。可从默认 2×、AMD 光流质量档开始。需要受支持的渲染 GPU 与配套运行库；非 Intel 显卡的 3×／4× 使用本项目实验兼容路径。 AMD 光流 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": {
         "id": "xessfg",
         "name": "XeSS Frame Generation",
@@ -3384,7 +3384,7 @@
       "details": "基于 AMD FidelityFX FSR 3 的实验性固定 2× 补帧后端（需要 x64 构建与配套运行库），通过光流运动估计在真实帧之间插入中间帧以提升流畅度。\n\n支持原生 HDR 与 SDR 链路；跨厂商兼容任意支持 D3D12 的显卡（AMD / NVIDIA / Intel）。默认推荐使用外部 AMD 光流（质量），也可选跨厂商自研层流 OF（DIS++ 综合均衡、CPM-LK 擅长高速大位移与锐利边缘，均提供性能／均衡／质量三档，默认质量档）或在受支持的 NVIDIA 显卡上选用 NVOF；仅接受兼容清单内的搭配效果，不强制搭配 FSR 超分。",
       "level": "advanced",
       "recommendation": "进阶／实验",
-      "search": "FSR3FG\\FSR3_FrameGeneration FSR3_FrameGeneration FSR3FG FSR 3 FG FSR3_FrameGeneration AMD FidelityFX opticalFlowMethod Optical Flow Method 1 AMDOF 2 NVOF amdOpticalFlowMode OF Quality 0 Performance 1 Quality nvidiaOpticalFlowQuality OF Quality 1 Performance 2 Balanced (Recommended) 3 Quality 4 High Quality (High Cost) 5 Highest Quality (Very High Cost) FSR3 FrameGeneration 补帧与帧率 补帧 生成中间帧，让 SDR 画面以固定 2× 倍率补帧。 在连续画面之间生成中间帧，适合改善游戏和视频的运动连贯性，保持画面尺寸。从默认 AMDOF 质量档开始，按处理余量调整光流质量。实验性功能，需支持该功能的 x64 程序、渲染 GPU 与配套运行库；仅支持 SDR 及已适配的效果组合，画面须完整位于输出区域内。 AMD 光流 更高质量 AMD FSR 3 固定 2× 补帧，支持原生 HDR 与 SDR，跨厂商 D3D12 显卡可用（实验性）。 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
+      "search": "FSR3FG\\FSR3_FrameGeneration FSR3_FrameGeneration FSR3FG FSR 3 FG FSR3_FrameGeneration AMD FidelityFX opticalFlowMethod Optical Flow Method 1 AMDOF 2 NVOF amdOpticalFlowMode OF Quality 0 Performance 1 Quality nvidiaOpticalFlowQuality OF Quality 1 Performance 2 Balanced (Recommended) 3 Quality 4 High Quality (High Cost) 5 Highest Quality (Very High Cost) FSR3 FrameGeneration 补帧与帧率 补帧 生成中间帧，让 SDR 画面以固定 2× 倍率补帧。 在连续画面之间生成中间帧，适合改善游戏和视频的运动连贯性，保持画面尺寸。从默认 AMDOF 质量档开始，按处理余量调整光流质量。实验性功能，需支持该功能的 x64 程序、渲染 GPU 与配套运行库；仅支持 SDR 及已适配的效果组合，画面须完整位于输出区域内。 AMD 光流 AMD FSR 3 固定 2× 补帧，支持原生 HDR 与 SDR，跨厂商 D3D12 显卡可用（实验性）。 层流 OF Laminar DIS++ CPM-LK 性能 均衡 质量 laminarOpticalFlowQuality",
       "family": null,
       "subfamily": null
     },

@@ -169,7 +169,6 @@ struct Resources {
 
 struct Candidate : Resources {
     using Resources::Resources;
-    static constexpr bool refinement = false;
 #include "AmdConfidenceStateUnderTest.inl"
 #include "AmdConfidenceDensifyUnderTest.inl"
     void ResetAfterResourceDestroy() {

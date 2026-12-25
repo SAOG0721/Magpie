@@ -1221,7 +1221,7 @@
     <value>The effect group has stopped; DLSSNR is not processing frames.</value>
   </data>
   <data name="DlssNr_Reason_Adapter" xml:space="preserve">
-    <value>The selected rendering GPU is not an NVIDIA adapter.</value>
+    <value>The selected rendering GPU is not a supported NVIDIA RTX or AMD RDNA3/3.5/RDNA4 adapter.</value>
   </data>
   <data name="DlssNr_Reason_Missing" xml:space="preserve">
     <value>nvngx_dlssnr.dll was not found in the program directory.</value>
@@ -1260,7 +1260,8 @@
     <value>Open the program directory and recovery guide. Exit Magpie, restore the complete matching runtime from the package for this version, then reopen Magpie and enable the group. Confirm “DLSSNR is running”; if it still fails, copy the diagnostics.</value>
   </data>
   <data name="DlssNr_Advice_Adapter" xml:space="preserve">
-    <value>Open the affected profile and inspect Rendering GPU. Select a compatible NVIDIA GPU only if one is available; otherwise remove DLSSNR from this effect group. Enable the group again and check its status.</value>
+    <value>1. Open this profile → Performance → Graphics card and choose a compatible NVIDIA RTX or AMD RDNA3/3.5/RDNA4 GPU.
+2. On AMD GPUs, set DLSSNR Optical Flow to Laminar Optical Flow, AMD Optical Flow, or None; otherwise remove DLSSNR from the effect group.</value>
   </data>
   <data name="DlssNr_Advice_Version" xml:space="preserve">
     <value>Check the detected GPU, driver and DLL version in the details against the requirements of this version’s runtime package. Update only the component that does not meet those requirements, reopen Magpie and enable the group. If the requirements are unclear or the failure persists, copy the diagnostics.</value>

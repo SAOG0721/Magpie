@@ -42,12 +42,11 @@ inline constexpr uint8_t NVIDIA_OPTICAL_FLOW_MAX_QUALITY =
 
 enum class AmdOpticalFlowMode : uint8_t {
 	Performance = 0,
-	Quality = 1,
-	HigherQuality = 2
+	Quality = 1
 };
 
 inline constexpr uint8_t AMD_OPTICAL_FLOW_MAX_QUALITY =
-	static_cast<uint8_t>(AmdOpticalFlowMode::HigherQuality);
+	static_cast<uint8_t>(AmdOpticalFlowMode::Quality);
 
 enum class OpticalFlowInitializationError : uint8_t {
 	None,

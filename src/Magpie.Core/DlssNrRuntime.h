@@ -161,6 +161,7 @@ private:
 	EvaluateFeatureFn _evaluateFeature = nullptr;
 	ReleaseFeatureFn _releaseFeature = nullptr;
 	bool _initialized = false;
+	bool _retainModule = false;
 };
 
 #endif

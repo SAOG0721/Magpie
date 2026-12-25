@@ -123,7 +123,7 @@ bool IsDLSSNRPerformanceConfigurationValid(GetValue&& getValue) noexcept {
 		!(flow == 0.f || flow == 1.f || flow == 2.f || flow == 3.f || flow == 4.f) ||
 		!std::isfinite(antiFlicker) || antiFlicker < 0 || antiFlicker > 4 ||
 		antiFlicker != std::floor(antiFlicker)) return false;
-	if (flow == 1.f && !(amdQuality == 0.f || amdQuality == 1.f || amdQuality == 2.f)) return false;
+	if (flow == 1.f && !(amdQuality == 0.f || amdQuality == 1.f)) return false;
 	if (flow == 2.f && (!std::isfinite(nvidiaQuality) || nvidiaQuality < 1 ||
 		nvidiaQuality > 5 || nvidiaQuality != std::floor(nvidiaQuality))) return false;
 	if ((flow == 3.f || flow == 4.f) && !(laminarQuality == 0.f || laminarQuality == 1.f || laminarQuality == 2.f)) return false;

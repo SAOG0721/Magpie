@@ -462,6 +462,12 @@ __declspec(dllexport) NVSDK_NGX_Result NVSDK_CONV NVSDK_NGX_D3D12_ReleaseFeature
 	return NVSDK_NGX_Result_Success;
 }
 
+#ifdef MOCK_EXPORT_D3D12_HOOK_SYMBOL
+// Mirrors DLSSNR-AMD dlssnr_core.dll's exported D3D12 vtable hook symbol so
+// tests can verify process-lifetime module pinning without patching D3D12 vtables.
+__declspec(dllexport) void NR_OrigD3D12DeviceCreateCL() {}
+#endif
+
 } // extern "C"
 
 BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID) {

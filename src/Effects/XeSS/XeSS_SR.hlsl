@@ -19,7 +19,6 @@ int opticalFlowMethod;
 //!DEFAULT 1
 //!OPTION 0 Performance
 //!OPTION 1 Quality
-//!OPTION 2 High Quality
 int amdOpticalFlowMode;
 
 //!PARAMETER

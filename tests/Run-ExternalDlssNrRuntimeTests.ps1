@@ -13,6 +13,7 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $coreLibCandidates = @(
     (Join-Path $buildRootAbs 'build-out\Magpie.Core.lib'),
     (Join-Path $buildRootAbs 'build\Magpie.Core.lib'),
+    (Join-Path $buildRootAbs 'bin\x64\Release\Magpie.Core.lib'),
     (Join-Path $buildRootAbs 'Magpie-Experimental-x64\Magpie.Core.lib'),
     (Join-Path $buildRootAbs 'Magpie.Core.lib')
 )
@@ -99,10 +100,11 @@ $meta = $metaJson | ConvertFrom-Json
 $dlssInc = $meta.includes | Where-Object { $_ -match 'DLSS-MAIN' } | Select-Object -First 1
 if (-not $dlssInc) { throw "DLSS-MAIN include path not found in tlog" }
 
-# 1. Build mock_external_ngx.dll and mock_missing_exports.dll
+# 1. Build mock_external_ngx.dll, mock_missing_exports.dll, and mock_pinned_external_ngx.dll
 $mockSrc = Join-Path $repo 'tests\MockExternalNgxDll.cpp'
 $mockDll = Join-Path $outDir 'mock_external_ngx.dll'
 $missingDll = Join-Path $outDir 'mock_missing_exports.dll'
+$pinnedDll = Join-Path $outDir 'mock_pinned_external_ngx.dll'
 
 Write-Output "Building mock_external_ngx.dll..."
 & cl.exe /nologo /LD /W4 /WX /std:c++20 /EHsc /MD /O2 /utf-8 $dlssInc $mockSrc "/Fe:$mockDll" "/Fo:$outDir\mock_external_ngx.obj"
@@ -119,6 +121,15 @@ Write-Output "Verified: mock_external_ngx.dll has ZERO GetModuleFileNameW import
 Write-Output "Building mock_missing_exports.dll..."
 & cl.exe /nologo /LD /W4 /WX /std:c++20 /EHsc /MD /O2 /utf-8 /DMOCK_MISSING_EXPORTS $dlssInc $mockSrc "/Fe:$missingDll" "/Fo:$outDir\mock_missing_exports.obj"
 if ($LASTEXITCODE -ne 0) { throw "Failed to compile mock_missing_exports.dll" }
+
+Write-Output "Building mock_pinned_external_ngx.dll..."
+& cl.exe /nologo /LD /W4 /WX /std:c++20 /EHsc /MD /O2 /utf-8 /DMOCK_EXPORT_D3D12_HOOK_SYMBOL $dlssInc $mockSrc "/Fe:$pinnedDll" "/Fo:$outDir\mock_pinned_external_ngx.obj"
+if ($LASTEXITCODE -ne 0) { throw "Failed to compile mock_pinned_external_ngx.dll" }
+$pinnedExportsOut = & dumpbin.exe /NOLOGO /EXPORTS $pinnedDll 2>&1
+if ($LASTEXITCODE -ne 0) { throw "dumpbin /EXPORTS failed" }
+if (($pinnedExportsOut | Out-String) -notmatch '\bNR_OrigD3D12DeviceCreateCL\b') {
+    throw "mock_pinned_external_ngx.dll missing NR_OrigD3D12DeviceCreateCL export!"
+}
 
 # 2. Build tiny mock_extract_model.exe into OutputDirectory (never into repo)
 $mockExtractSrc = Join-Path $outDir 'mock_extract_model.cpp'

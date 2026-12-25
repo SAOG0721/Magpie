@@ -49,8 +49,10 @@ struct StoredEffect {
 
 int main() {
 	using namespace Magpie;
+	static_assert(AMD_OPTICAL_FLOW_MAX_QUALITY == 1);
 	const auto nvBalanced = MotionVectorRequest::Nvidia(NvidiaOpticalFlowQuality::Balanced);
-	const auto amdHigher = MotionVectorRequest::Amd(AmdOpticalFlowMode::HigherQuality);
+	const auto amdPerf = MotionVectorRequest::Amd(AmdOpticalFlowMode::Performance);
+	const auto amdQuality = MotionVectorRequest::Amd(AmdOpticalFlowMode::Quality);
 	for (auto id : {L"DLSSNR\\DLSSNR_AI_Filter", L"DLSSFG\\DLSS_FrameGeneration"}) {
 		for (int quality = 0; quality <= 5; ++quality) {
 			StoredEffect effect{id, {{L"motionVectorQuality", float(quality)}, {L"other", 0.25f}}};
@@ -80,31 +82,39 @@ int main() {
 		StoredEffect fresh{id};
 		assert(MigrateDlssOpticalFlowParameters(fresh));
 		assert(fresh.parameters.at(L"opticalFlowMethod") == 0);
-		StoredEffect selected{id, {{L"opticalFlowMethod", 1.0f}, {L"amdOpticalFlowMode", float(amdHigher.quality)},
+		StoredEffect selected{id, {{L"opticalFlowMethod", 1.0f}, {L"amdOpticalFlowMode", float(amdQuality.quality)},
 			{L"motionVectorQuality", 0.0f}, {L"nvidiaOpticalFlowQuality", 5.0f}}};
 		assert(MigrateDlssOpticalFlowParameters(selected));
-		assert(selected.parameters.at(L"opticalFlowMethod") == 1 && selected.parameters.at(L"amdOpticalFlowMode") == amdHigher.quality);
+		assert(selected.parameters.at(L"opticalFlowMethod") == 1 && selected.parameters.at(L"amdOpticalFlowMode") == amdQuality.quality);
 		assert(selected.parameters.at(L"nvidiaOpticalFlowQuality") == 5);
 		assert(!MigrateDlssOpticalFlowParameters(selected));
+		// Legacy v4e amdOpticalFlowMode=2 (removed HigherQuality) must normalize to 1 (Quality).
+		StoredEffect legacyHigher{id, {{L"opticalFlowMethod", 1.0f}, {L"amdOpticalFlowMode", 2.0f},
+			{L"nvidiaOpticalFlowQuality", 5.0f}}};
+		assert(MigrateDlssOpticalFlowParameters(legacyHigher));
+		assert(legacyHigher.parameters.at(L"opticalFlowMethod") == 1 && legacyHigher.parameters.at(L"amdOpticalFlowMode") == 1.0f);
+		assert(!MigrateDlssOpticalFlowParameters(legacyHigher));
 	}
 	assert(ParseDlssOpticalFlowRequest({}) == MotionVectorRequest{});
-	for (float invalid : {-1.0f, 9.0f, 1.5f, std::numeric_limits<float>::infinity(),
+	for (float invalid : {-1.0f, 2.0f, 9.0f, 1.5f, std::numeric_limits<float>::infinity(),
 		std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::max()}) {
-		assert(ParseDlssOpticalFlowRequest({{{"motionVectorQuality", invalid}}}) == MotionVectorRequest{});
-		assert(ParseDlssOpticalFlowRequest({{{"motionVectorQuality", invalid}, {"useMotionVectors", 0.0f}}}) == MotionVectorRequest{});
-		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", invalid}}}) == MotionVectorRequest{});
-		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 2.0f}, {"nvidiaOpticalFlowQuality", invalid}}}) == nvBalanced);
-		assert(ParseDlssOpticalFlowRequest({{{"motionVectorQuality", 5.0f}, {"nvidiaOpticalFlowQuality", invalid}}}) == nvBalanced);
-		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 1.0f}, {"amdOpticalFlowMode", invalid}}}) ==
-			MotionVectorRequest::Amd(AmdOpticalFlowMode::Quality));
-		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 3.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
-			MotionVectorRequest::LaminarDis(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
-		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 4.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
-			MotionVectorRequest::LaminarCpmLk(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
-		assert(ParseOpticalFlowRequest({{{"opticalFlowMethod", 3.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
-			MotionVectorRequest::LaminarDis(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
-		assert(ParseOpticalFlowRequest({{{"opticalFlowMethod", 4.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
-			MotionVectorRequest::LaminarCpmLk(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+		if (invalid != 2.0f) {
+			assert(ParseDlssOpticalFlowRequest({{{"motionVectorQuality", invalid}}}) == MotionVectorRequest{});
+			assert(ParseDlssOpticalFlowRequest({{{"motionVectorQuality", invalid}, {"useMotionVectors", 0.0f}}}) == MotionVectorRequest{});
+			assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", invalid}}}) == MotionVectorRequest{});
+			assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 2.0f}, {"nvidiaOpticalFlowQuality", invalid}}}) == nvBalanced);
+			assert(ParseDlssOpticalFlowRequest({{{"motionVectorQuality", 5.0f}, {"nvidiaOpticalFlowQuality", invalid}}}) == nvBalanced);
+			assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 3.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
+				MotionVectorRequest::LaminarDis(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+			assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 4.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
+				MotionVectorRequest::LaminarCpmLk(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+			assert(ParseOpticalFlowRequest({{{"opticalFlowMethod", 3.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
+				MotionVectorRequest::LaminarDis(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+			assert(ParseOpticalFlowRequest({{{"opticalFlowMethod", 4.0f}, {"laminarOpticalFlowQuality", invalid}}}) ==
+				MotionVectorRequest::LaminarCpmLk(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY));
+		}
+		assert(ParseDlssOpticalFlowRequest({{{"opticalFlowMethod", 1.0f}, {"amdOpticalFlowMode", invalid}}}) == amdQuality);
+		assert(ParseOpticalFlowRequest({{{"opticalFlowMethod", 1.0f}, {"amdOpticalFlowMode", invalid}}}) == amdQuality);
 	}
 	DLSSNRFilter::Impl impl;
 	DLSSNRFilter nr{&impl};
@@ -155,21 +165,21 @@ int main() {
 	impl.disabled = true;
 	assert(!nr.GetFrameGuidanceRequirements().Any());
 	FrameGuidanceRequirements mixed{.zero = true};
-	mixed.Add(MotionVectorRequest::Amd(AmdOpticalFlowMode::Quality));
-	mixed.Add(amdHigher);
-	assert(mixed.Resolved().Contains(amdHigher));
+	mixed.Add(amdPerf);
+	mixed.Add(amdQuality);
+	assert(mixed.Resolved().Contains(amdQuality));
 	mixed.Add(nvBalanced);
 	assert(mixed.PreferredMotion() == nvBalanced);
-	mixed.Add(MotionVectorRequest::Amd(AmdOpticalFlowMode::Performance));
+	mixed.Add(amdPerf);
 	mixed.Add(nvBalanced);
 	const auto resolved = mixed.Resolved();
 	unsigned providers = 0;
 	resolved.ForEachMotion([&](auto request) { ++providers; assert(request == nvBalanced); });
 	assert(providers == 1 && resolved.Contains(nvBalanced));
-	assert(!resolved.Contains(MotionVectorRequest::Amd(AmdOpticalFlowMode::Quality)));
+	assert(!resolved.Contains(amdQuality));
 	assert(FrameGuidanceRequirements::ResolveConsumer(
-		MotionVectorRequest::Amd(AmdOpticalFlowMode::Performance), nvBalanced) == nvBalanced);
-	// Laminar arbitration: LaminarDis (2..0) > LaminarCpmLk (2..0) > Nvidia (5..1) > Amd (2..0).
+		amdPerf, nvBalanced) == nvBalanced);
+	// Laminar arbitration: LaminarDis (2..0) > LaminarCpmLk (2..0) > Nvidia (5..1) > Amd (1..0).
 	const auto lamCpmBal = MotionVectorRequest::LaminarCpmLk(LaminarOpticalFlowQuality::Balanced);
 	const auto lamCpmQual = MotionVectorRequest::LaminarCpmLk(LaminarOpticalFlowQuality::Quality);
 	const auto lamDisPerf = MotionVectorRequest::LaminarDis(LaminarOpticalFlowQuality::Performance);

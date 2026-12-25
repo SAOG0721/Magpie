@@ -23,7 +23,7 @@ template<class Char> struct Effect {
 };
 template<class Char> static void Parameters() {
 	const auto key = [](std::string_view value) { return std::basic_string<Char>(value.begin(), value.end()); };
-	const std::optional<float> methods[]{std::nullopt, 0.f, -1.f, 3.f, 1.5f,
+	const std::optional<float> methods[]{std::nullopt, 0.f, -1.f, 5.f, 1.5f,
 		std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()};
 	for (const auto method : methods) {
 		Effect<Char> effect{key("FSR3FG\\FSR3_FrameGeneration"), {{key("amdOpticalFlowMode"), 0.f}}};
@@ -42,10 +42,22 @@ template<class Char> static void Parameters() {
 		NormalizeFrameGenerationParameters(copy);
 		Check(copy.parameters.at(key("amdOpticalFlowMode")) == 1, "reset defaults to Quality");
 	}
-	for (float method : {1.f, 2.f}) for (float amd : {0.f, 1.f, 2.f}) for (float nv : {1.f, 2.f, 3.f, 4.f, 5.f}) {
+	for (float method : {1.f, 2.f}) for (float amd : {0.f, 1.f}) for (float nv : {1.f, 2.f, 3.f, 4.f, 5.f}) {
 		Effect<Char> effect{key("FSR3FG\\FSR3_FrameGeneration"), {
-			{key("opticalFlowMethod"), method}, {key("amdOpticalFlowMode"), amd}, {key("nvidiaOpticalFlowQuality"), nv}}};
+			{key("opticalFlowMethod"), method}, {key("amdOpticalFlowMode"), amd}, {key("nvidiaOpticalFlowQuality"), nv},
+			{key("laminarOpticalFlowQuality"), 2.f}}};
 		Check(!NormalizeFrameGenerationParameters(effect), "explicit valid provider and qualities preserved");
+	}
+	{
+		// Legacy v4e amdOpticalFlowMode=2 (removed HigherQuality) normalizes to 1 (Quality).
+		Effect<Char> legacyAmd{key("FSR3FG\\FSR3_FrameGeneration"), {
+			{key("opticalFlowMethod"), 1.f}, {key("amdOpticalFlowMode"), 2.f},
+			{key("nvidiaOpticalFlowQuality"), 3.f}, {key("laminarOpticalFlowQuality"), 2.f}}};
+		Check(NormalizeFrameGenerationParameters(legacyAmd), "legacy amdOpticalFlowMode=2 normalizes");
+		Check(legacyAmd.parameters.at(key("opticalFlowMethod")) == 1 &&
+			legacyAmd.parameters.at(key("amdOpticalFlowMode")) == 1 &&
+			legacyAmd.parameters.at(key("nvidiaOpticalFlowQuality")) == 3, "legacy amdOpticalFlowMode=2 clamps to Quality");
+		Check(!NormalizeFrameGenerationParameters(legacyAmd), "normalized legacy amdOpticalFlowMode is idempotent");
 	}
 	for (float bad : {-1.f, 6.f, 0.5f, std::numeric_limits<float>::quiet_NaN()}) {
 		Effect<Char> effect{key("FSR3FG\\FSR3_FrameGeneration"), {

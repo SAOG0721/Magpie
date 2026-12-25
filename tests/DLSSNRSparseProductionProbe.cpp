@@ -176,7 +176,7 @@ int main(int argc,char** argv) {
         Require(b.mode>=0&&b.mode<=3&&b.model>=0&&b.model<=2&&b.percent>=25&&b.percent<=100&&b.passes>=1&&b.passes<=3&&
             b.width>=32&&b.height>=32&&b.samples>0&&b.warmup>=0&&b.fps>0&&o.period>0&&o.interval>=2&&o.interval<=4&&
             o.dumpTail>=0&&o.dumpTail<=b.samples&&o.idleMs>=0&&o.tailMs>=0,"production option range");
-        Require(o.flow=="amd0"||o.flow=="amd1"||o.flow=="amd2"||
+        Require(o.flow=="amd0"||o.flow=="amd1"||
             o.flow=="nv1"||o.flow=="nv2"||o.flow=="nv3"||o.flow=="nv4"||o.flow=="nv5"||
             o.flow=="lamdis0"||o.flow=="lamdis1"||o.flow=="lamdis2"||
             o.flow=="lamcpm0"||o.flow=="lamcpm1"||o.flow=="lamcpm2","real flow selection");

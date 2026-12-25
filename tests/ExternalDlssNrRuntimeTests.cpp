@@ -617,6 +617,101 @@ void TestNegativeCasesAndNvidiaIsolation(DeviceResources& resources, const fs::p
 	std::cout << "  PASS\n";
 }
 
+void TestPinnedVtableHookRuntime(DeviceResources& resources, const fs::path& pinnedDll) {
+	std::cout << "[Test 10] Pinned D3D12-vtable-hooking external DLL stays mapped across Resize/re-init with zero refcount drift...\n";
+	ScopedEnv envDll(L"MAGPIE_DLSSNR_EXTERNAL_DLL", pinnedDll.c_str());
+
+	NgxD3D12Core ngxCore;
+	auto input64 = CreateSolidRgba8(resources, 64, 64, 102, 102, 102, 255);
+	auto output64 = CreateSolidRgba8(resources, 64, 64, 0, 0, 0, 255);
+	auto guidance64 = ZeroGuidanceBundle::Create(resources, 64, 64);
+
+	auto input96 = CreateSolidRgba8(resources, 96, 64, 102, 102, 102, 255);
+	auto output96 = CreateSolidRgba8(resources, 96, 64, 0, 0, 0, 255);
+	auto guidance96 = ZeroGuidanceBundle::Create(resources, 96, 64);
+
+	MockStats stats{};
+	HMODULE initialModule = nullptr;
+
+	// Session 1: Create -> Draw 64x64 -> Resize 96x64 -> Draw 96x64 -> Teardown.
+	{
+		EffectOption opt = MakeDlssNrOption(1, 1.0f, 0);
+		auto res = CreateNativeEffectBackend("DLSSNR\\DLSSNR_AI_Filter", opt, resources, ngxCore, input64.get(), output64.get(), false);
+		Require(res.recognized && res.backend != nullptr && res.error == ScalingError::NoError,
+			"Pinned runtime session 1 init succeeded");
+
+		initialModule = GetModuleHandleW(L"mock_pinned_external_ngx.dll");
+		Require(initialModule != nullptr, "Pinned DLL loaded");
+		AttachMockStatsSink(L"mock_pinned_external_ngx.dll", stats);
+		Require(stats.initCount == 1 && stats.shutdownCount == 0 && stats.liveFeatures == 1,
+			"Pinned runtime initial counts");
+
+		auto z1 = guidance64.MakeView(64, 64, 1);
+		NativeEffectDrawContext ctx1{
+			.input = input64.get(), .output = output64.get(),
+			.frameId = 1, .inputRevision = 1, .inputHistoryRevision = 1,
+			.isNewCaptureFrame = true, .frameGuidance = z1, .zeroFrameGuidance = z1
+		};
+		Require(res.backend->Draw(ctx1), "Pinned runtime Draw 64x64 succeeded");
+		const auto px1 = ReadCenterRgba8(resources, output64.get());
+		Require(std::abs(px1[0] - 0.48f) < 0.02f && std::abs(px1[1] - 0.44f) < 0.02f,
+			"Pinned runtime 64x64 output matches CS");
+
+		// Resize destroys and recreates DlssNrExternalSession; pinned DLL must stay mapped at same HMODULE.
+		Require(res.backend->Resize(resources, input96.get(), output96.get()),
+			"Pinned runtime Resize 96x64 succeeded");
+		Require(GetModuleHandleW(L"mock_pinned_external_ngx.dll") == initialModule,
+			"Pinned DLL remained mapped at same base across Resize");
+		Require(stats.initCount == 2 && stats.shutdownCount == 1 && stats.liveFeatures == 1,
+			"Pinned runtime Resize balanced Shutdown1 + Init_Ext");
+
+		auto z2 = guidance96.MakeView(96, 64, 2);
+		NativeEffectDrawContext ctx2{
+			.input = input96.get(), .output = output96.get(),
+			.frameId = 2, .inputRevision = 2, .inputHistoryRevision = 1,
+			.isNewCaptureFrame = true, .frameGuidance = z2, .zeroFrameGuidance = z2
+		};
+		Require(res.backend->Draw(ctx2), "Pinned runtime Draw 96x64 after Resize succeeded");
+		const auto px2 = ReadCenterRgba8(resources, output96.get());
+		Require(std::abs(px2[0] - 0.48f) < 0.02f && std::abs(px2[1] - 0.44f) < 0.02f,
+			"Pinned runtime 96x64 output matches CS");
+	}
+
+	Require(GetModuleHandleW(L"mock_pinned_external_ngx.dll") == initialModule,
+		"Pinned DLL MUST stay mapped after session teardown");
+	Require(stats.initCount == 2 && stats.shutdownCount == 2 && stats.liveFeatures == 0 && stats.liveParameters == 0,
+		"Pinned runtime teardown cleaned features/params and called Shutdown1");
+
+	// Repeated re-init/teardown cycles: verify idempotency and zero refcount drift.
+	for (uint32_t cycle = 0; cycle < 3; ++cycle) {
+		EffectOption opt = MakeDlssNrOption(1, 1.0f, 0);
+		auto res = CreateNativeEffectBackend("DLSSNR\\DLSSNR_AI_Filter", opt, resources, ngxCore, input64.get(), output64.get(), false);
+		Require(res.recognized && res.backend != nullptr, "Pinned runtime repeat cycle init succeeded");
+		Require(GetModuleHandleW(L"mock_pinned_external_ngx.dll") == initialModule,
+			"Pinned DLL handle unchanged on repeat cycle");
+
+		auto z = guidance64.MakeView(64, 64, 10 + cycle);
+		NativeEffectDrawContext ctx{
+			.input = input64.get(), .output = output64.get(),
+			.frameId = 10 + cycle, .inputRevision = 10 + cycle, .inputHistoryRevision = 1,
+			.isNewCaptureFrame = true, .frameGuidance = z, .zeroFrameGuidance = z
+		};
+		Require(res.backend->Draw(ctx), "Pinned runtime repeat cycle Draw succeeded");
+		const auto px = ReadCenterRgba8(resources, output64.get());
+		Require(std::abs(px[0] - 0.48f) < 0.02f, "Pinned runtime repeat cycle output valid");
+	}
+
+	Require(GetModuleHandleW(L"mock_pinned_external_ngx.dll") == initialModule,
+		"Pinned DLL stays mapped after 5 total Init/Shutdown cycles");
+	Require(stats.initCount == 5 && stats.shutdownCount == 5 && stats.liveFeatures == 0 && stats.liveParameters == 0,
+		"Pinned runtime exact Init/Shutdown parity with zero leaks");
+	// Extra FreeLibrary on a Windows-pinned module is a safe no-op and must not unmap it.
+	Require(FreeLibrary(initialModule) != 0, "FreeLibrary on pinned module returns TRUE");
+	Require(GetModuleHandleW(L"mock_pinned_external_ngx.dll") == initialModule,
+		"Pinned DLL remains mapped even after extra FreeLibrary probe");
+	std::cout << "  PASS\n";
+}
+
 } // namespace
 
 int main() {
@@ -626,9 +721,11 @@ int main() {
 
 	const fs::path mockDll = exeDir / L"mock_external_ngx.dll";
 	const fs::path missingExportsDll = exeDir / L"mock_missing_exports.dll";
+	const fs::path pinnedDll = exeDir / L"mock_pinned_external_ngx.dll";
 	const fs::path mockExtractor = exeDir / L"mock_extract_model.exe";
 	Require(fs::is_regular_file(mockDll), "mock_external_ngx.dll present beside test exe");
 	Require(fs::is_regular_file(missingExportsDll), "mock_missing_exports.dll present beside test exe");
+	Require(fs::is_regular_file(pinnedDll), "mock_pinned_external_ngx.dll present beside test exe");
 	Require(fs::is_regular_file(mockExtractor), "mock_extract_model.exe present beside test exe");
 
 	DeviceResources resources = CreateWarpResources();
@@ -637,6 +734,7 @@ int main() {
 	TestHdrFp16(resources, mockDll);
 	TestAutoExtractAndEnvVars(resources, exeDir, mockDll, mockExtractor);
 	TestNegativeCasesAndNvidiaIsolation(resources, exeDir, missingExportsDll);
+	TestPinnedVtableHookRuntime(resources, pinnedDll);
 
 	Logger::Get().Flush();
 	std::cout << "ALL ExternalDlssNrRuntimeTests PASSED.\n";

@@ -208,5 +208,13 @@ int main() {
 		assert(DLSSNRMode(get) == (retired == 3.f ? DLSSNRProcessingMode::Alternating : DLSSNRProcessingMode::EveryFrame));
 		assert(!IsDLSSNRPerformanceConfigurationValid(get));
 	}
+	values["processingMode"] = 0.f;
+	values["opticalFlowMethod"] = 1.f;
+	for (const float amd : {0.f, 1.f}) {
+		values["amdOpticalFlowMode"] = amd;
+		assert(IsDLSSNRPerformanceConfigurationValid(get));
+	}
+	values["amdOpticalFlowMode"] = 2.f;
+	assert(!IsDLSSNRPerformanceConfigurationValid(get));
 	std::cout << "Two-mode public contracts and legacy internal capture cadence, true age, epochs, bounded fences and post-output contracts passed.\n";
 }

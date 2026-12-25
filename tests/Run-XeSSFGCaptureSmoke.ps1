@@ -2,7 +2,7 @@
 param([string]$RuntimeDirectory, [switch]$IsolateProcessName, [int[]]$Modes = @(2,3,4,2,5),
     [ValidateRange(1,900)][int]$Seconds = 12, [switch]$StartupTrace, [switch]$Fullscreen,
     [ValidateSet('AMD','NVIDIA','None')][string]$OpticalFlow = 'AMD',
-    [ValidateRange(1,5)][int]$NvidiaQuality = 2, [ValidateRange(0,2)][int]$AmdQuality = 1)
+    [ValidateRange(1,5)][int]$NvidiaQuality = 2, [ValidateRange(0,1)][int]$AmdQuality = 1)
 $ErrorActionPreference = 'Stop'
 if ($StartupTrace -and $Modes.Count -gt 2) {
     throw 'Startup tracing retains at most two sessions per run within the rotating log budget; split longer sequences or omit -StartupTrace.'
@@ -118,7 +118,7 @@ for ($i = 0; $i -lt $sessions.Count; ++$i) {
         if ($sessionLog -notmatch "Frame Guidance NVOF initialized: profile=$profile ") { throw 'Requested NVOF quality did not initialize' }
     }
     if ($OpticalFlow -eq 'AMD') {
-        $profile = @('Performance-50%','Quality-100%','HigherQuality-PyramidAffine')[$AmdQuality]
+        $profile = @('Performance-50%','Quality-100%')[$AmdQuality]
         if ($sessionLog -notmatch "Frame Guidance AMD OF initialized: mode=$profile ") { throw 'Requested AMDOF quality did not initialize' }
     }
     $sdkMatches = [regex]::Matches($sessionLog, "XeSSFG SDK output: requested=${multiplier}x frames=(\d+) submissions=(\d+) partialBursts=(\d+)")

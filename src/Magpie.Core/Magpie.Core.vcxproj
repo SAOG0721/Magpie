@@ -222,8 +222,6 @@
     <ClInclude Include="NvidiaOpticalFlowProvider.h" />
     <ClInclude Include="AmdOpticalFlowProvider.h" />
     <ClInclude Include="LaminarOpticalFlowProvider.h" />
-    <ClInclude Include="AmdOpticalFlowRefinement.h" />
-    <ClInclude Include="AmdOpticalFlowRefinementShaders.h" />
     <ClInclude Include="FrameGuidanceDiagnostics.h" />
     <ClInclude Include="PassThroughFrames.h" />
     <ClInclude Include="include\EffectParameterResetGesture.h" />
@@ -334,7 +332,6 @@
     <ClCompile Include="NvidiaOpticalFlowProvider.cpp" />
     <ClCompile Include="AmdOpticalFlowProvider.cpp" />
     <ClCompile Include="LaminarOpticalFlowProvider.cpp" />
-    <ClCompile Include="AmdOpticalFlowRefinement.cpp" />
     <ClCompile Include="FrameGuidanceDiagnostics.cpp" />
     <ClCompile Include="PassThroughFrames.cpp" />
     <ClCompile Include="FrameGuidanceD3D12Interop.cpp" />

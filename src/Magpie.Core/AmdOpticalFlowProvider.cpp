@@ -6,7 +6,6 @@
 #include "NativeBackendTiming.h"
 
 #ifdef MP_ENABLE_AMD_OPTICAL_FLOW
-#include "AmdOpticalFlowRefinement.h"
 #include "D3D12QueueHelper.h"
 #include <d3d12.h>
 #include <ffx_dx12.h>
@@ -178,16 +177,13 @@ struct AmdOpticalFlowProvider::Impl {
 		sharedInput12 = {};
 		sparseFlow11 = {};
 		sparseFlow12 = {};
-		scd11 = {};
 		scd12 = {};
 		denseMotion = nullptr;
 		denseConfidence = nullptr;
 		inputTexture = nullptr;
 		inputSrv = nullptr;
 		sharedInputUav = {};
-		sharedInputSrv = {};
 		sparseFlowSrv = {};
-		scdSrv = {};
 		denseMotionUav = nullptr;
 		denseConfidenceRtv = nullptr;
 		prepareShader = nullptr;
@@ -198,7 +194,6 @@ struct AmdOpticalFlowProvider::Impl {
 		prepareParamsValid = false;
 		densifyParamsValid = false;
 		lastPrepareHdrLumaScale = -1.0f;
-		refinement.reset();
 		if (timestampReadback12 && timestampMapped) {
 			timestampReadback12->Unmap(0, nullptr);
 			timestampMapped = nullptr;
@@ -481,27 +476,8 @@ struct AmdOpticalFlowProvider::Impl {
 		}
 
 		const auto& sceneChange = shared.opticalFlowSCD.resourceDescription;
-		if (mode == AmdOpticalFlowMode::HigherQuality && AmdOpticalFlowRefinement::SupportsExtent(extent)) {
-			if (sceneChange.format != FFX_API_SURFACE_FORMAT_R32_UINT ||
-				sceneChange.width < 2 || sceneChange.height != 1) {
-				Logger::Get().Error("Unexpected FidelityFX scene-change texture layout");
-				return false;
-			}
-			for (uint32_t i = 0; i < RING_SIZE; ++i) {
-				if (!CreateSharedTexture(DXGI_FORMAT_R32_UINT, sceneChange.width, sceneChange.height,
-					D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, scd11[i], scd12[i])) return false;
-			}
-			refinement = std::make_unique<AmdOpticalFlowRefinement>();
-			if (!refinement->Initialize(device11, extent, sparseExtent)) return false;
-		} else {
-			if (mode == AmdOpticalFlowMode::HigherQuality) {
-				Logger::Get().Warn(fmt::format(
-					"AMD OF Higher Quality needs both dimensions >= 256 pixels; using Quality at {}x{}",
-					extent.width, extent.height));
-			}
-			for (uint32_t i = 0; i < RING_SIZE; ++i) {
-				if (!CreateD3D12Texture(sceneChange, scd12[i])) return false;
-			}
+		for (uint32_t i = 0; i < RING_SIZE; ++i) {
+			if (!CreateD3D12Texture(sceneChange, scd12[i])) return false;
 		}
 
 		const UINT guideBind =
@@ -524,10 +500,6 @@ struct AmdOpticalFlowProvider::Impl {
 		for (uint32_t i = 0; SUCCEEDED(hr) && i < RING_SIZE; ++i) {
 			hr = device11->CreateUnorderedAccessView(sharedInput11[i].get(), nullptr, sharedInputUav[i].put());
 			if (SUCCEEDED(hr)) hr = device11->CreateShaderResourceView(sparseFlow11[i].get(), nullptr, sparseFlowSrv[i].put());
-			if (SUCCEEDED(hr) && refinement) {
-				hr = device11->CreateShaderResourceView(sharedInput11[i].get(), nullptr, sharedInputSrv[i].put());
-				if (SUCCEEDED(hr)) hr = device11->CreateShaderResourceView(scd11[i].get(), nullptr, scdSrv[i].put());
-			}
 		}
 		if (FAILED(hr)) {
 			Logger::Get().ComError("Create AMD OF input/output resource views failed", hr);
@@ -542,8 +514,7 @@ struct AmdOpticalFlowProvider::Impl {
 			"Frame Guidance AMD OF initialized: mode={} input={}x{} source={}x{} "
 			"sparse={}x{} block=8x8 stages=7 ringSlots={} vendorIndependent=true "
 			"convention=current-to-previous/source-pixels",
-			refinement ? "HigherQuality-PyramidAffine" :
-				mode == AmdOpticalFlowMode::Performance ? "Performance-50%" : "Quality-100%",
+			mode == AmdOpticalFlowMode::Performance ? "Performance-50%" : "Quality-100%",
 			opticalFlowExtent.width, opticalFlowExtent.height,
 			extent.width, extent.height, sparseExtent.width, sparseExtent.height, activeRingSize));
 		initializationError = OpticalFlowInitializationError::None;
@@ -831,16 +802,13 @@ struct AmdOpticalFlowProvider::Impl {
 	std::array<winrt::com_ptr<ID3D12Resource>, RING_SIZE> sharedInput12;
 	std::array<winrt::com_ptr<ID3D11Texture2D>, RING_SIZE> sparseFlow11;
 	std::array<winrt::com_ptr<ID3D12Resource>, RING_SIZE> sparseFlow12;
-	std::array<winrt::com_ptr<ID3D11Texture2D>, RING_SIZE> scd11;
 	std::array<winrt::com_ptr<ID3D12Resource>, RING_SIZE> scd12;
 	winrt::com_ptr<ID3D11Texture2D> denseMotion;
 	winrt::com_ptr<ID3D11Texture2D> denseConfidence;
 	ID3D11Texture2D* inputTexture = nullptr;
 	winrt::com_ptr<ID3D11ShaderResourceView> inputSrv;
 	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, RING_SIZE> sharedInputUav;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, RING_SIZE> sharedInputSrv;
 	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, RING_SIZE> sparseFlowSrv;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, RING_SIZE> scdSrv;
 	winrt::com_ptr<ID3D11UnorderedAccessView> denseMotionUav;
 	winrt::com_ptr<ID3D11RenderTargetView> denseConfidenceRtv;
 	winrt::com_ptr<ID3D11ComputeShader> prepareShader;
@@ -851,7 +819,6 @@ struct AmdOpticalFlowProvider::Impl {
 	bool prepareParamsValid = false;
 	bool densifyParamsValid = false;
 	float lastPrepareHdrLumaScale = -1.0f;
-	std::unique_ptr<AmdOpticalFlowRefinement> refinement;
 	std::vector<uint8_t> backendScratch;
 	FfxOpticalflowContext opticalFlowContext{};
 	FrameGuidanceExtent extent{};
@@ -1020,12 +987,6 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		impl.context11->Begin(d3d11Timing->postDisjoint.get());
 		impl.context11->End(d3d11Timing->postStart.get());
 	}
-	if (impl.refinement && !impl.refinement->Evaluate(impl.context11, impl.sharedInputSrv[slot].get(),
-		impl.sparseFlowSrv[slot].get(), impl.scdSrv[slot].get(), impl.denseMotionUav.get(),
-		resetFrame)) {
-		if (d3d11Timing) impl.context11->End(d3d11Timing->postDisjoint.get());
-		return fail();
-	}
 	if (resetFrame) {
 		static constexpr float ZERO[4]{};
 		impl.context11->ClearUnorderedAccessViewFloat(
@@ -1033,12 +994,6 @@ bool AmdOpticalFlowProvider::BeginFrame(
 		impl.context11->ClearRenderTargetView(
 			impl.denseConfidenceRtv.get(), ZERO);
 		impl.confidenceIsNormal = false;
-	} else if (impl.refinement) {
-		if (!impl.confidenceIsNormal) {
-			static constexpr float CONFIDENCE[4]{ 0.65f, 0.65f, 0.65f, 0.65f };
-			impl.context11->ClearRenderTargetView(impl.denseConfidenceRtv.get(), CONFIDENCE);
-			impl.confidenceIsNormal = true;
-		}
 	} else if (!impl.Densify(slot)) {
 		if (d3d11Timing) impl.context11->End(d3d11Timing->postDisjoint.get());
 		return fail();

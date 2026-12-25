@@ -705,6 +705,14 @@ bool ScalingModesService::Import(const rapidjson::GenericObject<true, rapidjson:
 					return it == effect.parameters.end() ? fallback : it->second;
 				}, [&](std::string_view name, float value) { effect.parameters[StrHelper::UTF8ToUTF16(name)] = value; });
 			}
+			// Normalize retired AMDOF HigherQuality (2) -> Quality (1) even on recovered HDR chains.
+			if (!effect.isRecoveryInvalid && !mode.hdrMigrationBackup.empty()) {
+				auto amdIt = effect.parameters.find(L"amdOpticalFlowMode");
+				if (amdIt != effect.parameters.end() && amdIt->second > float(AMD_OPTICAL_FLOW_MAX_QUALITY)) {
+					amdIt->second = 1.0f;
+					migratedNr = true;
+				}
+			}
 		}
 	}
 	if (migratedNr && loadingSettings) AppSettings::Get().MarkConfigMigrationNeeded();

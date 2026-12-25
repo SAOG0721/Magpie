@@ -24,6 +24,7 @@ constexpr wchar_t AMD_CACHE_DIR_ENV[] = L"MAGPIE_DLSSNR_AMD_CACHE_DIR";
 
 constexpr wchar_t AMD_RUNTIME_DIR_NAME[] = L"dlssnr-amd";
 constexpr wchar_t AMD_CORE_DLL_NAME[] = L"dlssnr_core.dll";
+constexpr char AMD_D3D12_HOOK_EXPORT_NAME[] = "NR_OrigD3D12DeviceCreateCL";
 constexpr wchar_t AMD_EXTRACTOR_EXE_NAME[] = L"dlssnr_extract_model.exe";
 constexpr wchar_t NVIDIA_SNIPPET_DLL_NAME[] = L"nvngx_dlssnr.dll";
 constexpr wchar_t AMD_MODELS_SUBDIR_NAME[] = L"models";
@@ -637,6 +638,24 @@ bool DlssNrExternalSession::_Initialize(
 		return false;
 	}
 
+	// DLSSNR-AMD's dlssnr_core.dll patches process-wide D3D12 COM vtables inside
+	// CreateFeature without unhooking them in Shutdown1 or DLL_PROCESS_DETACH.
+	// Permanently pin it in-process so FreeLibrary balances refcounts cleanly
+	// without unmapping code pages referenced by live D3D12 vtables.
+	if (const FARPROC hookExport = GetProcAddress(_module, AMD_D3D12_HOOK_EXPORT_NAME)) {
+		HMODULE pinned = nullptr;
+		if (GetModuleHandleExW(
+			GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+			reinterpret_cast<LPCWSTR>(hookExport), &pinned)) {
+			Logger::Get().Info(
+				"Pinned external DLSSNR DLL in-process (exports NR_OrigD3D12DeviceCreateCL)");
+		} else {
+			_retainModule = true;
+			Logger::Get().Win32Error(
+				"Pin external DLSSNR DLL failed; retaining module handle to protect D3D12 vtables");
+		}
+	}
+
 	// 6. Initialize external NGX runtime under SEH guard.
 	DWORD sehCode = 0;
 	const NVSDK_NGX_Result result = NgxRuntimeGuard::Invoke([&]() {
@@ -745,7 +764,9 @@ void DlssNrExternalSession::_Shutdown() noexcept {
 	_evaluateFence = nullptr;
 	_device12 = nullptr;
 	if (_module) {
-		if (!FreeLibrary(_module)) {
+		if (_retainModule) {
+			Logger::Get().Warn("External DLSSNR DLL retained (module pin fallback)");
+		} else if (!FreeLibrary(_module)) {
 			Logger::Get().Win32Error("Release external DLSSNR DLL failed");
 		}
 		_module = nullptr;

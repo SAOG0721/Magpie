@@ -47,8 +47,8 @@ static void Migration() {
         assert(missing[0].effects[0].parameters[L"laminarOpticalFlowQuality"]==
             float(static_cast<uint8_t>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY)));
     }
-    // Existing v4e legacy 0/1/2 selections on unified XeSS_FrameGeneration stay untouched while
-    // missing laminarOpticalFlowQuality defaults to 2 (Quality).
+    // Existing v4e selections on unified XeSS_FrameGeneration keep valid 0/1 AMD modes and
+    // normalize removed amdOpticalFlowMode=2 -> 1 (Quality), while missing laminarOpticalFlowQuality defaults to 2 (Quality).
     for (int method : {0, 1, 2, 3, 4}) {
         std::vector<Mode> existing{{L"Existing", {{std::wstring(XESS_FG_EFFECT),
             {{L"multiplier", 2.0f}, {L"opticalFlowMethod", float(method)},
@@ -56,7 +56,7 @@ static void Migration() {
         assert(MigrateXeSSFGEffects(existing));
         auto& ep = existing[0].effects[0].parameters;
         assert(ep[L"opticalFlowMethod"] == float(method));
-        assert(ep[L"amdOpticalFlowMode"] == 2.0f && ep[L"nvidiaOpticalFlowQuality"] == 4.0f);
+        assert(ep[L"amdOpticalFlowMode"] == 1.0f && ep[L"nvidiaOpticalFlowQuality"] == 4.0f);
         assert(ep[L"laminarOpticalFlowQuality"] == float(static_cast<uint8_t>(LAMINAR_OPTICAL_FLOW_DEFAULT_QUALITY)));
         assert(!MigrateXeSSFGEffects(existing));
     }

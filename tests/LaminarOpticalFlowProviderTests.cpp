@@ -327,7 +327,7 @@ void TestArbitrationContract() {
 	Require(!IsLaminarOpticalFlowMethod(OpticalFlowMethod::Nvidia), "Nvidia is not Laminar");
 
 	FrameGuidanceRequirements req{};
-	const auto amdHigh = MotionVectorRequest::Amd(AmdOpticalFlowMode::HigherQuality);
+	const auto amdQual = MotionVectorRequest::Amd(AmdOpticalFlowMode::Quality);
 	const auto nvHigh = MotionVectorRequest::Nvidia(NvidiaOpticalFlowQuality::HighestQuality);
 	const auto cpmPerf = MotionVectorRequest::LaminarCpmLk(LaminarOpticalFlowQuality::Performance);
 	const auto cpmQual = MotionVectorRequest::LaminarCpmLk(LaminarOpticalFlowQuality::Quality);
@@ -335,8 +335,8 @@ void TestArbitrationContract() {
 	const auto disBal = MotionVectorRequest::LaminarDis(LaminarOpticalFlowQuality::Balanced);
 	const auto disQual = MotionVectorRequest::LaminarDis(LaminarOpticalFlowQuality::Quality);
 
-	req.Add(amdHigh);
-	Require(req.PreferredMotion() == amdHigh, "AMD only");
+	req.Add(amdQual);
+	Require(req.PreferredMotion() == amdQual, "AMD only");
 	req.Add(nvHigh);
 	Require(req.PreferredMotion() == nvHigh, "Nvidia > AMD");
 	req.Add(cpmPerf);
