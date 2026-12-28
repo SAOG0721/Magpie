@@ -7,7 +7,7 @@ Magpie Experimental v0.7.2 x64
 保留旧程序目录与升级前的设置备份。回退前完全退出当前版本，恢复原设置后从旧版目录运行。
 
 使用要点
-新增自研跨厂商光流「层流 OF」（Project Laminar v0.5.0，纯 D3D11 SM 5.0，NVIDIA / AMD / Intel 通用），提供「层流 OF DIS++ (自研)」与「层流 OF CPM-LK (自研)」及性能／均衡／质量三档，覆盖全量 11 个光流消费效果器；同时移除 AMD 光流「高质量」选项（旧配置自动迁移至「质量」）。
+新增自研跨厂商光流「层流 OF」（Project Laminar v0.5.0，https://github.com/SAOG0721/Laminar ，纯 D3D11 SM 5.0，NVIDIA / AMD / Intel 通用），提供「层流 OF DIS++ (自研)」与「层流 OF CPM-LK (自研)」及性能／均衡／质量三档，覆盖全量 11 个光流消费效果器；同时移除 AMD 光流「高质量」选项（旧配置自动迁移至「质量」）。
 新增跨厂商开源补帧 FrayxelFG（v0.8.3，原生支持 SDR 与 HDR），提供固定倍率（2× / 3× / 4×）与自适应目标帧率（动态生成 0–5 帧，支持按显示器刷新率 50%–100% 比例或 30–360 FPS 自定义目标，VRR 用户建议 90%–95%）及标准／均衡／性能三档预设。
 新增 AMD RDNA3 / 3.5 / 4 显卡 DLSS NR 实验性适配：主包在 dlssnr-amd\ 内置无权重预览运行时，在「性能 → 渲染显卡」选中 AMD 显卡并搭配层流 OF / AMD 光流 / 无即可使用（首次运行自动从 nvngx_dlssnr.dll 提取权重到 %LOCALAPPDATA%\Magpie\dlssnr-amd\models\），并已通过进程钉固修复停止缩放／改尺寸崩溃。
 重构多厂商 GPU 遥测：新增 AMD ADLX（需 Adrenalin >= 22.5.1）与 Intel IGCL 原生后端，NVML 升级 PCI BDF 精确匹配，修复 A/I 卡占用恒为 0% 与功耗错标；性能分析器、精简 HUD 与顶栏统一为主显示真实瓦特（W）。
@@ -27,7 +27,7 @@ Portable settings: config\v4e\config.json under the program folder.
 Keep the previous program folder and a pre-upgrade settings backup. Before rolling back, fully exit the current version, restore the previous settings, and run Magpie from the older folder.
 
 Essentials
-Introduces our in-house cross-vendor optical flow engine Laminar OF (Project Laminar v0.5.0, pure D3D11 SM 5.0 for NVIDIA / AMD / Intel), offering Laminar OF DIS++ (In-house) and Laminar OF CPM-LK (In-house) with Performance / Balanced / Quality tiers across all 11 optical-flow effects; removes the legacy AMD Optical Flow Higher Quality tier (migrating existing configs to Quality).
+Introduces our in-house cross-vendor optical flow engine Laminar OF (Project Laminar v0.5.0, https://github.com/SAOG0721/Laminar, pure D3D11 SM 5.0 for NVIDIA / AMD / Intel), offering Laminar OF DIS++ (In-house) and Laminar OF CPM-LK (In-house) with Performance / Balanced / Quality tiers across all 11 optical-flow effects; removes the legacy AMD Optical Flow Higher Quality tier (migrating existing configs to Quality).
 Adds cross-vendor FrayxelFG (v0.8.3, native SDR & HDR) with Fixed multiplier (2x / 3x / 4x) and Adaptive target FPS (0-5 dynamic intermediate frames via 50%-100% display refresh ratio—90%-95% recommended for VRR—or 30-360 custom FPS) plus Standard / Balanced / Performance presets.
 Adds experimental AMD RDNA3 / 3.5 / 4 DLSS NR support via the zero-weight preview runtime bundled under dlssnr-amd\: select your AMD GPU under Performance -> Rendering GPU with Laminar OF, AMD Optical Flow, or None (first run automatically extracts weights from nvngx_dlssnr.dll to %LOCALAPPDATA%\Magpie\dlssnr-amd\models\), with in-process DLL pinning to prevent stop-scaling/resize crashes.
 Rebuilds GPU telemetry with native AMD ADLX (Adrenalin >= 22.5.1) and Intel IGCL backends plus NVML PCI BDF matching, fixing 0% usage and mislabeled power on AMD/Intel GPUs; Profiler, Compact HUD, and the toolbar pill now display real power in Watts (W) as the primary readout.

@@ -1,12 +1,12 @@
 # Magpie Experimental v0.7.2
 
-本版是继 v0.7.1 之后的跨厂商能力与基础体验重大更新，首次引入自研跨厂商光流引擎**「层流 OF」（Project Laminar v0.5.0）**与跨厂商开源补帧 **`FrayxelFG`（v0.8.3）及自适应目标帧率调度**，新增 **AMD RDNA3 / 3.5 / 4 显卡 DLSS NR 实验性适配**与防崩溃加固，重构 **AMD / Intel GPU 占用率与功耗监测并统一瓦特（`W`）主显示**，同时融合优化启动加载卡片与「缩放已开始」提示，并升级默认 GPU 优先级与多项稳定性修复。
+本版是继 v0.7.1 之后的跨厂商能力与基础体验重大更新，首次引入自研跨厂商光流引擎**「层流 OF」（[Project Laminar](https://github.com/SAOG0721/Laminar) v0.5.0）**与跨厂商开源补帧 **`FrayxelFG`（v0.8.3）及自适应目标帧率调度**，新增 **AMD RDNA3 / 3.5 / 4 显卡 DLSS NR 实验性适配**与防崩溃加固，重构 **AMD / Intel GPU 占用率与功耗监测并统一瓦特（`W`）主显示**，同时融合优化启动加载卡片与「缩放已开始」提示，并升级默认 GPU 优先级与多项稳定性修复。
 
 ## 功能更新
 
 ### 自研跨厂商光流「层流 OF」（Project Laminar v0.5.0）
 
-- **纯 D3D11 SM 5.0 跨厂商计算光流**：无需 NVIDIA 硬件光流引擎，**NVIDIA / AMD / Intel 显卡通用**。新增两套光流求解器选项，全面覆盖 **11 个**光流消费效果器（`DLSS SR`、`DLSS FG`、`DLSS NR`、`FSR 2/3/4`、`FSR 3 FG`、`XeSS SR`、`XeSS FG` 及运动向量／置信度诊断效果器）：
+- **纯 D3D11 SM 5.0 跨厂商计算光流**：基于独立开源的 [Project Laminar](https://github.com/SAOG0721/Laminar)（MPL-2.0），无需 NVIDIA 硬件光流引擎，**NVIDIA / AMD / Intel 显卡通用**。新增两套光流求解器选项，全面覆盖 **11 个**光流消费效果器（`DLSS SR`、`DLSS FG`、`DLSS NR`、`FSR 2/3/4`、`FSR 3 FG`、`XeSS SR`、`XeSS FG` 及运动向量／置信度诊断效果器）：
   - **`层流 OF DIS++ (自研)`**：主打综合速度与质量均衡；
   - **`层流 OF CPM-LK (自研)`**：侧重高速大位移与锐利边缘追踪；
   - 统一提供 **`性能 / 均衡 / 质量`** 三档质量（默认 `质量`），修改光流方式或质量后重启缩放生效。
@@ -74,13 +74,13 @@
 
 # Magpie Experimental v0.7.2 User Guide
 
-This major cross-vendor and usability update after v0.7.1 debuts our in-house cross-vendor optical flow engine **Laminar OF (Project Laminar v0.5.0)**, cross-vendor **`FrayxelFG` (v0.8.3)** with **Adaptive Target-FPS Frame Generation**, experimental **AMD RDNA3 / 3.5 / 4 DLSS NR** support with crash hardening, rebuilt **AMD / Intel GPU usage & power telemetry with primary Watt (`W`) readout**, a unified phase-gated startup/started notification card, and key scheduling and reliability fixes.
+This major cross-vendor and usability update after v0.7.1 debuts our in-house cross-vendor optical flow engine **Laminar OF ([Project Laminar](https://github.com/SAOG0721/Laminar) v0.5.0)**, cross-vendor **`FrayxelFG` (v0.8.3)** with **Adaptive Target-FPS Frame Generation**, experimental **AMD RDNA3 / 3.5 / 4 DLSS NR** support with crash hardening, rebuilt **AMD / Intel GPU usage & power telemetry with primary Watt (`W`) readout**, a unified phase-gated startup/started notification card, and key scheduling and reliability fixes.
 
 ## Feature updates
 
 ### In-house cross-vendor optical flow: Laminar OF (Project Laminar v0.5.0)
 
-- **Pure D3D11 SM 5.0 cross-vendor compute optical flow**: Works across **NVIDIA, AMD, and Intel** GPUs without proprietary optical-flow hardware. Adds two solver choices across all **11** optical-flow consumers (`DLSS SR`, `DLSS FG`, `DLSS NR`, `FSR 2/3/4`, `FSR 3 FG`, `XeSS SR`, `XeSS FG`, and the motion/confidence diagnostic effects):
+- **Pure D3D11 SM 5.0 cross-vendor compute optical flow**: Powered by our open-source [Project Laminar](https://github.com/SAOG0721/Laminar) (MPL-2.0), working across **NVIDIA, AMD, and Intel** GPUs without proprietary optical-flow hardware. Adds two solver choices across all **11** optical-flow consumers (`DLSS SR`, `DLSS FG`, `DLSS NR`, `FSR 2/3/4`, `FSR 3 FG`, `XeSS SR`, `XeSS FG`, and the motion/confidence diagnostic effects):
   - **`Laminar OF DIS++ (In-house)`**: Balanced all-round speed and accuracy;
   - **`Laminar OF CPM-LK (In-house)`**: Tailored for fast large-displacement motion and crisp edges;
   - Offers **`Performance / Balanced / Quality`** tiers (default: `Quality`). Changing optical-flow method or quality requires restarting scaling.

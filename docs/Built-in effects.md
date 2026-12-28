@@ -49,7 +49,7 @@ This section covers the experimental native effects, frame-generation chains, co
 
 - **FSR3 FG** runs at a fixed **2×** multiplier and requires an enabled x64 build, matching runtimes, and a GPU that passes capability checks.
 - **Native HDR & SDR**: Supports both native HDR and SDR chains.
-- **Optical flow**: Choose **Laminar OF** (`Laminar OF DIS++ (In-house)` / `Laminar OF CPM-LK (In-house)` with `Performance / Balanced / Quality`, cross-vendor D3D11), **AMDOF** (`Performance / Quality`; start with **Quality**), or **NVOF** (5 quality tiers on supported NVIDIA hardware). Changing optical flow requires **restarting scaling**.
+- **Optical flow**: Choose **[Laminar OF](https://github.com/SAOG0721/Laminar)** (`Laminar OF DIS++ (In-house)` / `Laminar OF CPM-LK (In-house)` with `Performance / Balanced / Quality`, cross-vendor D3D11), **AMDOF** (`Performance / Quality`; start with **Quality**), or **NVOF** (5 quality tiers on supported NVIDIA hardware). Changing optical flow requires **restarting scaling**.
 - **Compatible effects**: Only effects on the [complete compatibility list](experimental/effects/FSR3FG.md#compatible-effect-list) are admitted. Unlisted effects, CRT shaders, geometric distortion, and cropping outside the output window are rejected (scaling, letterboxing, and aspect-ratio fitting within the output window are supported). FSR upscaling is optional.
 
 ### 4. HDR Processing & Compatibility Conversion
@@ -78,7 +78,7 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
   - **Live vs. Restart**: Style, intensity, and residual/detail sliders apply **live** in both SDR and HDR; model, processing mode, pass count, anti-flicker, input scale, reuse method, and optical flow require **restarting scaling**.
   - *Tip*: If DLSSNR fails to initialize, single-pass may pass through the original image while multi-pass refuses to start—check Home's diagnostic card or the log for details.
 - **Temporal Super Resolution (`DLSS SR`, `FSR 2/3/4`, `XeSS SR`)**:
-  - `DLSS SR` currently uses **Balanced/Preset K**; other backends follow their own scale and runtime requirements. All 11 optical-flow consumers support cross-vendor **Laminar OF** (`DIS++` / `CPM-LK`, `Performance / Balanced / Quality`), **AMDOF** (`Performance / Quality`), and **NVOF** (5 tiers on NVIDIA). Changing optical-flow method or quality requires **restarting scaling**. Inspect fast motion, occlusions, and HUD edges when tuning.
+  - `DLSS SR` currently uses **Balanced/Preset K**; other backends follow their own scale and runtime requirements. All 11 optical-flow consumers support cross-vendor **[Laminar OF](https://github.com/SAOG0721/Laminar)** (`DIS++` / `CPM-LK`, `Performance / Balanced / Quality`), **AMDOF** (`Performance / Quality`), and **NVOF** (5 tiers on NVIDIA). Changing optical-flow method or quality requires **restarting scaling**. Inspect fast motion, occlusions, and HUD edges when tuning.
 - **FrayxelFG (`FrayxelFG\Frayxel_FrameGeneration`)**:
   - Cross-vendor D3D11 SM 5.0 bidirectional-flow frame generation (v0.8.3) supporting **NVIDIA, AMD, and Intel** GPUs in both **SDR** and native **HDR**, with no external optical-flow dependency.
   - Supports **Fixed multiplier** (`2× / 3× / 4×`, default `2×`) and **Adaptive target FPS** (dynamically inserts `0–5` intermediate frames; live-adjustable **Display refresh rate ratio** `50%–100%`—`90%–95%` recommended for VRR—or **Custom target FPS** `30–360 FPS`) plus **Standard / Balanced (Recommended) / Performance** presets. See [FRAYXELFG.md](experimental/effects/FRAYXELFG.md).
@@ -127,7 +127,7 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
 
 - **FSR3 FG** 固定为 **2×**，需要启用该功能的 x64 构建、匹配运行库及通过能力检查的渲染显卡。
 - **原生 HDR 与 SDR**：同时支持原生 HDR 与 SDR 链路。
-- **光流设置**：可选跨厂商自研 **层流 OF**（`层流 OF DIS++ (自研)` / `层流 OF CPM-LK (自研)`，`性能 / 均衡 / 质量`）、**AMDOF**（`性能 / 质量`，建议从**质量**起步），支持硬件的 NVIDIA 显卡也可选 **NVOF**（5 档质量）；更改光流需**重新开始缩放**。
+- **光流设置**：可选跨厂商自研 **[层流 OF](https://github.com/SAOG0721/Laminar)**（`层流 OF DIS++ (自研)` / `层流 OF CPM-LK (自研)`，`性能 / 均衡 / 质量`）、**AMDOF**（`性能 / 质量`，建议从**质量**起步），支持硬件的 NVIDIA 显卡也可选 **NVOF**（5 档质量）；更改光流需**重新开始缩放**。
 - **兼容清单**：仅接受[完整兼容清单](experimental/effects/FSR3FG.md#compatible-effect-list)中的效果，清单外效果、CRT、几何变形与超出输出窗口的裁剪会被拒绝（支持输出区域内的缩放、留黑边与宽高比适配）。不强制搭配 FSR 超分。
 
 ### 4. HDR 处理与兼容转换
@@ -156,7 +156,7 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
   - **生效方式**：风格、强度和残差／细节数值在 SDR 与 HDR 下均**实时生效**；模型、处理模式、处理次数、抗闪烁、输入尺寸、复用方式与光流等结构设置更改后需**重新开始缩放**。
   - *排查提示*：若初始化失败，单次路径可能直接输出原图，多次路径会拒绝启动，请在主页诊断卡片或日志中查看初始化结果。
 - **时序超分（`DLSS SR`、`FSR 2/3/4`、`XeSS SR`）**：
-  - `DLSS SR` 当前使用 **Balanced/Preset K**，其余按各自倍率与运行库要求使用。全量 11 个光流消费效果器均支持跨厂商自研 **层流 OF**（`DIS++` / `CPM-LK`，`性能 / 均衡 / 质量`）、**AMDOF**（`性能 / 质量`）与 **NVOF**（NVIDIA 5 档）。更改光流方式或质量需**重新开始缩放**；调参时重点观察快速运动、遮挡与 UI 边缘。
+  - `DLSS SR` 当前使用 **Balanced/Preset K**，其余按各自倍率与运行库要求使用。全量 11 个光流消费效果器均支持跨厂商自研 **[层流 OF](https://github.com/SAOG0721/Laminar)**（`DIS++` / `CPM-LK`，`性能 / 均衡 / 质量`）、**AMDOF**（`性能 / 质量`）与 **NVOF**（NVIDIA 5 档）。更改光流方式或质量需**重新开始缩放**；调参时重点观察快速运动、遮挡与 UI 边缘。
 - **FrayxelFG（`FrayxelFG\Frayxel_FrameGeneration`）**：
   - 跨厂商 D3D11 SM 5.0 双向光流补帧（v0.8.3），支持 **NVIDIA / AMD / Intel** 显卡并原生兼容 **SDR 与 HDR**，无需外部光流依赖。
   - 支持**固定倍率**（`2× / 3× / 4×`，默认 `2×`）与**自适应目标帧率**（动态插入 `0–5` 帧，实时调节**显示器刷新率比例** `50%–100%`——VRR 建议 `90%–95%`——或**自定义目标帧率** `30–360 FPS`）及**标准 / 均衡（推荐） / 性能**三档预设，详见 [FrayxelFG 说明](experimental/effects/FRAYXELFG.md)。

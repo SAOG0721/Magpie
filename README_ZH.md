@@ -48,7 +48,7 @@
 
 ## 最新更新 · v0.7.2
 
-- **自研跨厂商光流「层流 OF」（v0.5.0）**：纯 D3D11 SM 5.0 计算着色器光流，**NVIDIA / AMD / Intel 显卡通用**，提供 **`层流 OF DIS++ (自研)`** 与 **`层流 OF CPM-LK (自研)`** 及 `性能 / 均衡 / 质量` 三档，覆盖全量 **11 个**光流消费效果器；同时移除体验不佳的 AMD 光流「高质量」档位（旧配置自动迁移至「质量」）。
+- **自研跨厂商光流「层流 OF」（[Project Laminar](https://github.com/SAOG0721/Laminar) v0.5.0）**：纯 D3D11 SM 5.0 计算着色器光流，**NVIDIA / AMD / Intel 显卡通用**，提供 **`层流 OF DIS++ (自研)`** 与 **`层流 OF CPM-LK (自研)`** 及 `性能 / 均衡 / 质量` 三档，覆盖全量 **11 个**光流消费效果器；同时移除体验不佳的 AMD 光流「高质量」档位（旧配置自动迁移至「质量」）。
 - **全新 `FrayxelFG`（v0.8.3）与自适应插帧调度（Adaptive FG）**：跨厂商 D3D11 计算着色器双向光流补帧，原生支持 **SDR 与 HDR**，提供**固定倍率（`2×–4×`）**与**自适应目标帧率**（动态插入 `0–5` 帧，支持显示器刷新率比例 `50%–100%` 或自定义 `30–360 FPS`）及 `标准 / 均衡 / 性能` 三档预设。
 - **AMD RDNA3 / 3.5 / 4 显卡 DLSS NR 实验性适配与防崩溃加固**：主包内置无权重 AMD DLSSNR Preview 运行时（`dlssnr-amd\`，首次运行自动提取 `CC_SMALL_FP8.bin`），通过进程常驻钉固根治停止缩放与窗口改尺寸崩溃，并更新 20 种语言选卡诊断指引。
 - **AMD / Intel GPU 遥测修复与统一启动提示卡片**：新增 **AMD ADLX** 与 **Intel IGCL** 原生用户态监测后端及 NVML **PCI BDF** 精确匹配，根治 A/I 卡占用恒为 `0%` 与功耗单位错标，Profiler / 精简 HUD / 顶栏统一主显示真实瓦特（`W`）；启动加载动画与「缩放已开始」融合为阶段门控单卡片，并升级默认 GPU 优先级至「实时」及修复窗口定位与 MP-014 错误映射。
@@ -63,7 +63,7 @@
 | --- | --- | --- | --- |
 | 空间缩放与锐化 | Lanczos、FSR、CAS 及各类 MagpieFX 效果 | 放大窗口内容，调整清晰度与细节表现 | 支持 DirectX 11 的显卡 |
 | 专业调色 | **OKLab Image Adjustment**（曲线、色轮、八色混合、`.cube` LUT、局部对比度、去雾、蒙版） | 同分辨率实时调色，支持预设与吸管取色 | 支持 DirectX 11 的显卡 |
-| 实验性时序超分 | DLSS SR、FSR 2/3/4、XeSS SR（支持跨厂商 **层流 OF**、AMDOF、NVOF） | 基于捕获画面与估算运动信息进行图像重建 | 依后端而定（DLSS 需 NVIDIA RTX；层流 OF 支持任意 D3D11 显卡） |
+| 实验性时序超分 | DLSS SR、FSR 2/3/4、XeSS SR（支持跨厂商 **[层流 OF](https://github.com/SAOG0721/Laminar)**、AMDOF、NVOF） | 基于捕获画面与估算运动信息进行图像重建 | 依后端而定（DLSS 需 NVIDIA RTX；层流 OF 支持任意 D3D11 显卡） |
 | AI 画面增强 | **DLSSNR**（模型预设、自适应／手动缩放、逐帧／隔帧、多层处理、原生 HDR） | AI 色调、结构、阴影、反射、辉光与残差细节调节 | NVIDIA RTX（主包内置 310.9.16 兼容版，支持 RTX 20–50 系列）；另内置实验性 **AMD RDNA3/3.5/4** 运行时（`dlssnr-amd\`） |
 | 视频增强 | **RTX Video**（VSR、降噪、去模糊、TrueHDR） | 视频超分辨率、降噪及 SDR → HDR 转换（最高 4000 尼特） | NVIDIA RTX（TrueHDR 需开启 Windows HDR） |
 | 帧生成（补帧） | **FrayxelFG（固定倍率 / 自适应目标帧率）、DLSSFG、XeSSFG、FSR3FG、NVIDIA VFG** | 在真实帧之间生成中间画面，提升视觉流畅度 | 依后端与显卡而定（**FrayxelFG** 支持任意 D3D11 显卡；VFG 需 Ada/Blackwell） |
