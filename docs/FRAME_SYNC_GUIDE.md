@@ -33,7 +33,7 @@ If you just want smooth results without digging into every toggle, start with **
 | **Sync mode** | `Fast sync (Uncapped · Recommended)` *(default)* / `VSync (Lock to refresh rate)` / `Sync off (Allow tearing)` / `Variable refresh rate (G-Sync / FreeSync)` | Controls how presented frames synchronize with display refresh (replaces the legacy VRR toggle; existing settings migrate automatically). |
 | **Target frame queue** | `Auto (Recommended)` *(default)* / `1 (Lowest latency)` / `2 (Balanced)` / `3 (High FPS priority)` | Balances input latency against frame-rate stability under load. |
 | **Frame transfer buffer** *(Rendering & Performance)* | `Dual-slot swap (Recommended)` *(default)* / `Single-slot direct (Low VRAM / Compatible)` | Controls shared frame buffering between rendering and presentation; Single-slot improves compatibility with external driver frame generators (e.g. NVIDIA Smooth Motion). |
-| **GPU / CPU priority** *(Rendering & Performance)* | GPU: `Normal` / `High (Recommended)` *(default)* / `Realtime`<br>CPU: `Normal` *(default)* / `Above normal` / `High` | Prioritizes Magpie rendering and scheduling during active scaling and restores automatically on exit. |
+| **GPU / CPU priority** *(Rendering & Performance)* | GPU: `Normal` / `High` / `Realtime (Recommended)` *(default; auto-falls back to High without admin)*<br>CPU: `Normal` *(default)* / `Above normal` / `High` | Prioritizes Magpie rendering and scheduling during active scaling and restores automatically on exit. |
 | **Static-picture redraw** | `Off` / `Custom` *(inline FPS control)* | Periodically re-presents the cached image when the source window stops updating (`15–360 FPS`). |
 | **Pacing** *(Advanced)* | `Front Edge` *(default)* / `Async` / `NVIDIA Reflex` | How Magpie times frame capture and submission when using a fixed target rate. |
 | **Cursor refresh** *(Advanced)* | `Response first` / `Original frames only` / `Prefer original frames with supplementation` | Inline control for how smoothly Magpie updates the system cursor independently of game/video frames. |
@@ -144,7 +144,7 @@ When the source window has no new frames (such as a paused video or static menu)
 | **同步模式** | `快速同步（不锁帧 · 推荐）` *（默认）* / `垂直同步（锁定刷新率）` / `关闭同步（允许撕裂）` / `可变刷新率（G-Sync / FreeSync）` | 控制画面上屏与显示器刷新的同步方式（替代原 VRR 开关，旧配置自动迁移）。 |
 | **目标帧队列** | `自动（推荐）` *（默认）* / `1（最低延迟）` / `2（均衡）` / `3（高帧率优先）` | 平衡操作延迟与高负载下的帧率稳定性。 |
 | **帧传输缓冲** *（渲染与性能）* | `双槽轮换（推荐）` *（默认）* / `单槽直通（省显存 / 兼容）` | 控制渲染与显示之间的帧缓冲方式；单槽直通可省显存并提升外部驱动补帧（如 NVIDIA Smooth Motion）兼容性。 |
-| **GPU / CPU 优先级** *（渲染与性能）* | GPU：`正常` / `高（推荐）` *（默认）* / `实时`<br>CPU：`正常` *（默认）* / `高于正常` / `高` | 缩放期间优先保障 Magpie 渲染与调度，停止缩放后自动恢复默认。 |
+| **GPU / CPU 优先级** *（渲染与性能）* | GPU：`正常` / `高` / `实时（推荐）` *（默认；无管理员权限时自动回落至高）*<br>CPU：`正常` *（默认）* / `高于正常` / `高` | 缩放期间优先保障 Magpie 渲染与调度，停止缩放后自动恢复默认。 |
 | **静态画面重绘** | `关闭` / `自定义` *（单卡内联 FPS）* | 画面长时间没变化时，按该频率重新提交缓存画面（`15–360 FPS`）。 |
 | **节奏方式** *（高级）* | `Front Edge` *（默认）* / `Async` / `NVIDIA Reflex` | 控制指定固定目标帧率时 Magpie 取帧与提交画面的时机策略。 |
 | **光标刷新** *（高级）* | `响应优先` / `仅随原始内容帧` / `原始帧优先并补充` | 单卡内联控件，控制 Magpie 绘制的系统鼠标光标刷新流畅度。 |

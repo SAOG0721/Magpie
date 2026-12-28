@@ -21,7 +21,7 @@
 
 <br>
 
-**Current release: [⬇ Download v0.7.1](https://github.com/SAOG0721/Magpie/releases/tag/v0.7.1-experimental)**
+**Current release: [⬇ Download v0.7.2](https://github.com/SAOG0721/Magpie/releases/tag/v0.7.2-experimental)**
 &nbsp;·&nbsp;
 [**🇨🇳 简体中文**](./README_ZH.md)
 &nbsp;·&nbsp;
@@ -46,14 +46,14 @@
 > [!NOTE]
 > This is **not** an official Magpie release. Please report experimental-fork issues and discussions in [this repository](https://github.com/SAOG0721/Magpie/issues).
 
-## Latest Update · v0.7.1
+## Latest Update · v0.7.2
 
-- **Region picker & everyday usability**: Added WeChat-style **Select control or region** scaling (default `Alt+Shift+X`) and **Pick from screen** for profile custom cropping; hovering any closed dropdown in Profiles or the live overlay now opens a **full option comparison card**; screenshots automatically copy the processed output to the clipboard.
-- **Rendering, sync & live tuning**: Added a **Rendering & Performance** profile section with 4 **Sync modes** (Fast sync / VSync / Allow tearing / VRR), **Target frame queue**, **Dual-slot / Single-slot** frame transfer buffering, and GPU/CPU priorities, with live tuning inside the **Frame Rate & Performance** overlay tab.
-- **HDR quality upgrade**: Reworked the **DLSS NR** native HDR color and luminance pipeline to eliminate highlight banding and color shifts while preserving wide-gamut detail, alongside HDR improvements for DLSS SR, DLSS FG, and optical flow.
-- **Compatibility & bug fixes**: Fixed RTSS + `XeSS FG` / `FSR3 FG` toolbar conflicts, `Print Screen` crashes during scaling, static-to-active cursor stalls, Win11 24H2+ main-window resize artifacts, and issues [#85](https://github.com/SAOG0721/Magpie/issues/85) and [#86](https://github.com/SAOG0721/Magpie/issues/86).
+- **In-house cross-vendor optical flow (Laminar OF v0.5.0)**: Pure D3D11 SM 5.0 compute optical flow working across **NVIDIA, AMD, and Intel** GPUs, adding **`Laminar OF DIS++ (In-house)`** and **`Laminar OF CPM-LK (In-house)`** with `Performance / Balanced / Quality` tiers across all **11** optical-flow effects; removes the legacy AMDOF **Higher Quality** tier (migrating existing configs to **Quality**).
+- **New `FrayxelFG` (v0.8.3) & Adaptive Target-FPS FG**: Cross-vendor D3D11 compute bidirectional-flow frame generation with native **SDR & HDR**, **Fixed (`2×–4×`)** and **Adaptive Target FPS** (`0–5` dynamic intermediate frames, display-refresh ratio `50%–100%` or custom `30–360 FPS`), and `Standard / Balanced / Performance` presets.
+- **Experimental AMD RDNA3 / 3.5 / 4 DLSS NR & crash hardening**: Bundles the zero-weight AMD DLSSNR Preview runtime (`dlssnr-amd\`, auto-extracting `CC_SMALL_FP8.bin` on first run) with in-process DLL pinning to eliminate stop-scaling/resize crashes and updated 20-language GPU guidance.
+- **AMD / Intel GPU telemetry & unified startup UX**: Fixes `0%` usage and mislabeled TDP power on AMD/Intel GPUs by adding native **AMD ADLX** and **Intel IGCL** backends plus NVML **PCI BDF** matching, switching Profiler / Compact HUD / toolbar power readouts to **Watts (`W`)**, and unifying the phase-gated startup loading card with the "Scaling started" notice alongside Realtime default GPU priority and window-placement / MP-014 fixes.
 
-👉 [Read the full v0.7.1 release notes (EN / 中文)](docs/RELEASE_NOTES_v0.7.1-experimental.md)
+👉 [Read the full v0.7.2 release notes (EN / 中文)](docs/RELEASE_NOTES_v0.7.2-experimental.md)
 
 ## Main Features
 
@@ -63,10 +63,10 @@
 | --- | --- | --- | --- |
 | Spatial upscaling & sharpening | Lanczos, FSR, CAS, and MagpieFX shaders | Enlarge window content and adjust clarity and detail | Any DirectX 11 GPU |
 | Color grading | **OKLab Image Adjustment** (curves, wheels, 8-color mixer, `.cube` LUT, local contrast, dehaze, masks) | Same-resolution color grading with live editing and presets | Any DirectX 11 GPU |
-| Temporal super resolution *(experimental)* | DLSS SR, FSR 2/3/4, XeSS SR | Reconstruct higher-resolution frames using captured images and estimated motion | Depends on backend (DLSS requires NVIDIA RTX) |
-| AI image enhancement | **DLSSNR** (model presets, adaptive/manual scale, every/alternating frames, multi-pass, native HDR) | AI tone, structure, shadow, reflection, glow, and residual/detail control | NVIDIA RTX (bundles 310.9.16 compatibility runtime for RTX 20–50 series) |
+| Temporal super resolution *(experimental)* | DLSS SR, FSR 2/3/4, XeSS SR (with cross-vendor **Laminar OF**, AMDOF, or NVOF) | Reconstruct higher-resolution frames using captured images and estimated motion | Depends on backend (DLSS requires NVIDIA RTX; Laminar OF works on any D3D11 GPU) |
+| AI image enhancement | **DLSSNR** (model presets, adaptive/manual scale, every/alternating frames, multi-pass, native HDR) | AI tone, structure, shadow, reflection, glow, and residual/detail control | NVIDIA RTX (bundles 310.9.16 compatibility runtime for RTX 20–50 series); experimental **AMD RDNA3/3.5/4** preview runtime bundled in `dlssnr-amd\` |
 | Video enhancement | **RTX Video** (VSR, Denoise, Deblur, TrueHDR) | Video super resolution, denoising, and SDR-to-HDR conversion (up to 4000 nits) | NVIDIA RTX (TrueHDR requires Windows HDR) |
-| Frame generation | **DLSSFG, XeSSFG, FSR3FG, NVIDIA VFG** | Generate intermediate frames between real frames for smoother motion | Depends on backend & GPU (VFG requires Ada/Blackwell) |
+| Frame generation | **FrayxelFG (Fixed & Adaptive FG), DLSSFG, XeSSFG, FSR3FG, NVIDIA VFG** | Generate intermediate frames between real frames for smoother motion | Depends on backend & GPU (**FrayxelFG** runs on any D3D11 GPU; VFG requires Ada/Blackwell) |
 
 Availability depends on GPU architecture, driver version, bundled runtimes, and effect combinations. See the [Built-in Effects Guide](docs/Built-in%20effects.md#current-branch-setup) and each build's [Release Notes](https://github.com/SAOG0721/Magpie/releases) for detailed requirements.
 
@@ -74,7 +74,7 @@ Availability depends on GPU architecture, driver version, bundled runtimes, and 
 
 - **Capture Sources & Effect Groups**: Pick, preview, and scale specific **windows** or **entire displays** (including same-display overlay) right from Home, or use **Select control or region** (default `Alt+Shift+X`) to snap to player/web video areas; includes 9 ready-to-use presets and one-click **Auto-wrap with HDR compatibility layers** when Windows HDR is active.
 - **Live Parameter Overlay & Group Switching**: Tune parameters while viewing output with automatic saving, **switch effect groups live** from the overlay header, adjust opacity, and zoom via **Ctrl + Mouse Wheel** (50%–200%); 3D Game Mode supports summoning and dismissing the toolbar by shortcut.
-- **Comparison & Performance Profiler**: Win11 Fluent toolbar with original/processed comparison, screenshots (auto-copied to clipboard), and live GPU usage pill; redesigned Profiler shows GPU usage/power/temperature, frame-budget usage, per-pass + optical-flow timings, Compact HUD, click-through lock, and separate real-content vs. generated FPS.
+- **Comparison & Performance Profiler**: Win11 Fluent toolbar with original/processed comparison, screenshots (auto-copied to clipboard), and live GPU usage/wattage pill; redesigned Profiler integrates **NVML / AMD ADLX / Intel IGCL** telemetry to show GPU usage, real power (`W`), temperature, frame-budget usage, per-pass + optical-flow timings, Compact HUD, click-through lock, and separate real-content vs. generated FPS.
 - **Frame Rate, Sync & Rendering Performance**: Supports **Front Edge, Async, and NVIDIA Reflex** pacing, **4 Sync modes** (Fast sync / VSync / Allow tearing / VRR), **Target frame queue**, **Dual-slot / Single-slot** frame transfer buffering, GPU/CPU priority, cursor refresh policies, and global **RTSS** management with per-profile rate sync. See the [Frame Sync Guide](docs/FRAME_SYNC_GUIDE.md).
 
 ## Processing Pipeline
@@ -84,7 +84,7 @@ flowchart LR
     A["Target Window / Display"] --> B["Screen & Window Capture (WGC / DWM / DDA)"]
     B --> C["Frame Rate & Sync (Front Edge / Async / Reflex)"]
     C --> D["Effect Group (Upscaling / DLSSNR / OKLab / HDR)"]
-    D --> E["Optional Frame Generation (DLSSFG / XeSSFG / FSR3FG / VFG)"]
+    D --> E["Optional Frame Generation (FrayxelFG / DLSSFG / XeSSFG / FSR3FG / VFG)"]
     E --> F["Fullscreen or Windowed Output (Optional VRR)"]
 ```
 
@@ -103,7 +103,7 @@ flowchart LR
 
 | Asset | Purpose |
 | --- | --- |
-| `Magpie-Experimental-x64.zip` | Complete standalone package (bundles 310.9.16 compatibility DLSSNR for RTX 20–50 series). |
+| `Magpie-Experimental-x64.zip` | Complete standalone package (bundles 310.9.16 compatibility DLSSNR for RTX 20–50 series, zero-weight AMD DLSSNR Preview runtime, `FrayxelFG` v0.8.3, and Laminar OF v0.5.0). |
 | `NGX_OTA_Switch.bat` | Optional NVIDIA NGX OTA update toggle (requires Administrator privileges). Not needed for normal installation. |
 
 **Upgrading & rollback:** Back up any settings and screenshots you want to keep outside the program directory before upgrading, and keep your previous folder if you may need to roll back.
@@ -155,7 +155,8 @@ Built on [Blinue/Magpie](https://github.com/Blinue/Magpie) and its contributors'
 - [konodiodaaaaa1](https://github.com/konodiodaaaaa1): [HDR support and compatibility work](https://github.com/SAOG0721/Magpie/pull/24).
 - [Len-huan](https://github.com/Len-huan): DLSSNR weight-preset suggestions and analysis in [issue #73](https://github.com/SAOG0721/Magpie/issues/73).
 - [yejincheng420](https://github.com/yejincheng420): Foundational alternating-frame processing idea shared in their [Magpie fork](https://github.com/yejincheng420/Magpie/tree/turing-ampere).
-- [elefterian](https://github.com/elefterian): Open-source AMD optical-flow motion refinement patch in [Veyra issue #391](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680), which powers Magpie's AMD Optical Flow **Higher Quality** tier.
+- [elefterian](https://github.com/elefterian): Open-source AMD optical-flow motion refinement patch in [Veyra issue #391](https://github.com/Likely7/Veyra-NRVideo/issues/391#issuecomment-7229480680), which powered Magpie's earlier AMD Optical Flow **Higher Quality** tier.
+- [shiquc/Frayxel-Frame-Generation](https://github.com/shiquc/Frayxel-Frame-Generation): Open-source MIT cross-vendor compute-shader frame-generation engine powering `FrayxelFG`.
 - **汝家池塘多佩奇**: Contributed the XeSS FG frame-pacing fix.
 
 Contributions via Issues and Pull Requests are welcome. See [Contributors](https://github.com/SAOG0721/Magpie/graphs/contributors) for the full contribution history.

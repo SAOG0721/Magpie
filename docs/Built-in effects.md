@@ -49,12 +49,12 @@ This section covers the experimental native effects, frame-generation chains, co
 
 - **FSR3 FG** runs at a fixed **2×** multiplier and requires an enabled x64 build, matching runtimes, and a GPU that passes capability checks.
 - **Native HDR & SDR**: Supports both native HDR and SDR chains.
-- **Optical flow**: Choose **AMDOF** (`Performance / Quality / Higher Quality`; start with **Quality**) or **NVOF** (5 quality tiers on supported NVIDIA hardware). Changing optical flow requires **restarting scaling**.
+- **Optical flow**: Choose **Laminar OF** (`Laminar OF DIS++ (In-house)` / `Laminar OF CPM-LK (In-house)` with `Performance / Balanced / Quality`, cross-vendor D3D11), **AMDOF** (`Performance / Quality`; start with **Quality**), or **NVOF** (5 quality tiers on supported NVIDIA hardware). Changing optical flow requires **restarting scaling**.
 - **Compatible effects**: Only effects on the [complete compatibility list](experimental/effects/FSR3FG.md#compatible-effect-list) are admitted. Unlisted effects, CRT shaders, geometric distortion, and cropping outside the output window are rejected (scaling, letterboxing, and aspect-ratio fitting within the output window are supported). FSR upscaling is optional.
 
 ### 4. HDR Processing & Compatibility Conversion
 
-- **Expanded native HDR support**: `DLSSNR`, native upscalers (`DLSS SR`, `FSR 2/3/4`, `XeSS SR`, `NIS`), `DLSS FG` / `XeSS FG` / `FSR3 FG`, `OKLab`, `Bicubic` / `Bilinear` / `Nearest` / `Lanczos` / `Jinc`, `CAS` / `CAS_Scaling`, `FSR 1` (`EASU` / `RCAS`), `AdaptiveSharpen` / `FineSharp` / `LCAS` / `LumaSharpen`, `Deband`, `SGSR`, `SSimDownscaler`, `ImageAdjustment`, `MMPX` / `Pixellate` / `SharpBilinear`, `FXAA` / `MLAA` / `SMAA`, and non-CNN `Anime4K` denoise/thinning filters all run natively in HDR.
+- **Expanded native HDR support**: `DLSSNR`, native upscalers (`DLSS SR`, `FSR 2/3/4`, `XeSS SR`, `NIS`), `Frayxel FG` / `DLSS FG` / `XeSS FG` / `FSR3 FG`, `OKLab`, `Bicubic` / `Bilinear` / `Nearest` / `Lanczos` / `Jinc`, `CAS` / `CAS_Scaling`, `FSR 1` (`EASU` / `RCAS`), `AdaptiveSharpen` / `FineSharp` / `LCAS` / `LumaSharpen`, `Deband`, `SGSR`, `SSimDownscaler`, `ImageAdjustment`, `MMPX` / `Pixellate` / `SharpBilinear`, `FXAA` / `MLAA` / `SMAA`, and non-CNN `Anime4K` denoise/thinning filters all run natively in HDR.
 - **SDR-only effects & one-click wrapping**: Remaining SDR-only shaders (CNN anime models, CRT shaders, `xBR`, `VSR`, `Upscale`, video denoise/deblur, `VFG`, and custom shaders) are marked **SDR Only** in the Effect Picker. When Windows HDR is active and an effect group contains unwrapped SDR-only effects, Magpie displays a warning and provides **Auto-wrap with HDR compatibility layers** to insert paired `HDR → SDR` and `SDR → HDR` converters automatically.
 - **Live `HDR → SDR` / `SDR → HDR` controls**: Both converters apply parameter adjustments **live** (`HDR → SDR` compatibility-pair or display tone-map exposure/shoulder; `SDR → HDR` paper-white mapping with one-click **Match current display SDR white**). Native white-point mapping maps SDR content onto an HDR display at your chosen paper-white brightness, whereas `TrueHDR` uses AI to reshape highlights and color.
 
@@ -67,19 +67,23 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
 - **Live tools**: Six built-in presets, split comparison, A/B toggle, undo, exact curve-node coordinates toggle, and screen color-picker mode in the running overlay.
 - **Applying changes**: Numeric adjustments apply **live**; **importing or clearing a LUT requires restarting scaling**.
 
-### 6. DLSSNR, Temporal Upscalers, DLSS/XeSS FG & Frame-Rate Limiter
+### 6. DLSSNR, Temporal Upscalers, Frayxel / DLSS / XeSS FG & Frame-Rate Limiter
 
 - **DLSSNR**:
   - **Passes**: Start with 1 pass (up to 3 passes, each with independent style and intensity).
   - **Model presets**: **Automatic (DLL Default)**, **HT**, and **CC Small FP8** (shared across passes; new entries default to **CC Small FP8**, actual support depends on GPU and DLL).
   - **Resolution control (SDR & native HDR)**: Choose **Adaptive** *(default for new entries, adjusts in 5% steps to meet your content-rate target)* or **Manual** (`25%–100%`, step `1%`). Both SDR and HDR support full residual reconstruction, **Midtone Strength** (`0–2`), and **global Chroma Protection** (`0–1`).
-  - **Processing modes**: **Every Frame** *(default)* or **Alternating Frames** *(updates full NR every **2 / 3 / 4** new captures, default `2`, reusing historical enhancement in place or aligned via **AMDOF / NVOF**)*. New entries default to **AMD Optical Flow (Quality)**, **Optical-flow accumulation** anti-flicker, **Auto Mask**, and **UI Correction**.
+  - **Processing modes**: **Every Frame** *(default)* or **Alternating Frames** *(updates full NR every **2 / 3 / 4** new captures, default `2`, reusing historical enhancement in place or aligned via **Laminar OF / AMDOF / NVOF**)*. New entries default to **AMD Optical Flow (Quality)**, **Optical-flow accumulation** anti-flicker, **Auto Mask**, and **UI Correction**.
+  - **AMD RDNA3 / 3.5 / 4 preview**: Experimental support is available via the bundled zero-weight `dlssnr-amd\` runtime—select your AMD GPU under **Performance → Rendering GPU** and use **Laminar OF**, **AMD Optical Flow**, or **None** (first run extracts `CC_SMALL_FP8.bin` automatically; see [DLSSNR-TROUBLESHOOTING.md](DLSSNR-TROUBLESHOOTING.md)).
   - **Live vs. Restart**: Style, intensity, and residual/detail sliders apply **live** in both SDR and HDR; model, processing mode, pass count, anti-flicker, input scale, reuse method, and optical flow require **restarting scaling**.
   - *Tip*: If DLSSNR fails to initialize, single-pass may pass through the original image while multi-pass refuses to start—check Home's diagnostic card or the log for details.
 - **Temporal Super Resolution (`DLSS SR`, `FSR 2/3/4`, `XeSS SR`)**:
-  - `DLSS SR` currently uses **Balanced/Preset K**; other backends follow their own scale and runtime requirements. Changing optical-flow method or quality requires **restarting scaling**. Inspect fast motion, occlusions, and HUD edges when tuning.
+  - `DLSS SR` currently uses **Balanced/Preset K**; other backends follow their own scale and runtime requirements. All 11 optical-flow consumers support cross-vendor **Laminar OF** (`DIS++` / `CPM-LK`, `Performance / Balanced / Quality`), **AMDOF** (`Performance / Quality`), and **NVOF** (5 tiers on NVIDIA). Changing optical-flow method or quality requires **restarting scaling**. Inspect fast motion, occlusions, and HUD edges when tuning.
+- **FrayxelFG (`FrayxelFG\Frayxel_FrameGeneration`)**:
+  - Cross-vendor D3D11 SM 5.0 bidirectional-flow frame generation (v0.8.3) supporting **NVIDIA, AMD, and Intel** GPUs in both **SDR** and native **HDR**, with no external optical-flow dependency.
+  - Supports **Fixed multiplier** (`2× / 3× / 4×`, default `2×`) and **Adaptive target FPS** (dynamically inserts `0–5` intermediate frames; live-adjustable **Display refresh rate ratio** `50%–100%`—`90%–95%` recommended for VRR—or **Custom target FPS** `30–360 FPS`) plus **Standard / Balanced (Recommended) / Performance** presets. See [FRAYXELFG.md](experimental/effects/FRAYXELFG.md).
 - **DLSS FG & XeSS FG**:
-  - `XeSS FG` defaults to **2×** with **Optical Flow: None** (using built-in motion estimation; optionally switch to **AMD** `Performance / Quality / Higher Quality` or **NVIDIA** 5-tier optical flow; 3×/4× on non-Intel GPUs uses the bundled runtime's compatibility path with multi-frame pacing).
+  - `XeSS FG` defaults to **2×** with **Optical Flow: None** (using built-in motion estimation; optionally switch to cross-vendor **Laminar OF** `DIS++` / `CPM-LK`, **AMD** `Performance / Quality`, or **NVIDIA** 5-tier optical flow; 3×/4× on non-Intel GPUs uses the bundled runtime's compatibility path with multi-frame pacing).
   - `DLSS FG` uses the bundled compatibility runtime (with Preset C optical flow) and multipliers determined by the rendering GPU (restart Magpie after switching the rendering GPU).
   - Changing multiplier or optical flow on either generator requires **restarting scaling**.
 - **Frame-rate limiter effect**: Controls the group's base input rate regardless of its position in the list. If multiple caps are active, the lowest target wins. When frame sync is enabled, **Frame rate & refresh** manages pacing.
@@ -123,12 +127,12 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
 
 - **FSR3 FG** 固定为 **2×**，需要启用该功能的 x64 构建、匹配运行库及通过能力检查的渲染显卡。
 - **原生 HDR 与 SDR**：同时支持原生 HDR 与 SDR 链路。
-- **光流设置**：可选 **AMDOF**（`性能 / 质量 / 高质量`，建议从**质量**起步），支持硬件的 NVIDIA 显卡也可选 **NVOF**（5 档质量）；更改光流需**重新开始缩放**。
+- **光流设置**：可选跨厂商自研 **层流 OF**（`层流 OF DIS++ (自研)` / `层流 OF CPM-LK (自研)`，`性能 / 均衡 / 质量`）、**AMDOF**（`性能 / 质量`，建议从**质量**起步），支持硬件的 NVIDIA 显卡也可选 **NVOF**（5 档质量）；更改光流需**重新开始缩放**。
 - **兼容清单**：仅接受[完整兼容清单](experimental/effects/FSR3FG.md#compatible-effect-list)中的效果，清单外效果、CRT、几何变形与超出输出窗口的裁剪会被拒绝（支持输出区域内的缩放、留黑边与宽高比适配）。不强制搭配 FSR 超分。
 
 ### 4. HDR 处理与兼容转换
 
-- **原生 HDR 全面扩展**：`DLSSNR`、原生超分（`DLSS SR` / `FSR 2/3/4` / `XeSS SR` / `NIS`）、`DLSS FG` / `XeSS FG` / `FSR3 FG`、`OKLab`、`Bicubic` / `Bilinear` / `Nearest` / `Lanczos` / `Jinc`、`CAS` / `CAS_Scaling`、`FSR 1`（`EASU` / `RCAS`）、`AdaptiveSharpen` / `FineSharp` / `LCAS` / `LumaSharpen`、`Deband`、`SGSR`、`SSimDownscaler`、`ImageAdjustment`、`MMPX` / `Pixellate` / `SharpBilinear`、`FXAA` / `MLAA` / `SMAA` 及非 CNN 类 `Anime4K` 降噪/细化滤镜均已支持原生 HDR 浮点处理。
+- **原生 HDR 全面扩展**：`DLSSNR`、原生超分（`DLSS SR` / `FSR 2/3/4` / `XeSS SR` / `NIS`）、`Frayxel FG` / `DLSS FG` / `XeSS FG` / `FSR3 FG`、`OKLab`、`Bicubic` / `Bilinear` / `Nearest` / `Lanczos` / `Jinc`、`CAS` / `CAS_Scaling`、`FSR 1`（`EASU` / `RCAS`）、`AdaptiveSharpen` / `FineSharp` / `LCAS` / `LumaSharpen`、`Deband`、`SGSR`、`SSimDownscaler`、`ImageAdjustment`、`MMPX` / `Pixellate` / `SharpBilinear`、`FXAA` / `MLAA` / `SMAA` 及非 CNN 类 `Anime4K` 降噪/细化滤镜均已支持原生 HDR 浮点处理。
 - **仅 SDR 效果与一键自动包裹**：其余仅支持 SDR 的效果（CNN 动画模型、CRT、`xBR`、VSR、Upscale、视频降噪/去模糊、`VFG` 及自定义着色器）在效果器选择器中会标注**「仅 SDR」**。当 Windows HDR 已开启且效果组内含未包裹的仅 SDR 效果时，界面会提示并提供**「自动包裹 HDR 兼容层」**一键在其前后插入配对的 `HDR → SDR` 与 `SDR → HDR`。
 - **实时 `HDR → SDR` / `SDR → HDR` 参数**：两款转换组件均支持**实时调参**（`HDR → SDR` 兼容配对或观感映射曝光/高光压缩；`SDR → HDR` 白点映射支持一键**匹配当前屏幕 SDR 亮度**）。原生白点映射按指定白点亮度在 HDR 屏上呈现 SDR 内容；`TrueHDR` 则用 AI 重塑高光与色彩观感。
 
@@ -141,19 +145,23 @@ Search for **OKLab** in the effect list to add it. It preserves resolution and p
 - **实时工具**：内置六组预设、分屏对比、A/B 切换、撤销、精确曲线节点坐标开关，以及运行浮窗内的画面点击取色模式。
 - **生效方式**：常规数值调节**实时生效**；**导入或清除 LUT 后需重新开始缩放**。
 
-### 6. DLSSNR、时序超分、DLSS/XeSS 补帧与限帧效果
+### 6. DLSSNR、时序超分、Frayxel / DLSS / XeSS 补帧与限帧效果
 
 - **DLSSNR**：
   - **处理次数**：默认 1 次，最多 3 次，每次可独立设置风格与强度。
   - **模型预设**：**自动（DLL 默认）**、**HT**、**CC Small FP8**（所有处理层共用；新建条目默认采用 **CC Small FP8**，实际支持取决于显卡与运行库）。
   - **输入分辨率（SDR 与原生 HDR）**：支持**自适应** *（新建效果默认，按内容帧率目标以 5% 步进自动调档）* 与**手动**（`25%–100%`，步进 `1%`）。SDR 与原生 HDR 均完整支持残差重建、**中间调强度**（`0–2`）与**全域色度保护**（`0–1`）。
-  - **处理模式**：**逐帧** *（默认）* 或 **隔帧** *（每 **2 / 3 / 4** 个新捕获帧更新完整 NR，默认 `2`，支持原位复用或通过 **AMDOF / NVOF** 对齐复用历史增强）*。新建条目默认开启 **AMD 光流（质量）**、**光流累积**抗闪烁、自动遮罩与 UI 修正。
+  - **处理模式**：**逐帧** *（默认）* 或 **隔帧** *（每 **2 / 3 / 4** 个新捕获帧更新完整 NR，默认 `2`，支持原位复用或通过 **层流 OF / AMDOF / NVOF** 对齐复用历史增强）*。新建条目默认开启 **AMD 光流（质量）**、**光流累积**抗闪烁、自动遮罩与 UI 修正。
+  - **AMD RDNA3 / 3.5 / 4 实验性适配**：主包在 `dlssnr-amd\` 内置无权重预览运行时，在「性能 → 渲染显卡」选中 AMD 显卡并将光流设为 **层流 OF**、**AMD 光流** 或 **无** 即可使用（首次运行自动提取 `CC_SMALL_FP8.bin`，详见 [DLSSNR 状态与恢复](DLSSNR-TROUBLESHOOTING.md)）。
   - **生效方式**：风格、强度和残差／细节数值在 SDR 与 HDR 下均**实时生效**；模型、处理模式、处理次数、抗闪烁、输入尺寸、复用方式与光流等结构设置更改后需**重新开始缩放**。
   - *排查提示*：若初始化失败，单次路径可能直接输出原图，多次路径会拒绝启动，请在主页诊断卡片或日志中查看初始化结果。
 - **时序超分（`DLSS SR`、`FSR 2/3/4`、`XeSS SR`）**：
-  - `DLSS SR` 当前使用 **Balanced/Preset K**，其余按各自倍率与运行库要求使用。更改光流方式或质量需**重新开始缩放**；调参时重点观察快速运动、遮挡与 UI 边缘。
+  - `DLSS SR` 当前使用 **Balanced/Preset K**，其余按各自倍率与运行库要求使用。全量 11 个光流消费效果器均支持跨厂商自研 **层流 OF**（`DIS++` / `CPM-LK`，`性能 / 均衡 / 质量`）、**AMDOF**（`性能 / 质量`）与 **NVOF**（NVIDIA 5 档）。更改光流方式或质量需**重新开始缩放**；调参时重点观察快速运动、遮挡与 UI 边缘。
+- **FrayxelFG（`FrayxelFG\Frayxel_FrameGeneration`）**：
+  - 跨厂商 D3D11 SM 5.0 双向光流补帧（v0.8.3），支持 **NVIDIA / AMD / Intel** 显卡并原生兼容 **SDR 与 HDR**，无需外部光流依赖。
+  - 支持**固定倍率**（`2× / 3× / 4×`，默认 `2×`）与**自适应目标帧率**（动态插入 `0–5` 帧，实时调节**显示器刷新率比例** `50%–100%`——VRR 建议 `90%–95%`——或**自定义目标帧率** `30–360 FPS`）及**标准 / 均衡（推荐） / 性能**三档预设，详见 [FrayxelFG 说明](experimental/effects/FRAYXELFG.md)。
 - **DLSS FG 与 XeSS FG**：
-  - `XeSS FG` 默认 **2×、光流：无**（使用内置运动估计；可按需切换 **AMD 光流** `性能 / 质量 / 高质量` 或 **NVIDIA 光流** 5 档质量；非 Intel 显卡的 3×／4× 自动启用随附运行库的兼容路径与多帧节奏调度）。
+  - `XeSS FG` 默认 **2×、光流：无**（使用内置运动估计；可按需切换跨厂商 **层流 OF** `DIS++` / `CPM-LK`、**AMD 光流** `性能 / 质量` 或 **NVIDIA 光流** 5 档质量；非 Intel 显卡的 3×／4× 自动启用随附运行库的兼容路径与多帧节奏调度）。
   - `DLSS FG` 使用随附兼容运行库（强制启用 Preset C 光流），可用倍率由渲染显卡决定（切换渲染显卡后需重启 Magpie）。
   - 两者的倍率与光流修改均需**重新开始缩放**。
 - **帧率限制效果**：无论放在效果组哪个位置，都控制整组的基础输入帧率；多个上限同时存在时取较低值。启用帧同步时由**帧率与刷新**统一管理节奏。
