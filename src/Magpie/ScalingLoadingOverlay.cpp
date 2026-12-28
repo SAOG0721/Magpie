@@ -4,6 +4,7 @@
 #include "CommonSharedConstants.h"
 #include "LocalizationService.h"
 #include "Logger.h"
+#include "Win32Helper.h"
 #include "resource.h"
 #include <ShellScalingApi.h>
 #include <fmt/xchar.h>
@@ -15,9 +16,10 @@ using namespace winrt::Windows::ApplicationModel::Resources;
 namespace Magpie {
 
 static constexpr const wchar_t* LOADING_OVERLAY_WINDOW_CLASS = L"Magpie_LoadingOverlay";
-static constexpr float CARD_MAX_WIDTH_DIP = 468.0f;
+static constexpr float CARD_MAX_WIDTH_DIP = 508.0f;
 static constexpr float CARD_MIN_WIDTH_DIP = 260.0f;
 static constexpr float CARD_HEIGHT_DIP = 62.0f;
+static constexpr float NOTICE_CARD_HEIGHT_DIP = 50.0f;
 static constexpr float SHADOW_MARGIN_DIP = 16.0f;
 static constexpr float CARD_RADIUS_DIP = 10.0f;
 static constexpr float CARD_PAD_X_DIP = 16.0f;
@@ -52,38 +54,22 @@ void ScalingLoadingOverlay::Uninitialize() noexcept {
 
 void ScalingLoadingOverlay::Begin(uint64_t sessionId, const RECT& monitorRect, StartupProgressPlan plan,
 	std::wstring targetLabel) noexcept {
-	if (!_EnsureWindow() || !_EnsureFactories()) {
+	if (!_EnsureWindow()) {
 		return;
 	}
 
+	// Hide any lingering notice/card from a previous session while the new session is HiddenPending.
+	if (_visible) {
+		ShowWindow(_hwnd, SW_HIDE);
+		_visible = false;
+	}
+	_targetHwnd = nullptr;
 	_targetLabel = std::move(targetLabel);
 	_monitorRect = monitorRect;
 	if (_monitorRect.right <= _monitorRect.left || _monitorRect.bottom <= _monitorRect.top) {
 		_monitorRect = RECT{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
 	}
-
-	UINT dpi = USER_DEFAULT_SCREEN_DPI;
-	if (HMONITOR hMon = MonitorFromRect(&_monitorRect, MONITOR_DEFAULTTONEAREST)) {
-		UINT monDpiX = dpi, monDpiY = dpi;
-		if (SUCCEEDED(GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, &monDpiX, &monDpiY)) && monDpiX > 0) {
-			dpi = monDpiX;
-		}
-	}
-	_dpi = dpi;
-
-	const float scale = float(_dpi) / float(USER_DEFAULT_SCREEN_DPI);
-	const float monWidthDip = float(_monitorRect.right - _monitorRect.left) / scale;
-	_cardWidthDip = std::clamp(monWidthDip - 48.0f, CARD_MIN_WIDTH_DIP, CARD_MAX_WIDTH_DIP);
-	_cardHeightDip = CARD_HEIGHT_DIP;
-
-	const int pixelW = std::max(1, (int)std::lround((_cardWidthDip + SHADOW_MARGIN_DIP * 2.0f) * scale));
-	const int pixelH = std::max(1, (int)std::lround((_cardHeightDip + SHADOW_MARGIN_DIP * 2.0f) * scale));
-	if (!_EnsureSurface(pixelW, pixelH, _dpi)) {
-		return;
-	}
-
-	_EnsureTextFormat();
-	_EnsureIconBitmap(_dpi);
+	_anchorRect = _monitorRect;
 
 	const auto now = std::chrono::steady_clock::now();
 	uint64_t seed = static_cast<uint64_t>(now.time_since_epoch().count()) ^
@@ -98,14 +84,11 @@ void ScalingLoadingOverlay::Begin(uint64_t sessionId, const RECT& monitorRect, S
 	}
 	_controller.Begin(sessionId, std::move(plan), seed);
 	_lastTick = now;
-	// Advance one tiny tick so the first painted frame already has crisp non-zero alpha.
-	_controller.Tick(0.016f);
 
 	if (!_timerActive) {
 		_timerActive = SetTimer(_hwnd, ANIMATION_TIMER_ID, ANIMATION_INTERVAL_MS, nullptr) != 0;
 	}
-
-	_Render();
+	// Do NOT allocate D2D surfaces or show the window in HiddenPending.
 }
 
 void ScalingLoadingOverlay::ReportProgress(const StartupProgressEvent& ev) noexcept {
@@ -115,9 +98,23 @@ void ScalingLoadingOverlay::ReportProgress(const StartupProgressEvent& ev) noexc
 	if (!_controller.OnEvent(ev)) {
 		return;
 	}
+	if (ev.stage == StartupStage::Completed && ev.targetHwnd != 0) {
+		_targetHwnd = reinterpret_cast<HWND>(ev.targetHwnd);
+	}
 	if (_controller.IsFinished()) {
 		_HideAndStopTimer();
 		return;
+	}
+	if (!_controller.IsVisible()) {
+		return;
+	}
+	if (_controller.Phase() == StartupOverlayPhase::MorphingToNotice ||
+		_controller.Phase() == StartupOverlayPhase::ShowingNotice) {
+		if (!_RefreshTargetAnchor()) {
+			_controller.ForceFinish();
+			_HideAndStopTimer();
+			return;
+		}
 	}
 	_Render();
 }
@@ -130,6 +127,13 @@ void ScalingLoadingOverlay::End(uint64_t sessionId, bool completed) noexcept {
 		0,
 		false
 	});
+}
+
+void ScalingLoadingOverlay::DismissCompletionOverlay() noexcept {
+	if (_controller.IsPostCompletion()) {
+		_controller.ForceFinish();
+		_HideAndStopTimer();
+	}
 }
 
 LRESULT CALLBACK ScalingLoadingOverlay::_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
@@ -182,6 +186,13 @@ bool ScalingLoadingOverlay::_EnsureWindow() noexcept {
 		Logger::Get().Win32Error("CreateWindowExW for ScalingLoadingOverlay failed");
 		return false;
 	}
+	_isTopmost = true;
+
+	if (Win32Helper::GetOSVersion().Is20H1OrNewer()) {
+		if (!SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE)) {
+			Logger::Get().Win32Warn("SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) for ScalingLoadingOverlay failed");
+		}
+	}
 	return true;
 }
 
@@ -233,6 +244,37 @@ bool ScalingLoadingOverlay::_EnsureFactories() noexcept {
 			// Non-fatal: card can still render without icon if WIC is unavailable.
 		}
 	}
+	return true;
+}
+
+bool ScalingLoadingOverlay::_PrepareRenderResources() noexcept {
+	if (!_EnsureWindow() || !_EnsureFactories()) {
+		return false;
+	}
+
+	UINT dpi = USER_DEFAULT_SCREEN_DPI;
+	if (HMONITOR hMon = MonitorFromRect(&_anchorRect, MONITOR_DEFAULTTONEAREST)) {
+		UINT monDpiX = dpi, monDpiY = dpi;
+		if (SUCCEEDED(GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, &monDpiX, &monDpiY)) && monDpiX > 0) {
+			dpi = monDpiX;
+		}
+	}
+	_dpi = dpi;
+
+	const float scale = float(_dpi) / float(USER_DEFAULT_SCREEN_DPI);
+	const float anchorWidthDip = float(std::max<LONG>(1, _anchorRect.right - _anchorRect.left)) / scale;
+	const float minWidthDip = std::min(CARD_MIN_WIDTH_DIP, std::max(180.0f, anchorWidthDip - 24.0f));
+	_cardWidthDip = std::clamp(anchorWidthDip - 48.0f, minWidthDip, CARD_MAX_WIDTH_DIP);
+	_cardHeightDip = CARD_HEIGHT_DIP;
+
+	const int pixelW = std::max(1, (int)std::lround((_cardWidthDip + SHADOW_MARGIN_DIP * 2.0f) * scale));
+	const int pixelH = std::max(1, (int)std::lround((_cardHeightDip + SHADOW_MARGIN_DIP * 2.0f) * scale));
+	if (!_EnsureSurface(pixelW, pixelH, _dpi)) {
+		return false;
+	}
+
+	_EnsureTextFormat();
+	_EnsureIconBitmap(_dpi);
 	return true;
 }
 
@@ -370,6 +412,84 @@ void ScalingLoadingOverlay::_EnsureIconBitmap(UINT dpi) noexcept {
 	_renderTarget->CreateBitmapFromWicBitmap(converter.get(), nullptr, _iconBitmap.put());
 }
 
+bool ScalingLoadingOverlay::_RefreshTargetAnchor() noexcept {
+	if (!_targetHwnd) {
+		return true;
+	}
+	if (!IsWindow(_targetHwnd) || !IsWindowVisible(_targetHwnd) || IsIconic(_targetHwnd)) {
+		return false;
+	}
+
+	RECT targetRect{};
+	if (!Win32Helper::GetWindowFrameRect(_targetHwnd, targetRect) ||
+		targetRect.right <= targetRect.left || targetRect.bottom <= targetRect.top) {
+		return false;
+	}
+
+	RECT nextAnchor = targetRect;
+	if (HMONITOR hMon = MonitorFromWindow(_targetHwnd, MONITOR_DEFAULTTONEAREST)) {
+		MONITORINFO mi{ sizeof(MONITORINFO) };
+		if (GetMonitorInfoW(hMon, &mi)) {
+			const LONG monW = mi.rcMonitor.right - mi.rcMonitor.left;
+			const LONG monH = mi.rcMonitor.bottom - mi.rcMonitor.top;
+			const LONG wndW = targetRect.right - targetRect.left;
+			const LONG wndH = targetRect.bottom - targetRect.top;
+			// Anchor to the single monitor when spanning multiple monitors so the card never straddles a bezel.
+			if (wndW > monW + 16 || wndH > monH + 16) {
+				nextAnchor = mi.rcMonitor;
+			}
+		}
+	}
+	_anchorRect = nextAnchor;
+	return true;
+}
+
+void ScalingLoadingOverlay::_SyncWindowVisibilityAndZOrder() noexcept {
+	if (!_hwnd) {
+		return;
+	}
+
+	bool wantTopmost = true;
+	if (_targetHwnd &&
+		(_controller.Phase() == StartupOverlayPhase::MorphingToNotice ||
+			_controller.Phase() == StartupOverlayPhase::ShowingNotice)) {
+		wantTopmost = (GetWindowLongPtrW(_targetHwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+	}
+
+	if (wantTopmost) {
+		if (!_visible || !_isTopmost) {
+			SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+				SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW |
+				(_visible ? 0u : SWP_SHOWWINDOW));
+			_isTopmost = true;
+			_visible = true;
+		}
+		return;
+	}
+
+	// Non-topmost target (windowed mode or DisableTopmost): never stay stuck above unrelated apps.
+	if (_isTopmost) {
+		SetWindowPos(_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
+		_isTopmost = false;
+	}
+
+	HWND insertAfter = _targetHwnd ? GetWindow(_targetHwnd, GW_HWNDPREV) : HWND_TOP;
+	if (insertAfter != _hwnd) {
+		if (!insertAfter || (GetWindowLongPtrW(insertAfter, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) {
+			insertAfter = HWND_TOP;
+		}
+		SetWindowPos(_hwnd, insertAfter, 0, 0, 0, 0,
+			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW |
+			(_visible ? 0u : SWP_SHOWWINDOW));
+		_visible = true;
+	} else if (!_visible) {
+		SetWindowPos(_hwnd, nullptr, 0, 0, 0, 0,
+			SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_SHOWWINDOW);
+		_visible = true;
+	}
+}
+
 std::wstring ScalingLoadingOverlay::_ResolveMessage(
 	StartupStage stage,
 	uint32_t msgIndex,
@@ -422,17 +542,32 @@ void ScalingLoadingOverlay::_OnTimer() noexcept {
 		_HideAndStopTimer();
 		return;
 	}
+	if (!_controller.IsVisible()) {
+		return;
+	}
+	if (_controller.Phase() == StartupOverlayPhase::MorphingToNotice ||
+		_controller.Phase() == StartupOverlayPhase::ShowingNotice) {
+		if (!_RefreshTargetAnchor()) {
+			_controller.ForceFinish();
+			_HideAndStopTimer();
+			return;
+		}
+	}
 
 	_Render();
 }
 
 void ScalingLoadingOverlay::_Render() noexcept {
-	if (!_hwnd || !_memDC || !_renderTarget) {
+	if (!_controller.IsVisible()) {
 		return;
 	}
 
 	const float masterAlpha = std::clamp(_controller.CardOpacity(), 0.0f, 1.0f);
 	if (masterAlpha <= 0.001f) {
+		return;
+	}
+
+	if (!_PrepareRenderResources() || !_hwnd || !_memDC || !_renderTarget) {
 		return;
 	}
 
@@ -442,10 +577,14 @@ void ScalingLoadingOverlay::_Render() noexcept {
 	}
 
 	const bool isLight = winrt::Magpie::implementation::App::Get().IsLightTheme();
+	const float noticeBlend = std::clamp(_controller.NoticeBlend(), 0.0f, 1.0f);
+	const float drawnCardHeight = _cardHeightDip + (NOTICE_CARD_HEIGHT_DIP - _cardHeightDip) * noticeBlend;
+	const float heightInset = (_cardHeightDip - drawnCardHeight) * 0.5f;
+
 	const float cardLeft = SHADOW_MARGIN_DIP;
-	const float cardTop = SHADOW_MARGIN_DIP + _controller.CardOffsetYDip();
+	const float cardTop = SHADOW_MARGIN_DIP + heightInset + _controller.CardOffsetYDip();
 	const float cardRight = cardLeft + _cardWidthDip;
-	const float cardBottom = cardTop + _cardHeightDip;
+	const float cardBottom = cardTop + drawnCardHeight;
 
 	_renderTarget->BeginDraw();
 	_renderTarget->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
@@ -490,14 +629,15 @@ void ScalingLoadingOverlay::_Render() noexcept {
 		}
 	}
 
-	// 3. Top row: Left Magpie icon + centered rotating status message
-	const float topRowTop = cardTop + 11.0f;
-	const float topRowBottom = cardBottom - BAR_BOTTOM_MARGIN_DIP - BAR_HEIGHT_DIP - 8.0f;
-	const float topRowCenterY = (topRowTop + topRowBottom) * 0.5f;
+	// 3. Top/main row: Left Magpie icon + centered status / notice message
+	const float rowTop = cardTop + (11.0f * (1.0f - noticeBlend) + 8.0f * noticeBlend);
+	const float rowBottom = cardBottom -
+		((BAR_BOTTOM_MARGIN_DIP + BAR_HEIGHT_DIP + 8.0f) * (1.0f - noticeBlend) + 8.0f * noticeBlend);
+	const float rowCenterY = (rowTop + rowBottom) * 0.5f;
 
 	if (_iconBitmap) {
 		const float iconLeft = cardLeft + CARD_PAD_X_DIP;
-		const float iconTop = topRowCenterY - ICON_SIZE_DIP * 0.5f;
+		const float iconTop = rowCenterY - ICON_SIZE_DIP * 0.5f;
 		const D2D1_RECT_F iconRect = D2D1::RectF(
 			iconLeft, iconTop, iconLeft + ICON_SIZE_DIP, iconTop + ICON_SIZE_DIP);
 		_renderTarget->DrawBitmap(
@@ -512,9 +652,6 @@ void ScalingLoadingOverlay::_Render() noexcept {
 		const float textLeft = cardLeft + symmetricPad;
 		const float textRight = std::max(textLeft + 40.0f, cardRight - symmetricPad);
 
-		const float fadeT = _controller.MessageFadeProgress();
-		const float easeIn = 1.0f - (1.0f - fadeT) * (1.0f - fadeT) * (1.0f - fadeT);
-
 		auto drawLabel = [&](const std::wstring& str, float opacity, float yOffsetDip) {
 			if (str.empty() || opacity <= 0.005f) return;
 			winrt::com_ptr<ID2D1SolidColorBrush> textBrush;
@@ -523,7 +660,7 @@ void ScalingLoadingOverlay::_Render() noexcept {
 				: D2D1::ColorF(0.95f, 0.96f, 0.98f, opacity * masterAlpha);
 			if (SUCCEEDED(_renderTarget->CreateSolidColorBrush(textCol, textBrush.put()))) {
 				const D2D1_RECT_F textRect = D2D1::RectF(
-					textLeft, topRowTop + yOffsetDip, textRight, topRowBottom + yOffsetDip);
+					textLeft, rowTop + yOffsetDip, textRight, rowBottom + yOffsetDip);
 #pragma push_macro("DrawText")
 #undef DrawText
 				_renderTarget->DrawText(
@@ -537,89 +674,108 @@ void ScalingLoadingOverlay::_Render() noexcept {
 			}
 		};
 
-		if (_controller.HasPreviousMessage() && fadeT < 1.0f) {
+		const StartupOverlayPhase phase = _controller.Phase();
+		if (phase == StartupOverlayPhase::ShowingNotice) {
+			drawLabel(_controller.NoticeText(), 1.0f, 0.0f);
+		} else if (phase == StartupOverlayPhase::MorphingToNotice) {
+			const float textEase = std::clamp(_controller.NoticeTextFadeProgress(), 0.0f, 1.0f);
 			const std::wstring prevMsg = _ResolveMessage(
-				_controller.PreviousStage(),
-				_controller.PreviousMessageIndex(),
-				_controller.PreviousStep(),
-				_controller.PreviousTotal());
-			drawLabel(prevMsg, 1.0f - easeIn, -3.0f * easeIn);
-		}
-		const std::wstring curMsg = _ResolveMessage(
-			_controller.CurrentStage(),
-			_controller.MessageIndex(),
-			_controller.Step(),
-			_controller.Total());
-		drawLabel(curMsg, _controller.HasPreviousMessage() ? easeIn : 1.0f,
-			_controller.HasPreviousMessage() ? 3.0f * (1.0f - easeIn) : 0.0f);
-	}
-
-	// 4. Bottom row: Full-width horizontal progress bar (independent of left icon)
-	const float barLeft = cardLeft + CARD_PAD_X_DIP;
-	const float barRight = cardRight - CARD_PAD_X_DIP;
-	const float barWidth = std::max(10.0f, barRight - barLeft);
-	const float barBottom = cardBottom - BAR_BOTTOM_MARGIN_DIP;
-	const float barTop = barBottom - BAR_HEIGHT_DIP;
-	const float barRadius = BAR_HEIGHT_DIP * 0.5f;
-
-	const D2D1_ROUNDED_RECT trackRect = D2D1::RoundedRect(
-		D2D1::RectF(barLeft, barTop, barRight, barBottom), barRadius, barRadius);
-	{
-		winrt::com_ptr<ID2D1SolidColorBrush> trackBrush;
-		const D2D1_COLOR_F trackCol = isLight
-			? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.09f * masterAlpha)
-			: D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.13f * masterAlpha);
-		if (SUCCEEDED(_renderTarget->CreateSolidColorBrush(trackCol, trackBrush.put()))) {
-			_renderTarget->FillRoundedRectangle(trackRect, trackBrush.get());
+				_controller.CurrentStage(),
+				_controller.MessageIndex(),
+				_controller.Step(),
+				_controller.Total());
+			drawLabel(prevMsg, 1.0f - textEase, -3.0f * textEase);
+			drawLabel(_controller.NoticeText(), textEase, 3.0f * (1.0f - textEase));
+		} else {
+			const float fadeT = _controller.MessageFadeProgress();
+			const float easeIn = 1.0f - (1.0f - fadeT) * (1.0f - fadeT) * (1.0f - fadeT);
+			if (_controller.HasPreviousMessage() && fadeT < 1.0f) {
+				const std::wstring prevMsg = _ResolveMessage(
+					_controller.PreviousStage(),
+					_controller.PreviousMessageIndex(),
+					_controller.PreviousStep(),
+					_controller.PreviousTotal());
+				drawLabel(prevMsg, 1.0f - easeIn, -3.0f * easeIn);
+			}
+			const std::wstring curMsg = _ResolveMessage(
+				_controller.CurrentStage(),
+				_controller.MessageIndex(),
+				_controller.Step(),
+				_controller.Total());
+			drawLabel(curMsg, _controller.HasPreviousMessage() ? easeIn : 1.0f,
+				_controller.HasPreviousMessage() ? 3.0f * (1.0f - easeIn) : 0.0f);
 		}
 	}
 
-	const float progress = std::clamp(_controller.DisplayedProgress(), 0.0f, 1.0f);
-	if (progress > 0.004f) {
-		const float fillWidth = std::clamp(barWidth * progress, BAR_HEIGHT_DIP, barWidth);
-		const D2D1_ROUNDED_RECT fillRect = D2D1::RoundedRect(
-			D2D1::RectF(barLeft, barTop, barLeft + fillWidth, barBottom), barRadius, barRadius);
+	// 4. Bottom row: Full-width horizontal progress bar (dissolves cleanly in MorphingToNotice, absent in ShowingNotice)
+	const float barAlpha = std::clamp(_controller.ProgressBarOpacity(), 0.0f, 1.0f) * masterAlpha;
+	if (barAlpha > 0.004f) {
+		const float barLeft = cardLeft + CARD_PAD_X_DIP;
+		const float barRight = cardRight - CARD_PAD_X_DIP;
+		const float barWidth = std::max(10.0f, barRight - barLeft);
+		const float barBottom = cardBottom - BAR_BOTTOM_MARGIN_DIP;
+		const float barTop = barBottom - BAR_HEIGHT_DIP;
+		const float barRadius = BAR_HEIGHT_DIP * 0.5f;
 
-		const D2D1_GRADIENT_STOP stops[2] = {
-			isLight
-				? D2D1::GradientStop(0.0f, D2D1::ColorF(0.00f, 0.404f, 0.753f, masterAlpha))
-				: D2D1::GradientStop(0.0f, D2D1::ColorF(0.231f, 0.620f, 1.000f, masterAlpha)),
-			isLight
-				? D2D1::GradientStop(1.0f, D2D1::ColorF(0.063f, 0.518f, 0.910f, masterAlpha))
-				: D2D1::GradientStop(1.0f, D2D1::ColorF(0.376f, 0.804f, 1.000f, masterAlpha))
-		};
-		winrt::com_ptr<ID2D1GradientStopCollection> stopCol;
-		winrt::com_ptr<ID2D1LinearGradientBrush> fillBrush;
-		if (SUCCEEDED(_renderTarget->CreateGradientStopCollection(stops, 2, stopCol.put())) &&
-			SUCCEEDED(_renderTarget->CreateLinearGradientBrush(
-				D2D1::LinearGradientBrushProperties(
-					D2D1::Point2F(barLeft, barTop), D2D1::Point2F(barRight, barTop)),
-				stopCol.get(),
-				fillBrush.put()))) {
-			_renderTarget->FillRoundedRectangle(fillRect, fillBrush.get());
+		const D2D1_ROUNDED_RECT trackRect = D2D1::RoundedRect(
+			D2D1::RectF(barLeft, barTop, barRight, barBottom), barRadius, barRadius);
+		{
+			winrt::com_ptr<ID2D1SolidColorBrush> trackBrush;
+			const D2D1_COLOR_F trackCol = isLight
+				? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.09f * barAlpha)
+				: D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.13f * barAlpha);
+			if (SUCCEEDED(_renderTarget->CreateSolidColorBrush(trackCol, trackBrush.put()))) {
+				_renderTarget->FillRoundedRectangle(trackRect, trackBrush.get());
+			}
 		}
 
-		// Subtle moving specular shimmer clipped to filled bar while loading
-		if (!_controller.IsCompleting() && fillWidth > 18.0f) {
-			const float shimmerW = std::min(72.0f, barWidth * 0.25f);
-			const float sweepStart = barLeft - shimmerW;
-			const float sweepEnd = barLeft + fillWidth + shimmerW;
-			const float shimmerCenter = sweepStart + (sweepEnd - sweepStart) * _controller.ShimmerPhase();
-			const D2D1_GRADIENT_STOP shimmerStops[3] = {
-				D2D1::GradientStop(0.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.0f)),
-				D2D1::GradientStop(0.5f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.36f * masterAlpha)),
-				D2D1::GradientStop(1.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.0f))
+		const float progress = std::clamp(_controller.DisplayedProgress(), 0.0f, 1.0f);
+		if (progress > 0.004f) {
+			const float fillWidth = std::clamp(barWidth * progress, BAR_HEIGHT_DIP, barWidth);
+			const D2D1_ROUNDED_RECT fillRect = D2D1::RoundedRect(
+				D2D1::RectF(barLeft, barTop, barLeft + fillWidth, barBottom), barRadius, barRadius);
+
+			const D2D1_GRADIENT_STOP stops[2] = {
+				isLight
+					? D2D1::GradientStop(0.0f, D2D1::ColorF(0.00f, 0.404f, 0.753f, barAlpha))
+					: D2D1::GradientStop(0.0f, D2D1::ColorF(0.231f, 0.620f, 1.000f, barAlpha)),
+				isLight
+					? D2D1::GradientStop(1.0f, D2D1::ColorF(0.063f, 0.518f, 0.910f, barAlpha))
+					: D2D1::GradientStop(1.0f, D2D1::ColorF(0.376f, 0.804f, 1.000f, barAlpha))
 			};
-			winrt::com_ptr<ID2D1GradientStopCollection> shimmerCol;
-			winrt::com_ptr<ID2D1LinearGradientBrush> shimmerBrush;
-			if (SUCCEEDED(_renderTarget->CreateGradientStopCollection(shimmerStops, 3, shimmerCol.put())) &&
+			winrt::com_ptr<ID2D1GradientStopCollection> stopCol;
+			winrt::com_ptr<ID2D1LinearGradientBrush> fillBrush;
+			if (SUCCEEDED(_renderTarget->CreateGradientStopCollection(stops, 2, stopCol.put())) &&
 				SUCCEEDED(_renderTarget->CreateLinearGradientBrush(
 					D2D1::LinearGradientBrushProperties(
-						D2D1::Point2F(shimmerCenter - shimmerW * 0.5f, barTop),
-						D2D1::Point2F(shimmerCenter + shimmerW * 0.5f, barTop)),
-					shimmerCol.get(),
-					shimmerBrush.put()))) {
-				_renderTarget->FillRoundedRectangle(fillRect, shimmerBrush.get());
+						D2D1::Point2F(barLeft, barTop), D2D1::Point2F(barRight, barTop)),
+					stopCol.get(),
+					fillBrush.put()))) {
+				_renderTarget->FillRoundedRectangle(fillRect, fillBrush.get());
+			}
+
+			// Subtle moving specular shimmer clipped to filled bar while loading
+			if (!_controller.IsCompleting() && fillWidth > 18.0f) {
+				const float shimmerW = std::min(72.0f, barWidth * 0.25f);
+				const float sweepStart = barLeft - shimmerW;
+				const float sweepEnd = barLeft + fillWidth + shimmerW;
+				const float shimmerCenter = sweepStart + (sweepEnd - sweepStart) * _controller.ShimmerPhase();
+				const D2D1_GRADIENT_STOP shimmerStops[3] = {
+					D2D1::GradientStop(0.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.0f)),
+					D2D1::GradientStop(0.5f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.36f * barAlpha)),
+					D2D1::GradientStop(1.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.0f))
+				};
+				winrt::com_ptr<ID2D1GradientStopCollection> shimmerCol;
+				winrt::com_ptr<ID2D1LinearGradientBrush> shimmerBrush;
+				if (SUCCEEDED(_renderTarget->CreateGradientStopCollection(shimmerStops, 3, shimmerCol.put())) &&
+					SUCCEEDED(_renderTarget->CreateLinearGradientBrush(
+						D2D1::LinearGradientBrushProperties(
+							D2D1::Point2F(shimmerCenter - shimmerW * 0.5f, barTop),
+							D2D1::Point2F(shimmerCenter + shimmerW * 0.5f, barTop)),
+						shimmerCol.get(),
+						shimmerBrush.put()))) {
+					_renderTarget->FillRoundedRectangle(fillRect, shimmerBrush.get());
+				}
 			}
 		}
 	}
@@ -630,7 +786,7 @@ void ScalingLoadingOverlay::_Render() noexcept {
 
 	const float scale = float(_dpi) / float(USER_DEFAULT_SCREEN_DPI);
 	const int marginPx = (int)std::lround(16.0f * scale);
-	POINT ptDst = ComputeOverlayPlacement(_monitorRect, _pixelW, _pixelH, marginPx);
+	POINT ptDst = ComputeOverlayPlacement(_anchorRect, _pixelW, _pixelH, marginPx);
 	POINT ptSrc{ 0, 0 };
 	SIZE szWnd{ _pixelW, _pixelH };
 	BLENDFUNCTION blend{
@@ -640,11 +796,7 @@ void ScalingLoadingOverlay::_Render() noexcept {
 		.AlphaFormat = AC_SRC_ALPHA
 	};
 	UpdateLayeredWindow(_hwnd, nullptr, &ptDst, &szWnd, _memDC, &ptSrc, 0, &blend, ULW_ALPHA);
-	if (!_visible) {
-		SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_SHOWWINDOW);
-		_visible = true;
-	}
+	_SyncWindowVisibilityAndZOrder();
 }
 
 void ScalingLoadingOverlay::_HideAndStopTimer() noexcept {
@@ -656,6 +808,7 @@ void ScalingLoadingOverlay::_HideAndStopTimer() noexcept {
 		ShowWindow(_hwnd, SW_HIDE);
 		_visible = false;
 	}
+	_targetHwnd = nullptr;
 }
 
 } // namespace Magpie

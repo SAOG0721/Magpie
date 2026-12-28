@@ -18,9 +18,9 @@ struct GpuTelemetrySnapshot {
 	bool valid = false;
 };
 
-// Lightweight, zero-stall GPU hardware monitor (usage %, temperature C, power %/W).
-// Strictly matches the active rendering IDXGIAdapter4 (LUID / VendorId / Name)
-// and polls every 500 ms on a dedicated background thread ONLY while active.
+// Lightweight, zero-stall GPU hardware monitor (usage %, temperature C, power W/%).
+// Strictly matches the active rendering IDXGIAdapter4 (LUID / PCI BDF / VendorId)
+// and polls on a dedicated background thread ONLY while active.
 class GpuTelemetryMonitor {
 public:
 	GpuTelemetryMonitor() = default;
@@ -34,9 +34,7 @@ public:
 	GpuTelemetrySnapshot Snapshot() const noexcept;
 
 private:
-	struct Impl;
 	void _WorkerProc() noexcept;
-	void _SampleOnce(Impl& impl) noexcept;
 
 	LUID _adapterLuid{};
 	UINT _vendorId = 0;

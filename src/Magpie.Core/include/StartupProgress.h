@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace Magpie {
@@ -36,6 +37,7 @@ enum class StartupStage : uint8_t {
 	FrayxelFG,
 	AmdOpticalFlow,
 	NvidiaOpticalFlow,
+	LaminarOpticalFlow,
 	OverlayFonts,
 	FirstFrameWarmup,
 	Completed,
@@ -49,6 +51,8 @@ struct StartupProgressEvent {
 	uint32_t step = 0;
 	uint32_t total = 0;
 	bool active = true;
+	uintptr_t targetHwnd = 0;
+	std::wstring completionNotice;
 };
 
 inline StartupStage ClassifyNativeEffectStartupStage(std::string_view effectName) noexcept {

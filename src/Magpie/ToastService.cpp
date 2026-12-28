@@ -48,6 +48,7 @@ void ToastService::ShowMessageOnWindow(
 	std::chrono::milliseconds displayDuration) const noexcept {
 	_Dispatcher().TryEnqueue([this, title(std::wstring(title)), message(std::wstring(message)),
 		hwndTarget, displayDuration]() {
+		_loadingOverlay.DismissCompletionOverlay();
 		_toastPage->ShowMessageOnWindow(
 			std::move(title), std::move(message), hwndTarget, true, displayDuration);
 	});

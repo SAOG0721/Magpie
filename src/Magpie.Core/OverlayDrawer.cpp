@@ -1778,12 +1778,18 @@ bool OverlayDrawer::_DrawToolbar(uint32_t fps, int& itemId) noexcept {
 					pillTip = "GPU";
 					if (gpuTel.usagePercent) pillTip += fmt::format(" {:.0f}%", *gpuTel.usagePercent);
 					if (gpuTel.temperatureC) pillTip += fmt::format(" \xC2\xB7 {:.0f}\xC2\xB0""C", *gpuTel.temperatureC);
-					if (gpuTel.powerPercent && gpuTel.powerWatts && gpuTel.powerLimitWatts) {
-						pillTip += fmt::format(" \xC2\xB7 {:.0f}% ({:.0f}W/{:.0f}W)", *gpuTel.powerPercent, *gpuTel.powerWatts, *gpuTel.powerLimitWatts);
+					if (gpuTel.powerWatts) {
+						const float watts = *gpuTel.powerWatts;
+						const std::string wStr = watts < 10.0f ? fmt::format("{:.1f}W", watts) : fmt::format("{:.0f}W", watts);
+						if (gpuTel.powerLimitWatts && *gpuTel.powerLimitWatts > 0.0f) {
+							const float limitW = *gpuTel.powerLimitWatts;
+							const float pp = gpuTel.powerPercent.value_or(std::clamp(watts * 100.0f / limitW, 0.0f, 150.0f));
+							pillTip += fmt::format(" \xC2\xB7 {} / {:.0f}W ({:.0f}%)", wStr, limitW, pp);
+						} else {
+							pillTip += fmt::format(" \xC2\xB7 {}", wStr);
+						}
 					} else if (gpuTel.powerPercent) {
 						pillTip += fmt::format(" \xC2\xB7 {:.0f}%", *gpuTel.powerPercent);
-					} else if (gpuTel.powerWatts) {
-						pillTip += fmt::format(" \xC2\xB7 {:.0f}W", *gpuTel.powerWatts);
 					}
 				}
 				if (ScalingWindow::Get().Renderer().HasFrameGeneration()) {
@@ -5200,8 +5206,13 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			std::string telLine = "GPU";
 			if (gpuTel.usagePercent) telLine += fmt::format(" {:.0f}%", *gpuTel.usagePercent);
 			if (gpuTel.temperatureC) telLine += fmt::format(" \xC2\xB7 {:.0f}\xC2\xB0""C", *gpuTel.temperatureC);
-			if (gpuTel.powerPercent) telLine += fmt::format(" \xC2\xB7 {:.0f}%", *gpuTel.powerPercent);
-			else if (gpuTel.powerWatts) telLine += fmt::format(" \xC2\xB7 {:.0f}W", *gpuTel.powerWatts);
+			if (gpuTel.powerWatts) {
+				telLine += *gpuTel.powerWatts < 10.0f
+					? fmt::format(" \xC2\xB7 {:.1f}W", *gpuTel.powerWatts)
+					: fmt::format(" \xC2\xB7 {:.0f}W", *gpuTel.powerWatts);
+			} else if (gpuTel.powerPercent) {
+				telLine += fmt::format(" \xC2\xB7 {:.0f}%", *gpuTel.powerPercent);
+			}
 			ImGui::PushFont(_fontMonoNumbers);
 			ImGui::TextDisabled("%s", telLine.c_str());
 			ImGui::PopFont();
@@ -5446,23 +5457,33 @@ bool OverlayDrawer::_DrawProfiler(const EffectsProfilerSnapshot& profile, uint32
 			tempVal >= 0.0f ? fmt::format("{:.0f}\xC2\xB0""C", tempVal) : "--",
 			tempVal >= 0.0f ? tempVal / 100.0f : 0.0f, tempCol, {});
 
-		// Power % (or W fallback)
+		// Power W primary (with % bar & warning colors when power limit is known)
 		std::string powerStr = "--";
 		float powerRatio = 0.0f;
 		ImU32 powerCol = IM_COL32(158, 134, 255, 230);
 		std::string powerTip;
-		if (gpuTel.powerPercent) {
+		if (gpuTel.powerWatts) {
+			const float watts = *gpuTel.powerWatts;
+			powerStr = watts < 10.0f ? fmt::format("{:.1f}W", watts) : fmt::format("{:.0f}W", watts);
+			if (gpuTel.powerLimitWatts && *gpuTel.powerLimitWatts > 0.0f) {
+				const float limitW = *gpuTel.powerLimitWatts;
+				const float pp = gpuTel.powerPercent.value_or(std::clamp(watts * 100.0f / limitW, 0.0f, 150.0f));
+				powerRatio = pp / 100.0f;
+				if (pp >= 100.0f) powerCol = IM_COL32(235, 87, 87, 235);
+				else if (pp >= 90.0f) powerCol = IM_COL32(242, 180, 56, 235);
+				powerTip = fmt::format("{:.1f} W / {:.0f} W ({:.0f}%)", watts, limitW, pp);
+			} else {
+				// No power limit available: show subtle neutral bar without a misleading fixed denominator.
+				powerRatio = 1.0f;
+				powerCol = IM_COL32(158, 134, 255, 110);
+				powerTip = fmt::format("{:.1f} W", watts);
+			}
+		} else if (gpuTel.powerPercent) {
 			const float pp = *gpuTel.powerPercent;
 			powerStr = fmt::format("{:.0f}%", pp);
 			powerRatio = pp / 100.0f;
 			if (pp >= 100.0f) powerCol = IM_COL32(235, 87, 87, 235);
 			else if (pp >= 90.0f) powerCol = IM_COL32(242, 180, 56, 235);
-			if (gpuTel.powerWatts && gpuTel.powerLimitWatts) {
-				powerTip = fmt::format("{:.1f} W / {:.0f} W ({:.0f}%)", *gpuTel.powerWatts, *gpuTel.powerLimitWatts, pp);
-			}
-		} else if (gpuTel.powerWatts) {
-			powerStr = fmt::format("{:.0f}W", *gpuTel.powerWatts);
-			powerRatio = std::clamp(*gpuTel.powerWatts / 300.0f, 0.0f, 1.0f);
 		}
 		drawMiniMetric(_GetResourceString(L"Overlay_Profiler_GpuPower").c_str(),
 			powerStr, powerRatio, powerCol, powerTip);

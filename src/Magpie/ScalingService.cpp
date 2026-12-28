@@ -993,7 +993,7 @@ uint64_t ScalingService::_BeginScalingLoading(
 					usesAmdOF = true;
 				}
 			}
-			planInputs.push_back(StartupEffectPlanInput{ ef.name, usesAmdOF, usesNvidiaOF });
+			planInputs.push_back(StartupEffectPlanInput{ ef.name, usesAmdOF, usesNvidiaOF, usesLaminarOF });
 		}
 		const uint64_t startupSessionId = _startupSessionId.fetch_add(1, std::memory_order_relaxed) + 1;
 		_activeStartupSessionId.store(startupSessionId, std::memory_order_release);

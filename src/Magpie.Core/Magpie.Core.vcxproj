@@ -96,6 +96,16 @@
     <ClInclude Include="EffectHelper.h" />
     <ClInclude Include="EffectsProfiler.h" />
     <ClInclude Include="GpuTelemetryMonitor.h" />
+    <ClInclude Include="GpuTelemetryProviders.h" />
+    <ClInclude Include="third_party\adlx\ADLX.h" />
+    <ClInclude Include="third_party\adlx\ADLXDefines.h" />
+    <ClInclude Include="third_party\adlx\ADLXStructures.h" />
+    <ClInclude Include="third_party\adlx\ADLXVersion.h" />
+    <ClInclude Include="third_party\adlx\ICollections.h" />
+    <ClInclude Include="third_party\adlx\IPerformanceMonitoring.h" />
+    <ClInclude Include="third_party\adlx\ISystem.h" />
+    <ClInclude Include="third_party\adlx\ISystem1.h" />
+    <ClInclude Include="third_party\adlx\ISystem2.h" />
     <ClInclude Include="ProfilerHistory.h" />
     <ClInclude Include="ExclModeHelper.h" />
     <ClInclude Include="FrameSourceBase.h" />
@@ -277,6 +287,12 @@
     <ClCompile Include="Renderer.OKLab.cpp" />
     <ClCompile Include="EffectsProfiler.cpp" />
     <ClCompile Include="GpuTelemetryMonitor.cpp" />
+    <ClCompile Include="GpuTelemetryProviders.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="GpuTelemetryAdlxProvider.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="ExclModeHelper.cpp" />
     <ClCompile Include="FrameSourceBase.cpp" />
     <ClCompile Include="FrameTrace.cpp" />

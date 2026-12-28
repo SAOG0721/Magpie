@@ -57,7 +57,7 @@ private:
 	// 只能在 toast 线程访问
 	winrt::com_ptr<winrt::Magpie::implementation::ToastPage> _toastPage{ nullptr };
 	HWND _hwndToast = NULL;
-	ScalingLoadingOverlay _loadingOverlay;
+	mutable ScalingLoadingOverlay _loadingOverlay;
 };
 
 }

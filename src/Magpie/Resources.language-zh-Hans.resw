@@ -3992,6 +3992,9 @@
   <data name="Loading_NvidiaOpticalFlow_0" xml:space="preserve">
     <value>正在初始化 NVIDIA 硬件光流，追踪每一帧的去向…</value>
   </data>
+  <data name="Loading_LaminarOpticalFlow_0" xml:space="preserve">
+    <value>正在启动层流 OF 光流引擎，逐帧测算像素流向…</value>
+  </data>
   <data name="Loading_OverlayFonts_0" xml:space="preserve">
     <value>正在烘焙界面字形缓存，仅首次需要一点时间…</value>
   </data>
@@ -4123,6 +4126,12 @@
   </data>
   <data name="Loading_NvidiaOpticalFlow_2" xml:space="preserve">
     <value>正在启动 NVIDIA 运动矢量引擎，校准帧间位移…</value>
+  </data>
+  <data name="Loading_LaminarOpticalFlow_1" xml:space="preserve">
+    <value>正在初始化层流 OF 运动估算，追踪画面位移轨迹…</value>
+  </data>
+  <data name="Loading_LaminarOpticalFlow_2" xml:space="preserve">
+    <value>正在预热层流 OF 运动矢量管线，马上就绪…</value>
   </data>
   <data name="Loading_OverlayFonts_1" xml:space="preserve">
     <value>正在排版覆盖层字体图集，字迹清晰就位中…</value>

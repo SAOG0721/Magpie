@@ -1218,9 +1218,24 @@ void ScalingWindow::_CompleteFrontendRender(
 		// Both regular and DLSSFG first frames enter the same admission gate.
 		if (!_Show()) return;
 		_isFirstFrame = false;
+		static const std::wstring emptyNotice;
+		const std::wstring& motionNotice = _renderer ? _renderer->MotionConfigurationNotice() : emptyNotice;
+		bool handedOffStartedNotice = false;
 		if (_startupProgressActive && _options.reportStartupProgress) {
+			std::wstring completionNotice;
+			if (motionNotice.empty()) {
+				completionNotice = std::wstring(GetLocalizedString(L"Message_ScalingStarted"));
+				handedOffStartedNotice = !completionNotice.empty();
+			}
 			_options.reportStartupProgress(StartupProgressEvent{
-				_options.startupSessionId, StartupStage::Completed, 0, 0, false });
+				_options.startupSessionId,
+				StartupStage::Completed,
+				0,
+				0,
+				false,
+				reinterpret_cast<uintptr_t>(Handle()),
+				std::move(completionNotice)
+			});
 			_startupProgressActive = false;
 		}
 		if (_renderer) {
@@ -1228,10 +1243,14 @@ void ScalingWindow::_CompleteFrontendRender(
 		}
 		Logger::Get().Info(fmt::format("Scaling output shown: run={} epoch={} mode={}",
 			RunId(), _sourceCoordinator.Epoch(), IsMonitorCapture() ? "Monitor" : _sourceCoordinator.ModeName()));
-		// 缩放已开始，给用户一个确认；失败路径已有错误提示
-		ShowToast(GetLocalizedString(L"Message_ScalingStarted"));
-		const auto& notice = _renderer->MotionConfigurationNotice();
-		if (!notice.empty()) ShowToast(notice);
+		// 缩放已开始，给用户一个确认；失败路径已有错误提示。
+		// 当存在 MotionConfigurationNotice 时优先由 ToastPage 展示该提示，避免与开始提示卡片重叠；
+		// 否则通过统一启动进度/提示卡片完成交接（若启动进度未激活则回退至 ToastPage）。
+		if (!motionNotice.empty()) {
+			ShowToast(motionNotice);
+		} else if (!handedOffStartedNotice) {
+			ShowToast(GetLocalizedString(L"Message_ScalingStarted"));
+		}
 	}
 }
 

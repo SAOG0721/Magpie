@@ -207,6 +207,12 @@
     <ClInclude Include="EffectsProfiler.h">
       <Filter>Render</Filter>
     </ClInclude>
+    <ClInclude Include="GpuTelemetryMonitor.h">
+      <Filter>Render</Filter>
+    </ClInclude>
+    <ClInclude Include="GpuTelemetryProviders.h">
+      <Filter>Render</Filter>
+    </ClInclude>
     <ClInclude Include="OverlayDrawer.h">
       <Filter>Render</Filter>
     </ClInclude>
@@ -363,6 +369,15 @@
       <Filter>Render</Filter>
     </ClCompile>
     <ClCompile Include="EffectsProfiler.cpp">
+      <Filter>Render</Filter>
+    </ClCompile>
+    <ClCompile Include="GpuTelemetryMonitor.cpp">
+      <Filter>Render</Filter>
+    </ClCompile>
+    <ClCompile Include="GpuTelemetryProviders.cpp">
+      <Filter>Render</Filter>
+    </ClCompile>
+    <ClCompile Include="GpuTelemetryAdlxProvider.cpp">
       <Filter>Render</Filter>
     </ClCompile>
     <ClCompile Include="OverlayDrawer.cpp">

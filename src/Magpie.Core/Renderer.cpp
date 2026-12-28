@@ -6486,6 +6486,7 @@ HANDLE Renderer::_InitBackend() noexcept {
 #endif
 #if MAGPIE_HAVE_LAMINAR_OPTICAL_FLOW
 			if (IsLaminarOpticalFlowMethod(request.method)) {
+				if (ofStage == StartupStage::COUNT) ofStage = StartupStage::LaminarOpticalFlow;
 				_frameGuidanceService.SetMotionVectorProvider(request,
 					std::make_unique<LaminarOpticalFlowProvider>(
 						request.method, static_cast<LaminarOpticalFlowQuality>(request.quality)));

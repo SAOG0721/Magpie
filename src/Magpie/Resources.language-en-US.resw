@@ -3992,6 +3992,9 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   <data name="Loading_NvidiaOpticalFlow_0" xml:space="preserve">
     <value>Initializing NVIDIA Hardware Optical Flow to track motion…</value>
   </data>
+  <data name="Loading_LaminarOpticalFlow_0" xml:space="preserve">
+    <value>Starting Laminar OF—measuring pixel flow frame by frame…</value>
+  </data>
   <data name="Loading_OverlayFonts_0" xml:space="preserve">
     <value>Baking overlay font cache—only needed on first run…</value>
   </data>
@@ -4123,6 +4126,12 @@ Saved {0}, but {1} could not be saved. Open details to inspect why.</value></dat
   </data>
   <data name="Loading_NvidiaOpticalFlow_2" xml:space="preserve">
     <value>Starting NVIDIA motion vectors to align frame movement…</value>
+  </data>
+  <data name="Loading_LaminarOpticalFlow_1" xml:space="preserve">
+    <value>Initializing Laminar OF to track scene motion vectors…</value>
+  </data>
+  <data name="Loading_LaminarOpticalFlow_2" xml:space="preserve">
+    <value>Warming up Laminar OF motion estimation, nearly ready…</value>
   </data>
   <data name="Loading_OverlayFonts_1" xml:space="preserve">
     <value>Packing the overlay font atlas for crisp text…</value>
