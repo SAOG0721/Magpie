@@ -319,15 +319,22 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 		winrt::Direct3D11CaptureFrame frame = _captureFramePool.TryGetNextFrame();
 		if (frame) {
 			uint32_t dequeued = 1;
+			uint32_t distinctQueuedIntervals = 0;
 			int64_t oldestQueuedTimestamp = 0;
+			int64_t prevQueuedTimestamp = 0;
 			// Drain at most the pool capacity, so a fast producer cannot keep us here.
 			for (uint32_t i = 1; i < 4; ++i) {
 				auto nextFrame = _captureFramePool.TryGetNextFrame();
 				if (!nextFrame) break;
 				const int64_t discardedTimestamp = frame.SystemRelativeTime().count();
-				if (discardedTimestamp > _lastFrameTimestamp100ns &&
-					(!oldestQueuedTimestamp || discardedTimestamp < oldestQueuedTimestamp)) {
-					oldestQueuedTimestamp = discardedTimestamp;
+				if (discardedTimestamp > _lastFrameTimestamp100ns) {
+					if (!oldestQueuedTimestamp || discardedTimestamp < oldestQueuedTimestamp) {
+						oldestQueuedTimestamp = discardedTimestamp;
+					}
+					if (prevQueuedTimestamp > 0 && discardedTimestamp > prevQueuedTimestamp) {
+						++distinctQueuedIntervals;
+					}
+					prevQueuedTimestamp = discardedTimestamp;
 				}
 				frame.Close();
 				frame = std::move(nextFrame);
@@ -465,6 +472,14 @@ FrameSourceState GraphicsCaptureFrameSource::_Update() noexcept {
 				frame.Close();
 				// Queue evidence requires an earlier distinct source timestamp.
 				_captureQueued = oldestQueuedTimestamp > 0 && oldestQueuedTimestamp < timestamp;
+				if (_captureQueued) {
+					if (prevQueuedTimestamp > 0 && timestamp > prevQueuedTimestamp) {
+						++distinctQueuedIntervals;
+					}
+					_captureQueuedInterval100ns = distinctQueuedIntervals > 0
+						? (timestamp - oldestQueuedTimestamp) / static_cast<int64_t>(distinctQueuedIntervals)
+						: 0;
+				}
 				_captureTimestamp100ns = timestamp;
 				_lastFrameTimestamp100ns = timestamp;
 				if (_captureInterrupted) {

@@ -397,11 +397,7 @@ private:
 			!_synchronousFramePresentationEnabled.load(std::memory_order_acquire)) {
 			return false;
 		}
-		const uint32_t pending = _pendingDLSSFGFrontendFrames.load(std::memory_order_acquire);
-		if (_isFrayxelAdaptiveActive) {
-			return pending >= 3u;
-		}
-		return pending >= _sharedTextureSlotCount;
+		return _pendingDLSSFGFrontendFrames.load(std::memory_order_acquire) >= _sharedTextureSlotCount;
 	}
 
 	HANDLE _InitBackend() noexcept;
@@ -572,6 +568,8 @@ private:
 	FrameGuidanceFrameId _capturedFrameId = 0;
 	FrameGuidanceFrameId _previousCapturedFrameId = 0;
 	int64_t _acceptedCaptureTimestamp100ns = 0;
+	bool _acceptedCaptureQueued = false;
+	int64_t _acceptedCaptureQueuedInterval100ns = 0;
 	// Physical input identity, independent of a future SIM candidate or an old
 	// Sparse output target stored in _processedFrame.
 	uint64_t _acceptedCaptureReflexFrameId = 0;

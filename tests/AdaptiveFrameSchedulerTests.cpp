@@ -6,6 +6,7 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 using namespace Magpie;
 
@@ -325,6 +326,256 @@ void TestPresentedFrameCountFilter() {
 	}
 }
 
+void TestClosedLoopBackpressureAndRecovery() {
+	// Simulate the real WGC + 6-slot frontend FIFO closed loop (mirroring live Asphalt 9):
+	// - Frontend drains queued frames at max(plan.presentInterval, 1 / actualOutFps).
+	// - Backend blocks when pending >= queueCap (6), dropping intermediate game frames in WGC.
+	// - When WGC drops frames, queuedSourceIntervalSec reports the true game frame period.
+	struct SimResult {
+		double captureFps = 0.0;
+		double outputFps = 0.0;
+		uint32_t maxPendingAfterWarmup = 0;
+		bool endedInPassthrough = false;
+	};
+	auto runClosedLoop = [](
+		double gameFps,
+		double targetFps,
+		double displayHz,
+		double actualOutFps,
+		double baseFloorFps,
+		double startupHitchSec,
+		double midHitchSec,
+		bool provideWgcQueuedInterval,
+		double durationSec
+	) -> SimResult {
+		AdaptiveFrameScheduler sched;
+		constexpr uint32_t kQueueCap = 6u;
+		const double gamePeriod = 1.0 / gameFps;
+		const double outMinPeriod = 1.0 / actualOutFps;
+		const double floorSec = baseFloorFps > 0.0 ? (1.0 / baseFloorFps) : 0.0;
+
+		// Track frontend FIFO presentation timestamps (remaining frames in queue).
+		std::vector<double> fifoDrainIntervals;
+		double nextPresentTime = 0.0;
+		double t = 0.0;
+		double lastCapTs = 0.0;
+
+		auto drainUntil = [&](double now) {
+			while (!fifoDrainIntervals.empty() && nextPresentTime <= now + 1e-9) {
+				const double iv = std::max(fifoDrainIntervals.front(), outMinPeriod);
+				fifoDrainIntervals.erase(fifoDrainIntervals.begin());
+				nextPresentTime += iv;
+			}
+		};
+
+		// Frame 1 (warmup)
+		sched.PlanNextPair({ 0.0, targetFps, displayHz, false, false });
+		fifoDrainIntervals.push_back(1.0 / targetFps);
+		nextPresentTime = 1.0 / targetFps;
+		lastCapTs = 0.0;
+
+		uint32_t steadyCaptures = 0;
+		uint32_t steadyOutputs = 0;
+		uint32_t maxPending = 0;
+		const double measureStart = 1.0;
+		bool injectedStartup = false;
+		bool injectedMid = false;
+		bool lastPassthrough = false;
+
+		while (t < durationSec) {
+			double downstreamWait = 0.0;
+			// Block if FIFO full (pending >= 6)
+			while (fifoDrainIntervals.size() >= kQueueCap) {
+				const double wakeTime = nextPresentTime;
+				downstreamWait += std::max(0.0, wakeTime - t);
+				t = wakeTime;
+				drainUntil(t);
+			}
+
+			// Next real capture arrival (either game period or FrameSync floor, plus optional hitch)
+			double nextArrival = lastCapTs + std::max(gamePeriod, floorSec);
+			if (!injectedStartup && startupHitchSec > 0.0) {
+				nextArrival = lastCapTs + startupHitchSec;
+				injectedStartup = true;
+			} else if (!injectedMid && midHitchSec > 0.0 && t >= 2.0) {
+				nextArrival = std::max(nextArrival, t + midHitchSec);
+				injectedMid = true;
+			}
+
+			bool capQueued = false;
+			double queuedIv = 0.0;
+			if (nextArrival <= t + 1e-9) {
+				// WGC already had frame(s) queued during our stall; grab latest aligned to game clock.
+				const double framesElapsed = std::floor((t - lastCapTs) / gamePeriod);
+				const double latestTs = lastCapTs + std::max(1.0, framesElapsed) * gamePeriod;
+				capQueued = framesElapsed >= 2.0;
+				if (capQueued && provideWgcQueuedInterval) {
+					queuedIv = gamePeriod;
+				}
+				nextArrival = latestTs;
+			} else {
+				t = nextArrival;
+				drainUntil(t);
+			}
+
+			const double rawDelta = nextArrival - lastCapTs;
+			lastCapTs = nextArrival;
+			const uint32_t pending = static_cast<uint32_t>(fifoDrainIntervals.size());
+
+			const auto plan = sched.PlanNextPair({
+				.rawIntervalSec = rawDelta,
+				.targetFps = targetFps,
+				.displayHz = displayHz,
+				.allowTearingOrVrr = false,
+				.forceReset = false,
+				.pendingQueueDepth = pending,
+				.downstreamWaitSec = downstreamWait,
+				.captureQueued = capQueued,
+				.queuedSourceIntervalSec = queuedIv,
+				.baseIntervalFloorSec = floorSec
+			});
+			lastPassthrough = plan.passthrough;
+
+			const uint32_t emitted = plan.phaseCount + (plan.emitRealCurrent ? 1u : 0u);
+			const double ivSec = static_cast<double>(plan.presentInterval.count()) / 1e9;
+			for (uint32_t k = 0; k < emitted; ++k) {
+				if (fifoDrainIntervals.empty()) {
+					nextPresentTime = t + std::max(ivSec, outMinPeriod);
+				}
+				fifoDrainIntervals.push_back(ivSec);
+			}
+
+			if (t >= measureStart) {
+				++steadyCaptures;
+				steadyOutputs += emitted;
+				if (pending > maxPending) maxPending = pending;
+			}
+		}
+
+		const double measureSec = std::max(t - measureStart, 1e-3);
+		return {
+			.captureFps = steadyCaptures / measureSec,
+			.outputFps = steadyOutputs / measureSec,
+			.maxPendingAfterWarmup = maxPending,
+			.endedInPassthrough = lastPassthrough
+		};
+	};
+
+	// 1. Live Asphalt 9 Case cm0_adapt95: 240 FPS game, 161.5 FPS target (95% of 170 Hz), 80ms startup hitch
+	//    Must NOT lock at 40 FPS — must recover to passthrough (~170 FPS VSync / 240 FPS)!
+	{
+		const auto r = runClosedLoop(240.0, 161.5, 170.0, 170.0, 0.0, 0.080, 0.0, true, 4.0);
+		CHECK(r.endedInPassthrough);
+		CHECK(r.captureFps >= 165.0);
+	}
+
+	// 2. Live Asphalt 9 Case cm0_adapt120: 240 FPS game, 120 FPS custom target, 80ms startup hitch
+	//    Must NOT lock at 32 FPS — must recover to passthrough!
+	{
+		const auto r = runClosedLoop(240.0, 120.0, 170.0, 170.0, 0.0, 0.080, 0.0, true, 4.0);
+		CHECK(r.endedInPassthrough);
+		CHECK(r.captureFps >= 165.0);
+	}
+
+	// 3. Live Asphalt 9 Case cm2_60_adapt120: 240 FPS game with 60 FPS FrameSync floor, 120 FPS target, 80ms startup hitch
+	//    Must NOT lock at 40 FPS — must converge to 120 / 60 FPS!
+	{
+		const auto r = runClosedLoop(240.0, 120.0, 170.0, 170.0, 60.0, 0.080, 0.0, true, 4.0);
+		CHECK(!r.endedInPassthrough);
+		CHECK(r.captureFps >= 58.0 && r.captureFps <= 62.0);
+		CHECK(r.outputFps >= 117.0 && r.outputFps <= 123.0);
+		CHECK(r.maxPendingAfterWarmup <= 2u);
+	}
+
+	// 4. Live Asphalt 9 Case c1_cm2_adapt95: 60 FPS FrameSync -> 161.5 FPS with 80ms startup + 50ms mid-session hitch
+	//    Must NOT collapse to 47 or 24 FPS — must hold 161.5 / 60 FPS!
+	{
+		const auto r = runClosedLoop(240.0, 161.5, 170.0, 170.0, 60.0, 0.080, 0.050, true, 5.0);
+		CHECK(!r.endedInPassthrough);
+		CHECK(r.captureFps >= 58.0 && r.captureFps <= 62.0);
+		CHECK(r.outputFps >= 156.0 && r.outputFps <= 165.0);
+	}
+
+	// 5. High-ratio 60 FPS -> 285 FPS (95% of 300 Hz, 4.75x) with 60ms startup hitch
+	{
+		const auto r = runClosedLoop(60.0, 285.0, 300.0, 300.0, 0.0, 0.060, 0.0, true, 4.0);
+		CHECK(!r.endedInPassthrough);
+		CHECK(r.captureFps >= 58.0 && r.captureFps <= 62.0);
+		CHECK(r.outputFps >= 278.0 && r.outputFps <= 290.0);
+	}
+
+	// 6. Sustained GPU/VSync overload (F_out = 130 FPS < F_target = 161.5 FPS) on 60 FPS game
+	//    Must shed generated frames gracefully instead of starving 60 FPS capture!
+	{
+		const auto r = runClosedLoop(60.0, 161.5, 170.0, 130.0, 0.0, 0.0, 0.0, true, 4.0);
+		CHECK(!r.endedInPassthrough);
+		CHECK(r.captureFps >= 58.0 && r.captureFps <= 62.0);
+		CHECK(r.outputFps >= 120.0 && r.outputFps <= 135.0);
+		CHECK(r.maxPendingAfterWarmup <= 3u);
+	}
+
+	// 7. Non-WGC source (DWM/DD/GDI, no queuedSourceIntervalSec) with 50ms mid-session hitch + overload
+	//    Must NOT underflow into false passthrough or collapse capture!
+	{
+		const auto r = runClosedLoop(60.0, 144.0, 144.0, 143.91, 0.0, 0.0, 0.050, false, 5.0);
+		CHECK(!r.endedInPassthrough);
+		CHECK(r.captureFps >= 58.0 && r.captureFps <= 62.0);
+		CHECK(r.outputFps >= 138.0 && r.outputFps <= 146.0);
+	}
+
+	// 8. Clock-domain isolation: 60 FPS single-frame dequeue with 11ms wall-clock downstreamWaitSec
+	//    must NOT subtract wall wait from 16.67ms WGC delta (would falsely look like 176 FPS!).
+	{
+		AdaptiveFrameScheduler s;
+		s.PlanNextPair({ 0.0, 120.0, 144.0, false, false });
+		for (int i = 0; i < 6; ++i) {
+			s.PlanNextPair({ 1.0 / 60.0, 120.0, 144.0, false, false });
+		}
+		const double emaBefore = s.SmoothedSourceIntervalSec();
+		const auto stalled = s.PlanNextPair({
+			.rawIntervalSec = 1.0 / 60.0,
+			.targetFps = 120.0,
+			.displayHz = 144.0,
+			.allowTearingOrVrr = false,
+			.forceReset = false,
+			.pendingQueueDepth = 1u,
+			.downstreamWaitSec = 0.011,
+			.captureQueued = false,
+			.queuedSourceIntervalSec = 0.0,
+			.baseIntervalFloorSec = 0.0
+		});
+		CHECK(!stalled.passthrough);
+		CHECK(stalled.phaseCount == 1u);
+		CHECK(std::abs(s.SmoothedSourceIntervalSec() - emaBefore) < 1e-9);
+	}
+
+	// 9. Non-FrameSync capture cap (e.g. Frame Rate Filter 60 FPS on 240 FPS game):
+	//    WGC queuedSourceIntervalSec=4.17ms must be floored by baseIntervalFloorSec=16.67ms
+	//    so Adaptive keeps interpolating to 120 FPS instead of falsely entering passthrough.
+	{
+		AdaptiveFrameScheduler s;
+		s.PlanNextPair({ 0.0, 120.0, 170.0, false, false });
+		AdaptivePhasePlan p{};
+		for (int i = 0; i < 15; ++i) {
+			p = s.PlanNextPair({
+				.rawIntervalSec = 1.0 / 60.0,
+				.targetFps = 120.0,
+				.displayHz = 170.0,
+				.allowTearingOrVrr = false,
+				.forceReset = false,
+				.pendingQueueDepth = 1u,
+				.downstreamWaitSec = 0.0,
+				.captureQueued = true,
+				.queuedSourceIntervalSec = 1.0 / 240.0,
+				.baseIntervalFloorSec = 1.0 / 60.0
+			});
+		}
+		CHECK(!p.passthrough);
+		CHECK(p.phaseCount == 1u);
+		CHECK(std::abs(s.SmoothedSourceIntervalSec() - (1.0 / 60.0)) < 1e-4);
+	}
+}
+
 } // namespace
 
 int main() {
@@ -334,6 +585,7 @@ int main() {
 	TestPassthroughHysteresis();
 	TestHitchClampPauseAndDisplayClamp();
 	TestPresentedFrameCountFilter();
+	TestClosedLoopBackpressureAndRecovery();
 
 	if (g_failures != 0) {
 		std::fprintf(stderr, "AdaptiveFrameSchedulerTests FAILED (%d failures)\n", g_failures);

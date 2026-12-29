@@ -5182,6 +5182,8 @@ bool Renderer::_InitializeFrayxelFrameGenerator(
 	_frayxelAdaptiveScheduler.Reset();
 	_frayxelLastTimestamp100ns = 0;
 	_frayxelLastFrameTime = {};
+	_acceptedCaptureQueued = false;
+	_acceptedCaptureQueuedInterval100ns = 0;
 	const double refreshRate = GetDisplayRefreshRate(ScalingWindow::Get().Handle());
 	if (frameGenerator->IsAdaptive()) {
 		const double targetFps = frameGenerator->Settings().ResolveAdaptiveTargetFps(refreshRate);
@@ -6714,7 +6716,7 @@ void Renderer::_BackendRender(
 			// and reset temporal consumers in the branch above.
 			Logger::Get().Info("Capture cadence gap observed; preserving temporal history until capture sequence changes");
 		}
-		if (_HasSoftwareFrameGenerator()) _synchronousPresentInterval =
+		if (_HasSoftwareFrameGenerator() && !_isFrayxelAdaptiveActive) _synchronousPresentInterval =
 			_captureCadence.Interval(_SoftwareFrameMultiplier(), _baseFrameRateLimit);
 		_lastCapturedFrameTime = captureTime;
 		_nativeOutputIdleClock.Observe(_frameSource->CaptureTimestamp100ns(), captureTime);
@@ -6725,6 +6727,8 @@ void Renderer::_BackendRender(
 		_acceptedCaptureReflexFrameId = _reflex.CaptureFrameId();
 		_vfxPreviousTimestamp100ns = _acceptedCaptureTimestamp100ns;
 		_acceptedCaptureTimestamp100ns = _frameSource->CaptureTimestamp100ns();
+		_acceptedCaptureQueued = _frameSource->CaptureQueued();
+		_acceptedCaptureQueuedInterval100ns = _frameSource->CaptureQueuedInterval100ns();
 		const uint64_t traceCandidate = FrameTrace::Frame();
 		FrameTrace::SetFrame(_capturedFrameId);
 		FrameTrace::Mark(FrameTrace::Event::CaptureLink, static_cast<int64_t>(traceCandidate), sequence);
@@ -7422,14 +7426,24 @@ void Renderer::_CompleteBackendFrame(
 				rawIntervalSec = static_cast<double>(
 					_processedFrame.timestamp100ns - _frayxelLastTimestamp100ns) / 10'000'000.0;
 			} else if (_frayxelLastFrameTime != std::chrono::steady_clock::time_point{}) {
-				const auto wallDelta = now - _frayxelLastFrameTime;
-				const auto adjusted = std::max(
-					wallDelta - _captureCadence.LastDownstreamWait(),
-					std::chrono::steady_clock::duration::zero());
-				rawIntervalSec = std::chrono::duration<double>(adjusted).count();
+				rawIntervalSec = std::chrono::duration<double>(
+					std::max(now - _frayxelLastFrameTime, std::chrono::steady_clock::duration::zero())).count();
 			}
 			_frayxelLastTimestamp100ns = _processedFrame.timestamp100ns;
 			_frayxelLastFrameTime = now;
+
+			const bool sameAsAcceptedCapture = _processedFrame.frameId == _capturedFrameId;
+			const double downstreamWaitSec = sameAsAcceptedCapture
+				? std::chrono::duration<double>(_captureCadence.LastDownstreamWait()).count()
+				: 0.0;
+			const bool captureQueued = sameAsAcceptedCapture && _acceptedCaptureQueued;
+			const double queuedSourceIntervalSec = (sameAsAcceptedCapture && _acceptedCaptureQueuedInterval100ns > 0)
+				? (static_cast<double>(_acceptedCaptureQueuedInterval100ns) / 10'000'000.0)
+				: 0.0;
+			const double baseIntervalFloorSec = _baseFrameRateLimit > 0.0
+				? (1.0 / _baseFrameRateLimit)
+				: 0.0;
+			const uint32_t pendingQueueDepth = _pendingDLSSFGFrontendFrames.load(std::memory_order_acquire);
 
 			const double displayHz = _presentationRefreshRate.load(std::memory_order_acquire);
 			const double targetFps = _frayxelFrameGenerator->Settings().ResolveAdaptiveTargetFps(displayHz);
@@ -7439,7 +7453,12 @@ void Renderer::_CompleteBackendFrame(
 				.targetFps = targetFps,
 				.displayHz = displayHz,
 				.allowTearingOrVrr = allowTearing,
-				.forceReset = _frayxelFrameGenerator->IsWarmupRequired()
+				.forceReset = _frayxelFrameGenerator->IsWarmupRequired(),
+				.pendingQueueDepth = pendingQueueDepth,
+				.downstreamWaitSec = downstreamWaitSec,
+				.captureQueued = captureQueued,
+				.queuedSourceIntervalSec = queuedSourceIntervalSec,
+				.baseIntervalFloorSec = baseIntervalFloorSec
 			});
 			_synchronousPresentInterval = plan.presentInterval;
 			if (plan.resetHistory) {

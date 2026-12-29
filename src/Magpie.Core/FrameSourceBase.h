@@ -54,6 +54,8 @@ public:
 	int64_t CaptureTimestamp100ns() const noexcept { return _captureTimestamp100ns; }
 	// Applies to the acquisition that just returned NewFrame.
 	bool CaptureQueued() const noexcept { return _captureQueued; }
+	// Mean inter-frame interval measured directly across drained queued frames (0 if unavailable).
+	int64_t CaptureQueuedInterval100ns() const noexcept { return _captureQueuedInterval100ns; }
 	const char* CaptureErrorContext() const noexcept { return _captureErrorContext; }
 	HRESULT CaptureErrorCode() const noexcept { return _captureErrorCode; }
 
@@ -111,6 +113,7 @@ protected:
 	bool _captureInterrupted = false;
 	int64_t _captureTimestamp100ns = 0;
 	bool _captureQueued = false;
+	int64_t _captureQueuedInterval100ns = 0;
 	const char* _captureErrorContext = "Capture frame update";
 	HRESULT _captureErrorCode = S_OK;
 

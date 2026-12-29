@@ -19,6 +19,16 @@ struct AdaptiveFrameObservation {
 	bool allowTearingOrVrr = false;
 	// True on warmup, capture sequence reset, focus loss, or resize discontinuity.
 	bool forceReset = false;
+	// Current frontend FIFO queue depth before scheduling this pair.
+	uint32_t pendingQueueDepth = 0;
+	// Time spent blocked on downstream FG queue/ring backpressure prior to this capture.
+	double downstreamWaitSec = 0.0;
+	// True when the capture source already had newer frames queued behind a stall.
+	bool captureQueued = false;
+	// Mean inter-frame interval measured directly across drained queued frames (0 if unavailable).
+	double queuedSourceIntervalSec = 0.0;
+	// Optional intentional base-rate period floor (e.g. 1 / FrameSync targetBaseFPS; 0 if unlimited).
+	double baseIntervalFloorSec = 0.0;
 };
 
 struct AdaptivePhasePlan {
@@ -98,18 +108,50 @@ public:
 			return plan;
 		}
 
-		// Clamp hitch span before folding into EMA so a single stall does not
-		// drag cadence down or queue an excessive burst.
-		const double hitchClampSec = _hasSourceInterval
-			? std::max(HITCH_CLAMP_MULTIPLIER * _smoothedSourceIntervalSec, MIN_HITCH_CLAMP_SECONDS)
-			: MIN_HITCH_CLAMP_SECONDS;
-		const double effectiveDeltaSec = std::clamp(obs.rawIntervalSec, 0.0005, hitchClampSec);
+		const double downstreamWaitSec = (std::isfinite(obs.downstreamWaitSec) && obs.downstreamWaitSec > 0.0)
+			? obs.downstreamWaitSec : 0.0;
+		const double queuedIntervalSec = (std::isfinite(obs.queuedSourceIntervalSec) && obs.queuedSourceIntervalSec > 0.0)
+			? obs.queuedSourceIntervalSec : 0.0;
+		const double baseFloorSec = (std::isfinite(obs.baseIntervalFloorSec) && obs.baseIntervalFloorSec > 0.0)
+			? obs.baseIntervalFloorSec : 0.0;
+		const bool wasBackpressured = downstreamWaitSec > 0.0005 || obs.captureQueued;
 
-		if (_hasSourceInterval) {
-			_smoothedSourceIntervalSec += (effectiveDeltaSec - _smoothedSourceIntervalSec) * CADENCE_EMA_ALPHA;
+		// Isolate source cadence from downstream FG queue backpressure so a single
+		// startup/hitch stall cannot create a self-sustaining capture-collapse fixed point
+		// (T_drain = N / F_target -> rawIntervalSec = T_drain -> N_next = N).
+		double effectiveDeltaSec = 0.0;
+		if (!wasBackpressured) {
+			// Clean unblocked capture: clamp hitch span before folding into EMA so a
+			// single stall does not drag cadence down or queue an excessive burst.
+			const double hitchClampSec = _hasSourceInterval
+				? std::max(HITCH_CLAMP_MULTIPLIER * _smoothedSourceIntervalSec, MIN_HITCH_CLAMP_SECONDS)
+				: MIN_HITCH_CLAMP_SECONDS;
+			effectiveDeltaSec = std::clamp(obs.rawIntervalSec, 0.0005, hitchClampSec);
+			_UpdateCadenceEma(effectiveDeltaSec);
+		} else if (queuedIntervalSec > 0.0) {
+			// WGC drained multiple queued frames during the stall; their direct spacing
+			// reveals the true unthrottled source cadence (bounded below by any active capture cap).
+			effectiveDeltaSec = std::clamp(
+				std::max(queuedIntervalSec, baseFloorSec), 0.0005, MIN_HITCH_CLAMP_SECONDS);
+			_UpdateCadenceEma(effectiveDeltaSec);
+		} else if (_hasSourceInterval) {
+			// Single-frame dequeue or non-WGC capture after downstream queue wait:
+			// never subtract wall-clock wait from source timestamps (clock-domain mismatch)
+			// and never let backpressure drag EMA slower. Because rawIntervalSec is an
+			// upper bound on true source period, any rawIntervalSec faster than EMA is
+			// genuine recovery (e.g. exiting a startup hitch) and may pull EMA faster.
+			const double clampedRaw = std::clamp(
+				std::max(obs.rawIntervalSec, baseFloorSec), 0.0005, MIN_HITCH_CLAMP_SECONDS);
+			if (clampedRaw < _smoothedSourceIntervalSec) {
+				_UpdateCadenceEma(clampedRaw);
+			}
+			effectiveDeltaSec = std::min(clampedRaw, _smoothedSourceIntervalSec);
 		} else {
-			_smoothedSourceIntervalSec = effectiveDeltaSec;
-			_hasSourceInterval = true;
+			// First interval after reset while already backpressured (no prior EMA yet):
+			// prefer explicit base cap floor or target period over stall-inflated raw delta.
+			const double fallbackSec = baseFloorSec > 0.0 ? baseFloorSec : targetPeriodSec;
+			effectiveDeltaSec = std::clamp(
+				std::min(obs.rawIntervalSec, fallbackSec), 0.0005, MIN_HITCH_CLAMP_SECONDS);
 		}
 
 		const double smoothedSourceFps = 1.0 / std::max(_smoothedSourceIntervalSec, 1e-4);
@@ -197,18 +239,41 @@ public:
 			u += targetPeriodSec;
 		}
 
-		if (overflowedMaxPhases) {
-			// Cap at 5 evenly spaced phases + real B (6x ceiling) and spread their
-			// presentation intervals evenly across the slow frame to prevent a tail freeze.
-			plan.phaseCount = MAX_PHASES_PER_PAIR;
-			for (uint32_t i = 0; i < MAX_PHASES_PER_PAIR; ++i) {
-				plan.times[i] = static_cast<float>(i + 1u) / static_cast<float>(MAX_PHASES_PER_PAIR + 1u);
+		const uint32_t queueExcess = obs.pendingQueueDepth > 1u
+			? (obs.pendingQueueDepth - 1u) : 0u;
+
+		// Uniformly fill (and optionally shed) phases on 6x overflow or FIFO backlog
+		// (pending >= 2). In healthy steady state (pending <= 1, no overflow), the
+		// continuous grid below runs untouched.
+		if (overflowedMaxPhases || (queueExcess > 0u && interiorCount > 0u)) {
+			const uint32_t basePhases = overflowedMaxPhases ? MAX_PHASES_PER_PAIR : interiorCount;
+			const uint32_t reducedPhases = basePhases > queueExcess
+				? (basePhases - queueExcess)
+				: 0u;
+			plan.phaseCount = reducedPhases;
+			for (uint32_t i = 0; i < reducedPhases; ++i) {
+				plan.times[i] = static_cast<float>(i + 1u) / static_cast<float>(reducedPhases + 1u);
 			}
 			plan.emitRealCurrent = true;
-			plan.updateHistoryOnly = false;
-			plan.presentInterval = SecondsToNs(effectiveDeltaSec / static_cast<double>(MAX_PHASES_PER_PAIR + 1u));
+			plan.updateHistoryOnly = (reducedPhases == 0u);
+			// Spread intervals across a slow hitch only when the FIFO is empty; while
+			// queued frames exist, keep draining at full target cadence.
+			plan.presentInterval = (overflowedMaxPhases && obs.pendingQueueDepth == 0u)
+				? SecondsToNs(effectiveDeltaSec / static_cast<double>(MAX_PHASES_PER_PAIR + 1u))
+				: SecondsToNs(targetPeriodSec);
 			_nextTickOffsetSec = targetPeriodSec;
 			_emittedRealLastPair = true;
+			return plan;
+		}
+		if (queueExcess > 0u && emitReal && obs.pendingQueueDepth >= 4u && effectiveDeltaSec < targetPeriodSec) {
+			// Fast source (> targetFps) draining deep backlog before passthrough engages:
+			// omit this real emission rather than refilling the backed-up FIFO.
+			plan.phaseCount = 0u;
+			plan.emitRealCurrent = false;
+			plan.updateHistoryOnly = true;
+			plan.presentInterval = SecondsToNs(targetPeriodSec);
+			_nextTickOffsetSec = targetPeriodSec;
+			_emittedRealLastPair = false;
 			return plan;
 		}
 
@@ -226,6 +291,15 @@ public:
 	}
 
 private:
+	void _UpdateCadenceEma(double sampleSec) noexcept {
+		if (_hasSourceInterval) {
+			_smoothedSourceIntervalSec += (sampleSec - _smoothedSourceIntervalSec) * CADENCE_EMA_ALPHA;
+		} else {
+			_smoothedSourceIntervalSec = sampleSec;
+			_hasSourceInterval = true;
+		}
+	}
+
 	static double SanitizeRate(double hz, double fallback) noexcept {
 		return (std::isfinite(hz) && hz >= 10.0 && hz <= 1000.0) ? hz : fallback;
 	}

@@ -86,6 +86,7 @@ void FrameSourceBase::_BeginCaptureRender() noexcept {
 
 FrameSourceState FrameSourceBase::Update() noexcept {
 	_captureQueued = false;
+	_captureQueuedInterval100ns = 0;
 	const FrameSourceState state = _Update();
 	_lastUpdateReason = state == FrameSourceState::Error ? CaptureFrameReason::Error
 		: _captureInterrupted ? CaptureFrameReason::Interrupted : CaptureFrameReason::NoFrame;
